@@ -10,6 +10,7 @@ import {
   isMeaningful,
   isNormalUser,
   render,
+  sessionOriginText,
   type RenderLimits,
 } from './handoff'
 import { cut, wellFormed } from './text'
@@ -77,7 +78,8 @@ export function historyOutline(items: readonly Item[], options: OutlineOptions =
     const user = first && first.kind === 'user' ? flat(first.text) || attachmentNames(first) : ''
     const answer = turn.items.findLast(item => item.kind === 'assistant' && item.text.trim())
     const reply = answer && answer.kind === 'assistant' ? flat(answer.text) : ''
-    return `#${turn.number} [${engineName(turn.engine)}] 用户：${user ? clip(user, OUTLINE_CHARS) : '（无）'} → 助手：${reply ? clip(reply, OUTLINE_CHARS) : '（无回复）'}`
+    const origin = first?.kind === 'user' ? sessionOriginText(first) : null
+    return `#${turn.number} [${engineName(turn.engine)}] ${origin ?? '用户'}：${user ? clip(user, OUTLINE_CHARS) : '（无）'} → 助手：${reply ? clip(reply, OUTLINE_CHARS) : '（无回复）'}`
   })
   // 落单的代理项（上游原文、早先按下标截断的工具标题等）换掉：Codex 的 JSON 解析器会拒收
   const outline = [

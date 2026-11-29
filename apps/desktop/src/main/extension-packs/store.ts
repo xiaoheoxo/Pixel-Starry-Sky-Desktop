@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { ExtPackOptions } from '@pixelsky/protocol'
+import { parseSessionToolSettings } from './session-settings'
 
 /** <userData>/extension-packs/state.json：文件夹扩展的列表和各扩展的开关、选项 */
 export interface PackStateFile {
@@ -19,8 +20,11 @@ export const emptyState = (): PackStateFile => ({ version: 1, folders: [], built
 
 function options(raw: unknown): ExtPackOptions {
   const o: ExtPackOptions = {}
-  const list = (raw as { overrideBuiltin?: unknown } | null)?.overrideBuiltin
+  const source = raw as { overrideBuiltin?: unknown; sessionTools?: unknown } | null
+  const list = source?.overrideBuiltin
   if (Array.isArray(list)) o.overrideBuiltin = list.filter((v): v is string => typeof v === 'string')
+  const sessionTools = parseSessionToolSettings(source?.sessionTools)
+  if (sessionTools) o.sessionTools = sessionTools
   return o
 }
 

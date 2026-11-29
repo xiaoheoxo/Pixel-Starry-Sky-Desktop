@@ -15,6 +15,7 @@ export const DATA_ENTRIES = [
   'terminal',
   'ssh-terminals.json',
   'extension-packs',
+  'extension-session-receipts',
 ] as const
 
 /** 搬到一半的标记：复制前写进目标，写好指针后删掉。下次启动还在说明目标里的条目是上次没搬完的，可以清掉重来 */

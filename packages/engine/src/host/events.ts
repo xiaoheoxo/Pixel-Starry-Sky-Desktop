@@ -338,6 +338,7 @@ export class HostEvents {
             },
           },
           lastOutcome: event.outcome,
+          ...(done.exactInitialRoute && event.outcome === 'completed' ? { exactInitialRoute: null } : {}),
           lastError: event.outcome === 'failed' ? (event.error ?? '').slice(0, 500) || null : null,
           // 这一轮没有回复（只有用户消息、或只有工具调用）时不写，保留上一次的预览
           ...(reply === undefined ? {} : { lastReply: reply }),
@@ -356,11 +357,13 @@ export class HostEvents {
         if (rt.activeId) {
           const item = rt.snapshot.queue.find(q => q.id === rt.activeId)
           // 连续被自动审核拦下：消息模型收到了也做了，不留成「发送失败」（否则接着发消息时原消息被标成未送达）
-          if (item && event.outcome === 'failed' && engine === 'dot') {
+          if (item && event.outcome === 'failed' && (engine === 'dot' || done.exactInitialRoute)) {
             // Dot 的远端任务不会因本地观察失败而停止，不能自动重发消息或发送「继续」。
             m.queue.changeQueue(id, item.id, {
               status: item.status === 'uncertain' ? 'uncertain' : 'failed',
-              error: event.error ?? 'Dot request failed',
+              error:
+                event.error ??
+                (done.exactInitialRoute ? '指定配置的首轮未完成；未切换线路或模型' : 'Dot request failed'),
               reconnect: undefined,
             })
           } else if (item && event.outcome === 'failed' && event.error !== AUTO_REVIEW_TEXT.tooMany) {

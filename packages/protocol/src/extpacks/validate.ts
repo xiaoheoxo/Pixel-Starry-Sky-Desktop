@@ -11,7 +11,9 @@ import {
   EXT_MANIFEST,
   EXT_MCP_MIN_APP,
   EXT_SCRIPT_MIN_APP,
+  EXT_SESSION_TOOL_OPERATIONS,
   EXT_UI_THEME_MIN_APP,
+  supportsSessionTools,
 } from './types'
 import type {
   ExtPackContributionKind,
@@ -45,6 +47,7 @@ const CONTRIBUTION_KINDS: readonly ExtPackContributionKind[] = [
   'mcpServers',
   'commands',
   'uiThemes',
+  'sessionTools',
 ]
 
 const ID_RE = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])\.[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])$/
@@ -437,6 +440,30 @@ export function validateManifest(
         'contributes needs at least one non-empty contribution',
         'contributes',
       )
+    }
+    if (contributes.sessionTools !== undefined) {
+      const entries = contributes.sessionTools
+      const entry: unknown = Array.isArray(entries) && entries.length === 1 ? entries[0] : null
+      if (
+        !supportsSessionTools(opts.source, id) ||
+        !isRec(entry) ||
+        entry.apiVersion !== 1 ||
+        !isStr(entry.label) ||
+        !entry.label.trim() ||
+        entry.label.length > 40 ||
+        !Array.isArray(entry.operations) ||
+        entry.operations.length === 0 ||
+        entry.operations.length > EXT_SESSION_TOOL_OPERATIONS.length ||
+        new Set(entry.operations).size !== entry.operations.length ||
+        entry.operations.some(op => !(EXT_SESSION_TOOL_OPERATIONS as readonly unknown[]).includes(op)) ||
+        Object.keys(entry).some(key => !['apiVersion', 'label', 'operations'].includes(key))
+      )
+        fatal(
+          'manifest.contributes',
+          '会话工具仅支持随包内置的会话互联或本地文件夹扩展，且要求有效的 v1 操作声明',
+          'Session tools require the bundled Session Link or a local folder extension and valid v1 operations',
+          'contributes.sessionTools',
+        )
     }
   }
   // M15

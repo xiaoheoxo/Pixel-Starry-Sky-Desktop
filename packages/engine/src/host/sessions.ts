@@ -77,12 +77,16 @@ export class HostSessions {
         dot?: SessionRecord['dot']
       },
     workspacePath?: string,
+    reserved?: { id: string; title: string; nativeAccount: string | null },
   ): SessionRecord {
     const { ctx } = this
     const m = ctx.m
     const project = m.projects.find(opts.projectId)
     if (!project) throw new Error('项目不存在')
-    const id = randomUUID()
+    const id = reserved?.id ?? randomUUID()
+    if (reserved && (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) || ctx.records.has(id)))
+      throw new Error('会话保留 ID 无效或已被使用')
+    const title = reserved ? normalizeSessionTitle(reserved.title) : NEW_TITLE
     // 不用项目的对话：在数据目录下给它开一个自己的空文件夹；接着项目外 Codex 会话的（codex-resume.md §12）在原文件夹里运行
     const ownFolder = project.id === CHAT_PROJECT_ID && (!workspacePath || under(project.path, workspacePath) !== null)
     if (ownFolder) workspacePath = join(project.path, id)
@@ -102,7 +106,7 @@ export class HostSessions {
       engine,
       ...(engine === 'dot' && opts.dot ? { dot: { ...opts.dot } } : {}),
       engineSessionId: null,
-      title: NEW_TITLE,
+      title,
       model: opts.model !== undefined ? opts.model : d.model,
       platform: opts.platform ?? null,
       provider: opts.provider ? { id: opts.provider.id } : null,
@@ -122,11 +126,12 @@ export class HostSessions {
       archivedAt: null,
       bottomedAt: null,
       pinnedAt: null,
-      titleEdited: false,
+      titleEdited: !!reserved,
+      ...(reserved ? { exactInitialRoute: { nativeAccount: reserved.nativeAccount } } : {}),
       ...(typeof opts.scheduleTaskId === 'string' ? { scheduleTaskId: opts.scheduleTaskId } : {}),
     }
-    ctx.records.set(record.id, record)
     ctx.store.saveRecord(record)
+    ctx.records.set(record.id, record)
     // 打开了「记住会话里的选择」：新会话界面上（发第一条消息前）改的推理强度那几项也记成默认值（GitHub #6）
     if (opts.rememberChoices !== false && m.settings.remembersChoices(engine)) {
       const picked: Partial<SessionSettings> = {}
@@ -382,6 +387,18 @@ export class HostSessions {
     if ((changed || (patch.model !== undefined && patch.model !== current.model)) && current.platformFallback)
       next.platformFallback = null
     if (patch.effort !== undefined) next.effort = patch.effort
+    if (
+      current.exactInitialRoute &&
+      !running &&
+      !rt.session &&
+      !rt.snapshot.queue.length &&
+      !rt.snapshot.items.length &&
+      (changed ||
+        (next.engine !== undefined && next.engine !== current.engine) ||
+        (next.model !== undefined && next.model !== current.model) ||
+        (next.effort !== undefined && next.effort !== current.effort))
+    )
+      next.exactInitialRoute = null
     if (patch.subagentOverrides !== undefined) next.subagentOverrides = parseSubagentOverrides(patch.subagentOverrides)
     if (patch.permissionMode !== undefined) next.permissionMode = patch.permissionMode
     const planReturn = nextPlanReturn(

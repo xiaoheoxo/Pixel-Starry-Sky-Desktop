@@ -1,0 +1,15 @@
+{
+  "id": "local.session-link",
+  "name": "会话互联",
+  "version": "0.1.0",
+  "publisher": "local",
+  "description": "在本机跨会话读取、发送和新建，不用加入频道或逐个设置目标。",
+  "license": "LicenseRef-Private-Local",
+  "engines": { "pixelsky": ">=0.9.11" },
+  "contributes": {
+    "sessionTools": [{ "apiVersion": 1, "label": "会话互联", "operations": ["read", "send", "create"] }]
+  },
+  "main": null,
+  "permissions": [],
+  "price": null
+}

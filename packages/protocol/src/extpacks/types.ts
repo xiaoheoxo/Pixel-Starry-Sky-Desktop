@@ -1,6 +1,8 @@
 // 扩展包（extension pack）的共享类型和常量：主进程、预加载、渲染进程都用这一份。
 // 纯 TS，不依赖 node 类型。
 
+import type { Effort, EngineId } from '../types/base'
+
 export type ExtText = string | { zh: string; en?: string }
 export type ExtLocale = 'zh-CN' | 'en-US'
 
@@ -117,6 +119,32 @@ export interface ExtUiTheme {
   /** 主题文件（.json），格式见 uiTheme.ts */
   path: string
 }
+export const EXT_SESSION_TOOL_OPERATIONS = ['read', 'send', 'create'] as const
+export const BUILTIN_SESSION_LINK_ID = 'local.session-link'
+export const BUILTIN_SESSION_LINK_KEY = `b-${BUILTIN_SESSION_LINK_ID}`
+export type ExtSessionToolOperation = (typeof EXT_SESSION_TOOL_OPERATIONS)[number]
+
+export interface ExtSessionTools {
+  apiVersion: 1
+  label: string
+  operations: ExtSessionToolOperation[]
+}
+
+export interface ExtSessionCreationDefaults {
+  engine: Exclude<EngineId, 'dot'>
+  route: { kind: 'native' | 'provider' | 'platform'; id: string }
+  model: string
+  effort: Effort
+}
+
+export interface ExtSessionToolSettings {
+  packId: string
+  apiVersion: 1
+  allowRead: boolean
+  allowSend: boolean
+  creationDefaults: ExtSessionCreationDefaults | null
+}
+
 export interface ExtPackContributes {
   grammars?: ExtGrammar[]
   themes?: ExtTheme[]
@@ -128,6 +156,7 @@ export interface ExtPackContributes {
   mcpServers?: ExtMcpServer[]
   commands?: ExtCommand[]
   uiThemes?: ExtUiTheme[]
+  sessionTools?: ExtSessionTools[]
 }
 export type ExtPackContributionKind = keyof ExtPackContributes
 export interface ExtPackManifest {
@@ -150,6 +179,13 @@ export interface ExtPackManifest {
   price: null
 }
 export type ExtPackSource = 'builtin' | 'folder' | 'store'
+
+export function supportsSessionTools(source: ExtPackSource, id: unknown, key?: string): boolean {
+  return (
+    source === 'folder' ||
+    (source === 'builtin' && id === BUILTIN_SESSION_LINK_ID && (key === undefined || key === BUILTIN_SESSION_LINK_KEY))
+  )
+}
 export interface ExtPackIssue {
   severity: 'error' | 'warning'
   /** pack: 整个扩展不加载；contribution: 该条贡献不生效；file: 该文件不使用 / 不提供 */
@@ -168,6 +204,7 @@ export type ExtPackInactive = Partial<Record<ExtPackContributionKind, number[]>>
 /** overrideBuiltin 存语法的覆盖键 = `grammar.language ?? grammar.scopeName` */
 export interface ExtPackOptions {
   overrideBuiltin?: string[]
+  sessionTools?: ExtSessionToolSettings
 }
 export interface ExtPackSkillInfo {
   name: string

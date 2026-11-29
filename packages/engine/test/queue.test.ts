@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -95,6 +96,22 @@ function setup(opts: Partial<EngineHostOptions> = {}) {
 }
 
 describe('消息队列：调度与恢复', () => {
+  it('旧版互联空白会话手动换引擎后，首条手动消息不沿用旧账号约束', async () => {
+    const { host, adapter, record } = setup()
+    const blank = host.createSessionWithExactRoute(
+      { projectId: record.projectId, engine: 'codex', model: 'alpha', effort: 'low', provider: null, platform: null },
+      { id: randomUUID(), title: 'Blank', nativeAccount: 'old-codex-account' },
+    )
+    await host.update(blank.id, { title: 'Renamed' })
+    expect(host.record(blank.id)?.exactInitialRoute).toEqual({ nativeAccount: 'old-codex-account' })
+    await host.update(blank.id, { engine: 'claude' })
+    expect(host.record(blank.id)?.exactInitialRoute).toBeNull()
+    await host.send(blank.id, { text: 'Use updated route', clientMessageId: 'updated-blank-route' })
+    await until(() => !!adapter.sessions[0]?.active)
+    expect(adapter.sessions[0].inputs[0].text).toBe('Use updated route')
+    adapter.sessions[0].finish()
+  })
+
   it('纯图片入队、失败后保留、重启恢复与撤回均不丢图片，搜索不索引 Base64', async () => {
     const { host, adapter, record } = setup()
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='
@@ -388,6 +405,25 @@ describe('消息队列：调度与恢复', () => {
     adapter.beforeInfo = null
     await host.runQueuedNow(record.id, 'b')
     expect(adapter.sessions[0].inputs[0].id).toBe('b')
+  })
+
+  it('互联派活保留目标队列暂停，恢复后只执行一次', async () => {
+    const { host, adapter, record, send } = setup()
+    const source = host.createSession({ projectId: record.projectId })
+    await send('running')
+    await until(() => !!adapter.sessions[0]?.active)
+    await host.interrupt(record.id)
+    const task = { text: 'Carry out the delegated task', clientMessageId: 'delegated' }
+    await host.sendFromSession(source.id, record.id, task)
+    expect(host.open(record.id).queuePaused).toBe(true)
+    expect(host.sessionDeliveryStatus(record.id, task.clientMessageId)).toBe('paused')
+    expect(adapter.sessions.flatMap(session => session.inputs).map(input => input.id)).toEqual(['running'])
+
+    host.resumeQueue(record.id)
+    await until(() => adapter.sessions.some(session => session.inputs.some(input => input.id === task.clientMessageId)))
+    const inputs = adapter.sessions.flatMap(session => session.inputs).filter(input => input.id === task.clientMessageId)
+    expect(inputs).toHaveLength(1)
+    expect(inputs[0].text).toContain(`\n\n${task.text}`)
   })
 
   it('入队模型和强度固定；执行权限跟随收紧后的选择且不改全局默认', async () => {

@@ -1,5 +1,5 @@
 import type { ExtPackInfo, ExtPackSource } from '@pixelsky/protocol'
-import { computeLive, loaderIssue, packStatus } from '@pixelsky/protocol'
+import { computeLive, loaderIssue, packStatus, supportsSessionTools } from '@pixelsky/protocol'
 import { addPackIssue, type LoadedPack } from '../loader'
 
 // 同 id 的优先级：开发中的文件夹 > 商店 > 内置（docs/ui/extension-store-client.md §3.4）。
@@ -22,6 +22,13 @@ export function pickWinners(infos: ExtPackInfo[]): Map<string, ExtPackSource> {
   const shadowed = new Map<string, ExtPackSource>()
   for (const group of groups.values()) {
     if (group.length < 2) continue
+    const bundledSessionLink = group.find(
+      info => info.source === 'builtin' && supportsSessionTools(info.source, info.id, info.key),
+    )
+    if (bundledSessionLink) {
+      for (const info of group) if (info !== bundledSessionLink) shadowed.set(info.key, 'builtin')
+      continue
+    }
     let winner: ExtPackInfo | null = null
     for (const info of group) {
       if (!info.enabled || info.status === 'error' || info.blocked) continue

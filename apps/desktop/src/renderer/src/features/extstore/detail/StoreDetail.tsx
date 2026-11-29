@@ -43,6 +43,7 @@ const KIND_LABELS = {
   mcpServers: 'extensions.kind.mcpServers',
   commands: 'extensions.kind.commands',
   uiThemes: 'extensions.kind.uiThemes',
+  sessionTools: 'extensions.kind.sessionTools',
 } as const satisfies Record<ExtPackContributionKind, string>
 
 const kindLabel = (kind: string): string =>

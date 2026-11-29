@@ -81,6 +81,10 @@ export function handoffEngines(items: readonly Item[], except?: EngineId): Engin
 export const clip = (text: string, max: number): string =>
   text.length > max ? `${cut(text, 0, max)}…（已截断）` : text
 export const flat = (text: string): string => text.replace(/\s+/g, ' ').trim()
+export const sessionOriginText = (item: UserItem): string | null =>
+  item.sessionOrigin
+    ? `会话派活（来源 ${JSON.stringify(flat(item.sessionOrigin.title))}，ID ${item.sessionOrigin.sessionId}）`
+    : null
 /** 用户内容里不能出现我们的结束标签，免得提前结束交接段 */
 const safe = (text: string): string => text.replaceAll(`</${HANDOFF_TAG}`, `</ ${HANDOFF_TAG}`)
 export const isNormalUser = (item: Item): item is UserItem => item.kind === 'user' && item.mode !== 'guidance'
@@ -130,7 +134,7 @@ export function render(item: Item, limits: RenderLimits = HANDOFF_LIMITS): strin
       const text = clip(item.text.trim(), limits.user)
       const extra = attachmentNames(item)
       if (!text && !extra) return null
-      return `${item.mode === 'guidance' ? '用户（中途补充）' : '用户'}：${text}${extra}`
+      return `${sessionOriginText(item) ?? (item.mode === 'guidance' ? '用户（中途补充）' : '用户')}：${text}${extra}`
     }
     case 'assistant': {
       const text = item.text.trim()

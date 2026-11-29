@@ -37,6 +37,9 @@ import { initAi } from '../ai/ipc'
 import { Extensions } from '../extensions/ipc'
 import { historyEnabled, historyServer } from './history-mcp'
 import { threadsServer } from './threads-mcp'
+import { extensionSessionServer } from './extension-session-mcp'
+import { ExtensionSessionReceipts } from './extension-session-receipts'
+import { resolveRequestedSession } from './extension-session-selection'
 import { bundledPixelCli } from './pixel-cli'
 import { bundledAgnesDispatch } from './agnes-bundle'
 import { registerQuotaIpc } from './quota-ipc'
@@ -99,8 +102,32 @@ export async function initEngine(ctx: AppContext): Promise<void> {
   // 查看本机其他会话的 MCP 服务：设置里开了、有会话要派发消息时才启动（docs/ui/import-collab.md 第 5 项③）
   const threads = threadsServer(ctx)
   app.on('will-quit', () => threads.close())
-  const extensions = new Extensions(ctx, history, threads, () =>
-    Object.values(subagents.get().omp.types).some(t => t.effort === 'pick'),
+  const extensionSessions = extensionSessionServer(
+    {
+      engine: () => ctx.engine,
+      packs: () => ctx.extPacks?.liveSessionTools() ?? [],
+      resolveCreation: (engine, input) =>
+        resolveRequestedSession(input, {
+          engine,
+          platformAccount: signedInEmail,
+          provider: id => ctx.providers?.get(id) ?? null,
+          validateRoute: record =>
+            validateQueuedInput({ ...record, exactInitialRoute: { nativeAccount: null } }, ctx.providers),
+        }),
+      restricted: id => {
+        const member = ctx.channels?.sessionMember(id)
+        return !!(member?.isolated || member?.tools)
+      },
+    },
+    new ExtensionSessionReceipts(join(dataRoot(), 'extension-session-receipts')),
+  )
+  app.on('will-quit', () => extensionSessions.close())
+  const extensions = new Extensions(
+    ctx,
+    history,
+    threads,
+    () => Object.values(subagents.get().omp.types).some(t => t.effort === 'pick'),
+    extensionSessions,
   )
   // 系统代理补给本机引擎（Claude Code / Codex 只认环境变量）；远程机器的宿主不传
   const proxyLog = logger('proxy')

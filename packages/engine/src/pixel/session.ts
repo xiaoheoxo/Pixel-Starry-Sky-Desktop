@@ -945,6 +945,9 @@ export class PixelSession implements EngineSession {
     ])
     // 旧版命令行没有 get_available_thinking_levels：按模型定义自己算（规则同 Pi）
     this.efforts = levels ? effortsFromLevels(levels) : modelEfforts(this.modelInfo)
+    const selected = this.settings.effort
+    if (selected && this.ctx.record().exactInitialRoute && actual !== piThinkingLevel(selected))
+      throw new Error(`Requested first-turn effort ${selected} is unavailable (engine reported ${actual || 'unknown'})`)
     this.clamped(effortOfLevel(actual))
   }
 

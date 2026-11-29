@@ -146,7 +146,7 @@ const CONTRIBUTION_KINDS = {
   mcpServers: true,
   commands: true,
   uiThemes: true,
-} satisfies Record<ExtPackContributionKind, true>
+} satisfies Record<Exclude<ExtPackContributionKind, 'sessionTools'>, true>
 
 /** zip 是用户选的、不可信：只留已知的贡献种类，且值是数组的；一个都没有也回一个空对象 */
 function contributesFrom(raw: unknown): ExtPackContributes | null {
@@ -173,6 +173,7 @@ function manifestOf(zip: Buffer): Manifest | null {
     if (!raw) return null
     const m: unknown = JSON.parse(new TextDecoder().decode(raw))
     if (!isObj(m) || !isExtId(m.id) || !isExtVersion(m.version)) return null
+    if (isObj(m.contributes) && Object.hasOwn(m.contributes, 'sessionTools')) return null
     return {
       id: m.id,
       version: m.version,

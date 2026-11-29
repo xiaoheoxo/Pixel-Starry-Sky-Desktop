@@ -9,6 +9,12 @@ export {
 export type { UiThemeFile, UiThemeGlass, UiThemeProblem, UiThemeVarKey } from './uiTheme'
 export type { ExtEngineCode, ExtIssueCode, ExtZipCode, GrammarIssueParams } from './codes'
 export type { ExtCheckVerdict } from './verdict'
+export {
+  BUILTIN_SESSION_LINK_ID,
+  BUILTIN_SESSION_LINK_KEY,
+  EXT_SESSION_TOOL_OPERATIONS,
+  supportsSessionTools,
+} from './types'
 export type {
   CheckPackOptions,
   ExtCheckLevel,
@@ -17,6 +23,10 @@ export type {
   ExtLocale,
   ExtCommand,
   ExtUiTheme,
+  ExtSessionTools,
+  ExtSessionToolOperation,
+  ExtSessionCreationDefaults,
+  ExtSessionToolSettings,
   ExtMcpInput,
   ExtMcpServer,
   ExtIssueOutcome,

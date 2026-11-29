@@ -17,6 +17,7 @@ const KIND_KEY = {
   mcpServers: 'extstore.publish.kind.mcpServers',
   commands: 'extstore.publish.kind.commands',
   uiThemes: 'extstore.publish.kind.uiThemes',
+  sessionTools: 'extensions.kind.sessionTools',
 } as const
 
 function CheckLine({ ok, children }: { ok: boolean; children: string }) {

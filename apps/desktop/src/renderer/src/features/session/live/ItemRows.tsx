@@ -127,11 +127,24 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
       <UserBody id={item.id} text={item.text} />
     </div>
   )
+  const labeledBubble = item.sessionOrigin ? (
+    <div className="min-w-0" data-session-origin={item.sessionOrigin.sessionId}>
+      <div className="mb-1 px-1 text-meta break-all text-fg-muted" title={item.sessionOrigin.sessionId}>
+        {tr('session.origin.session', {
+          title: item.sessionOrigin.title || '—',
+          id: item.sessionOrigin.sessionId.slice(0, 8),
+        })}
+      </div>
+      {bubble}
+    </div>
+  ) : (
+    bubble
+  )
   // 极简模式：消息是整行的块，操作按钮浮在块的右上角，不占宽度也不占行高（docs/ui/minimal-mode.md）
   if (minimal)
     return (
       <div className="relative flex" data-message-actions="overlay">
-        {bubble}
+        {labeledBubble}
         {actions && (
           <div data-overlay-actions className="absolute -top-3 right-2">
             {actions}
@@ -143,14 +156,14 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
   if (actions && position === 'below')
     return (
       <div className="flex flex-col items-end" data-message-actions="below">
-        {bubble}
+        {labeledBubble}
         <div className="mt-1 flex min-h-6 justify-end">{actions}</div>
       </div>
     )
   return (
     <div className="flex items-end justify-end gap-1">
       {actions}
-      {bubble}
+      {labeledBubble}
     </div>
   )
 }

@@ -77,6 +77,7 @@ export type {
   ItemReview,
   ItemStatus,
   MessageInput,
+  SessionMessageOrigin,
   ModelTurnUsage,
   OpenedSession,
   PermissionMode,
@@ -364,6 +365,12 @@ export {
 export type { TurnEntry, ProcessSummary, FoldOptions } from './turnFold'
 export { backgroundAgents } from './backgroundAgents'
 export type { BackgroundAgentRef } from './backgroundAgents'
+export {
+  BUILTIN_SESSION_LINK_ID,
+  BUILTIN_SESSION_LINK_KEY,
+  EXT_SESSION_TOOL_OPERATIONS,
+  supportsSessionTools,
+} from './extpacks'
 export type {
   CheckPackOptions,
   ExtCheckLevel,
@@ -377,6 +384,10 @@ export type {
   ExtLocale,
   ExtCommand,
   ExtUiTheme,
+  ExtSessionTools,
+  ExtSessionToolOperation,
+  ExtSessionCreationDefaults,
+  ExtSessionToolSettings,
   UiThemeFile,
   UiThemeGlass,
   UiThemeProblem,

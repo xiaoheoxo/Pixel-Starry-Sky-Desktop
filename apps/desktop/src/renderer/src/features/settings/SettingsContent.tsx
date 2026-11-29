@@ -75,6 +75,8 @@ import { ImSection } from '../im/ImSection'
 import { GeneralSection } from './GeneralSection'
 import { ChatSection } from './ChatSection'
 import { AssistSection } from './AssistSection'
+import { ExtensionSessionSettings, sessionToolPacks } from './ExtensionSessionSettings'
+import { usePackState } from '@/features/extpacks/store'
 import { ProjectsSection } from './projects/ProjectsSection'
 import { StorageSection } from '../storage/StorageSection'
 import { DataLocationRow } from '../storage/DataLocationRow'
@@ -155,6 +157,13 @@ const SECTIONS: Array<{ id: SectionId; label: string; nav?: string; icon: Lucide
       return tr('settingsNav.assist')
     },
     icon: Sparkles,
+  },
+  {
+    id: 'extension-session-tools',
+    get label() {
+      return tr('settingsNav.extensionSessionTools')
+    },
+    icon: Network,
   },
   {
     id: 'account',
@@ -290,7 +299,7 @@ const MAIN_NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
     get label() {
       return tr('settingsNav.group.ai')
     },
-    ids: ['models', 'engines', 'subagents', 'assist'],
+    ids: ['models', 'engines', 'subagents', 'assist', 'extension-session-tools'],
   },
   {
     get label() {
@@ -375,6 +384,11 @@ export function SettingsContent({
   const feedbackUnread = useFeedbackUnread()
   const engineDetailId = useEngineDetail()
   const liveEngines = useEngineState(s => s.engines)
+  const sessionPacks = sessionToolPacks(usePackState().packs)
+  const sessionToolsLabel =
+    sessionPacks.length === 1 ? sessionPacks[0].manifest?.contributes.sessionTools?.[0].label : undefined
+  const shownSectionLabel = (id: SectionId) =>
+    id === 'extension-session-tools' && sessionToolsLabel ? sessionToolsLabel : sectionLabel(id)
   const accountsPage = useAccountsPage()
   const [activeAnchor, setActiveAnchor] = useState<string>('theme')
   const [selectedHitIdx, setSelectedHitIdx] = useState(0)
@@ -577,7 +591,9 @@ export function SettingsContent({
             <div key={gi} className={cn(gi > 0 && 'mt-3')}>
               <div className="px-2.5 pb-1 text-[11px] leading-4 font-medium text-fg-faint">{text(g.label)}</div>
               {g.ids.map(id => {
-                const { label, nav, icon: Icon } = sectionInfo(id)
+                if (id === 'extension-session-tools' && !sessionPacks.length) return null
+                const { nav, icon: Icon } = sectionInfo(id)
+                const label = shownSectionLabel(id)
                 const active = !searching && (id === section || (id === 'extensions' && section === 'plugins'))
                 return (
                   <button
@@ -685,7 +701,7 @@ export function SettingsContent({
               </div>
             ) : (
               <>
-                <h2 className="shrink-0 text-section font-semibold text-fg">{text(sectionLabel(section))}</h2>
+                <h2 className="shrink-0 text-section font-semibold text-fg">{text(shownSectionLabel(section))}</h2>
                 {section === 'appearance' && (
                   <div className="hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-subtle p-0.5 [scrollbar-width:none] sm:inline-flex [&::-webkit-scrollbar]:hidden">
                     {APPEARANCE_ANCHORS.map(a => (
@@ -807,6 +823,8 @@ export function SettingsContent({
                   <ChatSection />
                 ) : section === 'assist' ? (
                   <AssistSection />
+                ) : section === 'extension-session-tools' ? (
+                  <ExtensionSessionSettings packs={sessionPacks} />
                 ) : section === 'models' ? (
                   <ModelsSection />
                 ) : section === 'agents' ? (

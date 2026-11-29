@@ -25,6 +25,7 @@ const KIND_LABELS = {
   mcpServers: 'extensions.kind.mcpServers',
   commands: 'extensions.kind.commands',
   uiThemes: 'extensions.kind.uiThemes',
+  sessionTools: 'extensions.kind.sessionTools',
 } as const
 
 const errorText = (e: unknown): string => translateMessage((e as Error)?.message ?? String(e))

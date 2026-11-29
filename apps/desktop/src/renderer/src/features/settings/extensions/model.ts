@@ -8,7 +8,7 @@ import { grammarBuiltinConflicts, grammarOverrideKey } from '@/features/editor/c
 export type PackGroup = 'all' | 'code' | 'ai'
 
 const CODE_KINDS: ExtPackContributionKind[] = ['grammars', 'themes', 'snippets', 'iconThemes', 'taskTemplates']
-const AI_KINDS: ExtPackContributionKind[] = ['skills', 'prompts', 'mcpServers']
+const AI_KINDS: ExtPackContributionKind[] = ['skills', 'prompts', 'mcpServers', 'sessionTools']
 /** 「包含什么」里的显示顺序 */
 export const KIND_ORDER: ExtPackContributionKind[] = [...CODE_KINDS, ...AI_KINDS, 'uiThemes']
 
@@ -47,6 +47,8 @@ function contributionLabel(p: ExtPackInfo, kind: ExtPackContributionKind, index:
     }
     case 'mcpServers':
       return c?.mcpServers?.[index]?.name ?? ''
+    case 'sessionTools':
+      return c?.sessionTools?.[index]?.label ?? ''
     case 'commands': {
       const t = c?.commands?.[index]
       return t ? extText(t.title, locale) : ''

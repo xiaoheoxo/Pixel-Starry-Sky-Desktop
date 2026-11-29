@@ -111,6 +111,7 @@ const oneLine = (value: string, max: number): string => {
 interface Caller {
   record: SessionRecord
   scope: PeekScope
+  allow?: (record: SessionRecord) => boolean
 }
 
 const scopeName = (caller: Caller, project: ProjectRecord | undefined): string =>
@@ -131,6 +132,7 @@ function visible(engine: Engine, caller: Caller): SessionSummary[] {
         s.record.id !== caller.record.id &&
         !s.record.archivedAt &&
         machineOf(s.record.id) === 'local' &&
+        caller.allow?.(s.record) !== false &&
         // 不用项目的对话互不相干：「同一个项目」时每个对话只算它自己
         (caller.scope === 'all' ||
           (s.record.projectId === caller.record.projectId && !isChatProject(caller.record.projectId))),
@@ -149,7 +151,7 @@ function summaryLine(s: SessionSummary, projects: Map<string, ProjectRecord>, no
   return lines.join('\n')
 }
 
-function listThreads(engine: Engine, caller: Caller, args: ToolArgs, now: number): string {
+export function listThreads(engine: Engine, caller: Caller, args: ToolArgs, now: number): string {
   const query = args.query === undefined || args.query === null ? '' : args.query
   if (typeof query !== 'string') throw new Error('参数 query 必须是字符串')
   const q = query.trim().toLowerCase()
@@ -163,11 +165,13 @@ function listThreads(engine: Engine, caller: Caller, args: ToolArgs, now: number
   return [
     `${range}里${q ? `标题包含「${query.trim()}」的` : ''}其他会话共 ${all.length} 个，按最近活动排序${all.length > shown.length ? `，列出前 ${shown.length} 个` : ''}：`,
     ...shown.map(s => summaryLine(s, projects, now)),
-    `用 read_thread(id) 读某个会话最近几轮。只能看，不能给它发消息；要它配合时，建议用户把会话加入同一个频道。`,
+    caller.allow
+      ? '在授权范围内使用 read_session 读取原会话。'
+      : '用 read_thread(id) 读某个会话最近几轮。只能看，不能给它发消息；要它配合时，建议用户把会话加入同一个频道。',
   ].join('\n')
 }
 
-async function readThread(engine: Engine, caller: Caller, args: ToolArgs, now: number): Promise<string> {
+export async function readThread(engine: Engine, caller: Caller, args: ToolArgs, now: number): Promise<string> {
   if (typeof args.id !== 'string' || !args.id.trim()) throw new Error('缺少参数 id（字符串）')
   const id = args.id.trim()
   if (id === caller.record.id) return '这是你自己所在的会话，它的内容就在你的上下文里，不用读。'
@@ -177,7 +181,7 @@ async function readThread(engine: Engine, caller: Caller, args: ToolArgs, now: n
       `看不到会话 ${id}：不存在、已归档，或不在用户允许查看的范围（${scopeName(
         caller,
         engine.projects().find(p => p.id === caller.record.projectId),
-      )}）里。先用 list_threads 看能看哪些。`,
+      )}）里。先用 ${caller.allow ? 'list_sessions' : 'list_threads'} 看能看哪些。`,
     )
   const r = target.record
   const turn = integer(args, 'turn')
@@ -191,10 +195,13 @@ async function readThread(engine: Engine, caller: Caller, args: ToolArgs, now: n
   const start = turn ?? Math.max(first, last - count + 1)
   // historyRead 的提示是给 pixelsky_history 写的，换成这里的调用方式
   const body = historyRead(items, { turn: start, count, fallbackEngine: r.engine })
-    .replaceAll('read(turn=', `read_thread(id="${id}", turn=`)
+    .replaceAll('read(turn=', `${caller.allow ? 'read_session' : 'read_thread'}(id="${id}", turn=`)
     .replace('先用 outline 看目录', '不给 turn 时读最后几轮')
   const before = start - 1 === first ? `第 ${first} 轮` : `第 ${first}–${start - 1} 轮`
-  const earlier = turn === undefined && start > first ? `更早的${before}用 read_thread 加 turn 读。` : ''
+  const earlier =
+    turn === undefined && start > first
+      ? `更早的${before}用 ${caller.allow ? 'read_session' : 'read_thread'} 加 turn 读。`
+      : ''
   return [`${head}共 ${turns.length} 轮（#${first}–#${last}）。${earlier}`, body].join('\n\n')
 }
 

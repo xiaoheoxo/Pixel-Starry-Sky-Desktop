@@ -13,6 +13,7 @@ import { selectedMachine, type AppContext } from '../app/context'
 import { resolveWorkspace } from '../workspace/resolve'
 import { HISTORY_SERVER_NAME, type HistoryServer } from '../engine/history-mcp'
 import { THREADS_SERVER_NAME, type ThreadsServer } from '../engine/threads-mcp'
+import { EXT_SESSION_SERVER_NAME, type ExtensionSessionServer } from '../engine/extension-session-mcp'
 import type { LocalMcpEntry } from '../engine/local-mcp'
 import { CHANNEL_SERVER_NAME } from '../channels/channel-mcp'
 
@@ -29,6 +30,7 @@ export class Extensions {
     private readonly threads: ThreadsServer | null = null,
     /** oh-my-pi 有子智能体类型让主模型按任务选强度：要启动时开，变了换进程（docs/omp-engine.md §18） */
     private readonly ompPicksEffort: () => boolean = () => false,
+    private readonly extensionSessions: ExtensionSessionServer | null = null,
   ) {}
 
   private env(engine: EngineId = 'claude'): Record<string, string> | undefined {
@@ -54,11 +56,13 @@ export class Extensions {
     const channel = await this.ctx.channelTools?.forSession(record).catch(() => null)
     // 队友派来的活（docs/multica-learn.md §11.4）：应用自己的也不挂（「查看本机其他会话」会读到我别的对话）
     const isolated = !!channel?.isolated
+    await this.ctx.extPacks?.readyWithin(5000)
     const own: [string, LocalMcpEntry | null | undefined][] = isolated
       ? []
       : [
           [HISTORY_SERVER_NAME, await this.history?.entry(record)],
           [THREADS_SERVER_NAME, await this.threads?.entry(record)],
+          [EXT_SESSION_SERVER_NAME, channel?.tools ? null : await this.extensionSessions?.entry(record)],
           [CHANNEL_SERVER_NAME, channel?.entry],
         ]
     const servers = Object.fromEntries(
@@ -70,7 +74,6 @@ export class Extensions {
     )
     const only = channel?.tools ? new Set(channel.tools.ids) : undefined
     // 应用刚启动、扩展还在加载：最多等 5 秒，超时照旧启动（下一条消息会换进程带上）
-    await this.ctx.extPacks?.readyWithin(5000)
     const packMcp = isolated ? { key: '', servers: {} } : (this.ctx.extPacks?.mcpLaunch() ?? { key: '', servers: {} })
     const launched = this.get().launch(
       record.cwd,
@@ -83,7 +86,9 @@ export class Extensions {
     // 扩展的连接器变了（同意、改值、停用、更新）要换进程；key 只有哈希
     const base = packMcp.key && !only ? { ...launched, key: launched.key + '|packmcp:' + packMcp.key } : launched
     // 这些工具只读（频道工具只在频道里留记录），不用每次都等用户批准
-    const allow = Object.keys(servers).map(name => `mcp__${name}`)
+    const allow = Object.keys(servers)
+      .filter(name => name !== EXT_SESSION_SERVER_NAME)
+      .map(name => `mcp__${name}`)
     const allowed = allow.length ? { ...base, allowTools: allow } : base
     // 队友派来的活（docs/multica-learn.md §11.4）：引擎也不读用户级 MCP，只用项目里的
     // oh-my-pi 的应用自己的工具走扩展（omp/tools-ext.ts）；隔离靠启动时的叠加设置，key 里带上才会换进程
