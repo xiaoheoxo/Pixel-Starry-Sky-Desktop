@@ -552,6 +552,20 @@ export class EngineHost {
     return this.m.sessions.createSession(opts, workspacePath)
   }
 
+  createSessionWithExactRoute(
+    settings: Pick<SessionSettings, 'model' | 'effort' | 'platform' | 'provider'> & {
+      projectId: string
+      engine: EngineId
+    },
+    reserved: { id: string; title: string; nativeAccount: string | null },
+  ): SessionRecord {
+    return this.m.sessions.createSession(
+      { ...settings, permissionMode: 'ask', rememberChoices: false, fast: false, ultracode: false },
+      undefined,
+      reserved,
+    )
+  }
+
   /** 读取指定已保存账号的 Dot 列表，不改变 Codex 当前账号。 */
   dotCatalog(account: string, signal?: AbortSignal) {
     const adapter = this.ctx.adapters.dot
@@ -684,6 +698,36 @@ export class EngineHost {
 
   async send(id: string, input: string | MessageInput): Promise<SendReceipt> {
     return this.m.queue.send(id, input)
+  }
+
+  async sendFromSession(
+    sourceId: string,
+    targetId: string,
+    input: Pick<MessageInput, 'text' | 'clientMessageId'>,
+  ): Promise<SendReceipt> {
+    const source = this.sessions().find(session => session.record.id === sourceId)?.record
+    const target = this.sessions().find(session => session.record.id === targetId)?.record
+    if (!source || source.archivedAt || !target || target.archivedAt || sourceId === targetId)
+      throw new Error('Source or target session is unavailable')
+    if (input.text.trimStart().startsWith('/')) throw new Error('Session messages cannot invoke slash commands')
+    return this.m.queue.send(
+      targetId,
+      { text: input.text, clientMessageId: input.clientMessageId },
+      {
+        sessionId: source.id,
+        title: source.title,
+      },
+    )
+  }
+
+  sessionDeliveryStatus(targetId: string, queueId: string): string | null {
+    const runtime = this.m.sessions.runtime(targetId)
+    const queued = runtime.snapshot.queue.find(item => item.id === queueId)
+    if (queued?.sessionOrigin) return queued.status
+    const receipt = runtime.receipts.find(item => item.queueId === queueId)
+    if (receipt) return receipt.status
+    const item = this.item(targetId, queueId)
+    return item?.kind === 'user' && item.sessionOrigin ? 'recorded' : null
   }
 
   async inspectContext(id: string, detail?: ContextDetailLevel): Promise<ContextDiagnostic> {

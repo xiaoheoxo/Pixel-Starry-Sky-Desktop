@@ -183,7 +183,10 @@ export async function platformGroups(): Promise<PlatformGroupInfo[]> {
 }
 
 /** 自定义 API 会话：接口还在、协议对得上引擎、有 Key（docs/ui/custom-api.md §3.3） */
-export function checkProvider(record: SessionRecord, providers: ProviderStore | null): ResolvedProvider | null {
+export function checkProvider(
+  record: Pick<SessionRecord, 'provider' | 'platform' | 'engine'>,
+  providers: ProviderStore | null,
+): ResolvedProvider | null {
   if (!record.provider || record.platform) return null
   const p = providers?.resolve(record.provider.id)
   if (!p) throw new Error('这个会话用的自定义接口已删除，请换一个接口')
@@ -212,8 +215,13 @@ export function checkSubagentTarget(
 }
 
 /** 排队任务执行前核对身份、当前目录权限与模型；实际请求还会重新检查。 */
-export async function validateQueuedInput(record: SessionRecord, providers: ProviderStore | null): Promise<void> {
-  checkProvider(record, providers)
+export async function validateQueuedInput(
+  record: Pick<SessionRecord, 'provider' | 'platform' | 'engine' | 'model' | 'exactInitialRoute'>,
+  providers: ProviderStore | null,
+): Promise<void> {
+  const provider = checkProvider(record, providers)
+  if (record.exactInitialRoute && provider && !provider.models.some(model => model.id === record.model))
+    throw new Error('指定模型已不在接口目录中，不会回退到其他模型')
   const p = record.platform
   if (!p) return
   if (!platformModelSupportsEngine(record.model, record.engine)) throw new Error('线路协议与当前引擎不兼容')

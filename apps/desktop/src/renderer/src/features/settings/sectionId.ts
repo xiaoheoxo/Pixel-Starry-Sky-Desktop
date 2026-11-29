@@ -32,6 +32,7 @@ export type SectionId =
   | 'chat'
   /** AI 辅助：AI 写提交信息、优化提示词、语音输入 */
   | 'assist'
+  | 'extension-session-tools'
 
 const IDS: ReadonlySet<string> = new Set<SectionId>([
   'account',
@@ -58,6 +59,7 @@ const IDS: ReadonlySet<string> = new Set<SectionId>([
   'general',
   'chat',
   'assist',
+  'extension-session-tools',
 ])
 
 /** 是不是设置的分区名（独立窗口从地址、主进程推送里收到的是字符串） */

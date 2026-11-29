@@ -1,6 +1,6 @@
 import type { EngineId } from './base'
 import type { Question } from './approval'
-import type { FileAttachment, ImageAttachment, TurnOutcome } from './session'
+import type { FileAttachment, ImageAttachment, SessionMessageOrigin, TurnOutcome } from './session'
 import type { TurnUsage } from './usage'
 
 export type ItemStatus = 'running' | 'completed' | 'failed' | 'declined' | 'interrupted'
@@ -136,6 +136,7 @@ type ItemVariant =
       kind: 'user'
       id: string
       text: string
+      sessionOrigin?: SessionMessageOrigin
       attachments?: ImageAttachment[]
       /** 带的文本文件（text 是用户写的话，不含文件内容） */
       files?: FileAttachment[]

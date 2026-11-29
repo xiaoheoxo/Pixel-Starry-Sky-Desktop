@@ -69,6 +69,18 @@ const manifestIssues = (raw: unknown, source: 'folder' | 'builtin' = 'folder') =
 const codesOf = (issues: ExtPackIssue[]) => issues.map(i => i.code)
 const find = (issues: ExtPackIssue[], code: string) => issues.filter(i => i.code === code)
 
+it('limits bundled session tools to Session Link and rejects store declarations', () => {
+  const contributes = { sessionTools: [{ apiVersion: 1, label: 'Session Link', operations: ['read'] }] }
+  const bundled = base({ id: 'local.session-link', publisher: 'local', contributes })
+  expect(manifestIssues(bundled, 'builtin')).toEqual([])
+  expect(manifestIssues(base({ contributes }), 'builtin')).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: 'manifest.contributes', severity: 'error' })]),
+  )
+  expect(validateManifest(bundled, { appVersion: APP, source: 'store' }).issues).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: 'manifest.contributes', severity: 'error' })]),
+  )
+})
+
 /** dotenv 示例清单（inline 拷贝） */
 const dotenv = {
   $schema: '../../schema/pixelsky-extension.schema.json',

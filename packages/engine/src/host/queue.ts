@@ -9,6 +9,7 @@ import type {
   QueueMove,
   QueueSummary,
   SendReceipt,
+  SessionMessageOrigin,
 } from '@pixelsky/protocol'
 import { codedError, messageWithFiles, viaGateway } from '@pixelsky/protocol'
 import { messageInput, queueSettings, sameQueueSettings } from '../queue'
@@ -110,7 +111,7 @@ export class HostQueue {
     this.queueKeys.delete(id)
   }
 
-  async send(id: string, input: string | MessageInput): Promise<SendReceipt> {
+  async send(id: string, input: string | MessageInput, sessionOrigin?: SessionMessageOrigin): Promise<SendReceipt> {
     const { ctx } = this
     const m = ctx.m
     if (ctx.closing) throw new Error('应用正在退出')
@@ -127,6 +128,7 @@ export class HostQueue {
     const item: QueuedMessage = {
       id: v.clientMessageId,
       text: v.text,
+      ...(sessionOrigin ? { sessionOrigin } : {}),
       attachments: v.attachments,
       ...(v.files ? { files: v.files } : {}),
       settings: v.settings,
@@ -138,17 +140,23 @@ export class HostQueue {
     // 没有对话在运行：用户这次发送就是「现在执行」。之前暂停的排队项单独保持暂停，
     // 失败 / 待核对项留给用户处理，都不会挡住这条，也不会被它顺带执行。
     const idle = rt.snapshot.state === 'idle' && !rt.pumping && !rt.stopping && !rt.activeId
-    const held = idle && rt.snapshot.queuePaused
+    const userOverride = idle && !sessionOrigin
+    const held = userOverride && rt.snapshot.queuePaused
     // 暂停着的自动重连（重启后恢复的，或停止时的残留）不能当普通排队项一起 held：先结算成发送失败，再算 held。
     // 在等限流恢复的（没暂停）：用户自己发了消息就当取消等待，同样先结算（docs/ui/rate-limit-resume.md）
-    const cancel = held ? waitingReconnect : idle ? waitingLimit : null
+    const cancel = held ? waitingReconnect : userOverride ? waitingLimit : null
     const settled = cancel ? settleReconnects(rt.snapshot.queue, undefined, cancel) : rt.snapshot.queue
     // 引擎其实收到过的（delivered）：结算后关掉时对话里那条不标「未送达」
     const received = new Set(cancel ? rt.snapshot.queue.filter(q => cancel(q) && q.delivered).map(q => q.id) : [])
     const queue = settled.map(q => (held && q.status === 'queued' ? { ...q, held: true } : q))
     // 前面没有会先执行的排队项时，这条就是「现在执行」，界面不把它当排队显示。
-    if (idle && !queue.some(q => q.status === 'queued' && !q.held)) item.direct = true
-    const next = { ...rt.snapshot, queue: [...queue, item], queuePaused: idle ? false : rt.snapshot.queuePaused }
+    if (idle && (userOverride || !rt.snapshot.queuePaused) && !queue.some(q => q.status === 'queued' && !q.held))
+      item.direct = true
+    const next = {
+      ...rt.snapshot,
+      queue: [...queue, item],
+      queuePaused: userOverride ? false : rt.snapshot.queuePaused,
+    }
     // 先落盘，再承诺接收；磁盘失败时保持原快照，输入框原文不会被清空。
     ctx.store.saveQueue(id, { items: next.queue, paused: next.queuePaused, receipts: rt.receipts })
     rt.snapshot = next
@@ -156,7 +164,7 @@ export class HostQueue {
     if (rt.snapshot.suggestion) m.events.apply(id, { type: 'suggestion', text: null })
     this.publishQueue(id)
     // 有发送失败的消息时直接说了新的：失败那条算关掉（对话里标「未送达」，想带上可以点「重发」）
-    if (idle)
+    if (userOverride)
       for (const q of rt.snapshot.queue)
         if (q.status === 'failed' && rt.snapshot.items.some(i => i.id === q.messageUuid))
           this.dismissQueued(id, q.id, !received.has(q.id))
@@ -564,6 +572,7 @@ export class HostQueue {
       throw new Error('当前引擎尚未通过运行中引导验证，可等待或插队')
     const item = rt.snapshot.queue.find(q => q.id === queueId && q.status === 'queued')
     if (!item) throw new Error('这条消息已经开始交付')
+    if (item.sessionOrigin) throw new Error('其他会话的消息不能作为用户引导插入当前轮')
     const dot = rt.snapshot.record.engine === 'dot'
     if (dot && rt.snapshot.queue.some(q => q.status === 'delivering' || q.status === 'uncertain'))
       throw new Error('Dot guidance is already sending or its delivery needs verification')

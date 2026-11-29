@@ -389,6 +389,7 @@ const CONTRIBUTION_COUNT: Record<ExtPackContributionKind, number> = {
   mcpServers: 0,
   commands: 0,
   uiThemes: 0,
+  sessionTools: 0,
 }
 
 const nth = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1)

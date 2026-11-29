@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ExtensionSessionReceipts } from '../engine/extension-session-receipts'
 import {
   MOVING_MARK,
   checkTarget,
@@ -90,6 +91,23 @@ describe('checkTarget', () => {
 })
 
 describe('moveData', () => {
+  it('搬迁后保留互联的原请求和目标，重试不会重新创建', async () => {
+    const from = join(root, 'from')
+    const to = join(root, 'to')
+    seed(from)
+    const key = { packId: 'local.session-link', sourceId: 'source', requestId: 'same-request' }
+    const input = JSON.stringify(['create', 'fixture'])
+    const creation = { projectId: 'project', hasFirstMessage: true }
+    const before = new ExtensionSessionReceipts(join(from, 'extension-session-receipts'))
+    const prepared = before.begin(key, input, 'original', creation)
+    const delivered = { phase: 'finished', targetId: 'original', delivered: true } as const
+    before.advance(key, prepared.progress, delivered)
+    await moveData(from, to)
+    const after = new ExtensionSessionReceipts(join(to, 'extension-session-receipts'))
+    expect(after.readCreation(key)).toEqual({ ...creation, progress: delivered })
+    expect(after.begin(key, input, 'duplicate', creation)).toEqual({ ...prepared, isNew: false, progress: delivered })
+  })
+
   it('复制数据条目、跳过缓存和设置，核对一致；聊天的 cwd 改成新位置，项目会话不动；不删旧的', async () => {
     const from = join(root, 'from')
     const to = join(root, 'to')

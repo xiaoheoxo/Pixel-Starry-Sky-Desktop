@@ -14,6 +14,7 @@ import { registerPackProtocol } from './protocol'
 import { storeIcons } from './market/icons'
 import { systemCipher } from '../app/system-cipher'
 import { launcher } from '../extensions/check'
+import { parseSessionToolSettings } from './session-settings'
 
 let wasm: Uint8Array | null = null
 
@@ -45,6 +46,11 @@ function optionsPatch(raw: unknown): ExtPackOptions {
     if (!Array.isArray(list) || list.length > OVERRIDE_LIMIT || list.some(v => typeof v !== 'string' || v.length > 200))
       throw codedError('extpacks.badRequest')
     patch.overrideBuiltin = list as string[]
+  }
+  if (data.sessionTools !== undefined) {
+    const settings = parseSessionToolSettings(data.sessionTools)
+    if (!settings) throw codedError('extpacks.badRequest')
+    patch.sessionTools = settings
   }
   return patch
 }

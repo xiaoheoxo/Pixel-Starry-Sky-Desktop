@@ -268,6 +268,7 @@ export const extensionCenterMessages = {
   'extensions.kind.mcpServers': { zh: 'MCP 连接器', en: 'MCP server' },
   'extensions.kind.commands': { zh: '命令', en: 'Command' },
   'extensions.kind.uiThemes': { zh: '界面主题', en: 'UI theme' },
+  'extensions.kind.sessionTools': { zh: '会话工具', en: 'Session tools' },
   // 扩展里的 MCP 连接器（features/extpacks/McpServers.tsx）
   'extensions.mcp.title': { zh: '会运行的程序', en: 'Programs it runs' },
   'extensions.mcp.warning': {

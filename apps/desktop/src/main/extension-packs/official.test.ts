@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { ExtTaskTemplateWire } from '@pixelsky/protocol'
+import { BUILTIN_SESSION_LINK_ID, BUILTIN_SESSION_LINK_KEY, type ExtTaskTemplateWire } from '@pixelsky/protocol'
 import { readExtTaskGroups } from '../core/project-tools/ext-tasks'
 // 验收要用界面实际拼命令的同一个函数（纯函数，只引类型），所以这个测试破例从 renderer 导入
 // eslint-disable-next-line no-restricted-imports
@@ -30,7 +30,11 @@ const packs = ROOTS.filter(root => existsSync(root))
   .flatMap(root =>
     readdirSync(root, { withFileTypes: true })
       .filter(d => d.isDirectory() && existsSync(join(root, d.name, 'pixelsky-extension.json')))
-      .map(d => ({ name: d.name, dir: join(root, d.name) })),
+      .map(d => ({
+        name: d.name,
+        dir: join(root, d.name),
+        bundledSessionLink: root === ROOTS[1] && d.name === BUILTIN_SESSION_LINK_ID,
+      })),
   )
   .filter(p => !only || p.name === only)
 
@@ -100,20 +104,20 @@ describe('官方语言扩展', () => {
     expect(packs.length).toBeGreaterThan(0)
   })
 
-  for (const { name, dir } of packs) {
+  for (const { name, dir, bundledSessionLink } of packs) {
     describe(name, () => {
       const manifest = JSON.parse(readFileSync(join(dir, 'pixelsky-extension.json'), 'utf8'))
 
-      it('按文件夹加载：零错误零警告、生效', async () => {
+      it(`${bundledSessionLink ? '按内置包加载' : '按文件夹加载'}：零错误零警告、生效`, async () => {
         const pack = await loadPack({
-          key: `f-official-${name}`,
+          key: bundledSessionLink ? BUILTIN_SESSION_LINK_KEY : `f-official-${name}`,
           root: dir,
-          source: 'folder',
+          source: bundledSessionLink ? 'builtin' : 'folder',
           enabled: true,
           addedAt: 1,
           options: {},
           revision: 1,
-          appVersion: APP_VERSION,
+          appVersion: bundledSessionLink ? RELEASED : APP_VERSION,
         })
         const problems = pack.info.issues
           .filter(i => i.severity === 'error' || (i.severity === 'warning' && i.upload !== 'hint'))
@@ -121,7 +125,7 @@ describe('官方语言扩展', () => {
         expect(problems).toEqual([])
         expect(pack.info.status).not.toBe('error')
         expect(pack.info.live).toBe(true)
-        expect(manifest.id).toBe(name.startsWith('pixelsky.') ? name : `pixelsky.${name}`)
+        expect(manifest.id).toBe(bundledSessionLink || name.startsWith('pixelsky.') ? name : `pixelsky.${name}`)
       })
 
       const templates = (manifest.contributes?.taskTemplates ?? []) as ExtTaskTemplateWire['template'][]

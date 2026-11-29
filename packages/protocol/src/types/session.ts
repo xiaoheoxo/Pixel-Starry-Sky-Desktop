@@ -127,11 +127,17 @@ export interface MessageInput {
   settings?: QueueSettings
 }
 
+export interface SessionMessageOrigin {
+  sessionId: string
+  title: string
+}
+
 export type QueueStatus = 'queued' | 'dispatching' | 'running' | 'delivering' | 'failed' | 'uncertain'
 
 export interface QueuedMessage {
   id: string
   text: string
+  sessionOrigin?: SessionMessageOrigin
   attachments?: ImageAttachment[]
   files?: FileAttachment[]
   createdAt: number
@@ -203,6 +209,7 @@ export interface SendReceipt {
 }
 
 export interface SessionRecord extends SessionSettings {
+  exactInitialRoute?: { nativeAccount: string | null } | null
   /** 持久化的列表置底偏好，旧记录为 null。 */
   bottomedAt?: number | null
   /** 置顶的时间：置顶的会话显示在侧栏最上面的「置顶」分组（和置底互斥），旧记录为 null。 */

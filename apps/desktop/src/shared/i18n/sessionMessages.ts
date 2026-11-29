@@ -618,6 +618,10 @@ export const sessionMessages = {
   'session.tui.disabledLiveOther': { zh: '其他程序正开着这个会话', en: 'Another program is using this session' },
   'session.tui.disabledEngine': { zh: '当前引擎不支持终端模式', en: 'This engine does not support terminal mode' },
   'session.tui.source': { zh: '终端', en: 'Terminal' },
+  'session.origin.session': {
+    zh: '由 {title} 会话发送 · ID：{id}',
+    en: 'Sent by session {title} · ID: {id}',
+  },
   'session.tui.demoPlaceholder': {
     zh: '演示模式：这里只示意终端切换，不会真的启动 Claude Code',
     en: 'Demo: terminal mode is simulated; Claude Code is not launched',

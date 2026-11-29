@@ -460,6 +460,7 @@ export function platformGateway(options: {
      */
     /** 这次请求是 Codex 自动审核、用的是设置的审核模型（不是对话模型）：调不通时换回的对话模型；不是这种请求为 null */
     const reviewRetryModel = (record: SessionRecord, requested: unknown): string | null => {
+      if (record.exactInitialRoute) return null
       if (!responses || record.engine !== 'codex' || !record.model || typeof requested !== 'string') return null
       if (requested === record.model) return null
       return requested === options.reviewModel?.() ? record.model : null
@@ -475,14 +476,17 @@ export function platformGateway(options: {
       let body = chat ? JSON.stringify(parsed) : raw
       const ids = p.models.map(m => m.id)
       const requested = typeof parsed.model === 'string' ? parsed.model : null
+      if (record.exactInitialRoute && (!requested || requested !== record.model || !ids.includes(requested)))
+        return fail(403, '首轮请求未使用指定接口模型，不会回退到其他模型')
       if (p.modelFallback && ids.length && (!requested || !ids.includes(requested))) {
         // 后台小模型只用还在列表里的，保证兜底换成的一定是列表里有的模型
         const small = requested && /haiku/i.test(requested) ? smallModelOf(p) : null
         const current = record.model && ids.includes(record.model) ? record.model : ids[0]
         body = JSON.stringify({ ...parsed, model: small ?? current })
       }
-      if (!responses && !chat && !countTokens && options.rewrite) body = await options.rewrite(body, async () => ids)
-      if (pixel) body = withoutLongContextSuffix(body)
+      if (!record.exactInitialRoute && !responses && !chat && !countTokens && options.rewrite)
+        body = await options.rewrite(body, async () => ids)
+      if (pixel && !record.exactInitialRoute) body = withoutLongContextSuffix(body)
       tap = startTap(record, body, requested)
       const headers = providerHeaders(p, {
         'content-type': 'application/json',
@@ -564,6 +568,8 @@ export function platformGateway(options: {
       redactDetail = text => redact(text, p)
       const ids = p.models.map(m => m.id)
       let model = requested
+      if (record.exactInitialRoute && (model !== record.model || !ids.includes(model)))
+        return fail(403, '首轮请求未使用指定接口模型，不会回退到其他模型')
       if (p.modelFallback && ids.length && !ids.includes(requested))
         model = record.model && ids.includes(record.model) ? record.model : ids[0]!
       const url = upstreamUrl(p, geminiPath(model, method)) + (stream ? '?alt=sse' : '')
@@ -652,6 +658,8 @@ export function platformGateway(options: {
           return
         }
         const [, model, method] = gemini
+        if (record.exactInitialRoute && model !== record.model)
+          return fail(403, '首轮请求未使用指定线路模型，不会回退到其他模型')
         const stream = new URLSearchParams(req.url?.split('?')[1] ?? '').get('alt') === 'sse'
         if (provider) {
           await forwardGemini(provider, record, model, method, stream, Buffer.concat(chunks))
@@ -803,6 +811,8 @@ export function platformGateway(options: {
       }
 
       const platform = record.platform!
+      if (record.exactInitialRoute && parsed.model !== record.model)
+        return fail(403, '首轮请求未使用指定线路模型，不会回退到其他模型')
       const api = responses ? 'responses' : 'messages'
       const recordApi = platformModelApi(record.model)
       if (recordApi && recordApi !== api) {
@@ -841,11 +851,11 @@ export function platformGateway(options: {
         'X-PixelSky-Group': platform.groupId,
       })
       for (const [name, value] of Object.entries(passthrough())) headers.set(name, value)
-      if (!responses && options.rewrite)
+      if (!record.exactInitialRoute && !responses && options.rewrite)
         body = await options.rewrite(body, () => options.routeModels?.(platform.groupId) ?? Promise.resolve([]))
-      if (pixel) body = withoutLongContextSuffix(body)
+      if (pixel && !record.exactInitialRoute) body = withoutLongContextSuffix(body)
       // DeepSeek 这类线路没有 Claude 模型：Claude Code 请求的 claude-* 换成线路里的模型（haiku 后台请求换小模型）
-      if (!responses && options.routeModels) {
+      if (!record.exactInitialRoute && !responses && options.routeModels) {
         const sent = JSON.parse(body) as { model?: unknown }
         const fallback = vendorFallbackModel(
           await options.routeModels(platform.groupId),

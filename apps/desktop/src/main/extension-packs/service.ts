@@ -19,6 +19,7 @@ import {
   packStatus,
   parseJsonc,
   resolvePackPath,
+  supportsSessionTools,
 } from '@pixelsky/protocol'
 import { addPackIssue, hasManifest, loadPack, packKey, type LoadedPack } from './loader'
 import { emptyBlocklist, matchBlocklist, readBlocklistFile, type BlocklistFile } from './market/blocklist'
@@ -195,6 +196,17 @@ export class ExtensionPacks {
         return mcp || script ? { ...p.info, ...(mcp && { mcp }), ...(script && { script }) } : p.info
       }),
     }
+  }
+
+  liveSessionTools(): ExtPackInfo[] {
+    return this.packs.flatMap(({ info }) =>
+      info.enabled &&
+      info.live &&
+      supportsSessionTools(info.source, info.id, info.key) &&
+      info.manifest?.contributes.sessionTools?.[0]
+        ? [info]
+        : [],
+    )
   }
 
   // ---------- 加载 ----------
@@ -566,6 +578,39 @@ export class ExtensionPacks {
   setOptions(key: string, patch: ExtPackOptions): Promise<void> {
     return this.mutate(async () => {
       const pack = this.find(key)
+      if (patch.sessionTools) {
+        const tools = pack.info.manifest?.contributes.sessionTools?.[0]
+        const folder = pack.info.source === 'folder' ? this.folderEntry(pack) : undefined
+        if (
+          !pack.info.enabled ||
+          !pack.info.live ||
+          (pack.info.source === 'folder' && !folder) ||
+          !supportsSessionTools(pack.info.source, pack.info.id, pack.info.key) ||
+          !tools ||
+          pack.info.id !== patch.sessionTools.packId ||
+          tools.apiVersion !== patch.sessionTools.apiVersion ||
+          (patch.sessionTools.allowRead && !tools.operations.includes('read')) ||
+          (patch.sessionTools.allowSend && !tools.operations.some(op => op === 'send' || op === 'create')) ||
+          (patch.sessionTools.creationDefaults !== null && !tools.operations.includes('create'))
+        )
+          throw codedError('extpacks.badRequest')
+        if (this.data.unreadable) throw new Error('扩展设置无法读取，未修改授权')
+        const options = { ...pack.info.options, ...patch }
+        const next = folder
+          ? {
+              ...this.data,
+              folders: this.data.folders.map(entry => (entry === folder ? { ...entry, options } : entry)),
+            }
+          : {
+              ...this.data,
+              builtin: { ...this.data.builtin, [basename(pack.root)]: { enabled: pack.info.enabled, options } },
+            }
+        writeStateFile(this.stateFile, next)
+        this.data = next
+        pack.info.options = options
+        this.commit()
+        return
+      }
       pack.info.options = { ...pack.info.options, ...patch }
       this.persist(pack)
       this.commit()

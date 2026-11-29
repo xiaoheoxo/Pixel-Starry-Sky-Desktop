@@ -4,6 +4,7 @@ export type {
   FileSource,
   ImageAttachment,
   MessageInput,
+  SessionMessageOrigin,
   ProjectRecord,
   AddProjectsResult,
   EngineSessionState,

@@ -15,6 +15,7 @@ export const CONTRIBUTION_KIND_ORDER: readonly ExtPackContributionKind[] = [
   'mcpServers',
   'commands',
   'uiThemes',
+  'sessionTools',
 ]
 
 export interface ManifestContributionRow {
@@ -57,6 +58,8 @@ function labelOf(manifest: ExtPackManifest, kind: ExtPackContributionKind, index
       const t = c?.commands?.[index]
       return t ? extText(t.title, locale) : ''
     }
+    case 'sessionTools':
+      return c.sessionTools?.[index]?.label ?? ''
     case 'uiThemes': {
       const t = c.uiThemes?.[index]
       return t ? extText(t.label, locale) : ''
