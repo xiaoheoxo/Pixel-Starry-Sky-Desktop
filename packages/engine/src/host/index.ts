@@ -723,7 +723,8 @@ export class EngineHost {
   sessionDeliveryStatus(targetId: string, queueId: string): string | null {
     const runtime = this.m.sessions.runtime(targetId)
     const queued = runtime.snapshot.queue.find(item => item.id === queueId)
-    if (queued?.sessionOrigin) return queued.status
+    if (queued?.sessionOrigin)
+      return queued.status === 'queued' && (runtime.snapshot.queuePaused || queued.held) ? 'paused' : queued.status
     const receipt = runtime.receipts.find(item => item.queueId === queueId)
     if (receipt) return receipt.status
     const item = this.item(targetId, queueId)

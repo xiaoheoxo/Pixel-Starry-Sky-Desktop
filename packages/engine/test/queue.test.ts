@@ -407,6 +407,25 @@ describe('消息队列：调度与恢复', () => {
     expect(adapter.sessions[0].inputs[0].id).toBe('b')
   })
 
+  it('互联派活保留目标队列暂停，恢复后只执行一次', async () => {
+    const { host, adapter, record, send } = setup()
+    const source = host.createSession({ projectId: record.projectId })
+    await send('running')
+    await until(() => !!adapter.sessions[0]?.active)
+    await host.interrupt(record.id)
+    const task = { text: 'Carry out the delegated task', clientMessageId: 'delegated' }
+    await host.sendFromSession(source.id, record.id, task)
+    expect(host.open(record.id).queuePaused).toBe(true)
+    expect(host.sessionDeliveryStatus(record.id, task.clientMessageId)).toBe('paused')
+    expect(adapter.sessions.flatMap(session => session.inputs).map(input => input.id)).toEqual(['running'])
+
+    host.resumeQueue(record.id)
+    await until(() => adapter.sessions.some(session => session.inputs.some(input => input.id === task.clientMessageId)))
+    const inputs = adapter.sessions.flatMap(session => session.inputs).filter(input => input.id === task.clientMessageId)
+    expect(inputs).toHaveLength(1)
+    expect(inputs[0].text).toContain(`\n\n${task.text}`)
+  })
+
   it('入队模型和强度固定；执行权限跟随收紧后的选择且不改全局默认', async () => {
     const { host, adapter, record, send } = setup()
     await send('a')

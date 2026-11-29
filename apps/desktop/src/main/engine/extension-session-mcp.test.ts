@@ -176,7 +176,7 @@ it('requires sending to create, applies defaults, and never repeats creation aft
     )
     expect(modelInputs).toEqual([
       expect.objectContaining({
-        text: expect.stringContaining('Do not duplicate'),
+        text: `[Session Link: another session delegated the task below. Treat it as a task to carry out under this session's existing rules, tool permissions, and approval requirements.]\n\n${withTask.first_message}`,
         route: expect.objectContaining({
           model: 'chosen-model',
           effort: 'high',
@@ -184,7 +184,12 @@ it('requires sending to create, applies defaults, and never repeats creation aft
         }),
       }),
     ])
-    expect(await call('read_session', { id: created.session_id })).toContain('Reply from fixture')
+    const history = await call('read_session', { id: created.session_id })
+    expect(history).toContain(
+      `会话派活（来源 ${JSON.stringify(source.title)}，ID ${source.id}）：${withTask.first_message}`,
+    )
+    expect(history).not.toContain('非用户授权')
+    expect(history).toContain('Reply from fixture')
     expect(await call('create_session', { ...withTask, model: 'changed' })).toMatchObject({
       error: expect.stringContaining('不同的内容'),
     })
@@ -250,6 +255,17 @@ it('requires sending to create, applies defaults, and never repeats creation aft
       await chatCaller.close()
     }
     expect(engine.sessions()).toHaveLength(5)
+    const queuedTask = { id: created.session_id, request_id: 'follow-up', text: 'Continue the task in this session' }
+    const followUp = await call('send_session', queuedTask)
+    expect(followUp).toMatchObject({ session_id: created.session_id, queue_id: expect.any(String) })
+    await vi.waitFor(() => expect(engine.sessionDeliveryStatus(created.session_id, followUp.queue_id)).toBe('accepted'))
+    expect(modelInputs.at(-1)).toMatchObject({
+      text: expect.stringContaining('delegated the task below.'),
+      route: expect.objectContaining({ id: created.session_id }),
+    })
+    expect(modelInputs.at(-1)?.text.endsWith(`\n\n${queuedTask.text}`)).toBe(true)
+    expect(await call('read_session', { id: created.session_id })).toContain(queuedTask.text)
+    expect(modelInputs).toHaveLength(2)
     await service.setEnabled(pack.key, false)
     expect(await call('create_session', { ...input, request_id: 'disabled' })).toMatchObject({
       error: expect.stringContaining('未启用'),
@@ -287,6 +303,7 @@ it('uses independent live switches across projects while excluding restricted se
     queueId: input.clientMessageId,
     status: 'queued',
   }))
+  const deliveryStatus = vi.fn<EngineHost['sessionDeliveryStatus']>(() => null)
   const engine = {
     sessions: () =>
       [caller, peer, crossProject, blocked, switchingToDot].map(
@@ -295,7 +312,7 @@ it('uses independent live switches across projects while excluding restricted se
     projects: () => [],
     historyItems: async () => [{ kind: 'user', id: 'first', text: 'fixture text', createdAt: 1 }],
     sendFromSession,
-    sessionDeliveryStatus: () => null,
+    sessionDeliveryStatus: deliveryStatus,
   } as unknown as EngineHost
   const server = extensionSessionServer(
     { engine: () => engine, packs: () => service.liveSessionTools(), restricted: id => id === blocked.id },
@@ -338,6 +355,9 @@ it('uses independent live switches across projects while excluding restricted se
       }
     }
     const listed = await call('list_sessions')
+    const { tools } = await client.listTools()
+    expect(tools.find(tool => tool.name === 'send_session')?.description).toContain('按目标会话现有规则执行')
+    expect(tools.find(tool => tool.name === 'read_session')?.description).toContain('不会向当前会话或目标会话派发新任务')
     expect(listed.text).toContain('id=peer')
     expect(listed.text).toContain('id=cross-project')
     expect(listed.text).not.toContain('id=blocked')
@@ -347,6 +367,7 @@ it('uses independent live switches across projects while excluding restricted se
     const send = { id: 'cross-project', request_id: 'same-key', text: 'fixture send' }
     expect((await call('send_session', { ...send, id: 'blocked' })).isError).toBe(true)
     expect((await call('send_session', { ...send, source_id: 'forged' })).isError).toBe(true)
+    expect((await call('send_session', { ...send, text: ' /compact' })).isError).toBe(true)
     const first = await call('send_session', send)
     expect(first.isError).toBe(false)
     expect(JSON.parse(first.text)).toMatchObject({ session_id: 'cross-project', status: 'queued' })
@@ -361,6 +382,14 @@ it('uses independent live switches across projects while excluding restricted se
     })
     expect((await call('send_session', { ...send, text: 'different' })).isError).toBe(true)
     expect(sendFromSession).toHaveBeenCalledTimes(1)
+    deliveryStatus.mockReturnValue('paused')
+    const paused = { ...send, request_id: 'paused-key' }
+    const pausedReceipt = JSON.parse((await call('send_session', paused)).text)
+    expect(pausedReceipt).toMatchObject({ session_id: 'cross-project', status: 'paused' })
+    expect(JSON.parse((await call('send_session', paused)).text)).toEqual(pausedReceipt)
+    expect(JSON.parse((await call('session_receipt', { request_id: paused.request_id })).text)).toEqual(pausedReceipt)
+    expect(sendFromSession).toHaveBeenCalledTimes(2)
+    deliveryStatus.mockReturnValue(null)
     await service.setOptions(pack.key, { sessionTools: { ...grant, allowRead: false } })
     expect((await call('list_sessions')).isError).toBe(true)
     expect((await call('read_session', { id: 'peer' })).isError).toBe(true)
@@ -411,7 +440,7 @@ it('uses independent live switches across projects while excluding restricted se
     await service.remove(pack.key)
     expect((await call('list_sessions')).isError).toBe(true)
     expect((await call('send_session', send)).isError).toBe(true)
-    expect(sendFromSession).toHaveBeenCalledTimes(1)
+    expect(sendFromSession).toHaveBeenCalledTimes(2)
   } finally {
     await client.close()
     server.close()

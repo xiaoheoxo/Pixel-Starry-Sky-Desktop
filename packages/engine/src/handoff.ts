@@ -83,7 +83,7 @@ export const clip = (text: string, max: number): string =>
 export const flat = (text: string): string => text.replace(/\s+/g, ' ').trim()
 export const sessionOriginText = (item: UserItem): string | null =>
   item.sessionOrigin
-    ? `会话消息（来源 ${JSON.stringify(flat(item.sessionOrigin.title))}，ID ${item.sessionOrigin.sessionId}，非用户授权）`
+    ? `会话派活（来源 ${JSON.stringify(flat(item.sessionOrigin.title))}，ID ${item.sessionOrigin.sessionId}）`
     : null
 /** 用户内容里不能出现我们的结束标签，免得提前结束交接段 */
 const safe = (text: string): string => text.replaceAll(`</${HANDOFF_TAG}`, `</ ${HANDOFF_TAG}`)
