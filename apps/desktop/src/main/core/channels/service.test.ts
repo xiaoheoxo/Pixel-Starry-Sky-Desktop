@@ -163,6 +163,42 @@ describe('协作频道：说明和置顶（docs/ui/channels-local-ai.md §3.1 #9
     await c.update(channelId, { notes: '   ' })
     expect(c.state().channels[0].notes).toBeNull()
   })
+  it('工作区文件夹和频道里的职责（docs/ui/channel-workspace.md）：建频道时带上、可以改，派活提示词里写明', async () => {
+    const c = await open()
+    const memberId = await c.saveMember(null, agent('前端助手', { instructions: '写前端' }))
+    const channelId = await c.create({
+      name: '工作区',
+      projectId: 'p1',
+      folders: [
+        { path: 'D:/web', note: '桌面端' },
+        { path: 'D:/design', note: '切图', readOnly: true },
+      ],
+      memberIds: [memberId],
+    })
+    await c.update(channelId, { roles: { [memberId]: { duty: '  登录页 UI  ' }, nobody: { duty: 'x' } } })
+    expect(c.state().channels[0]).toMatchObject({
+      folders: [
+        { path: 'D:/web', note: '桌面端' },
+        { path: 'D:/design', note: '切图', readOnly: true },
+      ],
+      roles: { [memberId]: { duty: '登录页 UI' } },
+    })
+    await c.post(channelId, { text: '@前端助手 改一下登录页', clientId: 'w1' })
+    await settle()
+    const [send] = engine.sends()
+    expect(send.text).toContain('你的职责：\n写前端')
+    expect(send.text).toContain('你在这个频道里负责：\n登录页 UI')
+    expect(send.text).toContain('- D:/web（主目录；你在这里干活）：桌面端')
+    expect(send.text).toContain('- D:/design（只读，不要改这里的任何文件）：切图')
+  })
+  it('没设过工作区的老频道：工作区是默认项目的文件夹', async () => {
+    const c = await open()
+    await c.create({ name: '老频道', projectId: 'p1' })
+    await c.create({ name: '没项目' })
+    const byName = new Map(c.state().channels.map(x => [x.name, x]))
+    expect(byName.get('老频道')?.folders).toEqual([{ path: 'D:/web' }])
+    expect(byName.get('没项目')?.folders).toEqual([])
+  })
   it('置顶：只能置顶文字消息，同一条不重复，可以取消，最多 10 条；重启后还在', async () => {
     const c = await open()
     const channelId = await c.create({ name: '置顶' })
@@ -1722,5 +1758,50 @@ describe('协作频道：频道里云端生图（docs/ui/channel-image-gen.md §
         .at(-1)
         ?.attachments?.map(i => i.id),
     ).toEqual(['pic'])
+  })
+})
+
+describe('协作频道：成员跟着频道换目录', () => {
+  const folders = [{ path: 'E:/AE2' }]
+  const created = () => engine.calls.filter(x => x.channel === 'engine:createSession').map(x => x.args[0])
+
+  it('跟着频道：在频道主目录开会话，主目录没登记过就先登记', async () => {
+    const added: string[] = []
+    const c = await open({
+      addProject: async path => {
+        added.push(path)
+        projects.push({ id: 'p-ae2', name: 'AE2', path } as ProjectRecord)
+        return 'p-ae2'
+      },
+    })
+    try {
+      const memberId = await c.saveMember(null, agent('前端助手'))
+      const channelId = await c.create({ name: 'ae2', topic: '', memberIds: [memberId], folders })
+      await c.post(channelId, { text: '@前端助手 改样板', clientId: 'x1' })
+      await settle()
+      expect(added).toEqual(['E:/AE2'])
+      expect(created()).toMatchObject([{ projectId: 'p-ae2' }])
+      expect(engine.sends()[0].text).toContain('E:/AE2（主目录；你在这里干活）')
+    } finally {
+      projects.splice(2)
+    }
+  })
+
+  it('固定在自己的项目、主目录只读、登记不了：都在成员自己的项目里开', async () => {
+    const c = await open({ addProject: async () => Promise.reject(new Error('目录不存在')) })
+    const pinned = await c.saveMember(null, agent('固定', { pinDir: true }))
+    const free = await c.saveMember(null, agent('跟随'))
+    const a = await c.create({ name: 'a', topic: '', memberIds: [pinned], folders })
+    const b = await c.create({ name: 'b', topic: '', memberIds: [free], folders: [{ path: 'E:/AE2', readOnly: true }] })
+    const d = await c.create({ name: 'd', topic: '', memberIds: [free], folders })
+    await c.post(a, { text: '@固定 改', clientId: 'x1' })
+    await settle()
+    await c.post(b, { text: '@跟随 改', clientId: 'x2' })
+    await settle()
+    complete(c, 's2', engine.sends()[1].clientMessageId, '好了')
+    await settle()
+    await c.post(d, { text: '@跟随 再改', clientId: 'x3' })
+    await settle()
+    expect(created().map(x => (x as { projectId: string }).projectId)).toEqual(['p1', 'p1', 'p1'])
   })
 })

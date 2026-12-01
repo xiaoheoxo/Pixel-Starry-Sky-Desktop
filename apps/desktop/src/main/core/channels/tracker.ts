@@ -10,6 +10,8 @@ import type {
   ChannelWait,
   ChannelWakeupTag,
   FlowBrief,
+  FlowTemplate,
+  FlowTemplateFill,
   FlowResult,
   FlowStep,
 } from '../../../shared/types/channels'
@@ -45,6 +47,8 @@ export interface TaskRun {
   queuedAt: number
   round: number
   sessionId: string | null
+  /** 在哪个项目里干活（跟着频道的成员是频道主目录，开会话时定下）；还没开会话、旧数据没有 */
+  projectId?: string
   /** 这一轮发给会话的消息 id：`ch-<任务 id>-<轮次>` */
   clientMessageId: string | null
   /** 接着原会话时发的内容 */
@@ -100,6 +104,9 @@ export interface TaskRun {
     questions?: { q: string; options: string[] }[]
     /** 拟计划的成员起的短标题 */
     title?: string
+    /** 按模板拆的：模板和填的空 */
+    template?: FlowTemplate
+    fill?: FlowTemplateFill
   }
   /** 问了别的成员、还在等回答 */
   ask?: { to: string; question: string; at: number }
@@ -111,6 +118,8 @@ export interface TaskRun {
   inbox?: FlowQuestion[]
   /** 已经提醒过一次「做完了就 task_done」 */
   reminded?: boolean
+  /** 会话里还在后台跑、跑完会叫醒主线的子智能体数（引擎的 background 事件）；流程这一轮结束时还有就等引擎自己开的那一轮 */
+  background?: number
   /** 这一步在哪做（第 11 项）：开始时定下，开会话时才建副本 */
   copyPlan?: CopyPlan
   /** 同一个目录有别人在做、成员设置是「用副本并行」或点了「改用副本马上开始」：这一轮给卡建副本（§11.2） */
@@ -432,6 +441,10 @@ export function trackEvent(run: TaskRun, event: EngineEvent, now = Date.now()): 
       finish: null,
     }
   }
+  if (event.type === 'background')
+    return (run.background ?? 0) === event.count
+      ? none
+      : { run: { ...run, background: event.count }, patch: null, finish: null }
   if (!run.started) return none
   if (event.type === 'turn_started')
     return run.turnId ? none : { run: { ...run, turnId: event.turnId }, patch: null, finish: null }
@@ -458,6 +471,10 @@ export function trackEvent(run: TaskRun, event: EngineEvent, now = Date.now()): 
   if (event.type === 'turn_completed') {
     if (run.turnId && event.turnId !== run.turnId) return none
     const next = { ...run, requests: [] }
+    // 流程这一轮（拟计划、步骤）把活交给了后台子智能体就结束了（「等结果」）：先不收尾。子智能体跑完引擎自己开一轮，
+    // 那一轮算这一轮的接着做，task_done 照样认；不然交付落在没人跟踪的一轮里，频道一直等不到
+    if (event.outcome === 'completed' && run.flow && !run.team && (run.background ?? 0) > 0)
+      return { run: { ...next, turnId: null }, patch: null, finish: null }
     if (event.outcome === 'completed') return { run: next, patch: null, finish: { status: 'done' } }
     if (event.outcome === 'interrupted') return { run: next, patch: null, finish: { status: 'stopped' } }
     // 先不收尾，等紧跟着的队列事件（宿主每轮结束都会发）看引擎会不会续做

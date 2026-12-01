@@ -84,6 +84,7 @@ export function ThreadPanel({
     <aside
       aria-label={tr('channels.thread.title')}
       data-thread-panel={rootId}
+      data-channel-panel=""
       className="flex h-full flex-col border-l border-line-subtle"
       style={{ width }}
     >

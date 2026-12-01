@@ -2,7 +2,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FeatureTip } from '@/features/tips/FeatureTip'
-import { Check, Plus, Settings2, Workflow, X } from 'lucide-react'
+import { Check, ChevronRight, Pencil, Play, Plus, Settings2, Sparkles, Workflow, X } from 'lucide-react'
 import type { Effort } from '@pixelsky/protocol'
 import { Button, cn, IconButton, Popover, Segmented, Select, Spinner, useToast, type SelectOption } from '@/ui'
 import { useEngineState } from '@/features/engine'
@@ -16,19 +16,23 @@ import type {
   FlowStepInput,
   FlowStepKind,
   FlowStepSettings,
+  FlowTemplate,
 } from '../../../../shared/types/channels'
+import { expandTemplate, FLOW_TEMPLATES } from '../../../../shared/channels/flowTemplate'
+import { formatTokens } from '@/features/usage/format'
 import { MemberAvatar } from './ChannelMessage'
 import { PlannerSwitch, plannerSummary, QuestionsForm } from './PlanParts'
-import { activityView, taskActivity, taskElapsed } from './taskActivity'
-import { ActivityLines } from './ActivityLines'
+import { taskActivity } from './taskActivity'
 import { durText, sumUsage, usageText } from './format'
 import { agentActivity, RECENT_STEPS } from '@/features/session/live/agentActivity'
 import { GateActions } from './GateActions'
-import { StartDialog } from './StartDialog'
+import { assignSteps, finalSteps } from './startPlan'
 import { scheduleToInput, type FlowPart } from './model'
 import { channelActions, useChannels } from './store'
 import { canWakeup, WakeupRules } from './WakeupParts'
 import { WakeupDialog } from './WakeupDialog'
+import { FlowCanvas, useRemoveStep } from './FlowCanvas'
+import { clearFlowReviewer, removeFlowStep, setFlowReviewer } from '../../../../shared/channels/flowEdit'
 
 const NUMBERS = '①②③④⑤⑥⑦⑧⑨'
 const num = (i: number): string => NUMBERS[i] ?? String(i + 1)
@@ -63,6 +67,10 @@ const toInput = (s: FlowStep | FlowStepInput): FlowStepInput => ({
   ...(s.target ? { target: s.target } : {}),
   ...(s.gate ? { gate: true } : {}),
   ...(s.settings && Object.keys(s.settings).length ? { settings: s.settings } : {}),
+  // 模板拆的步骤带着角色、交付什么、可选审查：草稿画布要显示，存草稿和开工也要原样带回去
+  ...(s.role ? { role: s.role } : {}),
+  ...(s.goal ? { goal: s.goal } : {}),
+  ...(s.optional ? { optional: true } : {}),
 })
 
 /** 一步的临时设置（第 20 项）：不写的跟随成员 */
@@ -175,7 +183,7 @@ function StepSettings({
 
 /** 时长的文字：1 分钟内秒、1 小时内分秒、再长小时 + 分 */
 /** 一步的耗时行：「3 分 12 秒 · 2 轮 · 打回 1 次」（§8.2）；没有的部分不显示 */
-function stepStats(step: FlowStep, task: ChannelTask | undefined, now: number): string {
+export function stepStats(step: FlowStep, task: ChannelTask | undefined, now: number): string {
   if (!task) return ''
   const start = task.startedAt ?? task.at
   const parts = [
@@ -201,7 +209,296 @@ function flowTotal(flow: ChannelFlow, tasks: ChannelTask[], now: number): string
   return rounds > 0 ? tr('channels.flow.dur.total', { time, rounds }) : time
 }
 
+const LEDGER_TONE: Record<string, string> = {
+  research: 'var(--avatar-purple)',
+  brief: 'var(--avatar-blue)',
+  change: 'var(--active)',
+  review: 'var(--warn)',
+  other: 'var(--text-faint)',
+}
+
+/** 卡底的 token 账：按调研 / 汇总 / 修改 / 审查分段；检查、交付报告是软件做的，记 0 */
+function TokenLedger({ flow }: { flow: ChannelFlow }) {
+  useI18n()
+  const by = new Map<string, number>()
+  for (const s of flow.steps) {
+    const u = s.usage
+    if (!u) continue
+    const key = s.kind === 'review' ? 'review' : (s.role ?? 'other')
+    by.set(key, (by.get(key) ?? 0) + u.input + u.cacheRead + u.cacheWrite + u.output)
+  }
+  const total = [...by.values()].reduce((a, b) => a + b, 0)
+  if (!total) return null
+  const parts = ['research', 'brief', 'change', 'review', 'other'].filter(k => by.get(k))
+  return (
+    <div
+      className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1.5 text-label text-fg-faint"
+      data-flow-ledger
+    >
+      <span className="text-meta">
+        {tr('channels.canvas.ledger')}
+        <b className="font-semibold text-fg tabular-nums">{formatTokens(total)}</b>
+      </span>
+      <span className="flex h-2 max-w-[420px] min-w-[160px] flex-1 overflow-hidden rounded bg-subtle">
+        {parts.map(k => (
+          <i
+            key={k}
+            className="block h-full"
+            style={{ width: `${(by.get(k)! / total) * 100}%`, background: LEDGER_TONE[k] }}
+          />
+        ))}
+      </span>
+      {parts.map(k => (
+        <span key={k} className="inline-flex items-center gap-1 tabular-nums">
+          <i className="inline-block size-2 rounded-sm" style={{ background: LEDGER_TONE[k] }} />
+          {tr(`channels.canvas.ledger.role.${k}` as 'channels.canvas.ledger.role.other')} {formatTokens(by.get(k)!)}
+        </span>
+      ))}
+      <span className="inline-flex items-center gap-1 text-success">{tr('channels.canvas.ledger.free')}</span>
+    </div>
+  )
+}
+
+/** 草稿上换模板：按拟计划的成员填的空重新展开步骤（不再调用模型） */
+function TemplatePicker({
+  flow,
+  planner,
+  onPick,
+  disabled,
+}: {
+  flow: ChannelFlow
+  planner: string
+  onPick: (t: FlowTemplate) => void
+  disabled: boolean
+}) {
+  useI18n()
+  if (!flow.template || !flow.fill) return null
+  return (
+    <div
+      role="radiogroup"
+      aria-label={tr('channels.canvas.tpl.label')}
+      className="flex flex-wrap items-center gap-1.5 px-1"
+    >
+      {FLOW_TEMPLATES.map(t => {
+        const on = flow.template === t
+        let ok = true
+        try {
+          expandTemplate(t, flow.fill!)
+        } catch {
+          ok = false
+        }
+        return (
+          <button
+            key={t}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled || !ok}
+            onClick={() => !on && onPick(t)}
+            className={cn(
+              'flex min-w-36 flex-col items-start rounded-lg border px-2.5 py-1.5 text-left',
+              on ? 'border-accent bg-accent-soft' : 'border-line-subtle bg-subtle enabled:hover:border-line-strong',
+              'disabled:opacity-50',
+            )}
+          >
+            <span className={cn('text-list font-semibold', on ? 'text-accent-fg' : 'text-fg-secondary')}>
+              {tr(`channels.canvas.tpl.${t}`)}
+            </span>
+            <span className="text-label text-fg-faint">{tr(`channels.canvas.tpl.${t}Hint`)}</span>
+          </button>
+        )
+      })}
+      <span className="ml-1 text-label text-fg-faint">
+        {tr('channels.canvas.tpl.by', { name: planner, tpl: tr(`channels.canvas.tpl.${flow.template}`) })}
+      </span>
+    </div>
+  )
+}
+
 /** 花费上限输入框里的数：正数才算，其余 = 不限 */
+/** 草稿画在画布上：还没开始，没有卡、没有结果 */
+const toDraftStep = (s: FlowStepInput): FlowStep => ({
+  ...s,
+  target: s.target ?? null,
+  taskId: null,
+  status: 'pending',
+  rejects: 0,
+})
+const NO_TASKS: ReadonlyMap<string, ChannelTask> = new Map()
+
+/** 汇报里的步骤名：拟计划的成员常把整段要求写进标题，只取第一句（到冒号、逗号、括号为止），再长就截断 */
+export function shortTitle(title: string, max = 18): string {
+  const head = title.split(/[：:；;，,（(\n]/)[0].trim() || title.trim()
+  return head.length > max ? `${head.slice(0, max)}…` : head
+}
+
+/** 汇报的一行：第几步、谁、做什么，和它跟别的步骤的关系（同时开始 / 第几步之后 / 审第几步）、谁审 */
+interface ReportRow {
+  no: number
+  memberId: string
+  title: string
+  full: string
+  rel: { kind: 'first' | 'par' | 'after' | 'review'; text: string }
+  reviewer: string | null | undefined
+  role: FlowStep['role']
+  /** 审查是可选的（软件按改动大小决定叫不叫） */
+  optional: boolean
+}
+
+/**
+ * 计划草稿的汇报（只按步骤算，不调用模型）：一句总述（几步、哪几步同时开始），每步一行。
+ * 审核步骤自己也是一行（「审第 N 步」）；被审的那步右边写谁审，没人审写「不审核」
+ */
+export function draftReport(steps: readonly FlowStepInput[]): { lead: string; rows: ReportRow[] } {
+  const sep = tr('channels.composer.nameSep')
+  const no = (id: string) => steps.findIndex(s => s.id === id) + 1
+  const starters = steps.filter(s => s.kind !== 'review' && !s.deps.length).map(s => no(s.id))
+  const rows = steps.flatMap((s, i): ReportRow[] => {
+    // 软件按改动大小决定的可选审查：写在被审那一步的「谁审」里，不单独一行
+    if (s.optional) return []
+    const target = s.kind === 'review' && s.target ? no(s.target) : 0
+    const deps = s.deps.map(no).filter(n => n > 0 && n !== target)
+    const rel: ReportRow['rel'] = target
+      ? { kind: 'review', text: tr('channels.report.rel.review', { n: target }) }
+      : deps.length
+        ? { kind: 'after', text: tr('channels.report.rel.after', { steps: deps.join(sep) }) }
+        : starters.length > 1
+          ? { kind: 'par', text: tr('channels.report.rel.par') }
+          : { kind: 'first', text: tr('channels.report.rel.first') }
+    const review = steps.find(r => r.kind === 'review' && r.target === s.id)
+    return [
+      {
+        no: i + 1,
+        memberId: s.memberId,
+        title: s.title ? shortTitle(s.title) : tr('channels.canvas.noTitle'),
+        full: s.title,
+        rel,
+        role: s.role ?? null,
+        // 审核步骤自己不写谁审它；改动说明、调研不审
+        reviewer: target || s.role === 'research' || s.role === 'brief' ? undefined : (review?.memberId ?? null),
+        optional: !!review?.optional,
+      },
+    ]
+  })
+  return {
+    lead:
+      starters.length > 1
+        ? tr('channels.report.leadPar', { n: steps.length, steps: starters.join(sep) })
+        : tr('channels.report.lead', { n: steps.length }),
+    rows,
+  }
+}
+
+const REL_TONE: Record<ReportRow['rel']['kind'], string> = {
+  first: 'bg-subtle text-fg-muted',
+  par: 'bg-accent-soft text-accent-fg',
+  after: 'bg-subtle text-fg-muted',
+  review: 'bg-warn/12 text-warn-fg',
+}
+
+/** 汇报：总述 + 拟计划的成员那句收尾的话 + 每步一行；开始运行在右上 */
+/** 汇报的头：一句总述 + 拟计划的成员那句收尾的话；开始运行在右边（放在画布上面，一眼就能找到） */
+function DraftReportHead({
+  steps,
+  note,
+  action,
+}: {
+  steps: readonly FlowStepInput[]
+  note?: string
+  action: ReactNode
+}) {
+  useI18n()
+  const { lead, rows } = draftReport(steps)
+  return (
+    <div className="flex items-start gap-3 px-1 pb-1" data-flow-report>
+      <div className="min-w-0 flex-1">
+        <p className="text-prose font-medium text-fg">{lead}</p>
+        {note && <p className="mt-0.5 line-clamp-2 text-meta text-fg-faint">{note}</p>}
+        {rows.some(r => r.role) && <p className="mt-0.5 text-meta text-fg-faint">{tr('channels.report.tail')}</p>}
+      </div>
+      {action}
+    </div>
+  )
+}
+
+/** 每个 Agent 的分工：每步一行（放在画布下面） */
+function DraftReport({ steps, membersById }: { steps: readonly FlowStepInput[]; membersById: Members }) {
+  useI18n()
+  const { rows } = draftReport(steps)
+  return (
+    <div className="flex flex-col gap-2" data-flow-rows>
+      <ol className="flex flex-col overflow-hidden rounded-lg border border-line-subtle">
+        {rows.map(r => {
+          const who = membersById.get(r.memberId)
+          const reviewer = r.reviewer ? membersById.get(r.reviewer) : undefined
+          return (
+            <li
+              key={r.no}
+              title={r.full || undefined}
+              className="grid grid-cols-[20px_minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-2 text-list [&+&]:border-t [&+&]:border-line-subtle"
+            >
+              <span className="grid size-5 place-items-center rounded-full bg-subtle text-label font-semibold text-fg-secondary">
+                {r.no}
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5 font-medium text-fg">
+                <MemberAvatar member={who} size={18} />
+                <span className="truncate">{who?.name ?? '?'}</span>
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {r.role && (
+                  <span
+                    className={cn(
+                      'shrink-0 rounded-full px-1.5 text-label font-medium',
+                      r.role === 'research'
+                        ? 'bg-[color-mix(in_srgb,var(--avatar-purple)_12%,transparent)] text-[var(--avatar-purple)]'
+                        : r.role === 'brief'
+                          ? 'bg-[color-mix(in_srgb,var(--avatar-blue)_12%,transparent)] text-[var(--avatar-blue)]'
+                          : 'bg-subtle text-fg-muted',
+                    )}
+                  >
+                    {tr(`channels.canvas.role.${r.role}`)}
+                  </span>
+                )}
+                <span className="min-w-0 truncate text-fg-body">{r.title}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                <span className={cn('rounded-full px-2 text-label whitespace-nowrap', REL_TONE[r.rel.kind])}>
+                  {r.rel.text}
+                </span>
+                {r.reviewer !== undefined &&
+                  (r.reviewer ? (
+                    <span className="rounded-full bg-warn/12 px-2 text-label whitespace-nowrap text-warn-fg">
+                      {tr('channels.report.rev.by', { name: reviewer?.name ?? '?' })}
+                      {r.optional && ` · ${tr('channels.canvas.role.optional')}`}
+                    </span>
+                  ) : (
+                    <span className="rounded-full border border-dashed border-line-strong px-2 text-label whitespace-nowrap text-fg-faint">
+                      {tr('channels.report.rev.none')}
+                    </span>
+                  ))}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+/** 草稿节点上写什么：草稿里每步都没开始，写「未开始」没信息量，改写什么时候开始（审哪一步 / 等哪几步 / 一开工就开始） */
+const draftStatus =
+  (steps: readonly FlowStepInput[]) =>
+  (s: FlowStep): { text: string; running: boolean } => {
+    const no = (id: string) => steps.findIndex(x => x.id === id) + 1
+    const deps = s.deps.map(no).filter(n => n > 0)
+    const text = !s.title
+      ? tr('channels.canvas.noTitle')
+      : s.kind === 'review' && s.target && no(s.target) > 0
+        ? tr('channels.canvas.draftReview', { step: no(s.target) })
+        : deps.length
+          ? tr('channels.canvas.draftAfter', { steps: deps.join(tr('channels.composer.nameSep')) })
+          : tr('channels.canvas.draftFirst')
+    return { text, running: false }
+  }
 const costNum = (v: string): number | null => (Number(v) > 0 && Number.isFinite(Number(v)) ? Number(v) : null)
 
 const newStepId = (steps: readonly FlowStepInput[]): string => {
@@ -244,6 +541,37 @@ function LimitInput({
         decimal ? 'w-16' : 'w-14',
       )}
     />
+  )
+}
+
+/** 草稿的设置（齿轮）：护栏、独立副本、定时、丢弃 */
+function DraftSettings({ children }: { children: ReactNode }) {
+  useI18n()
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <IconButton
+        ref={anchor}
+        icon={Settings2}
+        iconSize={15}
+        label={tr('channels.flow.draftSettings')}
+        size={28}
+        active={open}
+        onClick={() => setOpen(o => !o)}
+      />
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={anchor}
+        align="end"
+        role="dialog"
+        aria-label={tr('channels.flow.draftSettings')}
+        className="w-[22rem] p-3"
+      >
+        {children}
+      </Popover>
+    </>
   )
 }
 
@@ -382,12 +710,15 @@ function DraftEditor({
   agents,
   membersById,
   readOnly,
+  note,
 }: {
   message: ChannelTextMessage
   flow: ChannelFlow
   agents: readonly ChannelMember[]
   membersById: Members
   readOnly: boolean
+  /** 拟计划的成员交回计划后那句收尾的话（时间线并进来的） */
+  note?: string
 }) {
   useI18n()
   const { run, busy } = useFlowRun(message.channelId)
@@ -443,12 +774,16 @@ function DraftEditor({
   // 切走频道时还没存的改动也存上
   useEffect(() => () => save.current(), [])
 
-  // 开始运行先弹「开工」选这次用哪些 AI；确认后按选好的分工和设置存一次再开始
-  const [starting, setStarting] = useState(false)
-  const start = async (final: FlowStepInput[]) => {
+  // 开始运行：按计划里的分工存一次再开始（标题空的步骤去掉；成员已不在频道里的步骤改派给频道里的 AI）
+  const start = async () => {
     pending.current = false
+    const ids = agents.flatMap(m => (m.kind === 'agent' ? [m.id] : []))
+    const final = finalSteps(assignSteps(steps, ids), p => ({
+      ...p.step.settings,
+      // 改派给了别的人：模型不沿用（可能是另一个引擎的）
+      ...(p.moved ? { model: undefined } : {}),
+    }))
     if (!(await run({ ...action(), steps: final }))) return
-    setStarting(false)
     await run({ type: 'start', messageId: message.id })
   }
   const agentOptions: SelectOption<string>[] = agents.map(a => ({ value: a.id, label: a.name }))
@@ -467,12 +802,10 @@ function DraftEditor({
       deps: target && !s.deps.includes(target) ? [...s.deps, target] : s.deps,
     })
   }
-  const remove = (id: string) =>
-    edit(list =>
-      list
-        .filter(s => s.id !== id)
-        .map(s => ({ ...s, deps: s.deps.filter(d => d !== id), target: s.target === id ? undefined : s.target })),
-    )
+  // 依赖它的改接它的上游，审它的一起删（有下游时画布上先二次确认）
+  const remove = (id: string) => edit(list => removeFlowStep(list, id))
+  // 列表里的删除按钮也走同一个二次确认
+  const removing = useRemoveStep(steps.map(toDraftStep), remove)
   const add = () =>
     edit(list => [
       ...list,
@@ -486,116 +819,21 @@ function DraftEditor({
     ])
 
   const left = (flow.brief?.open ?? []).filter(o => o.required).length
-  return (
+  const startButton = !readOnly && (
+    <Button
+      variant="primary"
+      icon={Play}
+      className="h-7 shrink-0 px-2.5"
+      disabled={busy || steps.length === 0 || left > 0}
+      onClick={() => void start()}
+    >
+      {left > 0 ? tr('channels.flow.startLeft', { n: left }) : tr('channels.flow.start')}
+    </Button>
+  )
+  // 护栏、独立副本、定时、丢弃：不常改，收进开始运行旁边的设置
+  const settings = (
     <>
-      <p className="mb-1 flex items-center gap-1.5 text-meta text-fg-muted">
-        <Workflow size={13} strokeWidth={1.75} className="shrink-0" />
-        <span className="min-w-0">{tr(flow.planner ? 'channels.flow.proposalHint' : 'channels.flow.draftHint')}</span>
-        {!readOnly && <FeatureTip id="flow" />}
-      </p>
-      <input
-        aria-label={tr('channels.flow.titleLabel')}
-        value={title}
-        disabled={readOnly}
-        onChange={e => {
-          dirty.current = true
-          setTitle(e.target.value)
-        }}
-        className="h-8 w-full rounded-md border border-transparent bg-transparent px-1 text-ui font-semibold text-fg outline-none hover:border-line focus:border-accent"
-      />
-      {flow.brief && (
-        <BriefSection message={message} brief={flow.brief} membersById={membersById} editable={!readOnly} />
-      )}
-      <ol className="mt-2 flex flex-col gap-2">
-        {steps.map((s, i) => (
-          <li key={s.id} className="rounded-md border border-line-subtle bg-subtle/40 p-2" data-flow-draft-step={s.id}>
-            <div className="flex items-center gap-2">
-              <span className="w-5 shrink-0 text-center text-ui text-fg-muted">{num(i)}</span>
-              <input
-                aria-label={tr('channels.flow.stepTitle')}
-                placeholder={tr('channels.flow.stepTitle')}
-                value={s.title}
-                disabled={readOnly}
-                onChange={e => patchStep(s.id, { title: e.target.value })}
-                className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-ui text-fg outline-none focus:border-accent"
-              />
-              <div className="w-32 shrink-0">
-                <Select
-                  label={tr('channels.flow.member')}
-                  value={s.memberId}
-                  placeholder={tr('channels.flow.pickMember')}
-                  options={agentOptions}
-                  disabled={readOnly}
-                  onChange={v => patchStep(s.id, { memberId: v })}
-                />
-              </div>
-              <StepSettings
-                member={membersById.get(s.memberId)}
-                value={s.settings ?? {}}
-                onChange={settings => patchStep(s.id, { settings })}
-                gate={!!s.gate}
-                onGate={gate => patchStep(s.id, { gate })}
-              />
-              <IconButton
-                icon={X}
-                iconSize={14}
-                label={tr('channels.flow.removeStep')}
-                size={26}
-                onClick={() => remove(s.id)}
-                disabled={readOnly}
-              />
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-7">
-              <Segmented
-                label={tr('channels.flow.kind')}
-                options={kinds}
-                value={s.kind}
-                disabled={readOnly}
-                onChange={k => setKind(s, k)}
-              />
-              {s.kind === 'review' && (
-                <div className="w-36">
-                  <Select
-                    label={tr('channels.flow.target')}
-                    value={s.target ?? ''}
-                    placeholder={tr('channels.flow.target')}
-                    options={steps.flatMap((x, j) =>
-                      x.id === s.id ? [] : [{ value: x.id, label: `${num(j)} ${x.title}` }],
-                    )}
-                    disabled={readOnly}
-                    onChange={v => patchStep(s.id, { target: v, deps: s.deps.includes(v) ? s.deps : [...s.deps, v] })}
-                  />
-                </div>
-              )}
-              {steps.length > 1 && (
-                <span className="flex items-center gap-1" role="group" aria-label={tr('channels.flow.deps')}>
-                  <span className="text-meta text-fg-faint">{tr('channels.flow.deps')}</span>
-                  {steps.map((x, j) =>
-                    x.id === s.id ? null : (
-                      <button
-                        key={x.id}
-                        type="button"
-                        aria-pressed={s.deps.includes(x.id)}
-                        disabled={readOnly}
-                        onClick={() => toggleDep(s, x.id)}
-                        className={cn(
-                          'h-6 min-w-6 rounded-md px-1.5 text-meta',
-                          s.deps.includes(x.id)
-                            ? 'bg-accent-soft text-accent-fg'
-                            : 'bg-subtle text-fg-muted hover:bg-hover',
-                        )}
-                      >
-                        {num(j)}
-                      </button>
-                    ),
-                  )}
-                </span>
-              )}
-            </div>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-meta text-fg-muted">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-meta text-fg-muted">
         {tr('channels.flow.limitsRow')}
         <LimitInput
           label={tr('channels.flow.limitsRoundsLabel')}
@@ -618,50 +856,297 @@ function DraftEditor({
           decimal
           onChange={v => editLimit(setCost, v)}
         />
-        <label className="ml-auto flex items-center gap-1.5">
-          <input
-            type="checkbox"
-            checked={isolate}
-            disabled={readOnly}
-            onChange={e => {
-              dirty.current = true
-              setIsolate(e.target.checked)
-            }}
-          />
-          {tr('channels.flow.isolate')}
-        </label>
       </div>
       {costNum(cost) !== null && <CostWarning steps={steps} membersById={membersById} />}
+      <label className="mt-2 flex items-center gap-1.5 text-meta text-fg-muted">
+        <input
+          type="checkbox"
+          checked={isolate}
+          disabled={readOnly}
+          onChange={e => {
+            dirty.current = true
+            setIsolate(e.target.checked)
+          }}
+        />
+        {tr('channels.flow.isolate')}
+      </label>
       {!readOnly && (
-        <div className="mt-2 flex items-center gap-2">
-          <Button icon={Plus} className="h-7 px-2.5" onClick={add} disabled={agents.length === 0}>
-            {tr('channels.flow.addStep')}
-          </Button>
-          <span className="flex-1" />
+        <div className="mt-3 flex items-center justify-end gap-2">
           {local && <ScheduleButton channelId={message.channelId} title={title} steps={steps} isolate={isolate} />}
-          <Button disabled={busy} onClick={() => void run({ type: 'discard', messageId: message.id })}>
+          <Button
+            className="h-7 px-2.5 text-meta"
+            disabled={busy}
+            onClick={() => void run({ type: 'discard', messageId: message.id })}
+          >
             {tr('channels.flow.discard')}
-          </Button>
-          <Button variant="primary" disabled={busy || steps.length === 0 || left > 0} onClick={() => setStarting(true)}>
-            {left > 0 ? tr('channels.flow.startLeft', { n: left }) : tr('channels.flow.start')}
           </Button>
         </div>
       )}
-      {starting && (
-        <StartDialog
-          steps={steps}
-          agents={agents}
-          membersById={membersById}
-          busy={busy}
-          onConfirm={final => void start(final)}
-          onCancel={() => setStarting(false)}
-        />
+    </>
+  )
+  return (
+    <>
+      {/* 像员工汇报：一句话说怎么拆、谁做什么；只把替你拍板的事单独拿出来，你说过的要点收起来 */}
+      {flow.planner ? (
+        <>
+          <DraftReportHead
+            steps={steps}
+            note={note}
+            action={
+              <div className="flex shrink-0 items-center gap-1.5">
+                <DraftSettings>{settings}</DraftSettings>
+                {startButton}
+              </div>
+            }
+          />
+        </>
+      ) : (
+        <>
+          <p className="mb-1 flex items-center gap-1.5 text-meta text-fg-muted">
+            <Workflow size={13} strokeWidth={1.75} className="shrink-0" />
+            <span className="min-w-0">{tr('channels.flow.draftHint')}</span>
+            {!readOnly && <FeatureTip id="flow" />}
+          </p>
+          <input
+            aria-label={tr('channels.flow.titleLabel')}
+            value={title}
+            disabled={readOnly}
+            onChange={e => {
+              dirty.current = true
+              setTitle(e.target.value)
+            }}
+            className="h-8 w-full rounded-md border border-transparent bg-transparent px-1 text-ui font-semibold text-fg outline-none hover:border-line focus:border-accent"
+          />
+        </>
       )}
+      {/* 草稿也画成画布：点卡片上的成员换人、审核槽可以留空、悬停删一步；标题、依赖、护栏在下面的列表里改 */}
+      {steps.length > 0 && (
+        <div className="mt-2">
+          <FlowCanvas
+            flow={{ ...flow, steps: steps.map(toDraftStep) }}
+            members={membersById}
+            taskOf={NO_TASKS}
+            now={0}
+            stepStatus={draftStatus(steps)}
+            edit={
+              readOnly
+                ? undefined
+                : {
+                    agents,
+                    onMember: (id, memberId) => patchStep(id, { memberId }),
+                    onReviewer: (id, reviewId, memberId) =>
+                      edit(list =>
+                        memberId === null
+                          ? clearFlowReviewer(list, id)
+                          : reviewId
+                            ? list.map(s => (s.id === reviewId ? { ...s, memberId } : s))
+                            : setFlowReviewer(list, id, memberId, target => ({
+                                id: newStepId(list),
+                                title: tr('channels.canvas.reviewTitle', {
+                                  title: list.find(s => s.id === target)?.title ?? '',
+                                }),
+                                memberId,
+                                deps: [target],
+                                kind: 'review',
+                                target,
+                              })),
+                      ),
+                    removable: () => steps.length > 1,
+                    onRemove: remove,
+                  }
+            }
+          />
+        </div>
+      )}
+      {/* 画布下面：每个 Agent 的分工、换模板、替你定的事 */}
+      {flow.planner && (
+        <div className="mt-2 flex flex-col gap-2">
+          <DraftReport steps={steps} membersById={membersById} />
+          {!readOnly && (
+            <TemplatePicker
+              flow={flow}
+              planner={membersById.get(flow.planner.memberId)?.name ?? '?'}
+              disabled={busy}
+              onPick={t => {
+                // 换模板：按填的空重新展开步骤，存一次（不调用模型）
+                const next = expandTemplate(t, flow.fill!)
+                dirty.current = true
+                setSteps(next)
+                void run({ ...action(), steps: next, template: t })
+              }}
+            />
+          )}
+          {flow.brief && (
+            <BriefSection message={message} brief={flow.brief} membersById={membersById} editable={!readOnly} />
+          )}
+        </div>
+      )}
+      {/* 拟计划的草稿在画布上换人、审核、删步骤；自己写的流程还要改标题和依赖，留着列表 */}
+      {!flow.planner && (
+        <details open={steps.length === 0} className="mt-2 text-meta text-fg-muted">
+          <summary className="cursor-pointer select-none">
+            {tr('channels.canvas.editList', { n: steps.length })}
+          </summary>
+          <ol className="mt-2 flex flex-col gap-2">
+            {steps.map((s, i) => (
+              <li
+                key={s.id}
+                className="rounded-md border border-line-subtle bg-subtle/40 p-2"
+                data-flow-draft-step={s.id}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-5 shrink-0 text-center text-ui text-fg-muted">{num(i)}</span>
+                  <input
+                    aria-label={tr('channels.flow.stepTitle')}
+                    placeholder={tr('channels.flow.stepTitle')}
+                    value={s.title}
+                    disabled={readOnly}
+                    onChange={e => patchStep(s.id, { title: e.target.value })}
+                    className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-ui text-fg outline-none focus:border-accent"
+                  />
+                  <div className="w-32 shrink-0">
+                    <Select
+                      label={tr('channels.flow.member')}
+                      value={s.memberId}
+                      placeholder={tr('channels.flow.pickMember')}
+                      options={agentOptions}
+                      disabled={readOnly}
+                      onChange={v => patchStep(s.id, { memberId: v })}
+                    />
+                  </div>
+                  <StepSettings
+                    member={membersById.get(s.memberId)}
+                    value={s.settings ?? {}}
+                    onChange={settings => patchStep(s.id, { settings })}
+                    gate={!!s.gate}
+                    onGate={gate => patchStep(s.id, { gate })}
+                  />
+                  <IconButton
+                    icon={X}
+                    iconSize={14}
+                    label={tr('channels.flow.removeStep')}
+                    size={26}
+                    onClick={() => removing.ask(s.id)}
+                    disabled={readOnly}
+                  />
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-7">
+                  <Segmented
+                    label={tr('channels.flow.kind')}
+                    options={kinds}
+                    value={s.kind}
+                    disabled={readOnly}
+                    onChange={k => setKind(s, k)}
+                  />
+                  {s.kind === 'review' && (
+                    <div className="w-36">
+                      <Select
+                        label={tr('channels.flow.target')}
+                        value={s.target ?? ''}
+                        placeholder={tr('channels.flow.target')}
+                        options={steps.flatMap((x, j) =>
+                          x.id === s.id ? [] : [{ value: x.id, label: `${num(j)} ${x.title}` }],
+                        )}
+                        disabled={readOnly}
+                        onChange={v =>
+                          patchStep(s.id, { target: v, deps: s.deps.includes(v) ? s.deps : [...s.deps, v] })
+                        }
+                      />
+                    </div>
+                  )}
+                  {steps.length > 1 && (
+                    <span className="flex items-center gap-1" role="group" aria-label={tr('channels.flow.deps')}>
+                      <span className="text-meta text-fg-faint">{tr('channels.flow.deps')}</span>
+                      {steps.map((x, j) =>
+                        x.id === s.id ? null : (
+                          <button
+                            key={x.id}
+                            type="button"
+                            aria-pressed={s.deps.includes(x.id)}
+                            disabled={readOnly}
+                            onClick={() => toggleDep(s, x.id)}
+                            className={cn(
+                              'h-6 min-w-6 rounded-md px-1.5 text-meta',
+                              s.deps.includes(x.id)
+                                ? 'bg-accent-soft text-accent-fg'
+                                : 'bg-subtle text-fg-muted hover:bg-hover',
+                            )}
+                          >
+                            {num(j)}
+                          </button>
+                        ),
+                      )}
+                    </span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      {!flow.planner && (
+        <div className="mt-2 flex items-center gap-2">
+          {!readOnly && (
+            <Button icon={Plus} className="h-7 px-2.5" onClick={add} disabled={agents.length === 0}>
+              {tr('channels.flow.addStep')}
+            </Button>
+          )}
+          <span className="flex-1" />
+          <DraftSettings>{settings}</DraftSettings>
+          {startButton}
+        </div>
+      )}
+      {removing.dialog}
     </>
   )
 }
 
-/** 提案的要点：目标、定下来的（谁说的）、开工前还要定的（草稿时能直接回答，或交给 AI 定） */
+/** 卡头的铅笔：改流程标题 */
+function RenameButton({ message, title }: { message: ChannelTextMessage; title: string }) {
+  useI18n()
+  const { run, busy } = useFlowRun(message.channelId)
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState(title)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const save = () => {
+    const v = value.trim()
+    setOpen(false)
+    if (v && v !== title) void run({ type: 'update', messageId: message.id, title: v })
+  }
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        aria-label={tr('channels.report.rename')}
+        title={tr('channels.report.rename')}
+        onClick={() => {
+          setValue(title)
+          setOpen(o => !o)
+        }}
+        className="grid size-5 shrink-0 place-items-center rounded text-fg-faint hover:bg-hover hover:text-fg"
+      >
+        <Pencil size={12} strokeWidth={1.75} />
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} role="dialog" className="w-72 p-2">
+        <input
+          autoFocus
+          aria-label={tr('channels.flow.titleLabel')}
+          value={value}
+          onChange={e => setValue(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) save()
+          }}
+          onBlur={save}
+          disabled={busy}
+          className="h-8 w-full rounded-md border border-line bg-surface px-2 text-ui text-fg outline-none focus:border-accent"
+        />
+      </Popover>
+    </>
+  )
+}
+
+/** 提案的要点：替你拍板的单独拿出来（行 / 改），你说过的收起来；开工前还要定的（草稿时能直接回答，或交给 AI 定） */
 function BriefSection({
   message,
   brief,
@@ -685,33 +1170,120 @@ function BriefSection({
     const v = (answers[q] ?? '').trim()
     if (v) save({ ...brief, facts: [...brief.facts, { k: q, v, by: '' }], open: brief.open.filter(o => o.q !== q) })
   }
+  const picked = brief.facts.filter(f => f.suggested)
+  const mine = brief.facts.length - picked.length
+  const planner = membersById.get(picked[0]?.by ?? '')?.name ?? '?'
+  // 「行」过的建议：一件一件记在本机（存当时的结论，结论变了要重新看；只管提示收起来，不改计划）
+  const seenKey = (k: string) => `flow-brief-seen:${message.id}:${k}`
+  const [seenV, setSeenV] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(picked.map(f => [f.k, localStorage.getItem(seenKey(f.k))])),
+  )
+  const isSeen = (f: { k: string; v: string }) => seenV[f.k] === f.v
+  const seen = picked.every(isSeen)
+  const [changing, setChanging] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const ok = (f: { k: string; v: string }) => {
+    localStorage.setItem(seenKey(f.k), f.v)
+    setSeenV(m => ({ ...m, [f.k]: f.v }))
+    if (changing === f.k) setChanging(null)
+  }
+  // 「改」：在频道里说一句，拟计划的成员按它改计划（和你直接在频道里补充一样，不用 @）
+  const sendChange = (k: string) => {
+    const text = note.trim()
+    if (!text) return
+    setChanging(null)
+    setNote('')
+    void channelActions.postText(message.channelId, `${k}${tr('channels.report.sep')}${text}`).catch(() => {})
+  }
   return (
-    <section
-      aria-label={tr('channels.flow.brief')}
-      className="mt-2 flex flex-col gap-1.5 rounded-md border border-dashed border-line px-2.5 py-2"
-      data-flow-brief
-    >
-      {brief.goal && <p className="text-ui text-fg">{brief.goal}</p>}
-      {brief.facts.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-meta">
-          {brief.facts.map((f, i) => {
-            const by = membersById.get(f.by)?.name
-            return (
-              <Fragment key={`${i}:${f.k}`}>
-                <dt className="text-fg-muted">{f.k}</dt>
-                <dd className="min-w-0 text-fg">
-                  {f.v}
-                  {f.suggested && (
-                    <span className="ml-1.5 rounded-sm bg-subtle px-1 text-fg-muted">
-                      {tr('channels.plan.suggested')}
-                    </span>
+    <section aria-label={tr('channels.flow.brief')} className="flex flex-col gap-2" data-flow-brief>
+      {picked.length > 0 &&
+        (seen ? (
+          <p className="flex items-center gap-1.5 px-1 text-meta text-success">
+            <Check size={13} strokeWidth={2} className="shrink-0" />
+            {tr('channels.report.pickedOk', { n: picked.length })}
+          </p>
+        ) : (
+          <div
+            className="flex flex-col gap-1.5 rounded-lg border border-warn/40 bg-warn/6 px-2.5 py-2"
+            data-flow-picked
+          >
+            <span className="flex items-center gap-1.5 text-meta font-semibold text-warn-fg">
+              <Sparkles size={12} strokeWidth={2} className="shrink-0" />
+              {tr('channels.report.picked', { n: picked.length, name: planner })}
+            </span>
+            {picked.map(f => (
+              <div key={f.k} className="flex flex-col gap-1">
+                <div className="flex min-w-0 items-center gap-2 text-meta">
+                  <span className="shrink-0 text-fg-muted">{f.k}</span>
+                  <span className={`min-w-0 flex-1 break-words ${isSeen(f) ? 'text-fg-muted' : 'text-fg'}`}>{f.v}</span>
+                  {isSeen(f) ? (
+                    <Check size={13} strokeWidth={2} className="shrink-0 text-success" />
+                  ) : (
+                    editable && (
+                      <>
+                        <Button className="h-6 shrink-0 px-2" onClick={() => ok(f)}>
+                          {tr('channels.report.ok')}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="h-6 shrink-0 px-2"
+                          aria-label={tr('channels.report.changeLabel', { k: f.k })}
+                          onClick={() => setChanging(c => (c === f.k ? null : f.k))}
+                        >
+                          {tr('channels.report.change')}
+                        </Button>
+                      </>
+                    )
                   )}
-                  {by && <span className="ml-1.5 text-fg-faint">· {by}</span>}
-                </dd>
+                </div>
+                {changing === f.k && (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      autoFocus
+                      aria-label={tr('channels.report.changeLabel', { k: f.k })}
+                      placeholder={tr('channels.report.changeHint', { name: planner })}
+                      value={note}
+                      onChange={e => setNote(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendChange(f.k)
+                        if (e.key === 'Escape') setChanging(null)
+                      }}
+                      className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-meta text-fg outline-none focus:border-accent"
+                    />
+                    <Button
+                      variant="primary"
+                      className="h-7 px-2.5"
+                      disabled={!note.trim()}
+                      onClick={() => sendChange(f.k)}
+                    >
+                      {tr('channels.report.changeSend', { name: planner })}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+      {brief.facts.length > 0 && (
+        <details className="group/memo px-1 text-meta text-fg-muted">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded px-1 select-none hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              size={12}
+              strokeWidth={1.75}
+              className="shrink-0 transition-transform group-open/memo:rotate-90"
+            />
+            {tr('channels.report.memo', { n: brief.facts.length, mine })}
+          </summary>
+          <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 pl-5">
+            {brief.facts.map((f, i) => (
+              <Fragment key={`${i}:${f.k}`}>
+                <dt className="text-fg-faint">{f.k}</dt>
+                <dd className="min-w-0 break-words text-fg-secondary">{f.v}</dd>
               </Fragment>
-            )
-          })}
-        </dl>
+            ))}
+          </dl>
+        </details>
       )}
       {brief.open.length > 0 && (
         <div className="flex flex-col gap-1">
@@ -857,16 +1429,6 @@ function stepStatus(flow: ChannelFlow, step: FlowStep, membersById: Members): { 
 /** 主进程里「你」的成员 id（SELF_ID） */
 const SELF = 'you'
 
-const STEP_TONE: Record<FlowStep['status'], string> = {
-  pending: 'bg-subtle text-fg-muted',
-  running: 'bg-accent-soft text-accent-fg',
-  asking: 'bg-accent-soft text-accent-fg',
-  gated: 'bg-subtle text-warn',
-  delivered: 'bg-subtle text-success',
-  failed: 'bg-subtle text-danger',
-  stopped: 'bg-subtle text-fg-faint',
-}
-
 /** 卡头上的小标签 */
 function Pill({ tone, spin, children }: { tone: string; spin?: boolean; children: ReactNode }) {
   return (
@@ -909,6 +1471,7 @@ export function ChannelFlowCard({
   readOnly = false,
   highlight = false,
   attached = false,
+  note,
   part = 'whole',
   onOpenSession,
 }: {
@@ -920,6 +1483,8 @@ export function ChannelFlowCard({
   highlight?: boolean
   /** 放在拟计划的成员那条消息里（头像、名字在外面），不再自己占一行 */
   attached?: boolean
+  /** 拟计划的成员交回计划后那句收尾的话（时间线并进来的，草稿上写在总述下面） */
+  note?: string
   /** 你回答了问题时时间线拆成两行：questions 只显示问过的问题（只读、能收起），plan 是之后的计划 / 进度 */
   part?: FlowPart
   /** 打开拟计划那项活的会话 */
@@ -960,6 +1525,9 @@ export function ChannelFlowCard({
   const showTitle = !titleIsRequest(flow)
   const summary = plannerSummary(flow)
   const questionsPart = part === 'questions'
+  const canvas = !questionsPart && !planning && unanswered === 0 && flow.status !== 'draft'
+  // 画成画布的（开工后，或已经有步骤的草稿）占满对话栏宽度
+  const wide = canvas || (!questionsPart && !planning && unanswered === 0 && flow.steps.length > 0)
   // 回答过的问题默认展开，能收起
   const [collapsed, setCollapsed] = useState(false)
   // 事项唤醒（docs/multica-learn.md §11.6）：开工后的流程卡能挂（停了的不能）；交付完了只能按时间叫
@@ -1033,8 +1601,10 @@ export function ChannelFlowCard({
   ) : planPhase ? (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-subtle bg-subtle/60 px-3 py-2 text-meta">
       {headTitle}
-      {summary && <span className="min-w-0 truncate text-fg-faint">{summary}</span>}
-      <Pill tone="bg-subtle text-fg-muted">{tr('channels.plan.readOnly')}</Pill>
+      {/* 草稿：标题只在这里写一次，点铅笔改 */}
+      {flow.status === 'draft' && !readOnly && <RenameButton message={message} title={flow.title} />}
+      {planning && summary && <span className="min-w-0 truncate text-fg-faint">{summary}</span>}
+      {planning && <Pill tone="bg-subtle text-fg-muted">{tr('channels.plan.readOnly')}</Pill>}
       <span className="flex-1" />
       {pill}
       <span className="flex items-center gap-0.5">
@@ -1130,6 +1700,7 @@ export function ChannelFlowCard({
       agents={agents}
       membersById={membersById}
       readOnly={readOnly}
+      note={note}
     />
   ) : (
     <>
@@ -1155,6 +1726,14 @@ export function ChannelFlowCard({
       {flow.wip && flow.status !== 'done' && flow.status !== 'stopped' && (
         <p className="mb-1 text-meta text-fg-muted">{tr('channels.flow.wip', { path: flow.wip })}</p>
       )}
+      {flow.land && (
+        <FlowLandLine
+          flow={flow}
+          busy={busy}
+          readOnly={readOnly}
+          onLand={() => void run({ type: 'land', messageId: message.id })}
+        />
+      )}
       {flow.brief && (
         <details className="mb-1 text-meta text-fg-muted">
           <summary className="cursor-pointer select-none">
@@ -1163,82 +1742,39 @@ export function ChannelFlowCard({
           <BriefSection message={message} brief={flow.brief} membersById={membersById} editable={false} />
         </details>
       )}
-      <ol className="flex flex-col">
-        {flow.steps.map((s, i) => {
-          const st = stepStatus(flow, s, membersById)
+      {/* 开工后的步骤画成画布（按依赖分阶段、连线）；要你回答、要你确认的步骤在画布下面单独列出 */}
+      <FlowCanvas
+        flow={flow}
+        members={membersById}
+        taskOf={taskOf}
+        now={now}
+        stepStatus={s => stepStatus(flow, s, membersById)}
+        onOpenSession={onOpenSession}
+        edit={
+          !readOnly && (flow.status === 'running' || flow.status === 'paused')
+            ? {
+                // 开工后只能删还没开始的；审它的步骤也得都没开始（一起删掉）
+                removable: n =>
+                  flow.steps.length > 1 && [n.step, ...n.reviews].every(s => s.status === 'pending' && !s.taskId),
+                onRemove: stepId => void run({ type: 'removeStep', messageId: message.id, stepId }),
+              }
+            : undefined
+        }
+      />
+      {!readOnly &&
+        (flow.status === 'running' || flow.status === 'paused') &&
+        flow.steps.map((s, i) => {
           const member = membersById.get(s.memberId)
-          const task = s.taskId ? taskOf.get(s.taskId) : undefined
-          // 模型在做什么（docs/ui/channels-live-activity.md）：有了这几行，耗时放进状态标签，耗时和用量改成悬停看
-          const view = task && (s.status === 'running' || s.status === 'failed') ? activityView(task) : null
-          const stats = stepStats(s, task, now)
-          const usage = usageText(s.usage)
-          const statsLine = [stats, usage?.text].filter(Boolean).join(' · ')
-          // 第二轮起不写：startedAt 只记第一轮，打回重做会把等审查的时间算进去
-          const elapsed = view && task && s.status === 'running' ? taskElapsed(task, now) : null
+          if (!s.question && s.status !== 'gated') return null
           return (
-            <li key={s.id}>
-              <button
-                type="button"
-                disabled={!s.taskId}
-                aria-label={tr('channels.flow.step.open', { n: i + 1 })}
-                title={view ? statsLine || undefined : undefined}
-                onClick={() => s.taskId && void channelActions.focusMessage(message.channelId, s.taskId)}
-                className="flex w-full min-w-0 flex-col gap-0.5 rounded-md px-1.5 py-1.5 text-left enabled:hover:bg-hover"
-              >
-                <span className="flex w-full min-w-0 items-center gap-2">
-                  <span className="w-5 shrink-0 text-center text-ui text-fg-muted">{num(i)}</span>
-                  <span className="min-w-[4em] flex-1 truncate text-ui text-fg">{s.title}</span>
-                  <MemberAvatar member={member} size={18} />
-                  <span className="max-w-24 shrink-0 truncate text-meta text-fg-muted">{member?.name ?? '?'}</span>
-                  <span
-                    className={cn(
-                      // 窄时标签让位，步骤名至少留几个字
-                      'inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-meta',
-                      STEP_TONE[s.status],
-                    )}
-                  >
-                    {st.running && (
-                      <span className="flex shrink-0">
-                        <Spinner size={10} />
-                      </span>
-                    )}
-                    <span className="min-w-0 truncate">
-                      {st.text}
-                      {elapsed !== null && <span className="tabular-nums"> · {durText(elapsed)}</span>}
-                    </span>
-                  </span>
-                </span>
-                {statsLine && !view && (
-                  <span className="truncate pl-7 text-meta text-fg-faint" title={usage?.title || undefined}>
-                    {statsLine}
-                  </span>
-                )}
-                {s.copy && (
-                  <span className="truncate pl-7 text-meta text-fg-faint">
-                    {tr('channels.flow.copy', { branch: s.copy.branch })}
-                  </span>
-                )}
-                {(s.status === 'delivered' || s.status === 'gated') && s.result?.summary && (
-                  <span className="truncate pl-7 text-meta text-fg-faint">{s.result.summary}</span>
-                )}
-                {!!s.overlap?.length && (
-                  <span className="truncate pl-7 text-meta text-warn" title={s.overlap.map(o => o.path).join('\n')}>
-                    {tr('channels.flow.overlap', {
-                      steps: [...new Set(s.overlap.flatMap(o => o.steps))]
-                        .map(id => NUMBERS[flow.steps.findIndex(x => x.id === id)] ?? '?')
-                        .join(tr('channels.composer.nameSep')),
-                      files: s.overlap.map(o => o.path).join(tr('channels.composer.nameSep')),
-                    })}
-                  </span>
-                )}
-                {(s.status === 'delivered' || s.status === 'gated') && !!s.result?.open?.length && (
-                  <span className="truncate pl-7 text-meta text-warn" title={s.result.open.join('\n')}>
-                    {tr('channels.flow.open', { items: s.result.open.join(tr('channels.flow.openSep')) })}
-                  </span>
-                )}
-              </button>
-              {view && <ActivityLines view={view} className="pr-1.5 pb-1 pl-[34px]" />}
-              {s.question && !readOnly && (flow.status === 'running' || flow.status === 'paused') && (
+            <div key={s.id} className="mt-2 rounded-md border border-warn/40 px-2 py-1.5">
+              <div className="flex min-w-0 items-center gap-2 text-meta">
+                <span className="w-5 shrink-0 text-center text-ui text-fg-muted">{num(i)}</span>
+                <span className="min-w-0 flex-1 truncate text-fg">{s.title}</span>
+                <MemberAvatar member={member} size={16} />
+                <span className="max-w-24 shrink-0 truncate text-fg-muted">{member?.name ?? '?'}</span>
+              </div>
+              {s.question && (
                 <AnswerBox
                   question={s.question.text}
                   asker={member?.name ?? '?'}
@@ -1246,8 +1782,8 @@ export function ChannelFlowCard({
                   onAnswer={text => void run({ type: 'answer', messageId: message.id, stepId: s.id, text })}
                 />
               )}
-              {s.status === 'gated' && !readOnly && (flow.status === 'running' || flow.status === 'paused') && (
-                <div className="flex items-center justify-end gap-1.5 pt-0.5 pr-1.5 pb-1.5 pl-8" data-flow-gate={s.id}>
+              {s.status === 'gated' && (
+                <div className="flex items-center justify-end gap-1.5 pt-1" data-flow-gate={s.id}>
                   <GateActions
                     disabled={busy}
                     onApprove={() => gate(s.id, 'approve')}
@@ -1255,24 +1791,33 @@ export function ChannelFlowCard({
                   />
                 </div>
               )}
-            </li>
+            </div>
           )
         })}
-      </ol>
-      {total && <p className="mt-1.5 px-1.5 text-meta text-fg-faint">{total}</p>}
-      {flowUsage && (
-        <p className="mt-1 px-1.5 text-meta text-fg-faint" title={flowUsage.title || undefined}>
-          {flowUsage.text} · {tr('channels.flow.usage.noPlan')}
-        </p>
+      {/* 卡底一行：用时 · 轮数 · 用量，上限靠右；「不含拟计划那一轮」收进用量的悬停提示 */}
+      {(total || flowUsage || flow.limits) && (
+        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 px-1.5 text-meta text-fg-faint">
+          {total && <span className="tabular-nums">{total}</span>}
+          {flowUsage && (
+            <span
+              className="tabular-nums"
+              title={[flowUsage.title, tr('channels.flow.usage.noPlan')].filter(Boolean).join('\n')}
+            >
+              {total && '· '}
+              {flowUsage.text}
+            </span>
+          )}
+          {flow.limits && (flow.status === 'running' || flow.status === 'paused') && (
+            <span className="ml-auto">
+              {tr('channels.flow.limitsShown', {
+                rounds: limitText('Rounds', flow.limits.rounds),
+                minutes: limitText('Minutes', flow.limits.minutes),
+              }) + (flow.limits.costUsd ? ` · ${limitText('Cost', flow.limits.costUsd)}` : '')}
+            </span>
+          )}
+        </div>
       )}
-      {flow.limits && (flow.status === 'running' || flow.status === 'paused') && (
-        <p className="mt-1 px-1.5 text-meta text-fg-faint">
-          {tr('channels.flow.limitsShown', {
-            rounds: limitText('Rounds', flow.limits.rounds),
-            minutes: limitText('Minutes', flow.limits.minutes),
-          }) + (flow.limits.costUsd ? ` · ${limitText('Cost', flow.limits.costUsd)}` : '')}
-        </p>
-      )}
+      {flow.template && <TokenLedger flow={flow} />}
       <WakeupRules channel={channel} on={message.id} membersById={membersById} flow className="px-1.5" />
     </>
   )
@@ -1283,8 +1828,10 @@ export function ChannelFlowCard({
       data-flow-status={flow.status}
       data-channel-message={attached ? (questionsPart ? `${message.id}:questions` : message.id) : undefined}
       className={cn(
-        'overflow-hidden rounded-xl border border-line-card bg-surface text-left shadow-sm',
-        attached ? 'w-[620px] max-w-full rounded-tl-md' : 'max-w-[620px]',
+        // flow-card：实色底、深一档描边、两层阴影（globals.css），和聊天区、画布分得开
+        'flow-card overflow-hidden rounded-xl border text-left',
+        // 开工后是画布，要横着排几列：放宽
+        attached ? cn(wide ? 'w-full' : 'w-[620px]', 'max-w-full rounded-tl-md') : !wide && 'max-w-[620px]',
         flow.status === 'paused' && 'border-warn/40',
         highlight && 'search-hit',
       )}
@@ -1311,6 +1858,53 @@ export function ChannelFlowCard({
   ) : (
     <div className="conversation-message mt-3 pl-10" data-channel-message={message.id}>
       {card}
+    </div>
+  )
+}
+
+/** 汇合改在副本里做了（主目录有你自己没提交的改动）：成果在哪个分支、合并回主目录了没有 */
+function FlowLandLine({
+  flow,
+  busy,
+  readOnly,
+  onLand,
+}: {
+  flow: ChannelFlow
+  busy: boolean
+  readOnly?: boolean
+  onLand: () => void
+}) {
+  const land = flow.land!
+  const done = flow.status === 'done'
+  if (land.status === 'merged')
+    return (
+      <p data-flow-land="merged" className="mb-1 text-meta text-success">
+        {tr('channels.flow.land.merged', {
+          branch: land.branch,
+          path: land.path,
+          commit: (land.commit ?? '').slice(0, 7),
+        })}
+      </p>
+    )
+  const text = !done
+    ? tr('channels.flow.land.copy', { branch: land.branch, path: land.path })
+    : land.status === 'conflict'
+      ? tr('channels.flow.land.conflict', {
+          branch: land.branch,
+          path: land.path,
+          files: (land.files ?? []).slice(0, 5).join(', ') || '—',
+        })
+      : land.status === 'failed'
+        ? tr('channels.flow.land.failed', { branch: land.branch, error: land.error ?? '' })
+        : tr('channels.flow.land.pending', { branch: land.branch, path: land.path })
+  return (
+    <div data-flow-land={land.status} className="mb-1 flex flex-wrap items-center gap-2 text-meta">
+      <span className={cn('min-w-0 break-words', done ? 'text-warn' : 'text-fg-muted')}>{text}</span>
+      {done && !readOnly && (
+        <Button variant="primary" className="h-7 px-2.5 text-meta" disabled={busy} onClick={onLand}>
+          {tr('channels.flow.land.merge')}
+        </Button>
+      )}
     </div>
   )
 }

@@ -1,6 +1,26 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { ChannelMember, ChannelMessage } from '@/data/types'
-import { messageWorkspace } from './format'
+import { getLocale, setCurrentLocale } from '@/i18n/core'
+import { durText, messageWorkspace } from './format'
+
+afterEach(() => setCurrentLocale('zh-CN'))
+
+describe('durText', () => {
+  it.each([
+    [0, '0 秒'],
+    [59_400, '59 秒'],
+    [60_000, '1 分 0 秒'],
+    [3_600_000, '1 小时 0 分'],
+    [-1_000, '0 秒'],
+  ])('formats %i ms in Chinese', (ms, expected) => {
+    const previousLocale = getLocale()
+    setCurrentLocale('zh-CN')
+
+    expect(durText(ms)).toBe(expected)
+
+    setCurrentLocale(previousLocale)
+  })
+})
 
 describe('messageWorkspace', () => {
   const agent = { id: 'a1', kind: 'agent', config: { projectId: 'p1' } } as unknown as ChannelMember

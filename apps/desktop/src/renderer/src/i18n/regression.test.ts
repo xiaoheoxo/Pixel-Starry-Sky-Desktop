@@ -19,6 +19,7 @@ import { workspaceMessages } from '../../../shared/i18n/workspaceMessages'
 import { machineMessages, machineErrors } from '../../../shared/i18n/machineMessages'
 import { wslMessages } from '../../../shared/i18n/wslMessages'
 import { channelMessages } from '../../../shared/i18n/channelMessages'
+import { channelCanvasMessages } from '../../../shared/i18n/channelCanvasMessages'
 import { teamMessages } from '../../../shared/i18n/teamMessages'
 import { notificationMessages } from '../../../shared/i18n/notificationMessages'
 import { gitMessages } from '../../../shared/i18n/gitMessages'
@@ -102,6 +103,7 @@ import { channelSlashMessages } from '../../../shared/i18n/channelSlashMessages'
 import { channelMiscMessages } from '../../../shared/i18n/channelMiscMessages'
 import { agentsSettingsMessages } from '../../../shared/i18n/agentsSettingsMessages'
 import { channelLimitsMessages } from '../../../shared/i18n/channelLimitsMessages'
+import { channelWorkspaceMessages } from '../../../shared/i18n/channelWorkspaceMessages'
 import { channelLandUiMessages } from '../../../shared/i18n/channelLandUiMessages'
 import { wakeupMessages } from '../../../shared/i18n/wakeupMessages'
 import { runnerMessages } from '../../../shared/i18n/runnerMessages'
@@ -125,6 +127,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   machineErrors,
   wslMessages,
   channelMessages,
+  channelCanvasMessages,
   teamMessages,
   notificationMessages,
   gitMessages,
@@ -208,6 +211,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   channelMiscMessages,
   agentsSettingsMessages,
   channelLimitsMessages,
+  channelWorkspaceMessages,
   channelLandUiMessages,
   wakeupMessages,
   runnerMessages,

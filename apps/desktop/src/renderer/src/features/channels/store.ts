@@ -18,7 +18,9 @@ import type {
   ChannelRoute,
   ChannelRoutePick,
   ChannelInput,
+  ChannelFolder,
   ChannelNotify,
+  ChannelRole,
   ChannelsSnapshot,
   ChannelTaskAction,
   ChannelQueueAction,
@@ -41,6 +43,7 @@ import type {
   ChannelWakeup,
   WakeupOp,
 } from '../../../../shared/types/channels'
+import { normalizeDecisions } from '../../../../shared/channels/decisions'
 import { DEFAULT_TEAMMATE, type LeadAutoPolicy, type LeadAutoRules } from '../../../../shared/types/channels'
 import { cleanWakeupAdd, endWakeup, wakeupFirst } from '../../../../shared/channels/wakeup'
 import { getPage, subscribePage } from '@/features/layout/page'
@@ -111,7 +114,12 @@ export interface ChannelsState {
   overview: 'needs' | 'doing'
   /** 要时间线跳到并高亮的消息（置顶列表、提醒点进来）；时间线处理完清掉 */
   focus: { channelId: string; messageId: string } | null
+  /** 要打开频道详情栏（新建频道后、点频道开头的快捷入口）：每次加一，频道页看到变了就打开；section 是要滚到哪一段 */
+  detailsRequest: { n: number; section: DetailsSection | null }
 }
+
+/** 频道详情栏里的段落（docs/ui/channel-workspace.md §3） */
+export type DetailsSection = 'notes' | 'folders' | 'members' | 'flow'
 
 let state: ChannelsState = {
   ready: !channelsLive,
@@ -143,6 +151,7 @@ let state: ChannelsState = {
   needsOpen: false,
   overview: 'needs',
   focus: null,
+  detailsRequest: { n: 0, section: null },
 }
 const listeners = new Set<() => void>()
 const subscribe = (listener: () => void) => {
@@ -632,6 +641,10 @@ export const channelActions = {
       notes?: string | null
       notify?: ChannelNotify
       projectId?: string | null
+      /** 工作区文件夹，第一个是主目录（docs/ui/channel-workspace.md） */
+      folders?: ChannelFolder[]
+      /** 成员在这个频道里负责什么：整份一起存 */
+      roles?: Record<string, ChannelRole>
       /** 归档 / 恢复（docs/ui/channels-local-ai.md §3.1 #11） */
       archived?: boolean
       /** 允许 AI 成员互相派活（docs/ui/import-collab.md 第 5 项①） */
@@ -708,6 +721,10 @@ export const channelActions = {
       }
     }
     set({ selectedId: channelId, focus: { channelId, messageId }, needsOpen: false })
+  },
+  /** 打开频道详情栏，可以指定滚到哪一段 */
+  requestDetails(section: DetailsSection | null = null): void {
+    set({ detailsRequest: { n: state.detailsRequest.n + 1, section } })
   },
   /** 时间线跳过去了（或这条消息不在已读进来的消息里） */
   focusDone(): void {
@@ -1075,6 +1092,7 @@ const demo = {
       scope: team ? 'team' : 'local',
       ...(team ? { teamId: team.id } : {}),
       memberIds: [...humans, ...(input.memberIds ?? [])],
+      ...(team ? {} : { folders: input.folders ?? [], roles: {} }),
       unread: 0,
       createdAt: Date.now(),
     }
@@ -1219,6 +1237,18 @@ const demo = {
       case 'discard':
         // 和正式数据一样：丢弃 = 标成已停止（消息记录只追加，不删）
         patch(f => stepStatus(f, 'stopped'))
+        break
+      case 'decide':
+        patch(f => ({
+          ...f,
+          steps: f.steps.map(x => {
+            if (x.id !== action.stepId || !x.result) return x
+            const list = normalizeDecisions(x.result)
+            if (action.index < 0 || action.index >= list.length) return x
+            const decisions = list.map((d, j) => (j === action.index ? { ...d, answer: action.choice } : d))
+            return { ...x, result: { ...x.result, decisions } }
+          }),
+        }))
         break
     }
     return action.messageId

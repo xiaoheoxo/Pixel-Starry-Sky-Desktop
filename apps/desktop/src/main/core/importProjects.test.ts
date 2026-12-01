@@ -40,8 +40,16 @@ describe('listImportCandidates', () => {
     expect(result.candidates[0].path).toBe(app)
   })
 
-  it('空文件夹：没有候选', async () => {
-    expect((await listImportCandidates(root, [])).candidates).toEqual([])
+  it('空文件夹：没有候选，但文件夹本身可以加', async () => {
+    const result = await listImportCandidates(root, [])
+    expect(result.candidates).toEqual([])
+    expect(result.self).toMatchObject({ path: root, project: false, added: false })
+  })
+
+  it('文件夹本身像项目、已添加也会标出来', async () => {
+    writeFileSync(join(root, 'package.json'), '')
+    const result = await listImportCandidates(root, [root])
+    expect(result.self).toMatchObject({ path: root, project: true, added: true })
   })
 
   it('上级文件夹不存在时报错', async () => {

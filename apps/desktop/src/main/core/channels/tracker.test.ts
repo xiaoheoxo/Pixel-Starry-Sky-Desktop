@@ -412,6 +412,31 @@ describe('任务状态跟踪（§5.1）', () => {
     })
   })
 
+  it('流程这一轮开了后台子智能体就结束：先不收尾，子智能体跑完引擎自己开的那一轮做完才算完成', () => {
+    const flow = { messageId: 'f1', stepId: '' }
+    const waiting = feed(run({ flow }), [
+      { type: 'item_completed', item: user('ch-t1-1', 'turn1') },
+      { type: 'background', count: 1 },
+      { type: 'turn_completed', turnId: 'turn1', outcome: 'completed', error: null },
+    ])
+    expect(waiting.finish).toBeNull()
+    expect(waiting.run.turnId).toBeNull()
+    const done = feed(waiting.run, [
+      { type: 'background', count: 0 },
+      { type: 'turn_started', turnId: 'turn2' },
+      { type: 'turn_completed', turnId: 'turn2', outcome: 'completed', error: null },
+    ])
+    expect(done.finish).toEqual({ status: 'done' })
+    // 不是流程里的活照常收尾
+    expect(
+      feed(run(), [
+        { type: 'item_completed', item: user('ch-t1-1', 'turn1') },
+        { type: 'background', count: 1 },
+        { type: 'turn_completed', turnId: 'turn1', outcome: 'completed', error: null },
+      ]).finish,
+    ).toEqual({ status: 'done' })
+  })
+
   it('断线自动重连：这一轮报失败后这条还留在队列里，接着等续做那一轮（-reconnect- 条目），做完算完成', () => {
     const queued = { id: 'ch-t1-1', text: '', createdAt: 0, status: 'queued' } as never
     const r = feed(run(), [

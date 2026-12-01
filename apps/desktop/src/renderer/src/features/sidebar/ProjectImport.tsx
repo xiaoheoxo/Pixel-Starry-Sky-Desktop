@@ -9,7 +9,7 @@ import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { cn, useToast } from '@/ui'
 import { IMPORT_PROJECTS_EVENT, PROJECTS_ADDED_EVENT, addProjectPaths, importCandidates } from '@/features/engine/store'
 import type { ImportCandidates } from '../../../../shared/types/workspace'
-import { addedSummary, defaultPicked } from './projectImportModel'
+import { addedSummary, defaultPicked, importRows } from './projectImportModel'
 import { GROUP_NAME_LIMIT, getSidebarPrefs, setProjectGroups } from '@/features/appearance/sidebar'
 import { createGroup, newGroupId } from './projectGroups'
 import { folderLabel } from '@/features/files/extraFolderPaths'
@@ -33,7 +33,7 @@ export function ProjectImport() {
         next => {
           if (!next) return
           setData(next)
-          setPicked(new Set(defaultPicked(next.candidates)))
+          setPicked(new Set(defaultPicked(importRows(next), !next.candidates.length)))
           setError(null)
           setGrouped(false)
           setGroupName(folderLabel({ path: next.parent }))
@@ -54,7 +54,8 @@ export function ProjectImport() {
   }, [toast])
 
   if (!data) return null
-  const choosable = data.candidates.filter(c => !c.added)
+  const rows = importRows(data)
+  const choosable = rows.filter(c => !c.added)
   const allPicked = choosable.length > 0 && choosable.every(c => picked.has(c.path))
   const toggle = (path: string): void =>
     setPicked(prev => {
@@ -68,7 +69,7 @@ export function ProjectImport() {
     setError(null)
     try {
       // 按列表里的顺序加
-      const result = await addProjectPaths(data.candidates.filter(c => picked.has(c.path)).map(c => c.path))
+      const result = await addProjectPaths(rows.filter(c => picked.has(c.path)).map(c => c.path))
       const name = Array.from(groupName.trim()).slice(0, GROUP_NAME_LIMIT).join('')
       const ids = result ? [...result.added, ...result.existing].map(p => p.id) : []
       if (grouped && name && ids.length)
@@ -90,76 +91,71 @@ export function ProjectImport() {
             {data.parent}
           </p>
           <p className="mt-1">{tr('projectImport.intro')}</p>
-          {data.candidates.length === 0 ? (
-            <p className="mt-3 text-meta text-fg-muted">{tr('projectImport.empty')}</p>
-          ) : (
-            <>
-              <label className="mt-3 flex items-center gap-2 px-2 text-meta text-fg-muted">
+          {data.candidates.length === 0 && <p className="mt-3 text-meta text-fg-muted">{tr('projectImport.empty')}</p>}
+          <label className="mt-3 flex items-center gap-2 px-2 text-meta text-fg-muted">
+            <input
+              type="checkbox"
+              checked={allPicked}
+              disabled={!choosable.length}
+              onChange={() => setPicked(allPicked ? new Set() : new Set(choosable.map(c => c.path)))}
+            />
+            {tr('projectImport.selectAll')}
+          </label>
+          <ul className="mt-1 max-h-72 overflow-auto rounded-md border border-line p-1">
+            {rows.map(c => (
+              <li key={c.path}>
+                <label
+                  title={c.path}
+                  className={cn(
+                    'flex items-center gap-2 rounded px-2 py-1.5 text-ui',
+                    c.added ? 'text-fg-faint' : 'cursor-pointer text-fg hover:bg-hover',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={c.added || picked.has(c.path)}
+                    disabled={c.added || busy}
+                    onChange={() => toggle(c.path)}
+                  />
+                  <Folder size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
+                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  {(c.added || c.project) && (
+                    <span className="shrink-0 rounded border border-line px-1 text-label text-fg-muted">
+                      {tr(c.added ? 'projectImport.alreadyAdded' : 'projectImport.looksLikeProject')}
+                    </span>
+                  )}
+                </label>
+              </li>
+            ))}
+          </ul>
+          {picked.size > 1 && (
+            <div className="mt-3 flex items-center gap-2 px-2 text-meta">
+              <label className="flex shrink-0 cursor-pointer items-center gap-2 text-fg">
                 <input
                   type="checkbox"
-                  checked={allPicked}
-                  disabled={!choosable.length}
-                  onChange={() => setPicked(allPicked ? new Set() : new Set(choosable.map(c => c.path)))}
+                  data-import-group
+                  checked={grouped}
+                  disabled={busy}
+                  onChange={() => setGrouped(v => !v)}
                 />
-                {tr('projectImport.selectAll')}
+                {tr('projectImport.group')}
               </label>
-              <ul className="mt-1 max-h-72 overflow-auto rounded-md border border-line p-1">
-                {data.candidates.map(c => (
-                  <li key={c.path}>
-                    <label
-                      title={c.path}
-                      className={cn(
-                        'flex items-center gap-2 rounded px-2 py-1.5 text-ui',
-                        c.added ? 'text-fg-faint' : 'cursor-pointer text-fg hover:bg-hover',
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={c.added || picked.has(c.path)}
-                        disabled={c.added || busy}
-                        onChange={() => toggle(c.path)}
-                      />
-                      <Folder size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
-                      <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                      {(c.added || c.project) && (
-                        <span className="shrink-0 rounded border border-line px-1 text-label text-fg-muted">
-                          {tr(c.added ? 'projectImport.alreadyAdded' : 'projectImport.looksLikeProject')}
-                        </span>
-                      )}
-                    </label>
-                  </li>
-                ))}
-              </ul>
-              {picked.size > 1 && (
-                <div className="mt-3 flex items-center gap-2 px-2 text-meta">
-                  <label className="flex shrink-0 cursor-pointer items-center gap-2 text-fg">
-                    <input
-                      type="checkbox"
-                      data-import-group
-                      checked={grouped}
-                      disabled={busy}
-                      onChange={() => setGrouped(v => !v)}
-                    />
-                    {tr('projectImport.group')}
-                  </label>
-                  {grouped && (
-                    <input
-                      aria-label={tr('projectImport.groupName')}
-                      value={groupName}
-                      maxLength={GROUP_NAME_LIMIT * 2}
-                      disabled={busy}
-                      onChange={event => setGroupName(event.target.value)}
-                      className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-ui text-fg outline-none focus:border-accent-line"
-                    />
-                  )}
-                </div>
+              {grouped && (
+                <input
+                  aria-label={tr('projectImport.groupName')}
+                  value={groupName}
+                  maxLength={GROUP_NAME_LIMIT * 2}
+                  disabled={busy}
+                  onChange={event => setGroupName(event.target.value)}
+                  className="h-7 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 text-ui text-fg outline-none focus:border-accent-line"
+                />
               )}
-              {data.truncated && (
-                <p className="mt-1 text-meta text-fg-muted">
-                  {tr('projectImport.truncated', { n: data.candidates.length })}
-                </p>
-              )}
-            </>
+            </div>
+          )}
+          {data.truncated && (
+            <p className="mt-1 text-meta text-fg-muted">
+              {tr('projectImport.truncated', { n: data.candidates.length })}
+            </p>
           )}
         </div>
       }

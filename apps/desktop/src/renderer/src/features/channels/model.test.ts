@@ -149,7 +149,7 @@ describe('频道时间线', () => {
       `day-${DAY1}`,
       'a1',
       'f1',
-      'step',
+      // 流程步骤的任务卡画在画布上，时间线上不再挂一行
       'a2',
     ])
     const group = rows[1]
@@ -202,7 +202,36 @@ describe('频道时间线', () => {
     ])
     expect(again.map(r => (r.kind === 'flow' ? r.part : r.kind))).toEqual(['day', 'whole', 'group'])
   })
-  it('拟计划的成员回复里的计划 JSON 不显示、收进流程卡；只剩 JSON 的整条不显示，别的回复照常', () => {
+  it('交回计划后紧跟着复述计划的长回复也收进卡里，不和卡重复', () => {
+    const flow = {
+      title: 't',
+      status: 'draft' as const,
+      steps: [],
+      maxRejects: 3,
+      planner: { memberId: 'fe', request: 'r', taskId: 'plan', mention: true },
+    }
+    const recap = '我已经把计划交上去了，你确认后才会开工。'.repeat(20)
+    const rows = buildTimeline([
+      text('f1', 'me', DAY1 + min(600), { flow }),
+      {
+        kind: 'task',
+        id: 'plan',
+        channelId: 'c',
+        at: DAY1 + min(600),
+        authorId: 'me',
+        assigneeId: 'fe',
+        title: 'plan',
+        status: 'done',
+        flow: { messageId: 'f1', stepId: '' },
+      },
+      text('r1', 'fe', DAY1 + min(601), { taskId: 'plan', text: recap }),
+    ])
+    expect(rows.some(r => r.kind === 'group')).toBe(false)
+    const card = rows.find(r => r.kind === 'flow')
+    expect(card?.kind === 'flow' && card.raw).toEqual([recap])
+    expect(card?.kind === 'flow' && card.note).toBeUndefined()
+  })
+  it('拟计划的成员回复里带计划的整条收进流程卡（卡在时间线上时），别的回复照常', () => {
     const flow = {
       title: 't',
       status: 'draft' as const,
@@ -227,17 +256,161 @@ describe('频道时间线', () => {
       },
       text('r1', 'fe', DAY1 + min(601), { taskId: 'plan', text: json }),
       text('r2', 'fe', DAY1 + min(602), { taskId: 'plan', text: `改了第 2 步\n${fence}json\n${json}\n${fence}` }),
-      text('r3', 'fe', DAY1 + min(603), { taskId: 'plan', text: '这个直接回答就行' }),
+      text('r3', 'fe', DAY1 + min(603), { taskId: 'plan', text: '这个直接回答就行'.repeat(30) }),
       text('r4', 'fe', DAY1 + min(604), { taskId: 'other', text: json }),
     ])
     const groups = rows.flatMap(r => (r.kind === 'group' ? r.items : []))
     expect(groups.map(m => [m.id, m.text])).toEqual([
-      ['r2', '改了第 2 步'],
-      ['r3', '这个直接回答就行'],
+      ['r3', '这个直接回答就行'.repeat(30)],
       ['r4', json],
     ])
     const card = rows.find(r => r.kind === 'flow')
     expect(card?.kind === 'flow' && card.raw?.length).toBe(2)
+  })
+  it('流程步骤的结果写成交付回执；步骤任务卡不挂行，要你处理时照常显示', () => {
+    const flow = {
+      title: 't',
+      status: 'running' as const,
+      steps: [
+        {
+          id: 's1',
+          title: '做',
+          memberId: 'fe',
+          deps: [],
+          kind: 'work' as const,
+          taskId: 't1',
+          status: 'delivered' as const,
+          rejects: 0,
+        },
+      ],
+      maxRejects: 3,
+    }
+    const task = (status: 'done' | 'waiting'): ChannelMessage => ({
+      kind: 'task',
+      id: 't1',
+      channelId: 'c',
+      at: DAY1 + min(601),
+      authorId: 'me',
+      assigneeId: 'fe',
+      title: '做',
+      status,
+      flow: { messageId: 'f1', stepId: 's1' },
+    })
+    const rows = buildTimeline([
+      text('f1', 'me', DAY1 + min(600), { flow }),
+      task('done'),
+      text('r1', 'fe', DAY1 + min(602), { taskId: 't1', text: '很长的一段回复' }),
+      text('r2', 'fe', DAY1 + min(603), { taskId: 'other' }),
+    ])
+    expect(rows.map(r => `${r.kind}:${r.key}`)).toEqual([`day:day-${DAY1}`, 'flow:f1', 'receipt:r1', 'group:r2'])
+    const receipt = rows[2]
+    expect(receipt.kind === 'receipt' && [receipt.task.id, receipt.flow.id]).toEqual(['t1', 'f1'])
+    // 等你确认：任务卡照常显示
+    const waiting = buildTimeline([text('f1', 'me', DAY1 + min(600), { flow }), task('waiting')])
+    expect(waiting.map(r => r.kind)).toEqual(['day', 'flow', 'task'])
+  })
+  it('交回计划后那句收尾的话并进草稿卡，不单独占一条', () => {
+    const flow = {
+      title: 't',
+      status: 'draft' as const,
+      steps: [],
+      maxRejects: 3,
+      planner: { memberId: 'fe', request: 'r', taskId: 'plan', mention: true },
+    }
+    const rows = buildTimeline([
+      text('f1', 'me', DAY1 + min(600), { flow }),
+      {
+        kind: 'task',
+        id: 'plan',
+        channelId: 'c',
+        at: DAY1 + min(600),
+        authorId: 'me',
+        assigneeId: 'fe',
+        title: 'plan',
+        status: 'done',
+        flow: { messageId: 'f1', stepId: '' },
+      },
+      text('r1', 'fe', DAY1 + min(601), { taskId: 'plan', text: '流程已拆好并提交：两项实现并行。' }),
+    ])
+    expect(rows.map(r => r.kind)).toEqual(['day', 'flow'])
+    const card = rows[1]
+    expect(card.kind === 'flow' && [card.note, card.raw]).toEqual([
+      '流程已拆好并提交：两项实现并行。',
+      ['流程已拆好并提交：两项实现并行。'],
+    ])
+  })
+  it('卡上在问你问题时，紧跟着把问题复述一遍的回复收进原始回复', () => {
+    const flow = {
+      title: 't',
+      status: 'planning' as const,
+      steps: [],
+      maxRejects: 3,
+      questions: [{ q: '代码在哪', options: [] }],
+      planner: { memberId: 'fe', request: 'r', taskId: 'plan', mention: true },
+    }
+    const recap = '在开始拆流程之前，有几件事得先请你定一下。'.repeat(20)
+    const rows = buildTimeline([
+      text('f1', 'me', DAY1 + min(600), { flow }),
+      {
+        kind: 'task',
+        id: 'plan',
+        channelId: 'c',
+        at: DAY1 + min(600),
+        authorId: 'me',
+        assigneeId: 'fe',
+        title: 'plan',
+        status: 'done',
+        flow: { messageId: 'f1', stepId: '' },
+      },
+      text('r1', 'fe', DAY1 + min(601), { taskId: 'plan', text: recap }),
+      text('u1', 'me', DAY1 + min(602)),
+      text('r2', 'fe', DAY1 + min(603), { taskId: 'plan', text: '回答你刚才问的' }),
+    ])
+    expect(rows.map(r => (r.kind === 'group' ? r.items.map(i => i.id).join('+') : r.kind))).toEqual([
+      'day',
+      'flow',
+      'u1',
+      'r2',
+    ])
+    const card = rows[1]
+    expect(card.kind === 'flow' && [card.note, card.raw]).toEqual([undefined, [recap]])
+  })
+  it('答完问题后交回计划、已经开工：紧跟着复述计划的回复也收进卡里', () => {
+    const flow = {
+      title: 't',
+      status: 'running' as const,
+      steps: [],
+      maxRejects: 3,
+      questions: [{ q: '代码在哪', options: [], answer: 'a' }],
+      answersId: 'u1',
+      planner: { memberId: 'fe', request: 'r', taskId: 'plan', auto: true },
+    }
+    const ask = '这个需求还有几处我定不下来，所以先发了几个问题。'.repeat(20)
+    const recap = '我已经按你的回答交了计划，现在还没开工。'.repeat(20)
+    const rows = buildTimeline([
+      text('f1', 'me', DAY1 + min(600), { flow }),
+      {
+        kind: 'task',
+        id: 'plan',
+        channelId: 'c',
+        at: DAY1 + min(600),
+        authorId: 'me',
+        assigneeId: 'fe',
+        title: 'plan',
+        status: 'done',
+        flow: { messageId: 'f1', stepId: '' },
+      },
+      text('r1', 'fe', DAY1 + min(601), { taskId: 'plan', text: ask }),
+      text('u1', 'me', DAY1 + min(602)),
+      text('r2', 'fe', DAY1 + min(603), { taskId: 'plan', text: recap }),
+    ])
+    expect(rows.map(r => (r.kind === 'group' ? r.items.map(i => i.id).join('+') : r.kind))).toEqual([
+      'day',
+      'flow',
+      'u1',
+      'flow',
+    ])
+    expect(rows.flatMap(r => (r.kind === 'flow' ? [r.raw] : []))).toEqual([[ask], [recap]])
   })
   it('认出回复里的计划 JSON：代码块、整段、夹在话中间；别的 JSON 不动', () => {
     const plan = '{"questions":[{"q":"a","options":[]}]}'

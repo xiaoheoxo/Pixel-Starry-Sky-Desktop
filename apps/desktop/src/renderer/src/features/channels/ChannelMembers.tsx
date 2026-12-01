@@ -22,7 +22,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { Button, cn, IconButton, Select, Spinner, Switch, useComingSoon, useToast } from '@/ui'
+import { Button, cn, IconButton, Select, Spinner, Switch, useToast } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { effortLabel, PERMISSION_INFO, relativeTime } from '@/features/engine'
@@ -30,7 +30,7 @@ import type { AgentMember, Channel, ChannelAgentStatus, ChannelMember, HumanMemb
 import type { AgentConfig, AgentPolicy, ChannelNotify, ChannelTaskStatus } from '../../../../shared/types/channels'
 import { DEFAULT_LEAD_AUTO, usesTaskCopies } from '../../../../shared/types/channels'
 import { agentCredit, machineLabel, MemberAvatar } from './ChannelMessage'
-import { channelLoad, dirConflicts, memberLoad } from './model'
+import { addableAgents, memberLoad } from './model'
 import { AvatarPicker } from './AvatarPicker'
 import { AgentDialog, ChannelDialog } from './ChannelDialogs'
 import { SavePresetDialog } from './ChannelPresets'
@@ -614,7 +614,6 @@ export function ChannelMembers({
   onOpenSession: (sessionId: string) => void
 }) {
   useI18n()
-  const comingSoon = useComingSoon()
   const toast = useToast()
   const live = channelsLive
   const [dialog, setDialog] = useState<
@@ -635,19 +634,13 @@ export function ChannelMembers({
   const agents = members.filter((m): m is AgentMember => m.kind === 'agent')
   const copyNames = useCopyNames(agents)
   const copyNameOf = (a: AgentMember) => (a.config?.copyId ? copyNames.get(a.config.copyId) : undefined)
-  const conflicts = dirConflicts(agents, a => dirText(a, copyNameOf(a)))
-  const load = channelLoad(channel, agents)
   const [moreOpen, setMoreOpen] = useState(false)
   // 牵头的候选照频道设置对话框：这个频道里本机的 AI 成员
   const leadOptions = agents.filter(m => m.machineId === 'local')
   const leadShown = leadOptions.find(m => m.id === channel.lead)?.id ?? ''
   const locked = useChannels(s => s.leadAutoPolicy) === 'locked'
   const usage = channel.scope === 'local' ? usageText(channel.usage) : null
-  // 可以加进来的：我自己的全局 AI 成员（别人的、团队频道里登记的不算）
-  const others = allMembers.filter(
-    (m): m is AgentMember =>
-      m.kind === 'agent' && !channel.memberIds.includes(m.id) && m.mine !== false && !m.teamAgentId,
-  )
+  const others = addableAgents(channel, allMembers)
   const team = channel.scope === 'team'
   const role = useChannels(s => myRole(s.teams, channel.teamId))
   const teamInfo = useChannels(s => (channel.teamId ? (s.teams.find(t => t.id === channel.teamId) ?? null) : null))
@@ -705,6 +698,7 @@ export function ChannelMembers({
   return (
     <aside
       aria-label={tr('channels.members.title')}
+      data-channel-panel=""
       className="flex h-full w-[300px] flex-col border-l border-line-subtle"
     >
       <div className="flex h-11 shrink-0 items-center justify-between gap-1 pr-2 pl-4">
@@ -757,108 +751,51 @@ export function ChannelMembers({
             )}
           </dl>
         </div>
-        <Section
-          title={
-            team
-              ? tr('team.panel.humans', { count: humans.length, online: onlineCount(humans) })
-              : tr('channels.members.agents', { count: agents.length })
-          }
-          action={
-            archived ? null : team ? (
-              owner && (
-                <Button
-                  icon={UserPlus}
-                  variant="ghost"
-                  className="h-7 px-2 text-meta"
-                  onClick={() => setDialog({ kind: 'invite' })}
-                >
-                  {tr('team.panel.invite')}
-                </Button>
-              )
-            ) : (
-              <Button
-                icon={Bot}
-                variant="ghost"
-                className="h-7 px-2 text-meta"
-                aria-label={tr('channels.members.addAgent')}
-                onClick={() =>
-                  live ? setDialog({ kind: 'agent', editing: null }) : comingSoon(tr('channels.members.addAgent'))
-                }
-              >
-                {tr('channels.members.add')}
-              </Button>
-            )
-          }
-        >
-          <p className="px-2 pb-1 text-meta text-fg-muted">
-            {agents.length
-              ? [
-                  load.running
-                    ? tr('channels.members.runningCount', { count: load.running })
-                    : tr('channels.members.noneRunning'),
-                  load.queued
-                    ? tr('channels.members.queuedCount', { count: load.queued })
-                    : tr('channels.members.noneQueued'),
-                ].join(' · ')
-              : tr('channels.members.noAgents')}
-          </p>
-          {conflicts.map(c => {
-            const editing = archived ? undefined : agents.find(a => a.id === c.editId)?.config
-            return (
-              <div
-                key={c.names.join('\n')}
-                data-dir-conflict
-                className="mx-1 mb-1 flex min-w-0 items-start gap-2 rounded-md bg-warn/10 px-2 py-1.5 text-meta text-warn"
-              >
-                <span className="min-w-0 flex-1 break-words">
-                  {tr('channels.members.dirConflict', {
-                    names: c.names.join(tr('channels.composer.nameSep')),
-                    dir: c.dir,
-                  })}
-                </span>
-                {editing && live && (
-                  <button
-                    type="button"
-                    onClick={() => setDialog({ kind: 'agent', editing })}
-                    className="press shrink-0 font-medium underline-offset-2 hover:underline"
-                  >
-                    {tr('channels.members.changeDir')}
-                  </button>
-                )}
-              </div>
-            )
-          })}
-          <div className="flex flex-col gap-1.5">
-            {team ? (
-              <>
-                {groups.map(({ human, own }) => (
-                  <div key={human.id} data-member-group={human.id} className="flex flex-col">
-                    <HumanRow member={human} team channelId={channel.id} />
-                    {(own.length > 0 || (human.you && canAddMine)) && (
-                      <div className="mb-1 ml-5 flex flex-col gap-1.5 border-l border-line-subtle pl-2">
-                        {own.map(agentRow)}
-                        {human.you && canAddMine && (
-                          <Button
-                            icon={Bot}
-                            variant="ghost"
-                            className="h-7 self-start px-2 text-meta"
-                            onClick={() => setDialog({ kind: 'addTeamAgent' })}
-                          >
-                            {tr('team.panel.addMine')}
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-                {/* 主人不在成员名单里的（刚被移出团队）：照旧列在最后 */}
-                {orphans.map(agentRow)}
-              </>
-            ) : (
-              agents.map(agentRow)
-            )}
-          </div>
-        </Section>
+        {/* 本机频道的 AI 成员不在这里列：顶栏的成员卡里有（添加、编辑、复制、移出都在那里） */}
+        {team && (
+          <Section
+            title={tr('team.panel.humans', { count: humans.length, online: onlineCount(humans) })}
+            action={
+              archived
+                ? null
+                : owner && (
+                    <Button
+                      icon={UserPlus}
+                      variant="ghost"
+                      className="h-7 px-2 text-meta"
+                      onClick={() => setDialog({ kind: 'invite' })}
+                    >
+                      {tr('team.panel.invite')}
+                    </Button>
+                  )
+            }
+          >
+            <div className="flex flex-col gap-1.5">
+              {groups.map(({ human, own }) => (
+                <div key={human.id} data-member-group={human.id} className="flex flex-col">
+                  <HumanRow member={human} team channelId={channel.id} />
+                  {(own.length > 0 || (human.you && canAddMine)) && (
+                    <div className="mb-1 ml-5 flex flex-col gap-1.5 border-l border-line-subtle pl-2">
+                      {own.map(agentRow)}
+                      {human.you && canAddMine && (
+                        <Button
+                          icon={Bot}
+                          variant="ghost"
+                          className="h-7 self-start px-2 text-meta"
+                          onClick={() => setDialog({ kind: 'addTeamAgent' })}
+                        >
+                          {tr('team.panel.addMine')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {/* 主人不在成员名单里的（刚被移出团队）：照旧列在最后 */}
+              {orphans.map(agentRow)}
+            </div>
+          </Section>
+        )}
         {!team && !archived && leadOptions.length > 0 && (
           <Section title={tr('channels.members.dispatch')}>
             <div className="flex flex-col gap-2 px-2">

@@ -348,7 +348,7 @@ export interface PresetCreateActions {
  */
 export async function createFromForm(
   actions: PresetCreateActions,
-  head: Pick<ChannelInput, 'name' | 'topic' | 'projectId'>,
+  head: Pick<ChannelInput, 'name' | 'topic' | 'projectId' | 'folders'>,
   form: PresetForm,
 ): Promise<{ id: string; failed: unknown[] }> {
   const id = await actions.createChannel({ ...head, memberIds: form.members })

@@ -93,10 +93,12 @@ import { aiReviewMessages } from './aiReviewMessages'
 import { viewModeMessages } from './viewModeMessages'
 import { channelLandMessages } from './channelLandMessages'
 import { channelUsageMessages } from './channelUsageMessages'
+import { channelCanvasMessages } from './channelCanvasMessages'
 import { channelSlashMessages } from './channelSlashMessages'
 import { channelMiscMessages } from './channelMiscMessages'
 import { agentsSettingsMessages } from './agentsSettingsMessages'
 import { channelLimitsMessages } from './channelLimitsMessages'
+import { channelWorkspaceMessages } from './channelWorkspaceMessages'
 import { channelLandUiMessages } from './channelLandUiMessages'
 import { wakeupMessages } from './wakeupMessages'
 import { runnerMessages } from './runnerMessages'
@@ -200,10 +202,12 @@ export const allMessages = {
   ...viewModeMessages,
   ...channelLandMessages,
   ...channelUsageMessages,
+  ...channelCanvasMessages,
   ...channelSlashMessages,
   ...channelMiscMessages,
   ...agentsSettingsMessages,
   ...channelLimitsMessages,
+  ...channelWorkspaceMessages,
   ...channelLandUiMessages,
   ...wakeupMessages,
   ...runnerMessages,

@@ -8,15 +8,22 @@ import type {
   FlowSchedule,
   FlowStep,
   FlowStepKind,
+  FlowStepRole,
   FlowStepSettings,
+  FlowTemplate,
+  FlowTemplateFill,
 } from '../../../shared/types/channels'
+import { expandTemplate, FLOW_TEMPLATES } from '../../../shared/channels/flowTemplate'
+import { FLOW_MAX_STEPS } from '../../../shared/channels/flowEdit'
 
-export const FLOW_MAX_STEPS = 9
+export { FLOW_MAX_STEPS }
 export const FLOW_TITLE_MAX = 60
 /** 等别的成员回答超过这么久：流程停下等你看 */
 export const ASK_TIMEOUT_MS = 30 * 60_000
 const STEP_TITLE_MAX = 200
 const KINDS: readonly FlowStepKind[] = ['work', 'review', 'summary']
+const ROLES: readonly FlowStepRole[] = ['research', 'brief', 'change']
+const GOAL_MAX = 300
 
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
@@ -49,6 +56,9 @@ export function cleanSteps(raw: unknown): FlowStep[] {
       rejects: 0,
       result: null,
       ...(r.gate === true ? { gate: true } : {}),
+      ...(ROLES.includes(r.role as FlowStepRole) ? { role: r.role as FlowStepRole } : {}),
+      ...(text(r.goal, GOAL_MAX) ? { goal: text(r.goal, GOAL_MAX) } : {}),
+      ...(r.optional === true ? { optional: true } : {}),
       copy: null,
     }
   })
@@ -140,11 +150,50 @@ export function planSteps(raw: unknown, byName: (name: string) => string | null)
         deps: Array.isArray(r.deps) ? r.deps.map(ref).filter(Boolean) : [],
         kind: r.kind,
         target: ref(r.target),
+        role: r.role,
+        goal: r.goal,
         // 拟计划时建议的推理强度（不在可选范围里的丢掉）
         settings: { effort: r.effort },
       }
     }),
   )
+}
+
+/**
+ * 成员按模板填的空（task_done 的 template / research / changes / review，不可信）→ 模板、填的空（成员换成 id）、展开的步骤。
+ * 不是模板（没写 template 或写错）时 null，调用方照旧读 steps
+ */
+export function planTemplate(
+  args: Record<string, unknown>,
+  byName: (name: string) => string | null,
+  planner: string,
+): { template: FlowTemplate; fill: FlowTemplateFill; steps: FlowStep[] } | null {
+  const template = args.template as FlowTemplate
+  if (!FLOW_TEMPLATES.includes(template)) return null
+  const list = (v: unknown, what: string) =>
+    (Array.isArray(v) ? v : []).slice(0, FLOW_MAX_STEPS).map((item, i) => {
+      const r = (item ?? {}) as Record<string, unknown>
+      const name = text(r.member, 64)
+      const memberId = name ? byName(name) : planner
+      if (!memberId) throw new Error(`${what}第 ${i + 1} 项的成员「${name}」不在频道里`)
+      const title = text(r.title, STEP_TITLE_MAX)
+      if (!title) throw new Error(`${what}第 ${i + 1} 项没写 title`)
+      return { title, goal: text(r.goal, GOAL_MAX), memberId }
+    })
+  const research = list(args.research, 'research ')
+  const changes = list(args.changes, 'changes ')
+  if (template !== 'small' && !research.length) throw new Error('这个模板要先调研：research 至少写一项')
+  const reviewName = text(args.review, 64)
+  const reviewer = reviewName ? byName(reviewName) : null
+  if (reviewName && !reviewer) throw new Error(`审核人「${reviewName}」不在频道里`)
+  const fill: FlowTemplateFill = {
+    research,
+    changes,
+    reviewer,
+    planner,
+    ...(text(args.briefTitle, STEP_TITLE_MAX) ? { briefTitle: text(args.briefTitle, STEP_TITLE_MAX) } : {}),
+  }
+  return { template, fill, steps: cleanSteps(expandTemplate(template, fill)) }
 }
 
 // ── 要点（分工提案里聊出来的结论和开工前要定的）──────────────────────────

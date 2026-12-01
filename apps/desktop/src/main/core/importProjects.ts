@@ -1,6 +1,6 @@
 // 「从一个文件夹导入…」（docs/ui/multi-root-projects.md §2）：列出上级文件夹下的子文件夹，标出哪些像项目、哪些已经在列表里
 import { readdir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { ImportCandidates } from '../../shared/types/workspace'
 
 /** 子文件夹里有这些之一就算「像项目」 */
@@ -34,7 +34,7 @@ const looksLikeProject = (names: readonly string[]): boolean =>
   names.some(name => MARKERS.has(name) || MARKER_EXT.test(name))
 
 /**
- * 列出 parent 下一层的子文件夹（不往下翻），按名字排。
+ * 列出 parent 下一层的子文件夹（不往下翻），按名字排；parent 本身放在 self，没有子文件夹、没有 .git 也能直接加。
  * key：比较路径用的（Windows 不分大小写）；known：已经是项目的路径
  */
 export async function listImportCandidates(
@@ -44,7 +44,14 @@ export async function listImportCandidates(
 ): Promise<ImportCandidates> {
   const root = resolve(parent)
   const added = new Set(known.map(path => key(resolve(path))))
-  const entries = (await readdir(root, { withFileTypes: true }))
+  const dirents = await readdir(root, { withFileTypes: true })
+  const self = {
+    name: basename(root) || root,
+    path: root,
+    project: looksLikeProject(dirents.map(e => e.name)),
+    added: added.has(key(root)),
+  }
+  const entries = dirents
     .filter(e => e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name))
     .map(e => e.name)
     .sort((a, b) => a.localeCompare(b))
@@ -56,5 +63,5 @@ export async function listImportCandidates(
       return { name, path, project: looksLikeProject(names), added: added.has(key(path)) }
     }),
   )
-  return { parent: root, candidates, truncated: entries.length > MAX_CANDIDATES }
+  return { parent: root, self, candidates, truncated: entries.length > MAX_CANDIDATES }
 }

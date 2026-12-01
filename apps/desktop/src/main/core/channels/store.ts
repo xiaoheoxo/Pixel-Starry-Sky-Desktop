@@ -10,6 +10,8 @@ import { join } from 'node:path'
 import type {
   AgentConfig,
   ChannelAttachments,
+  ChannelFolder,
+  ChannelRole,
   ChannelMessage,
   ChannelReplyTo,
   ChannelTask,
@@ -34,6 +36,10 @@ export interface StoredChannel {
   projectId: string | null
   /** 'you' 和 AI 成员的 id */
   memberIds: string[]
+  /** 工作区文件夹，第一个是主目录（docs/ui/channel-workspace.md）；旧数据没有（= 默认项目的文件夹） */
+  folders?: ChannelFolder[]
+  /** 成员在这个频道里负责什么；旧数据没有 */
+  roles?: Record<string, ChannelRole>
   /** 频道说明：每次派活都带上（docs/ui/channels-local-ai.md §3.1 #9）；旧数据没有 */
   notes?: string | null
   /** 置顶的消息 id（先后顺序），派活时作为资料带上；旧数据没有 */

@@ -120,6 +120,29 @@ function MarkdownBubble({
   )
 }
 
+/** 一条 AI 回复的正文（流程交付回执里的原话用）：Markdown、路径可点、长了折叠；workspace 按任务卡的会话认 */
+export function MessageBody({
+  message,
+  task,
+  membersById,
+  fade = 'from-surface',
+}: {
+  message: ChannelTextMessage
+  task: ChannelTask
+  membersById: ReadonlyMap<string, ChannelMember>
+  fade?: string
+}) {
+  if (message.format !== 'markdown')
+    return <p className="break-words whitespace-pre-wrap text-fg-body">{message.text}</p>
+  return (
+    <MarkdownBubble
+      where={messageWorkspace(message, new Map([[task.id, task]]), membersById)}
+      text={message.text}
+      fade={fade}
+    />
+  )
+}
+
 /** 可以被引用的消息：普通消息和任务卡 */
 export type Quotable = ChannelTextMessage | ChannelTask
 
@@ -163,13 +186,15 @@ function Folded({ text, fade = 'from-surface' }: { text: string; fade?: string }
   )
 }
 
-/** 气泡上方的作者行：名字、（你）、AI 标签、模型 · 机器；时间在分隔线和悬停里 */
-export function AuthorLine({ member }: { member: ChannelMember | undefined }) {
+/** 消息头：名字、AI 标记、时间；额度 / 模型 / 机器收在名字的悬停提示里，不挤在头上 */
+export function AuthorLine({ member, at }: { member: ChannelMember | undefined; at?: number }) {
   useI18n()
   const meta = agentMeta(member)
   return (
     <div className="flex max-w-full min-w-0 items-baseline gap-1.5 px-1 pb-0.5">
-      <span className="shrink-0 truncate text-meta font-medium text-fg-secondary">{member?.name ?? '?'}</span>
+      <span title={meta ?? undefined} className="shrink-0 truncate text-meta font-medium text-fg-secondary">
+        {member?.name ?? '?'}
+      </span>
       {member?.kind === 'human' && member.you && (
         <span className="shrink-0 text-meta text-fg-muted">{tr('channels.youSuffix')}</span>
       )}
@@ -183,28 +208,22 @@ export function AuthorLine({ member }: { member: ChannelMember | undefined }) {
           · {tr('team.panel.agentOf', { owner: member.ownerName })}
         </span>
       )}
-      {meta && (
-        <span title={meta} className="min-w-0 truncate text-meta text-fg-faint">
-          {meta}
-        </span>
+      {at !== undefined && (
+        <time dateTime={new Date(at).toISOString()} className="shrink-0 text-meta text-fg-faint tabular-nums">
+          {formatClock(at)}
+        </time>
       )}
     </div>
   )
 }
 
-/** 真人消息：纯文本，@成员 和 @全体 高亮；mine 时在强调色气泡里，换成气泡上的颜色 */
-function MentionText({ text, members, mine }: { text: string; members: readonly ChannelMember[]; mine?: boolean }) {
+/** 真人消息：纯文本，@成员 和 @全体 高亮 */
+function MentionText({ text, members }: { text: string; members: readonly ChannelMember[] }) {
   return (
-    <p className={cn('text-prose break-words whitespace-pre-wrap', mine ? 'text-accent-on' : 'text-fg-body')}>
+    <p className="text-prose break-words whitespace-pre-wrap text-fg-body">
       {splitMentions(text, members).map((segment, i) =>
         segment.memberId || segment.all ? (
-          <span
-            key={i}
-            className={cn(
-              'rounded px-0.5',
-              mine ? 'bg-accent-on/20 font-medium text-accent-on' : 'bg-accent-soft text-accent-fg',
-            )}
-          >
+          <span key={i} className="rounded bg-accent-soft px-0.5 text-accent-fg">
             {segment.text}
           </span>
         ) : (
@@ -551,15 +570,6 @@ export function MessageGroup({
       {items.map((m, i) => {
         const quoted = m.replyToId ? messagesById.get(m.replyToId) : undefined
         const first = i === 0
-        // 自己的纯文本消息用强调色气泡；Markdown 放强调色的浅底上，免得代码块、链接的颜色看不清
-        const strong = mine && m.format !== 'markdown'
-        // 全局选中色是 22% 的强调色，叠在强调色 / 强调色浅底的气泡上几乎看不出来，像是选不中：
-        // 强调色气泡反色（气泡上的字色当底），浅底气泡加深强调色
-        const selection = strong
-          ? 'selection:bg-accent-on selection:text-accent'
-          : mine
-            ? 'selection:bg-accent/40'
-            : undefined
         const body = m.proposal ? (
           <ProposalCard message={m} membersById={membersById} readOnly={proposalsReadOnly} />
         ) : m.memberChange ? (
@@ -568,20 +578,15 @@ export function MessageGroup({
           <div
             data-bubble
             className={cn(
-              'max-w-full min-w-0 rounded-2xl px-3 py-1.5',
-              mine ? (strong ? 'bg-accent' : 'bg-accent-soft') : 'bg-subtle',
+              // 自己的消息跟对话页的用户气泡一样用淡底色块，不再是强调色实底（和卡片、输入框同一层）
+              'max-w-full min-w-0 rounded-2xl bg-subtle px-3 py-1.5',
               first && (mine ? 'rounded-tr-md' : 'rounded-tl-md'),
-              selection,
             )}
           >
             {m.format === 'markdown' ? (
-              <MarkdownBubble
-                where={messageWorkspace(m, messagesById, membersById)}
-                text={m.text}
-                fade={mine ? 'from-accent-soft' : 'from-subtle'}
-              />
+              <MarkdownBubble where={messageWorkspace(m, messagesById, membersById)} text={m.text} fade="from-subtle" />
             ) : (
-              <MentionText text={m.text} members={channelMembers} mine={strong} />
+              <MentionText text={m.text} members={channelMembers} />
             )}
           </div>
         ) : null
@@ -613,7 +618,7 @@ export function MessageGroup({
                 highlight === m.id && 'search-hit rounded-2xl',
               )}
             >
-              {first && !mine && <AuthorLine member={author} />}
+              {first && !mine && <AuthorLine member={author} at={m.at} />}
               {m.replyToId && (
                 <QuoteBlock
                   quoted={quoted}
@@ -626,12 +631,15 @@ export function MessageGroup({
               {body && (
                 <div className={cn('flex max-w-full min-w-0 items-end gap-1.5', mine && 'flex-row-reverse')}>
                   {body}
-                  <time
-                    dateTime={new Date(m.at).toISOString()}
-                    className="invisible shrink-0 pb-1 text-[10px] leading-4 text-fg-faint tabular-nums group-hover/message:visible"
-                  >
-                    {formatClock(m.at)}
-                  </time>
+                  {/* 头上已经写了时间的（别人的第一条）不再在气泡旁边写一遍 */}
+                  {!(first && !mine) && (
+                    <time
+                      dateTime={new Date(m.at).toISOString()}
+                      className="invisible shrink-0 pb-1 text-[10px] leading-4 text-fg-faint tabular-nums group-hover/message:visible"
+                    >
+                      {formatClock(m.at)}
+                    </time>
+                  )}
                 </div>
               )}
               {m.alert && <AlertButtons message={m} readOnly={proposalsReadOnly} />}

@@ -130,30 +130,91 @@ const TOOLS = [
   {
     name: 'task_done',
     description:
-      '流程里的一步确实做完了：交付这一步（摘要、改了哪些文件），流程才会往下走。审查步骤要写 verdict（pass 通过 / reject 打回）、打回时 issues 列出问题；让你拆流程的活：要先问用户就只交 questions（一次问完），否则用 steps 交回拆好的步骤、brief 交回要点。只有流程里的活能用，一轮只算第一次。',
+      '流程里的一步确实做完了：交付这一步（摘要、改了哪些文件），流程才会往下走。审查步骤要写 verdict（pass 通过 / reject 打回）、打回时 issues 列出问题；让你拆流程的活：要先问用户就只交 questions（一次问完），否则按提示选 template（small / std / big）并填 research / changes / review 和 brief（不要写 steps）；只有不用模板时才交 steps。只有流程里的活能用，一轮只算第一次。',
     inputSchema: {
       type: 'object',
       properties: {
-        summary: { type: 'string', minLength: 1, description: '一两句话：做了什么、结论是什么' },
+        headline: {
+          type: 'string',
+          description: '一句话（30 字以内）：给用户看的一句话结果，写在交付消息最前面；细节放 summary / points',
+        },
+        summary: {
+          type: 'string',
+          minLength: 1,
+          description: '一两句话（80 字以内）：做了什么、结论是什么；细节放 points',
+        },
+        points: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '要点，一条一句短话（最多 3 条），可不填；类名、路径用反引号括起来',
+        },
         title: { type: 'string', description: '拆流程时：给计划起的短名字（20 字以内），不要照抄需求原话' },
         files: { type: 'array', items: { type: 'string' }, description: '你改了哪些文件（相对路径），可不填' },
         open: {
           type: 'array',
           items: { type: 'string' },
-          description: '还没做完、没验证到的，一条一项（最多 10 条），可不填；后面的步骤和汇总会看到',
+          description: '还没做完、没验证到的，一条一项（最多 2 条），可不填；后面的步骤和汇总会看到',
+        },
+        decide: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            '要用户拍板的事，一条一项（最多 6 条），可不填；格式：「问题？｜选项1（建议）｜选项2」（用 ｜ 分隔问题和 2–4 个按钮选项）',
         },
         verdict: { type: 'string', enum: ['pass', 'reject'], description: '审查步骤：通过或打回' },
         issues: { type: 'array', items: { type: 'string' }, description: '打回时的问题，一条一个，要具体到能照着改' },
+        template: {
+          type: 'string',
+          enum: ['small', 'std', 'big'],
+          description:
+            '拆流程时优先选模板：small（简单直接改）、std（先调研再改，默认）、big（多方向并行调研再改）；填了它就不要写 steps',
+        },
+        research: {
+          type: 'array',
+          description: '拆流程选 std / big 时要调研什么；small 不写，std 只用第一项',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: '这一步的短标题（12 字以内）' },
+              goal: { type: 'string', description: '一句话：这一步要交付什么结论（显示在计划卡片上）' },
+              member: { type: 'string', description: '谁做（成员名字）；留空表示你自己调研' },
+            },
+            required: ['title', 'goal'],
+          },
+        },
+        changes: {
+          type: 'array',
+          description: '拆流程时谁改什么；并行的修改不要碰同一批文件',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: '这一步的短标题（12 字以内）' },
+              goal: { type: 'string', description: '一句话：这一步要交付什么（显示在计划卡片上）' },
+              member: { type: 'string', description: '谁做（成员名字）；留空表示你自己做' },
+            },
+            required: ['title', 'goal'],
+          },
+        },
+        review: {
+          type: 'string',
+          description: '拆流程时默认留空（不审查）；只有用户要求审查时填审修改的成员名字',
+        },
+        briefTitle: {
+          type: 'string',
+          description: 'big 模板有多个调研步时，写改动说明这一步的标题，可不填',
+        },
         steps: {
           type: 'array',
-          description: '拆流程时：拆好的步骤（最多 9 步）',
+          description: '拆流程时不用模板才手写步骤（最多 9 步）；用 template 时不要填',
           items: {
             type: 'object',
             properties: {
               title: { type: 'string', description: '这一步做什么' },
+              goal: { type: 'string', description: '一句话：这一步要交付什么（显示在计划卡片上）' },
               member: { type: 'string', description: '谁做（成员名字）' },
               deps: { type: 'array', items: { type: 'integer' }, description: '要先交付的步骤序号（从 1 数）' },
               kind: { type: 'string', enum: ['work', 'review', 'summary'] },
+              role: { type: 'string', enum: ['research', 'brief', 'change'], description: '这一步的角色，可不填' },
               target: { type: 'integer', description: 'review：审第几步' },
               effort: {
                 type: 'string',
@@ -196,7 +257,7 @@ const TOOLS = [
         },
         questions: {
           type: 'array',
-          description: '拆流程时先问用户（不写 steps）：一次问完，最多 6 个',
+          description: '拆流程时先问用户（不写 template / steps）：一次问完，最多 6 个',
           items: {
             type: 'object',
             properties: {

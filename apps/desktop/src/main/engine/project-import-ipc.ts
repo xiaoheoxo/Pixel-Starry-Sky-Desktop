@@ -114,7 +114,9 @@ export function initProjectImport(ctx: AppContext, host: EngineHost): void {
       if (kind === 'folders') paths.push({ path: file, source: 'Folders' })
       else if (kind === 'parent') {
         const batch = await listImportCandidates(file, projects)
-        paths.push(...batch.candidates.map(c => ({ path: c.path, source: file, project: c.project })))
+        // 没有子文件夹时列出文件夹本身，不至于什么都加不了
+        const rows = batch.candidates.length ? batch.candidates : [batch.self]
+        paths.push(...rows.map(c => ({ path: c.path, source: file, project: c.project })))
         if (batch.truncated) warnings.push(`子文件夹过多，仅预览前 ${batch.candidates.length} 个：${file}`)
       } else if (kind === 'paths') {
         paths.push(...parsePathList(await readImportFile(file)).map(path => ({ path, source: 'Paths' })))

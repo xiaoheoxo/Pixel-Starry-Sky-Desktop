@@ -1,0 +1,320 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+import { I18nProvider } from '@/i18n/I18nProvider'
+
+vi.hoisted(() => {
+  if (typeof globalThis.window === 'undefined') {
+    ;(globalThis as unknown as { window: Record<string, unknown> }).window = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+    }
+  }
+})
+vi.mock('./store', () => ({ channelActions: {}, useChannels: () => undefined, selfIdIn: () => null }))
+vi.mock('@/features/engine', () => ({ useEngineState: () => undefined }))
+vi.mock('@/features/engine/catalog', () => ({ useEngineCatalog: () => undefined }))
+vi.mock('@/features/account/platform', () => ({ usePlatformCatalog: () => ({ email: null, groups: [] }) }))
+vi.mock('@/features/account/providers', () => ({ useProviders: () => ({ providers: [] }) }))
+
+import type { ChannelMember, ChannelTask, ChannelTextMessage } from '@/data/types'
+import type { FlowUsage } from '../../../../shared/types/channels'
+import { FlowCanvas } from './FlowCanvas'
+import { FlowReceipt } from './FlowReceipt'
+
+const opus: ChannelMember = {
+  id: 'a-opus',
+  kind: 'agent',
+  name: 'Opus 5.5',
+  engine: 'claude',
+  model: 'claude-opus-5-5',
+  project: 'app',
+  status: 'idle',
+  machineId: 'local',
+  machine: '',
+}
+
+const haiku: ChannelMember = {
+  id: 'a-haiku',
+  kind: 'agent',
+  name: 'Haiku 5.5',
+  engine: 'claude',
+  model: 'claude-haiku-5-5',
+  project: 'app',
+  status: 'idle',
+  machineId: 'local',
+  machine: '',
+}
+
+const members = new Map<string, ChannelMember>([
+  ['a-opus', opus],
+  ['a-haiku', haiku],
+])
+
+const u = (input: number, cacheRead: number, output: number, costUsd: number): FlowUsage => ({
+  input,
+  cacheRead,
+  cacheWrite: 0,
+  output,
+  costUsd,
+  costKnown: 1,
+  records: 1,
+  turns: 1,
+  unrecorded: 0,
+  why: {},
+})
+
+describe('FlowReceipt 一句话版', () => {
+  it('只露一句话 + 要你定按钮；详情折叠起来，不直接展开要点和没验证', () => {
+    const flow: ChannelTextMessage = {
+      kind: 'message',
+      id: 'f1',
+      channelId: 'c1',
+      at: 1000,
+      authorId: 'you',
+      format: 'plain',
+      text: '做闭环向导',
+      flow: {
+        title: '闭环向导',
+        status: 'done',
+        maxRejects: 3,
+        steps: [
+          {
+            id: 's1',
+            title: '报告与闭环链路',
+            memberId: 'a-opus',
+            deps: [],
+            kind: 'work',
+            role: 'research',
+            taskId: 't1',
+            status: 'delivered',
+            rejects: 0,
+            usage: u(1_600_000, 300_000, 100_000, 0.000081),
+            result: {
+              headline: '调研完了：向导做成报告里的子界面，服务端加一个无状态服务。',
+              summary: '调研完成。',
+              points: [
+                '按钮加在 `AE2LtCraftConfirmScreen` 右侧底部那一行',
+                '不新开 Menu，做成客户端子 Screen',
+                '服务端直接调用现成服务',
+                '第四条应该折掉不超 3 条',
+              ],
+              open: ['向导上传暂时不接撤回（uploadUndo）', '无线终端下 `getGrid()` 能不能拿到值'],
+              decide: ['上传成功后自动重算报告吗？｜要（建议）｜不要'],
+              files: ['a.java', 'b.java'],
+            },
+          },
+        ],
+      },
+    }
+    const task: ChannelTask = {
+      kind: 'task',
+      id: 't1',
+      channelId: 'c1',
+      at: 1000,
+      authorId: 'you',
+      assigneeId: 'a-opus',
+      title: '报告与闭环链路',
+      status: 'done',
+      startedAt: 1000,
+      endedAt: 1000 + 282_000,
+      sessionId: 'sess-1',
+      flow: { messageId: 'f1', stepId: 's1' },
+    }
+    const msg: ChannelTextMessage = {
+      kind: 'message',
+      id: 'r1',
+      channelId: 'c1',
+      at: 2000,
+      authorId: 'a-opus',
+      format: 'markdown',
+      text: '完整原话内容',
+      taskId: 't1',
+    }
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <FlowReceipt message={msg} task={task} flow={flow} membersById={members} highlight={false} />
+      </I18nProvider>,
+    )
+    expect(html).toContain('✓ 第 1 步')
+    expect(html).toContain('调研完了：向导做成报告里的子界面，服务端加一个无状态服务。')
+    expect(html).toContain('详情 ▸')
+    expect(html).toContain('要你定：')
+    expect(html).toContain('上传成功后自动重算报告吗？')
+    expect(html).toContain('要（建议）')
+    expect(html).toContain('不要')
+    // 折叠进详情的内容默认不渲染在气泡外面
+    expect(html).not.toContain('AE2LtCraftConfirmScreen')
+    expect(html).not.toContain('没验证')
+    expect(html).not.toContain('4 分 42 秒')
+  })
+
+  it('审核通过与打回显示「✓/✕ 审核第 N 步」', () => {
+    const flow: ChannelTextMessage = {
+      kind: 'message',
+      id: 'f2',
+      channelId: 'c1',
+      at: 1000,
+      authorId: 'you',
+      format: 'plain',
+      text: '一键服务',
+      flow: {
+        title: '一键服务',
+        status: 'done',
+        maxRejects: 3,
+        steps: [
+          {
+            id: 's1',
+            title: '调研',
+            memberId: 'a-opus',
+            deps: [],
+            kind: 'work',
+            taskId: null,
+            status: 'delivered',
+            rejects: 0,
+          },
+          {
+            id: 's2',
+            title: 'UI',
+            memberId: 'a-opus',
+            deps: ['s1'],
+            kind: 'work',
+            taskId: null,
+            status: 'delivered',
+            rejects: 0,
+          },
+          {
+            id: 's3',
+            title: '一键服务流程',
+            memberId: 'a-haiku',
+            deps: ['s1'],
+            kind: 'work',
+            taskId: 't3',
+            status: 'delivered',
+            rejects: 0,
+          },
+          {
+            id: 'r3',
+            title: '审核：一键服务流程',
+            memberId: 'a-opus',
+            deps: ['s3'],
+            kind: 'review',
+            target: 's3',
+            taskId: 'tr3',
+            status: 'delivered',
+            rejects: 0,
+            usage: u(1_000_000, 200_000, 100_000, 0.0001),
+            result: { summary: '通过，上次提的问题都改了。', files: [], verdict: 'pass' },
+          },
+        ],
+      },
+    }
+    const task: ChannelTask = {
+      kind: 'task',
+      id: 'tr3',
+      channelId: 'c1',
+      at: 1000,
+      authorId: 'you',
+      assigneeId: 'a-opus',
+      title: '审核：一键服务流程',
+      status: 'done',
+      flow: { messageId: 'f2', stepId: 'r3' },
+    }
+    const msg: ChannelTextMessage = {
+      kind: 'message',
+      id: 'rr3',
+      channelId: 'c1',
+      at: 2000,
+      authorId: 'a-opus',
+      format: 'plain',
+      text: '通过',
+      taskId: 'tr3',
+    }
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <FlowReceipt message={msg} task={task} flow={flow} membersById={members} highlight={false} />
+      </I18nProvider>,
+    )
+    expect(html).toContain('✓ 审核第 3 步')
+    expect(html).toContain('通过，上次提的问题都改了。')
+  })
+})
+
+describe('FlowCanvas 方案 A（仅行右浅灰分项，去卡头胶囊与卡片内 0 token）', () => {
+  it('卡头不标 token 胶囊，执行行和审核行最右各自标出用量，交付卡和检查行去掉 0 token', () => {
+    const flow = {
+      title: '闭环向导',
+      status: 'done' as const,
+      template: 'std' as const,
+      maxRejects: 3,
+      steps: [
+        {
+          id: 's1',
+          title: '报告与闭环链路',
+          memberId: 'a-opus',
+          deps: [],
+          kind: 'work' as const,
+          role: 'research' as const,
+          taskId: null,
+          status: 'delivered' as const,
+          rejects: 0,
+          usage: u(1_600_000, 300_000, 100_000, 0.000081),
+          result: { summary: '调研完成', files: [] },
+        },
+        {
+          id: 's3',
+          title: '一键服务流程',
+          memberId: 'a-haiku',
+          deps: ['s1'],
+          kind: 'work' as const,
+          role: 'change' as const,
+          taskId: null,
+          status: 'delivered' as const,
+          rejects: 0,
+          usage: u(5_000_000, 1_000_000, 400_000, 0.0002),
+          result: {
+            summary: '做好了',
+            files: ['a.ts'],
+            open: ['1 条', '2 条', '3 条', '4 条'],
+          },
+        },
+        {
+          id: 'r3',
+          title: '审查：一键服务流程',
+          memberId: 'a-opus',
+          deps: ['s3'],
+          kind: 'review' as const,
+          target: 's3',
+          taskId: null,
+          status: 'delivered' as const,
+          rejects: 0,
+          usage: u(1_000_000, 200_000, 100_000, 0.0001),
+          result: { summary: '复审通过', files: [], verdict: 'pass' as const },
+        },
+      ],
+    }
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <FlowCanvas
+          flow={flow}
+          members={members}
+          taskOf={new Map()}
+          now={0}
+          stepStatus={() => ({ text: '已交付', running: false })}
+        />
+      </I18nProvider>,
+    )
+    // 卡头不放 token 胶囊，不挤标题
+    expect(html).not.toContain('data-flow-card-tokens')
+    expect(html).not.toContain('7.7M')
+    // 执行 / 审核分项用量
+    expect(html).toContain('>2M<')
+    expect(html).toContain('>6.4M<')
+    expect(html).toContain('>1.3M<')
+    // 交付卡：没做完最多 3 条，多的提示「还有 1 条，悬停看全部」；卡片内不显示 0 token，改放悬停提示
+    expect(html).toContain('还有 1 条，悬停看全部')
+    expect(html).toContain('由软件本地汇总，0 token')
+    expect(html).not.toContain('>0 token<')
+    expect(html).not.toContain('软件拼报告')
+  })
+})

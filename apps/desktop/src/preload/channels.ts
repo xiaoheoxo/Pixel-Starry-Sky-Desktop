@@ -3,7 +3,9 @@ import type {
   AgentInput,
   ChannelAttachments,
   ChannelInput,
+  ChannelFolder,
   ChannelNotify,
+  ChannelRole,
   ChannelMessage,
   ChannelMessagePush,
   ChannelsSnapshot,
@@ -63,6 +65,10 @@ export interface ChannelsBridge {
       notes?: string | null
       notify?: ChannelNotify
       projectId?: string | null
+      /** 工作区文件夹，第一个是主目录（docs/ui/channel-workspace.md） */
+      folders?: ChannelFolder[]
+      /** 成员在这个频道里负责什么：整份一起存 */
+      roles?: Record<string, ChannelRole>
       /** 归档 / 恢复（docs/ui/channels-local-ai.md §3.1 #11） */
       archived?: boolean
       /** 允许 AI 成员互相派活（docs/ui/import-collab.md 第 5 项①） */

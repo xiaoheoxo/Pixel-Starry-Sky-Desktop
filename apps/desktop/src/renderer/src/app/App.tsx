@@ -57,8 +57,9 @@ const CHANNEL_LIST_WIDTH = 260
 const CHANNEL_CENTER_MIN = 360
 /** 任务看板最窄：再窄就横向滚动（每列最窄 260px） */
 const BOARD_MIN_WIDTH = 560
-const CHANNEL_MEMBERS_WIDTH = 300
-const MEMBERS_KEY = 'pixelsky.channels.members-open'
+/** 右栏按最宽的频道详情栏算（features/channels/ChannelDetails.tsx 的 DETAILS_WIDTH） */
+const CHANNEL_MEMBERS_WIDTH = 340
+const MEMBERS_KEY = 'pixelsky.channels.members-open.v2'
 function fitsChannels(sidebarOpen: boolean, sidebarWidth: number): boolean {
   return (
     (sidebarOpen ? sidebarWidth : 0) + CHANNEL_LIST_WIDTH + CHANNEL_CENTER_MIN + CHANNEL_MEMBERS_WIDTH <=
@@ -137,9 +138,9 @@ export function App() {
   const sidebarWidth = Math.min(preferredSidebarWidth, sidebarMax)
   const [membersOpen, setMembersOpen] = useState(() => {
     try {
-      return localStorage.getItem(MEMBERS_KEY) !== 'false'
+      return localStorage.getItem(MEMBERS_KEY) === 'true'
     } catch {
-      return true
+      return false
     }
   })
   // 放不下时成员面板自动隐藏，偏好不变
@@ -268,9 +269,10 @@ export function App() {
         (document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-terminal-input]'))
       )
         return
-      // 新建任务 Ctrl+N：任务看板页里它是「新建卡片」，由看板自己处理（docs/ui/layout-v2.md §9）；演示模式弹「即将推出」
+      // 新建任务 Ctrl+N：任务看板页里它是「新建卡片」、频道页里是「新建频道」，由页面自己处理（docs/ui/layout-v2.md §9）；
+      // 演示模式弹「即将推出」
       const newTask =
-        page !== 'board' && NEW_TASK.match(e)
+        page !== 'board' && page !== 'channels' && NEW_TASK.match(e)
           ? isLive
             ? () => paneActions.open(null)
             : () => comingSoon(tr('sidebar.NewTaskButton.newTask'))

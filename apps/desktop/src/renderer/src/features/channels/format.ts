@@ -102,7 +102,7 @@ function topWhy(u: FlowUsage): keyof typeof WHY_KEY | undefined {
 export function usageText(u: FlowUsage | null | undefined): { text: string; title: string } | null {
   if (!u || u.records <= 0) return null
   const tokens = tr('channels.flow.usage.tokens', {
-    n: formatTokens(u.input + u.cacheRead + u.cacheWrite + u.output),
+    n: formatTokens(usageTotalTokens(u)),
   })
   let cost = formatCardCost(u)
   let title = ''
@@ -114,6 +114,24 @@ export function usageText(u: FlowUsage | null | undefined): { text: string; titl
     }
   }
   return { text: `${u.unrecorded > 0 ? '≥ ' : ''}${tokens} · ${cost}`, title }
+}
+
+/** 一步（或卡片）的总 token 数 */
+export function usageTotalTokens(u: FlowUsage | null | undefined): number {
+  return u ? u.input + u.cacheRead + u.cacheWrite + u.output : 0
+}
+
+/** 悬停看输入、缓存、输出的分项和费用（流程卡片上的 token 胶囊、分项数字共用） */
+export function usageBreakdownTitle(u: FlowUsage | null | undefined): string {
+  if (!u || u.records <= 0) return ''
+  const parts = [
+    tr('channels.canvas.tok.input', { n: formatTokens(u.input) }),
+    ...(u.cacheRead > 0 ? [tr('channels.canvas.tok.cacheRead', { n: formatTokens(u.cacheRead) })] : []),
+    ...(u.cacheWrite > 0 ? [tr('channels.canvas.tok.cacheWrite', { n: formatTokens(u.cacheWrite) })] : []),
+    tr('channels.canvas.tok.output', { n: formatTokens(u.output) }),
+  ].join(' · ')
+  const cost = costCell(u).text
+  return cost && cost !== '—' ? `${parts}\n${cost}` : parts
 }
 
 /**

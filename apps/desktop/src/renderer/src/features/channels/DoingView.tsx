@@ -153,6 +153,7 @@ export function DoingView() {
     <section
       aria-label={tr('unify.doing.title')}
       data-doing-view=""
+      data-channel-panel=""
       className="conversation-view flex min-w-[360px] flex-1 flex-col"
     >
       <div className="flex h-11 shrink-0 items-center gap-2 px-5">

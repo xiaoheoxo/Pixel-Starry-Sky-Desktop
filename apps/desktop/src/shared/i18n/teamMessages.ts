@@ -220,6 +220,7 @@ export const teamMessages = {
   'unify.side.failed': { zh: '打不开「我的协作」：{error}', en: 'Couldn’t open My workspace: {error}' },
   'unify.tab.tasksCount': { zh: '任务 {count}', en: 'Tasks {count}' },
   'unify.tasks.mine': { zh: '要你处理 · {count}', en: 'Needs you · {count}' },
+  'unify.tasks.flows': { zh: '流程 · {count}', en: 'Flows · {count}' },
   'unify.tasks.running': { zh: '进行中 · {count}', en: 'Running · {count}' },
   'unify.tasks.queued': { zh: '排队中 · {count}', en: 'Queued · {count}' },
   'unify.tasks.others': { zh: '等别人同意 · {count}', en: 'Waiting on others · {count}' },

@@ -14,6 +14,7 @@ import { ChannelTimeline } from './ChannelTimeline'
 import { ChannelComposer } from './ChannelComposer'
 import { LeadHint } from './LeadHint'
 import { ChannelMembers } from './ChannelMembers'
+import { ChannelDetails, DETAILS_WIDTH } from './ChannelDetails'
 import { ChannelsEmpty } from './ChannelsEmpty'
 import { ThreadPanel } from './ThreadPanel'
 import { NeedsView } from './NeedsView'
@@ -25,13 +26,16 @@ import { ShareChannelDialog, UnshareChannelDialog } from './ShareDialogs'
 import { canDispatch, hasThreads, myRole, sideHost } from './teamModel'
 import { channelDraftKey } from './draftKey'
 import { appendComposerInline } from '@/features/engine/drafts'
-import { ChannelDialog } from './ChannelDialogs'
+import { AgentDialog } from './ChannelDialogs'
+import { addableAgents } from './model'
 import { pinTarget, SLASH_IDS, type SlashId } from './slash'
 import { useAppMode } from '@/features/coding/mode'
+import { useTheme } from '@/features/appearance/ThemeProvider'
 
 const MEMBERS_WIDTH = 300
 /** 讨论串面板宽一些：放得下任务卡和输入框 */
 const THREAD_WIDTH = 380
+const PANEL_GAP = 8
 const NO_MESSAGES: never[] = []
 
 /** 在列表里点频道：关掉「需要你」再进频道 */
@@ -82,10 +86,13 @@ export function ChannelsPage({
 }) {
   useI18n()
   const composer = useRef<HTMLTextAreaElement>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [sharing, setSharing] = useState<'share' | 'unshare' | null>(null)
+  const [addingAgent, setAddingAgent] = useState(false)
   const toast = useToast()
   const appMode = useAppMode()
+  const { workbenchFrame } = useTheme()
+  // 两块独立（代码模式强制一条线）：右栏前面留 8 缝，槽位跟着多算 8（globals.css [data-channel-panel]）
+  const panelGap = workbenchFrame === 'block' && appMode !== 'code' ? PANEL_GAP : 0
   const channels = useChannels(s => s.channels)
   const members = useChannels(s => s.members)
   const messageMap = useChannels(s => s.messages)
@@ -94,6 +101,15 @@ export function ChannelsPage({
   const needsOpen = useChannels(s => s.needsOpen)
   const overview = useChannels(s => s.overview)
   const focus = useChannels(s => s.focus)
+  const detailsRequest = useChannels(s => s.detailsRequest)
+  // 新建频道后、点频道开头的快捷入口：打开详情栏（docs/ui/channel-workspace.md §3）
+  const seenRequest = useRef(detailsRequest.n)
+  useEffect(() => {
+    if (detailsRequest.n === seenRequest.current) return
+    seenRequest.current = detailsRequest.n
+    if (!membersShown) onToggleMembers()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只跟着请求次数走
+  }, [detailsRequest.n])
   // 「消息 / 任务」（docs/ui/channels-unify.md §2）：按频道记，换频道回到消息；要跳到某条消息时也回到消息
   const [tabOf, setTabOf] = useState<{ id: string; tab: ChannelTab } | null>(null)
   useEffect(() => {
@@ -161,13 +177,7 @@ export function ChannelsPage({
       <div className="@container absolute inset-0 flex min-w-0" data-channels-page>
         {/* 团队可用时列表留着：邀请卡、登录提示、新建团队都在列表里（docs/multica-learn.md §13） */}
         {connection !== 'unavailable' && (
-          <ChannelList
-            channels={channels}
-            selectedId=""
-            onSelect={selectChannel}
-            onOpenSession={openSession}
-            agents={agents}
-          />
+          <ChannelList channels={channels} selectedId="" onSelect={selectChannel} agents={agents} />
         )}
         <ChannelsEmpty agents={agents} teams={connection !== 'unavailable'} />
       </div>
@@ -216,7 +226,7 @@ export function ChannelsPage({
       if (!target) throw new Error(tr('channels.slash.nothingToPin'))
       if (channel.pinned?.includes(target)) throw new Error(tr('channels.slash.pinned'))
       await channelActions.pin(channel.id, target, true)
-    } else if (id === 'notify') setSettingsOpen(true)
+    } else if (id === 'notify') channelActions.requestDetails('flow')
     else if (id === 'members') {
       if (!membersShown) onToggleMembers()
     } else if (id === 'digest' && lead)
@@ -227,6 +237,8 @@ export function ChannelsPage({
     composer.current?.focus()
   }
   const tab: ChannelTab = tabOf?.id === channel.id && !focus ? tabOf.tab : 'messages'
+  // 本机频道右边是频道详情栏（docs/ui/channel-workspace.md §3）；团队频道还是成员面板
+  const localDetails = channel.scope === 'local' && !host
   // 把 @成员 写进输入框（docs/ui/channels-unify.md §2）：成员行上的 @、消息上的「派给 AI 成员」（name 为空只写一个 @，出成员菜单）
   const mention = (name: string) => {
     setTabOf(null)
@@ -249,9 +261,8 @@ export function ChannelsPage({
         channels={channels}
         selectedId={host?.id ?? channel.id}
         onSelect={selectChannel}
-        onOpenSession={openSession}
         agents={agents}
-        onMention={mentionMember}
+        onOpenSession={openSession}
       />
       {needsOpen ? (
         overview === 'doing' ? (
@@ -260,7 +271,11 @@ export function ChannelsPage({
           <NeedsView />
         )
       ) : (
-        <section aria-label={`# ${channel.name}`} className="conversation-view flex min-w-[360px] flex-1 flex-col">
+        <section
+          aria-label={`# ${channel.name}`}
+          data-channel-panel=""
+          className="conversation-view flex min-w-[360px] flex-1 flex-col"
+        >
           <ChannelBar
             channel={host ?? channel}
             tab={host ? 'side' : tab}
@@ -277,8 +292,20 @@ export function ChannelsPage({
               setTabOf({ id: team.id, tab: next })
             }}
             openTasks={host ? 0 : openTaskCount(messages)}
+            members={host ? undefined : channelMembers}
+            membersShown={membersShown}
+            onMention={mentionMember}
+            onOpenSession={openSession}
+            allMembers={members}
+            archived={archived}
+            onOpenPanel={() => {
+              if (!membersShown) onToggleMembers()
+            }}
             onShare={!host && !archived && connection !== 'unavailable' ? () => setSharing('share') : undefined}
             onUnshare={host ? undefined : () => setSharing('unshare')}
+            onAddAgent={
+              channelsLive && !host && !archived && channel.scope === 'local' ? () => setAddingAgent(true) : undefined
+            }
             side={
               (host ?? channel).scope === 'team' && canDispatch(hostRole) && connection !== 'unavailable'
                 ? { unread: host ? 0 : sideUnread }
@@ -313,6 +340,7 @@ export function ChannelsPage({
               channel={channel}
               messages={messages}
               members={members}
+              channelMembers={channelMembers}
               more={!!moreMap[channel.id]}
               onLoadOlder={loadOlder}
               taskActions={taskActions}
@@ -372,7 +400,7 @@ export function ChannelsPage({
       )}
       <CollapsibleSlot
         open={!needsOpen && (membersShown || !!thread)}
-        width={thread ? THREAD_WIDTH : MEMBERS_WIDTH}
+        width={(thread ? THREAD_WIDTH : localDetails ? DETAILS_WIDTH : MEMBERS_WIDTH) + panelGap}
         side="right"
       >
         {thread ? (
@@ -389,6 +417,16 @@ export function ChannelsPage({
             onClose={closeThread}
             width={THREAD_WIDTH}
           />
+        ) : localDetails ? (
+          <ChannelDetails
+            key={channel.id}
+            channel={channel}
+            members={channelMembers}
+            allMembers={members}
+            section={detailsRequest}
+            onClose={closeMembers}
+            onOpenSession={openSession}
+          />
         ) : (
           <ChannelMembers
             key={channel.id}
@@ -401,7 +439,14 @@ export function ChannelsPage({
           />
         )}
       </CollapsibleSlot>
-      {settingsOpen && <ChannelDialog channel={channel} agents={[]} onClose={() => setSettingsOpen(false)} />}
+      {addingAgent && (
+        <AgentDialog
+          channel={channel}
+          editing={null}
+          others={addableAgents(channel, members)}
+          onClose={() => setAddingAgent(false)}
+        />
+      )}
       {sharing === 'share' && channel.scope === 'local' && (
         <ShareChannelDialog
           channel={channel}

@@ -585,9 +585,34 @@
 :root[data-workbench-frame='block'] [data-sidebar-column] > aside {
   background: transparent;
 }
-/* 铺满主区的页面（看板、频道）没有面板，照旧用侧栏底色 */
-:root[data-workbench-frame='block'] :is([data-task-board], [data-channels-page]) {
+/* 铺满主区的看板没有面板，照旧用侧栏底色 */
+:root[data-workbench-frame='block'] [data-task-board] {
   background: var(--bg-sidebar);
+}
+/* 频道页跟对话页一样（§16）：页面本身透明露出外框色当缝，频道列表、消息区、右边的详情 / 成员 / 讨论串各是一张主区底色的圆角面板。
+   频道页不在 .workbench-content 里，照它留左、右、下各 8；右栏前面那 8 缝由 ChannelsPage 把槽位多算 8 */
+:root[data-workbench-frame='block'] [data-channels-page] {
+  padding: 0 8px 8px;
+}
+:root[data-workbench-frame='block'] [data-channel-panel] {
+  position: relative;
+  overflow: hidden;
+  border-width: 0;
+  border-radius: 12px;
+  background: var(--bg-workbench);
+}
+:root[data-workbench-frame='block'] [data-channel-panel]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--frame-ring);
+  pointer-events: none;
+}
+:root[data-workbench-frame='block'] [data-channels-page] > [data-channel-panel] + [data-channel-panel],
+:root[data-workbench-frame='block'] [data-channels-page] > .collapsible-slot [data-channel-panel] {
+  margin-left: 8px;
 }
 /* 左右各 8：左边隔开侧栏，右边贴窗口 */
 :root[data-workbench-frame='block'] .workbench-content {
@@ -902,6 +927,106 @@ button:is(:hover, :focus-visible) > [data-nav-shortcut] {
   }
   :root[data-motion='system'] :is(.animate-spin, .animate-pulse) {
     animation: none;
+  }
+}
+
+/* 流程画布（features/channels/FlowCanvas.tsx）的底和卡片：毛玻璃 / 壁纸下 --bg-app 是透明的、--bg-surface 半透明、
+   --border-card 是白色亮边，直接用会让卡片和画布糊成一片。这里用墨色叠出层次，和主题、背景无关 */
+.flow-canvas {
+  background-color: color-mix(in srgb, var(--ink) 4%, transparent);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--ink) 17%, transparent) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+  background-position: 9px 9px;
+  border-block: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
+  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.flow-node {
+  background-color: var(--wall-surface);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
+    0 3px 10px color-mix(in srgb, var(--ink) 5%, transparent);
+}
+/* 审核 / 等你 / 失败的卡用状态色描边（FlowCanvas 里给），其余用墨色 */
+.flow-node[data-tone='plain'] {
+  border-color: color-mix(in srgb, var(--ink) 13%, transparent);
+}
+.flow-node[data-tone='plain']:hover {
+  border-color: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.flow-node:hover {
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent),
+    0 8px 24px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.flow-node .flow-chip {
+  background-color: var(--wall-surface);
+  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+/* 流程卡：实色底（毛玻璃下也不透）、深一档描边、两层阴影；卡头下面的分隔线也加深，看得出卡从哪开始到哪结束 */
+.flow-card {
+  background-color: var(--wall-surface);
+  border-color: color-mix(in srgb, var(--ink) 14%, transparent);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
+    0 6px 20px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+/* 暂停的流程照旧用琥珀色描边 */
+.flow-card[data-flow-status='paused'] {
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+}
+.flow-card > .border-b {
+  border-bottom-color: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+/* 卡上点开换人菜单时：别的卡淡下去，看得出在给哪一步换人 */
+.flow-canvas:has([data-picking]) [data-node]:not(:has([data-picking])) {
+  opacity: 0.55;
+  transition: opacity var(--dur-base);
+}
+/* 进行中只表示「在干活」，不表示做到几成 */
+/* 标题栏下边线：一段光来回流动 */
+.flow-sweep {
+  background: linear-gradient(90deg, transparent, var(--active), transparent) no-repeat;
+  background-size: 40% 100%;
+  animation: flow-sweep 1.8s ease-in-out infinite;
+}
+@keyframes flow-sweep {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+/* 连线：进行中的虚线顺着依赖方向流动 */
+.flow-wire-live {
+  stroke-dasharray: 6 4;
+  animation: flow-wire 0.7s linear infinite;
+}
+@keyframes flow-wire {
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+/* 悬停一张卡：只亮它的上下游连线 */
+.flow-wires[data-hl] path {
+  opacity: 0.15;
+}
+.flow-wires[data-hl] path[data-on] {
+  opacity: 1;
+  stroke-width: 2.25;
+}
+:root[data-motion='off'] :is(.flow-sweep, .flow-wire-live) {
+  animation: none;
+}
+:root[data-motion='off'] .flow-sweep {
+  background-position: 50% 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion='system'] :is(.flow-sweep, .flow-wire-live) {
+    animation: none;
+  }
+  :root[data-motion='system'] .flow-sweep {
+    background-position: 50% 0;
   }
 }
 

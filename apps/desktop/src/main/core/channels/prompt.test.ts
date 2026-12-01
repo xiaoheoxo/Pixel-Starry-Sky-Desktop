@@ -1,6 +1,6 @@
 // 接力解析前去掉代码（withoutCode）：围栏按 Markdown 的规则认，和界面显示一致
 import { describe, expect, it } from 'vitest'
-import { flowPlanPrompt, flowRemindPrompt, withoutCode } from './prompt'
+import { flowAnswersPrompt, flowPlanPrompt, flowRefinePrompt, flowRemindPrompt, withoutCode } from './prompt'
 
 describe('withoutCode', () => {
   it('代码里的字符串含同样的围栏字符：不提前结束，后面的 @ 仍在代码里', () => {
@@ -37,12 +37,22 @@ describe('withoutCode', () => {
 })
 
 describe('拆流程的提示词（docs/ui/channels-pipeline.md §12 第 2 条）', () => {
-  it('跨层的活先定接口，同时做的步骤不改同一批文件', () => {
+  it('选模板填空，不写 steps、不加汇总；并行的修改不改同一批文件', () => {
     const input = { channel: 'web', request: '加导出', members: [{ name: '画师', role: '' }] }
     const zh = flowPlanPrompt({ ...input, locale: 'zh-CN' })
-    expect(zh).toContain('先安排一步定共用的接口和类型')
-    expect(zh).toContain('同时做的步骤不要改同一批文件')
-    expect(flowPlanPrompt({ ...input, locale: 'en-US' })).toContain('should not change the same files')
+    expect(zh).toContain('选一个模板、填空')
+    expect(zh).toContain('不要加汇总步骤')
+    expect(zh).toContain('不要让两项改同一批文件')
+    expect(flowPlanPrompt({ ...input, locale: 'en-US' })).toContain('must not touch the same files')
+  })
+})
+
+describe('拟计划带工作区', () => {
+  it('频道设了文件夹：拟计划的提示词里有这一段；没设就不带', () => {
+    const base = { locale: 'zh-CN' as const, channel: 'ae2', request: '一键写样板', members: [] }
+    const workspace = '这个频道涉及的文件夹（活需要时去里面找；只读的只看不改）：\n- E:\\AE2（主目录）'
+    expect(flowPlanPrompt({ ...base, workspace })).toContain('E:\\AE2（主目录）')
+    expect(flowPlanPrompt(base)).not.toContain('涉及的文件夹')
   })
 })
 
@@ -56,5 +66,22 @@ describe('频道工具怎么找', () => {
         expect(text).toContain('tools.mcp__pixelsky_channel__')
       }
     }
+  })
+
+  it('修改计划和答完问题也要求交回 template，并带上现有步骤的 goal 与 role', () => {
+    const refined = flowRefinePrompt({
+      locale: 'zh-CN',
+      from: '你',
+      text: '第 2 步加上边界检查',
+      template: 'std',
+      steps: [{ title: '核对链路', role: 'research', goal: '交付链路说明', member: 'GPT', deps: [], kind: 'work' }],
+      brief: null,
+    })
+    expect(refined).toContain('现在的模板：std')
+    expect(refined).toContain('research')
+    expect(refined).toContain('交付链路说明')
+    expect(refined).toContain('template')
+    expect(flowAnswersPrompt('zh-CN', [{ q: '用哪种？', a: '第一种' }])).toContain('template')
+    expect(flowAnswersPrompt('en-US', [{ q: 'Which?', a: 'First' }])).toContain('template')
   })
 })

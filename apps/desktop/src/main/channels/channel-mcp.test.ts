@@ -66,6 +66,15 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(tools.every(t => t._meta?.['anthropic/alwaysLoad'] === true)).toBe(true)
     expect(tools.find(t => t.name === 'channel_read')?.annotations?.readOnlyHint).toBe(true)
     expect(tools.find(t => t.name === 'member_list')?.annotations?.readOnlyHint).toBe(true)
+    const doneSchema = tools.find(t => t.name === 'task_done')?.inputSchema as {
+      properties?: Record<string, { items?: { properties?: Record<string, unknown> } }>
+    }
+    expect(Object.keys(doneSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['template', 'research', 'changes', 'review', 'briefTitle', 'steps']),
+    )
+    expect(Object.keys(doneSchema.properties?.steps?.items?.properties ?? {})).toEqual(
+      expect.arrayContaining(['title', 'goal', 'role', 'member']),
+    )
     expect(await client.callTool({ name: 'attachment_read', arguments: { id: 'm1' } })).toMatchObject({
       content: [
         { type: 'text', text: '1 张图片' },

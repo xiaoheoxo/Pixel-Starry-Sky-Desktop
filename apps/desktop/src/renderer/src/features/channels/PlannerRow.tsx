@@ -1,4 +1,4 @@
-// 拟计划的流程在时间线上是拟计划的成员在说话：左边它的头像、名字，一句开场白，下面是流程卡；
+// 拟计划的流程在时间线上是拟计划的成员在说话：左边它的头像、名字，下面是流程卡（不另说开场白，卡上写着要定几件）；
 // 你那条 @ 下面只留一行「交给谁 · 计划模式」
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
@@ -6,18 +6,6 @@ import { useState, type ReactNode } from 'react'
 import type { ChannelMember, ChannelTextMessage } from '@/data/types'
 import { AuthorLine, MemberAvatar } from './ChannelMessage'
 import type { FlowPart } from './model'
-
-/** 卡前面的开场白：问你问题时说要定几件，出了草稿说还没开工；拟计划中、开工后不说（卡上有进度） */
-export function plannerLead(message: ChannelTextMessage, part: FlowPart): string | null {
-  const flow = message.flow
-  if (!flow?.planner) return null
-  const questions = flow.questions ?? []
-  if (part === 'questions') return tr('channels.plan.leadAsk', { n: questions.length })
-  if (flow.status !== 'draft') return null
-  return questions.some(q => !q.answer)
-    ? tr('channels.plan.leadAsk', { n: questions.length })
-    : tr('channels.plan.leadDraft')
-}
 
 /** 「软件已读取计划 · 原始回复」：点开看拟计划的成员原样的回复 */
 function RawReplies({ raw }: { raw: readonly string[] }) {
@@ -45,7 +33,7 @@ function RawReplies({ raw }: { raw: readonly string[] }) {
   )
 }
 
-/** 拟计划的成员的一行：头像、作者行、开场白气泡、流程卡（children）、原始回复 */
+/** 拟计划的成员的一行：头像、作者行、流程卡（children）、原始回复 */
 export function PlannerRow({
   message,
   part,
@@ -61,22 +49,14 @@ export function PlannerRow({
 }) {
   useI18n()
   const planner = message.flow?.planner ? membersById.get(message.flow.planner.memberId) : undefined
-  const lead = plannerLead(message, part)
   return (
     <div className="conversation-message mt-3 flex gap-2.5" data-flow-row={part}>
       <div className="w-7 shrink-0 pt-0.5">
         <MemberAvatar member={planner} />
       </div>
-      <div className="flex max-w-[min(calc(100%_-_38px),760px)] min-w-0 flex-1 flex-col items-start gap-1.5">
+      {/* 列宽不封顶：流程画布要横着排几列，占满对话栏；文字气泡自己限宽 */}
+      <div className="flex max-w-[calc(100%_-_38px)] min-w-0 flex-1 flex-col items-start gap-1.5">
         <AuthorLine member={planner} />
-        {lead && (
-          <div
-            data-bubble
-            className="-mt-1 max-w-full min-w-0 rounded-2xl rounded-tl-md bg-subtle px-3 py-1.5 text-prose break-words whitespace-pre-wrap text-fg-body"
-          >
-            {lead}
-          </div>
-        )}
         {children}
         {!!raw?.length && <RawReplies raw={raw} />}
       </div>

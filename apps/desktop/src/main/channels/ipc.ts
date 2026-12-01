@@ -136,6 +136,11 @@ export async function initChannels(ctx: AppContext): Promise<void> {
     projects: () => ctx.machines?.projects() ?? ctx.engine?.projects() ?? [],
     sessions: () => ctx.machines?.sessions() ?? ctx.engine?.sessions() ?? [],
     machineOf,
+    // 跟着频道的成员在频道主目录干活：主目录还没登记成本机项目时登记一下
+    addProject: async path => {
+      if (!ctx.engine) throw new Error('项目尚未加载')
+      return ctx.engine.addProject(path).id
+    },
     selfName,
     locale: () => windowLocale(),
     log: (message, error) => log.warn(message, error ? { error: describeError(error) } : undefined),

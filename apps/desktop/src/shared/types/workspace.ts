@@ -37,6 +37,8 @@ export interface ImportCandidate {
 }
 export interface ImportCandidates {
   parent: string
+  /** 上级文件夹本身，也可以作为一个项目加 */
+  self: ImportCandidate
   candidates: ImportCandidate[]
   /** 子文件夹太多，只列了前面一部分 */
   truncated: boolean

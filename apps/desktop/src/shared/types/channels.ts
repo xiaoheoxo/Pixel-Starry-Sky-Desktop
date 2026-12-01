@@ -162,6 +162,11 @@ export interface AgentConfig {
    */
   sameDir?: SameDirPolicy
   /**
+   * 在哪干活：没写是跟着频道（派活时在频道工作区的主目录开会话，频道没设工作区时用 projectId）；
+   * true 是一直在自己的项目里。绑了副本、从已有会话加入的、远程成员总是在自己的项目里
+   */
+  pinDir?: boolean
+  /**
    * 从已有的会话加入频道的成员（docs/ui/import-collab.md 第 5 项②）：sharedSessionId 是你自己开的那个会话，
    * 频道派来的活就在里面接着做；没写是频道自己建的成员
    */
@@ -203,6 +208,10 @@ export interface ChannelAgentLoad {
 /** 「每项活一个 Git 副本」是否生效：只在每项活新开会话、本机成员、没绑副本时（派活和「和谁共用目录」用同一个判断） */
 export const usesTaskCopies = (c: Pick<AgentConfig, 'copyPerTask' | 'mode' | 'machineId' | 'copyId'>): boolean =>
   c.copyPerTask === true && c.mode === 'per-task' && c.machineId === 'local' && !c.copyId
+
+/** 成员跟着频道换目录（派活时在频道工作区主目录开会话）：没固定、本机、没绑副本、不是从已有会话加入的 */
+export const followsChannel = (c: Pick<AgentConfig, 'pinDir' | 'machineId' | 'copyId' | 'bound'>): boolean =>
+  c.pinDir !== true && c.machineId === 'local' && !c.copyId && c.bound !== true
 
 /** 成员只用这些扩展（id 来自设置 › 扩展里像素星空管理的条目） */
 export interface AgentTools {
@@ -263,6 +272,18 @@ export interface AgentMember {
 
 export type ChannelMember = HumanMember | AgentMember
 
+/** 频道工作区里的一个文件夹（docs/ui/channel-workspace.md）：AI 成员能进的目录，带一句用途；只读的只看不改 */
+export interface ChannelFolder {
+  path: string
+  note?: string | null
+  readOnly?: boolean
+}
+
+/** 成员在这个频道里负责什么（docs/ui/channel-workspace.md）：派活时带上，不改成员自己的职责 */
+export interface ChannelRole {
+  duty?: string | null
+}
+
 export interface Channel {
   id: string
   name: string
@@ -271,6 +292,10 @@ export interface Channel {
   project?: string | null
   /** 默认项目：添加 AI 成员时预选（只有真实数据有） */
   projectId?: string | null
+  /** 工作区文件夹，第一个是主目录（只有本机频道有）；没设过时是默认项目的文件夹 */
+  folders?: ChannelFolder[]
+  /** 成员在这个频道里负责什么（键是成员 id，只有本机频道有） */
+  roles?: Record<string, ChannelRole>
   /** local = 本机 AI 协作；team = 团队频道（Phase C） */
   scope: 'local' | 'team'
   /** 频道说明：每次派活都带上（docs/ui/channels-local-ai.md §3.1 #9；只有本机频道有） */
@@ -491,12 +516,28 @@ export type FlowStepKind = 'work' | 'review' | 'summary'
 /** 流程里一步的临时设置（第 20 项）：不写的跟随成员 */
 export type FlowStepSettings = Partial<Pick<SessionSettings, 'model' | 'effort' | 'fast' | 'ultracode'>>
 
+/** 一步交付里要用户拍板的一件事：问题、按钮选项、AI 建议哪项、用户已选的答案 */
+export interface FlowDecision {
+  q: string
+  options: string[]
+  suggested?: number
+  answer?: string
+}
+
 /** 一步交付的内容（task_done） */
 export interface FlowResult {
   summary: string
+  /** 一句话交付摘要（交付气泡上只露这一句）；不填时用 summary */
+  headline?: string
+  /** 要点，一条一句（task_done 的 points）；细节多时 summary 只写一两句，展开的放这里 */
+  points?: string[]
   files: string[]
   /** 还没做完、没验证到的（task_done 的 open） */
   open?: string[]
+  /** 要用户拍板的事（task_done 的 decide），回执上带按钮 */
+  decide?: string[]
+  /** 结构化的待拍板项（带选项按钮和已选答案）；旧数据只有 decide 时由前端按文本解析 */
+  decisions?: FlowDecision[]
   /** 审查步骤：通过 / 打回 */
   verdict?: 'pass' | 'reject'
   issues?: string[]
@@ -523,6 +564,8 @@ export interface FlowStep {
   gate?: boolean
   /** 这一步用的 Git 副本（第 11 项，并行时才建）；分支名给汇合步骤合并用 */
   copy?: { id: string; branch: string; path: string } | null
+  /** 汇合步骤因为主目录有你自己没提交的改动，改在副本里合并：要合并的那几步（步骤 id）；copy 是汇合副本 */
+  mergeFrom?: string[]
   /** 汇合步骤：要合并的分支里，两步以上都改了的文件（steps 是步骤 id），最多 20 个 */
   overlap?: { path: string; steps: string[] }[]
   /** 这一步跑过的轮次（`会话 id:轮次 id`，§10.1），按它从用量记录里算这一步的 token 和花费；流程只有本机成员，不带机器前缀 */
@@ -531,6 +574,31 @@ export interface FlowStep {
   usage?: FlowUsage | null
   /** 这一步用 user_ask 问你、还没回答的问题（status 是 asking） */
   question?: { text: string; at: number } | null
+  /** 按模板拆的流程里这一步是干什么的：调研（交结论、不改代码）/ 写改动说明 / 按说明修改；没有就是手写的步骤 */
+  role?: FlowStepRole | null
+  /** 这一步要交付什么（一句话，卡片正文写它） */
+  goal?: string | null
+  /** 审查步骤：可选的，软件按改动大小决定叫不叫 AI 审（见 shared/channels/flowTemplate.ts reviewSkippable） */
+  optional?: boolean
+  /** 可选的审查被软件跳过了（检查通过、改动小） */
+  skipped?: boolean
+}
+
+export type FlowStepRole = 'research' | 'brief' | 'change'
+
+/** 流程模板：简单（直接修改）、标准（调研 → 修改）、复杂（并行调研 → 汇总 → 并行修改） */
+export type FlowTemplate = 'small' | 'std' | 'big'
+
+/** 拟计划的成员按模板填的空（成员都换成了 id）；换模板时软件按它重新展开步骤 */
+export interface FlowTemplateFill {
+  research: { title: string; goal: string; memberId: string }[]
+  changes: { title: string; goal: string; memberId: string }[]
+  /** 审核人；null 是不审 */
+  reviewer: string | null
+  /** 主 Agent（拟计划的成员）：几个调研步时由它写改动说明 */
+  planner: string
+  /** 改动说明那一步的标题 */
+  briefTitle?: string
 }
 
 /** 一步（或几步加起来）的用量（docs/ui/channels-pipeline.md §10.1）：字段和用量页的 UsageTotals 同名 */
@@ -594,6 +662,17 @@ export interface FlowBrief {
   open: { q: string; required: boolean }[]
 }
 
+export interface FlowLand {
+  status: 'pending' | 'merged' | 'conflict' | 'failed'
+  branch: string
+  /** 主目录路径（显示用） */
+  path: string
+  projectId: string
+  files?: string[]
+  error?: string
+  commit?: string
+}
+
 /** 流程（docs/ui/channels-pipeline.md §4）：挂在一条文字消息上 */
 export interface ChannelFlow {
   title: string
@@ -603,6 +682,11 @@ export interface ChannelFlow {
   paused?: { reason: FlowPause; stepId: string; limit?: 'rounds' | 'time' | 'cost'; path?: string } | null
   /** 从主目录分副本时主目录有你自己没提交的改动（项目路径）：没带进副本，流程卡上提示一次，不停下 */
   wip?: string | null
+  /**
+   * 汇合改在副本里做了：流程做完后把这个分支压成一个提交合并回主目录。pending 还没合（主目录有改动、没试过），
+   * merged 合进去了，conflict 和主目录冲突（files），failed 别的原因（error）
+   */
+  land?: FlowLand | null
   steps: FlowStep[]
   /** 审查最多打回几次，超了停下 */
   maxRejects: number
@@ -637,6 +721,9 @@ export interface ChannelFlow {
   isolate?: boolean
   /** 牵头 / 拆流程的成员交回的要点；草稿期间在频道里接着说会更新 */
   brief?: FlowBrief | null
+  /** 按哪个模板拆的、拟计划的成员填的空（换模板时按它重新展开）；手写 / 自定义的流程没有 */
+  template?: FlowTemplate | null
+  fill?: FlowTemplateFill | null
   /** 提案第几版（拆流程的成员每交回一次加一） */
   rev?: number
   /** 牵头自动拆 / @ 先出计划的那一轮没做完就关掉的（不留空草稿）：卡上写明，error 是那一轮的错误 */
@@ -645,7 +732,7 @@ export interface ChannelFlow {
 
 /** 建 / 改流程草稿时的一步（channels:flow） */
 export type FlowStepInput = Pick<FlowStep, 'id' | 'title' | 'memberId' | 'deps' | 'kind'> &
-  Partial<Pick<FlowStep, 'target' | 'settings' | 'gate'>>
+  Partial<Pick<FlowStep, 'target' | 'settings' | 'gate' | 'role' | 'goal' | 'optional'>>
 
 /** 建 / 改草稿时一起改的流程设置 */
 export interface FlowOptions {
@@ -661,7 +748,15 @@ export type FlowAction =
       steps?: FlowStepInput[]
       planner?: { memberId: string; request: string }
     } & FlowOptions)
-  | ({ type: 'update'; messageId: string; title?: string; steps?: FlowStepInput[]; brief?: FlowBrief } & FlowOptions)
+  | ({
+      type: 'update'
+      messageId: string
+      title?: string
+      steps?: FlowStepInput[]
+      brief?: FlowBrief
+      /** 换了模板（步骤已按它展开好） */
+      template?: FlowTemplate
+    } & FlowOptions)
   | { type: 'start' | 'pause' | 'resume' | 'stop' | 'discard'; messageId: string }
   /** 人工关卡：通过，或打回（note 必填：要改什么） */
   | { type: 'gate'; messageId: string; stepId: string; decision: 'approve' | 'reject'; note?: string }
@@ -671,6 +766,12 @@ export type FlowAction =
   | { type: 'replan'; messageId: string; memberId: string; settings?: FlowStepSettings | null }
   /** 回答一步用 user_ask 问你的问题 */
   | { type: 'answer'; messageId: string; stepId: string; text: string }
+  /** 在交付消息上点按钮拍板（task_done 的 decide / decisions） */
+  | { type: 'decide'; messageId: string; stepId: string; index: number; choice: string }
+  /** 开工后删一步还没开始的：依赖它的改接它的上游，审它的一起删（shared/channels/flowEdit.ts） */
+  | { type: 'removeStep'; messageId: string; stepId: string }
+  /** 汇合在副本里做的流程做完后：把汇合分支合并回主目录（自动合不进去时点） */
+  | { type: 'land'; messageId: string }
 
 /** 系统消息（主动提醒、每日简报）的作者 */
 export const SYSTEM_AUTHOR = 'system'
@@ -893,6 +994,8 @@ export interface ChannelRun {
 
 export interface TaskCopy {
   id: string
+  /** 副本从哪个项目分出来的（跟着频道的成员可能不是它自己的项目）；旧数据没有，按成员的项目算 */
+  projectId?: string
   branch: string
   path: string
   baseCommit: string
@@ -1286,6 +1389,8 @@ export interface ChannelInput {
   name: string
   topic?: string | null
   projectId?: string | null
+  /** 工作区文件夹，第一个是主目录（只有本机频道） */
+  folders?: ChannelFolder[]
   /** 新建时加进来的已有 AI 成员 */
   memberIds?: string[]
   /** Phase C：建在哪个团队里；不写是本机频道 */

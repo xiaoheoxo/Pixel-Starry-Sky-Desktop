@@ -139,8 +139,14 @@ export function ModelSourceMenu({
   open,
   onOpenChange,
   onRequestChoice,
+  embedded = false,
 }: {
   live: SourceMenuController
+  /**
+   * 用在弹窗里（频道的添加 AI 成员）：选的是这个成员的模型，不是新对话的默认——不出「设为默认」「接着上次」，
+   * 菜单往下弹、盖过弹窗
+   */
+  embedded?: boolean
   /** 欢迎页的输入框：没自己选过时写「接着上次」 */
   newTask?: boolean
   open: boolean
@@ -192,15 +198,20 @@ export function ModelSourceMenu({
     const measure = (): void => {
       const el = trigger.current
       const r = el?.getBoundingClientRect()
-      const clip = clipRect(el)
+      // 弹窗里往下弹：按触发按钮下面到窗口底部的空间算，两栏按整个窗口宽度算（弹窗本身会裁掉溢出）
+      const clip = embedded ? { top: 0, left: 0, right: window.innerWidth } : clipRect(el)
+      const room = embedded
+        ? window.innerHeight - (r?.bottom ?? 0) - 32
+        : (r?.top ?? window.innerHeight) - clip.top - 32
       setFit({
-        height: Math.max(120, Math.min(window.innerHeight * 0.7, (r?.top ?? window.innerHeight) - clip.top - 32)),
+        height: Math.max(120, Math.min(window.innerHeight * 0.7, room)),
         cols: Math.min(clip.right, window.innerWidth) - clip.left - 16 >= COLS_MENU_WIDTH,
       })
     }
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- embedded 不会变
   }, [open])
 
   useEffect(() => {
@@ -269,7 +280,8 @@ export function ModelSourceMenu({
   }, [open, cloudModelCatalog, displayKey, displayRefresh])
 
   const channels = splitChannels(groups, { current: live.channel, started: live.started })
-  const layout: MenuLayout = prefs.menuLayout === 'cols' && fit.cols ? 'cols' : 'tabs'
+  // 弹窗里一律单栏：两栏 540px 比弹窗还宽
+  const layout: MenuLayout = !embedded && prefs.menuLayout === 'cols' && fit.cols ? 'cols' : 'tabs'
   const narrow = prefs.menuLayout === 'cols' && !fit.cols
   const at = resolveView(view, channels, live.channel)
   const searching = query.trim() !== ''
@@ -1106,7 +1118,7 @@ export function ModelSourceMenu({
         : channelShort(live.channel)
   const fixed = prefs.newTask.mode === 'fixed' ? prefs.newTask.choice : null
   const current: ChannelChoice = { ...selection, engine: engineId }
-  const canPin = !!fixed && !(sameTarget(fixed, current) && fixed.engine === engineId)
+  const canPin = !embedded && !!fixed && !(sameTarget(fixed, current) && fixed.engine === engineId)
   const steps = channels.shown.length + (channels.unset.length ? 1 : 0)
 
   const footer = (
@@ -1234,7 +1246,7 @@ export function ModelSourceMenu({
             · {channelText}
           </span>
         )}
-        {newTask && !live.started && !picked && prefs.newTask.mode === 'last' && (
+        {!embedded && newTask && !live.started && !picked && prefs.newTask.mode === 'last' && (
           <span
             data-continue-last
             title={tr('modelChannels.continueLastTitle')}
@@ -1249,11 +1261,12 @@ export function ModelSourceMenu({
       <Popover
         open={open}
         onClose={() => onOpenChange(false)}
-        side="top"
-        align="end"
+        side={embedded ? 'bottom' : 'top'}
+        align={embedded ? 'start' : 'end'}
         offset={8}
         bare
-        within={() => clipRect(trigger.current)}
+        layer={embedded ? 'dialog' : 'page'}
+        within={embedded ? undefined : () => clipRect(trigger.current)}
         className={layout === 'cols' ? 'w-[540px] p-1.5' : 'w-96 p-1.5'}
       >
         {page.kind === 'routes' ? (

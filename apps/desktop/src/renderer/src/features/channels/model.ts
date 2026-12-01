@@ -42,10 +42,26 @@ export type TimelineRow =
    * part：whole 一整张；你回答了问题（answersId 那条在时间线上）时拆成两行：原位置是问题（只读），
    * 你的回答后面是计划 / 进度。raw：拟计划的成员原样贴在回复里、已经读进卡里的计划 JSON（回复全文）
    */
-  | { kind: 'flow'; key: string; message: ChannelTextMessage; part: FlowPart; raw?: string[] }
+  | {
+      kind: 'flow'
+      key: string
+      message: ChannelTextMessage
+      part: FlowPart
+      raw?: string[]
+      /** 拟计划的成员交回计划后那句收尾的话（不带计划 JSON 的回复）：并进卡里写成总述下面的一行，不再单独占一条 */
+      note?: string
+    }
+  /**
+   * 流程里一步的交付回执：成员做完这一步发回的结果不再整段贴出来，只写总结、改了哪些文件、检查结果，
+   * 原话折叠在回执里。flow 是流程卡消息，task 是这一步的任务卡
+   */
+  | { kind: 'receipt'; key: string; message: ChannelTextMessage; task: ChannelTask; flow: ChannelTextMessage }
   | { kind: 'event'; key: string; message: ChannelEvent }
 
 export type FlowPart = 'whole' | 'questions' | 'plan'
+
+/** 拟计划的成员交回计划后的收尾回复，这么短以内的并进草稿卡 */
+const CLOSING_MAX = 200
 
 /** 同一作者的连续消息在这个间隔内合并成一组 */
 export const GROUP_GAP_MS = 5 * 60_000
@@ -138,8 +154,13 @@ export function buildTimeline(
   const plannerTasks = new Map<string, string>()
   // 主时间线上的普通消息（不在串里）
   const onTimeline = new Set<string>()
+  // 流程卡（id → 消息）、流程步骤的任务卡（id → 卡）：步骤的交付写成回执
+  const flows = new Map<string, ChannelTextMessage>()
+  const stepTasks = new Map<string, ChannelTask>()
   for (const m of messages) {
     if (m.kind === 'task' && m.flow?.stepId === '') plannerTasks.set(m.id, m.flow.messageId)
+    if (m.kind === 'task' && m.flow?.stepId) stepTasks.set(m.id, m)
+    if (m.kind === 'message' && m.flow) flows.set(m.id, m)
     if (m.kind === 'message' && !m.threadId) onTimeline.add(m.id)
   }
   // 你回答问题那条消息 id → 流程：计划排到那条后面
@@ -165,11 +186,24 @@ export function buildTimeline(
     const plannerFlow = m.kind === 'message' && m.taskId ? plannerTasks.get(m.taskId) : undefined
     if (plannerFlow && m.kind === 'message') {
       const stripped = stripPlanJson(m.text)
+      const row = flowRow.get(plannerFlow)
       if (stripped.found) {
-        const row = flowRow.get(plannerFlow)
         if (row) (row.raw ??= []).push(m.text)
-        if (!stripped.text) continue
+        // 流程卡已经在时间线上：计划旁边那段说明也只收进「原始回复」，不再整段贴出来（卡上都有）
+        if (!stripped.text || row) continue
         m = { ...m, text: stripped.text }
+      } else if (row) {
+        const status = row.message.flow?.status
+        const asking = !!row.message.flow?.questions?.some(q => !q.answer)
+        const short = m.text.trim().length <= CLOSING_MAX
+        // 紧跟在流程卡后面的第一条回复：把卡上的问题或计划再说一遍（答没答完、开没开工都一样），只收进原始回复；
+        // 交回计划后短的收尾（「流程已拆好并提交……」）也并进卡里，写成总述下面一行。
+        // 之后再来的长回复（真在回答你）照常显示
+        if ((rows[rows.length - 1] === row && !row.raw?.length) || (short && status !== 'planning' && !asking)) {
+          ;(row.raw ??= []).push(m.text)
+          if (short && !asking) row.note = m.text
+          continue
+        }
       }
     }
     // 牵头成员直接回答了、没拆出步骤的流程（docs/ui/channels-pipeline.md §8.3）：回答在任务卡下面，流程卡不显示；
@@ -183,6 +217,10 @@ export function buildTimeline(
     )
       continue
     if (m.kind === 'task' && m.flow?.stepId === '' && shownFlows.has(m.flow.messageId) && !plannerChipShown(m)) continue
+    // 流程步骤的任务卡：状态都画在流程卡的画布上，时间线上不再挂一行（要你处理、失败了照常显示）
+    if (m.kind === 'task' && m.flow?.stepId && flows.has(m.flow.messageId) && !plannerChipShown(m)) continue
+    const stepTask = m.kind === 'message' && m.taskId ? stepTasks.get(m.taskId) : undefined
+    const stepFlow = stepTask ? flows.get(stepTask.flow!.messageId) : undefined
     // 拟计划的流程卡紧跟在你那条消息后面（同一作者、没隔太久）：那条消息下面写一行「交给谁」，卡照常另起一行
     if (m.kind === 'message' && m.flow?.planner && group && group.authorId === m.authorId) {
       const last = group.items[group.items.length - 1]
@@ -212,7 +250,10 @@ export function buildTimeline(
       newPlaced = true
       group = null
     }
-    if (m.kind === 'message' && !m.flow) {
+    if (m.kind === 'message' && stepTask && stepFlow) {
+      rows.push({ kind: 'receipt', key: m.id, message: m, task: stepTask, flow: stepFlow })
+      group = null
+    } else if (m.kind === 'message' && !m.flow) {
       const last = group?.items[group.items.length - 1]
       if (group && last && group.authorId === m.authorId && !m.replyToId && m.at - last.at <= gap) group.items.push(m)
       else {
@@ -504,4 +545,12 @@ export function engineResetFields(before: EngineBound | null, now: EngineBound):
     permission: !!before?.permission && before.permission !== now.permission,
     effort: !!before?.effort && before.effort !== now.effort,
   }
+}
+
+/** 可以加进这个频道的已有 AI 成员：我自己的全局 AI 成员（别人的、团队频道里登记的不算） */
+export function addableAgents(channel: Pick<Channel, 'memberIds'>, all: readonly ChannelMember[]): AgentMember[] {
+  return all.filter(
+    (m): m is AgentMember =>
+      m.kind === 'agent' && !channel.memberIds.includes(m.id) && m.mine !== false && !m.teamAgentId,
+  )
 }

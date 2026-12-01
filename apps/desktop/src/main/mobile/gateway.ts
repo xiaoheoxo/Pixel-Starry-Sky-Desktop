@@ -592,6 +592,11 @@ export function phoneFlowAction(raw: unknown): FlowAction {
     }
     case 'answer':
       return { type: 'answer', messageId, stepId: asString(a.stepId), text: asString(a.text, CHANNEL_ANSWER_LIMIT) }
+    case 'decide': {
+      const index = typeof a.index === 'number' && Number.isInteger(a.index) && a.index >= 0 ? a.index : -1
+      if (index < 0) throw new Error('MOBILE_BAD_ARGUMENT')
+      return { type: 'decide', messageId, stepId: asString(a.stepId), index, choice: asString(a.choice, 300) }
+    }
     case 'answers': {
       if (!Array.isArray(a.answers) || !a.answers.length || a.answers.length > 20)
         throw new Error('MOBILE_BAD_ARGUMENT')

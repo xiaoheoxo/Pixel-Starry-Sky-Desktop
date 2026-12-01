@@ -218,7 +218,10 @@ export const projectMessages = {
   'projectImport.selectAll': { zh: '全选', en: 'Select all' },
   'projectImport.looksLikeProject': { zh: '项目', en: 'Project' },
   'projectImport.alreadyAdded': { zh: '已添加', en: 'Added' },
-  'projectImport.empty': { zh: '这个文件夹下面没有子文件夹', en: 'This folder has no subfolders' },
+  'projectImport.empty': {
+    zh: '这个文件夹下面没有子文件夹，可以把它本身作为项目添加',
+    en: 'This folder has no subfolders; you can add the folder itself as a project',
+  },
   'projectImport.truncated': {
     zh: '子文件夹太多，只列出了前 {n} 个',
     en: 'Too many subfolders; showing the first {n}',

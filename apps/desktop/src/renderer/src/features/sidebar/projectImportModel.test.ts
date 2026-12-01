@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProjectRecord } from '@pixelsky/protocol'
-import { addedSummary, defaultPicked, mergeImportCandidates } from './projectImportModel'
+import { addedSummary, defaultPicked, importRows, mergeImportCandidates } from './projectImportModel'
 
 const project = (name: string): ProjectRecord => ({ id: name, name, path: `D:/${name}`, addedAt: 1 })
 
@@ -40,6 +40,27 @@ describe('defaultPicked', () => {
         { path: 'c', project: true, added: true },
       ]),
     ).toEqual(['a'])
+  })
+
+  it('all：不像项目的也勾上，已添加的不勾', () => {
+    expect(
+      defaultPicked(
+        [
+          { path: 'a', project: false, added: false },
+          { path: 'b', project: false, added: true },
+        ],
+        true,
+      ),
+    ).toEqual(['a'])
+  })
+})
+
+describe('importRows', () => {
+  const self = { name: 'p', path: '/p', project: false, added: false }
+  const sub = { name: 'a', path: '/p/a', project: true, added: false }
+  it('有子文件夹列子文件夹，没有就列文件夹本身', () => {
+    expect(importRows({ parent: '/p', self, candidates: [sub], truncated: false })).toEqual([sub])
+    expect(importRows({ parent: '/p', self, candidates: [], truncated: false })).toEqual([self])
   })
 })
 

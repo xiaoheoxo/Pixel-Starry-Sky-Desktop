@@ -1,6 +1,6 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   ArrowLeftRight,
@@ -9,6 +9,8 @@ import {
   AtSign,
   Bot,
   ChevronDown,
+  Copy,
+  FolderOpen,
   CloudOff,
   Ellipsis,
   Hash,
@@ -19,16 +21,18 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { Avatar, Button, cn, CountBadge, IconButton, Spinner, useToast } from '@/ui'
+import { Avatar, Button, cn, CountBadge, IconButton, Popover, Spinner, useToast } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { SidebarEmpty } from '@/features/sidebar/SidebarSection'
+import { FlowSessions } from './FlowSessions'
 import { useAccount } from '@/features/account'
 import type { AgentMember, Channel, ChannelMember } from '@/data/types'
 import type { PendingInvite, TeamInfo } from '../../../../shared/types/channels'
@@ -36,8 +40,11 @@ import { channelActions, channelsLive, selfMember, useChannels } from './store'
 import { useNeeds } from './needs'
 import { unreadInbox } from './teamInboxModel'
 import { SavePresetDialog } from './ChannelPresets'
+import { usePresets } from './presets'
+import { NewChannelDialog } from './NewChannelDialog'
+import { pickFolders } from '@/features/engine/store'
 import { MemberAvatar } from './ChannelMessage'
-import { channelLoad, memberLoad } from './model'
+import { channelLoad } from './model'
 import { ChannelDialog } from './ChannelDialogs'
 import { AgentsDialog } from '@/features/settings/AgentsSection'
 import { TeamSettingsDialog } from './TeamDialog'
@@ -102,6 +109,7 @@ function ChannelRow({
   useI18n()
   // 只有带 load 的（本机）频道显示；团队频道用全局状态会把别的频道的活算进来
   const busy = channel.load ? channelLoad(channel, members) : { running: 0, queued: 0 }
+  const agents = members.filter((m): m is AgentMember => m.kind === 'agent')
   const label = [
     channel.name,
     busy.running > 0 ? tr('channels.list.busyLabel', { count: busy.running }) : '',
@@ -130,13 +138,26 @@ function ChannelRow({
         className={cn(
           'flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-list transition-colors',
           onMenu && 'group-hover:pr-9 group-focus-within:pr-9',
-          selected ? 'bg-selected text-fg' : 'text-fg-secondary hover:bg-hover',
+          // 选中：跟侧栏一样的中性选中底，只给 # 号留强调色，免得一大块绿色抢眼
+          selected ? 'bg-selected font-medium text-fg' : 'text-fg-secondary hover:bg-hover',
         )}
       >
-        <Hash size={14} strokeWidth={1.5} className="shrink-0 text-fg-faint" />
+        <Hash
+          size={14}
+          strokeWidth={selected ? 2 : 1.5}
+          className={cn('shrink-0', selected ? 'text-accent-fg' : 'text-fg-faint')}
+        />
         <span className={cn('min-w-0 flex-1 truncate', channel.unread > 0 && 'font-medium text-fg')}>
           {channel.name}
         </span>
+        {/* 选中的频道行尾露出成员头像（最多 3 个叠着），代替原来展开的成员行 */}
+        {selected && agents.length > 0 && (
+          <span className="flex shrink-0 items-center pl-0.5">
+            {agents.slice(0, 3).map((m, i) => (
+              <MemberAvatar key={m.id} member={m} size={16} className={cn('ring-2 ring-surface', i > 0 && '-ml-1')} />
+            ))}
+          </span>
+        )}
         {!selected && busy.running > 0 && (
           <span className="flex shrink-0 items-center gap-1 text-label text-accent-fg">
             <Spinner size={11} className="text-accent-fg" mono />
@@ -164,85 +185,6 @@ function ChannelRow({
           }}
         />
       )}
-    </div>
-  )
-}
-
-/** 选中频道下面的 AI 成员（channels-side-panels §4.4）：头像、名字、在这个频道里的状态；有会话的点了打开 */
-function AgentRows({
-  channel,
-  agents,
-  onOpenSession,
-  onMention,
-}: {
-  channel: Channel
-  agents: readonly AgentMember[]
-  onOpenSession: (sessionId: string) => void
-  /** 悬停时行尾的 @：把它写进输入框（docs/ui/channels-unify.md §2） */
-  onMention?: (member: AgentMember) => void
-}) {
-  useI18n()
-  if (agents.length === 0) return null
-  return (
-    <div className="mt-px mb-1 ml-[18px] flex flex-col gap-px border-l border-line-subtle pl-2">
-      {agents.map(m => {
-        const load = memberLoad(channel, m)
-        const state: ReactNode =
-          load.state === 'running' ? (
-            <span className="flex items-center gap-1 text-accent-fg">
-              <Spinner size={11} className="text-accent-fg" mono />
-              {load.queued > 0 ? `+${load.queued}` : tr('channels.list.agentRunning')}
-            </span>
-          ) : load.state === 'waiting' ? (
-            <span className="text-warn">{tr('channels.status.waiting')}</span>
-          ) : load.state === 'queued' ? (
-            tr('channels.list.agentQueued', { count: load.queued })
-          ) : (
-            tr(load.state === 'offline' ? 'channels.status.offline' : 'channels.status.idle')
-          )
-        const sessionId = m.mine === false ? null : (m.sessionId ?? m.boundSession?.id ?? null)
-        const content = (
-          <>
-            <MemberAvatar member={m} size={16} />
-            <span className="min-w-0 flex-1 truncate">{m.name}</span>
-            <span className="shrink-0 text-label text-fg-faint">{state}</span>
-          </>
-        )
-        const row =
-          'flex h-[26px] w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-meta text-fg-secondary'
-        // 别人的「只有我」的成员 @ 了只当文字，不给 @
-        const at = onMention && !(m.mine === false && m.policy === 'owner')
-        const pad = at && 'group-hover/agent:pr-8 group-focus-within/agent:pr-8'
-        return (
-          <div key={m.id} className="group/agent relative">
-            {sessionId ? (
-              <button
-                type="button"
-                title={tr('channels.list.openAgentSession', { name: m.name })}
-                onClick={() => onOpenSession(sessionId)}
-                className={cn(row, pad, 'hover:bg-hover')}
-              >
-                {content}
-              </button>
-            ) : (
-              <div title={tr('channels.list.noAgentSession', { name: m.name })} className={cn(row, pad)}>
-                {content}
-              </div>
-            )}
-            {at && (
-              <IconButton
-                icon={AtSign}
-                label={tr('unify.mention', { name: m.name })}
-                size={22}
-                iconSize={13}
-                data-mention-agent={m.id}
-                className="absolute top-0.5 right-1 opacity-0 group-hover/agent:opacity-100 focus-visible:opacity-100"
-                onClick={() => onMention(m)}
-              />
-            )}
-          </div>
-        )
-      })}
     </div>
   )
 }
@@ -443,7 +385,7 @@ function NeedsEntry() {
       onClick={() => channelActions.openNeeds(!open)}
       className={cn(
         'mt-2 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-list',
-        open ? 'bg-selected text-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
+        open ? 'bg-selected font-medium text-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
       )}
     >
       <Inbox size={15} strokeWidth={1.5} className="shrink-0" />
@@ -470,7 +412,7 @@ function DoingEntry() {
       onClick={() => channelActions.openNeeds(!open, 'doing')}
       className={cn(
         'mt-px flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-list',
-        open ? 'bg-selected text-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
+        open ? 'bg-selected font-medium text-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
       )}
     >
       <Zap size={15} strokeWidth={1.5} className="shrink-0" />
@@ -489,19 +431,16 @@ export function ChannelList({
   channels,
   selectedId,
   onSelect,
-  onOpenSession,
   agents,
-  onMention,
+  onOpenSession,
 }: {
   channels: readonly Channel[]
+  /** 当前频道流程里的子对话：点了打开会话（只有本机频道） */
+  onOpenSession?: (sessionId: string) => void
   /** 新建频道时可以一起加进来的 AI 成员 */
   agents: readonly AgentMember[]
   selectedId: string
   onSelect: (id: string) => void
-  /** 点选中频道下面的 AI 成员：打开它的会话 */
-  onOpenSession: (sessionId: string) => void
-  /** 选中频道下面 AI 成员行尾的 @；没有时不出（归档的频道、观察者） */
-  onMention?: (member: AgentMember) => void
 }) {
   useI18n()
   const toast = useToast()
@@ -529,7 +468,11 @@ export function ChannelList({
     return groupChannels(shown, teamUi ? teams : [], { searching: q.length > 0 })
   }, [channels, teams, teamUi, query])
   const [dialog, setDialog] = useState<
-    | { kind: 'channel'; teamId: string | null }
+    | {
+        kind: 'channel'
+        teamId: string | null
+        initial?: { presetId?: string; copyFrom?: string; folders?: string[] } | null
+      }
     | { kind: 'settings'; teamId: string; tab: 'members' | 'settings'; focusInvite?: boolean }
     | { kind: 'leave'; team: TeamInfo }
     | { kind: 'editChannel'; channel: Channel }
@@ -545,6 +488,28 @@ export function ChannelList({
   const [agentsOpen, setAgentsOpen] = useState(false)
 
   const createLocal = () => setDialog({ kind: 'channel', teamId: null })
+  // 频道页里 Ctrl+N 新建频道（docs/ui/channel-workspace.md §1）：输入框里也认，别的弹窗开着时不抢
+  const createRef = useRef(createLocal)
+  createRef.current = createLocal
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'n') return
+      if (document.querySelector('[role="dialog"][aria-modal="true"],[data-session-confirm]')) return
+      e.preventDefault()
+      createRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const presets = usePresets()
+  const [newMenu, setNewMenu] = useState(false)
+  const newMenuRef = useRef<HTMLButtonElement>(null)
+  const copyable = channels.filter(c => c.scope === 'local' && !c.sideOf && !c.archivedAt).slice(0, 5)
+  const fromFolder = async () => {
+    setNewMenu(false)
+    const paths = await pickFolders()
+    if (paths?.length) setDialog({ kind: 'channel', teamId: null, initial: { folders: paths } })
+  }
   const offlineTip =
     connection === 'offline'
       ? syncedAt
@@ -631,9 +596,13 @@ export function ChannelList({
         ? [{ label: tr('channels.channel.restore'), icon: ArchiveRestore, run: () => archive(false) }]
         : [
             {
-              label: tr('channels.channel.edit'),
+              label: tr('channels.detail.open'),
               icon: Pencil,
-              run: () => setDialog({ kind: 'editChannel', channel: c }),
+              // 本机频道的设置都在详情栏里（docs/ui/channel-workspace.md §3）
+              run: () => {
+                onSelect(c.id)
+                channelActions.requestDetails()
+              },
             },
             {
               label: tr('channels.channel.savePreset'),
@@ -658,10 +627,11 @@ export function ChannelList({
   return (
     <nav
       aria-label={tr('channels.list')}
-      className="flex w-[260px] shrink-0 flex-col border-r border-line-subtle @max-[700px]:w-[220px]"
+      data-channel-panel=""
+      className="flex w-[260px] shrink-0 flex-col border-r border-line bg-surface @max-[700px]:w-[220px]"
     >
       <div className="shrink-0 px-3 pt-3 pb-2">
-        <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-surface px-2.5 text-fg-muted focus-within:border-accent">
+        <label className="flex h-8 items-center gap-2 rounded-lg border border-transparent bg-surface px-2.5 text-fg-muted focus-within:border-accent focus-within:bg-surface">
           <Search size={14} strokeWidth={1.5} className="shrink-0" />
           <input
             type="search"
@@ -724,36 +694,25 @@ export function ChannelList({
                   {section.channels.length === 0 && !searching && team && (
                     <SidebarEmpty>{tr('team.section.empty')}</SidebarEmpty>
                   )}
-                  {rows.map(c => {
-                    const own = members.filter(m => c.memberIds.includes(m.id))
-                    // 搜索时、归档的不列成员；分组收起时 rows 里只剩归档的那个，也就不列了
-                    const listAgents = c.id === selectedId && !searching && !c.archivedAt
-                    return (
-                      <div key={c.id} className="flex shrink-0 flex-col">
-                        <ChannelRow
-                          channel={c}
-                          members={own}
-                          selected={c.id === selectedId}
-                          onSelect={() => onSelect(c.id)}
-                          onMenu={channelsLive ? (x, y) => setChannelMenu({ x, y, channel: c }) : undefined}
-                        />
-                        {listAgents && (
-                          <AgentRows
-                            channel={c}
-                            agents={own.filter((m): m is AgentMember => m.kind === 'agent')}
-                            onOpenSession={onOpenSession}
-                            onMention={onMention}
-                          />
-                        )}
-                      </div>
-                    )
-                  })}
+                  {rows.map(c => (
+                    <ChannelRow
+                      key={c.id}
+                      channel={c}
+                      members={members.filter(m => c.memberIds.includes(m.id))}
+                      selected={c.id === selectedId}
+                      onSelect={() => onSelect(c.id)}
+                      onMenu={channelsLive ? (x, y) => setChannelMenu({ x, y, channel: c }) : undefined}
+                    />
+                  ))}
                 </div>
               )}
             </section>
           )
         })}
         {sections.length === 0 && <SidebarEmpty>{tr('channels.searchEmpty')}</SidebarEmpty>}
+        {!searching && onOpenSession && channels.some(c => c.id === selectedId && c.scope === 'local') && (
+          <FlowSessions channelId={selectedId} onOpenSession={onOpenSession} />
+        )}
         {searching && <MessageHits query={query} channels={channels} names={names} />}
         {!searching && teamUi && connection === 'signed-out' && (
           <div className="mt-2 flex flex-col items-start gap-2 rounded-lg px-2.5 py-2 text-meta text-fg-faint">
@@ -769,14 +728,94 @@ export function ChannelList({
         )}
       </div>
       <div className="flex shrink-0 gap-1 border-t border-line-subtle p-2">
-        <button
-          type="button"
-          onClick={createLocal}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-list text-fg-secondary hover:bg-hover"
+        {/* 拆分按钮：左边直接新建空白频道，右边 ⌄ 是别的建法 */}
+        <div className="flex h-8 min-w-0 flex-1 overflow-hidden rounded-md border border-line bg-surface">
+          <button
+            type="button"
+            data-new-channel-button=""
+            onClick={createLocal}
+            className="flex min-w-0 flex-1 items-center gap-2 px-2.5 text-list text-fg-secondary hover:bg-hover"
+          >
+            <Plus size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
+            <span className="truncate">{tr('channels.new')}</span>
+            <span className="ml-auto shrink-0 font-mono text-label text-fg-faint">Ctrl N</span>
+          </button>
+          <button
+            ref={newMenuRef}
+            type="button"
+            aria-label={tr('channels.create.more')}
+            aria-haspopup="menu"
+            aria-expanded={newMenu}
+            onClick={() => setNewMenu(v => !v)}
+            className="grid w-7 shrink-0 place-items-center border-l border-line text-fg-muted hover:bg-hover"
+          >
+            <ChevronDown size={13} />
+          </button>
+        </div>
+        <Popover
+          open={newMenu}
+          onClose={() => setNewMenu(false)}
+          anchor={newMenuRef}
+          side="top"
+          align="start"
+          className="w-[280px]"
+          role="menu"
         >
-          <Plus size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
-          <span className="truncate">{tr('channels.new')}</span>
-        </button>
+          <NewMenuItem
+            icon={Hash}
+            title={tr('channels.create.blank')}
+            sub={tr('channels.create.blankHint')}
+            onClick={() => {
+              setNewMenu(false)
+              createLocal()
+            }}
+          />
+          <NewMenuItem
+            icon={FolderOpen}
+            title={tr('channels.create.fromFolder')}
+            sub={tr('channels.create.fromFolderHint')}
+            onClick={() => void fromFolder()}
+          />
+          {copyable.length > 0 && (
+            <>
+              <div className="my-1 border-t border-line-subtle" />
+              <div className="px-2 pt-1 pb-0.5 text-label font-medium text-fg-faint">
+                {tr('channels.create.copyGroup')}
+              </div>
+              {copyable.map(c => (
+                <NewMenuItem
+                  key={c.id}
+                  icon={Copy}
+                  title={`#${c.name}`}
+                  onClick={() => {
+                    setNewMenu(false)
+                    setDialog({ kind: 'channel', teamId: null, initial: { copyFrom: c.id } })
+                  }}
+                />
+              ))}
+            </>
+          )}
+          {presets.items.length > 0 && (
+            <>
+              <div className="my-1 border-t border-line-subtle" />
+              <div className="px-2 pt-1 pb-0.5 text-label font-medium text-fg-faint">
+                {tr('channels.create.tplGroup')}
+              </div>
+              {presets.items.map(p => (
+                <NewMenuItem
+                  key={p.id}
+                  icon={Sparkles}
+                  title={p.name}
+                  sub={p.members?.map(m => m.config.name).join(tr('channels.composer.nameSep'))}
+                  onClick={() => {
+                    setNewMenu(false)
+                    setDialog({ kind: 'channel', teamId: null, initial: { presetId: p.id } })
+                  }}
+                />
+              ))}
+            </>
+          )}
+        </Popover>
         {channelsLive && (
           <IconButton
             icon={Bot}
@@ -808,7 +847,12 @@ export function ChannelList({
         />
       )}
       {dialog?.kind === 'channel' && (
-        <ChannelDialog channel={null} agents={agents} teamId={dialog.teamId} onClose={() => setDialog(null)} />
+        <NewChannelDialog
+          agents={agents}
+          teamId={dialog.teamId}
+          initial={dialog.initial}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog?.kind === 'savePreset' && <SavePresetDialog channel={dialog.channel} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'share' && (
@@ -877,5 +921,33 @@ export function ChannelList({
         />
       )}
     </nav>
+  )
+}
+
+function NewMenuItem({
+  icon: Icon,
+  title,
+  sub,
+  onClick,
+}: {
+  icon: LucideIcon
+  title: string
+  sub?: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      data-menu-item=""
+      onClick={onClick}
+      className="flex w-full min-w-0 items-start gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-hover"
+    >
+      <Icon size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-fg-muted" />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-ui text-fg">{title}</span>
+        {sub && <span className="truncate text-meta text-fg-muted">{sub}</span>}
+      </span>
+    </button>
   )
 }

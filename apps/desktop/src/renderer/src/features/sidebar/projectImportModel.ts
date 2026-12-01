@@ -2,6 +2,7 @@
 import type { AddProjectsResult } from '@pixelsky/protocol'
 import { tr } from '@/i18n/core'
 import type { ProjectImportCandidate } from '../../../../shared/types/project-import'
+import type { ImportCandidate, ImportCandidates } from '../../../../shared/types/workspace'
 
 const folderName = (path: string): string =>
   path
@@ -29,9 +30,15 @@ export function addedSummary(result: AddProjectsResult): string | null {
   return parts.join(tr('projectImport.separator'))
 }
 
-/** 打开导入列表时默认勾上的：像项目、还没加的 */
-export const defaultPicked = (candidates: readonly { path: string; project: boolean; added: boolean }[]): string[] =>
-  candidates.filter(c => c.project && !c.added).map(c => c.path)
+/** 打开导入列表时默认勾上的：像项目、还没加的；all 时不看像不像项目（只列了选中的文件夹本身） */
+export const defaultPicked = (
+  candidates: readonly { path: string; project: boolean; added: boolean }[],
+  all = false,
+): string[] => candidates.filter(c => (all || c.project) && !c.added).map(c => c.path)
+
+/** 导入列表的行：子文件夹；没有子文件夹时就是选中的文件夹本身，空文件夹、没有 .git 也能加 */
+export const importRows = (data: ImportCandidates): ImportCandidate[] =>
+  data.candidates.length ? data.candidates : [data.self]
 
 /** 候选路径已在主进程规范化；保留旧项顺序与用户勾选，重复来源合并。 */
 export function mergeImportCandidates(

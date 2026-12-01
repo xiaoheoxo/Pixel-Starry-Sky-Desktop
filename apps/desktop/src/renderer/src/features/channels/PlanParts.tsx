@@ -137,7 +137,7 @@ export function PlannerSwitch({
         }}
         className="shrink-0 rounded px-1 text-meta font-medium text-accent-fg hover:bg-hover"
       >
-        {tr('channels.plan.switch')}
+        {tr(flow.status === 'draft' ? 'channels.report.switch' : 'channels.plan.switch')}
       </button>
       <Popover
         open={open}

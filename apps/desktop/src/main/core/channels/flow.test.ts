@@ -68,16 +68,16 @@ describe('流程草稿（docs/ui/channels-pipeline.md §4）', () => {
     const byName = (n: string) => Object.entries(members).find(([, m]) => m.name === n)?.[0] ?? null
     const steps = planSteps(
       [
-        { title: '画贴图', member: '画师' },
+        { title: '画贴图', goal: '交付主角待机贴图', role: 'change', member: '画师' },
         { title: '写代码', member: '程序员', deps: [1] },
         { title: '审查', member: '审查员', kind: 'review', target: 2 },
       ],
       byName,
     )
-    expect(steps.map(s => [s.id, s.memberId, s.deps])).toEqual([
-      ['s1', 'a', []],
-      ['s2', 'b', ['s1']],
-      ['s3', 'c', ['s2']],
+    expect(steps.map(s => [s.id, s.memberId, s.deps, s.role ?? null, s.goal ?? null])).toEqual([
+      ['s1', 'a', [], 'change', '交付主角待机贴图'],
+      ['s2', 'b', ['s1'], null, null],
+      ['s3', 'c', ['s2'], null, null],
     ])
     expect(() => planSteps([{ title: 'x', member: '谁' }], byName)).toThrow('不在频道里')
     expect(() => planSteps([], byName)).toThrow('非空')

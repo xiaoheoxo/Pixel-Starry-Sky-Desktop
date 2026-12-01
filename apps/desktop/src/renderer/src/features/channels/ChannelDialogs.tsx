@@ -2,14 +2,13 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Trash2 } from 'lucide-react'
+import { ChevronRight, Trash2 } from 'lucide-react'
 import { PERMISSION_MODES, type Effort, type EngineId, type PermissionMode } from '@pixelsky/protocol'
 import { Button, cn, EngineIcon, IconButton, Segmented, Select, Switch, useToast, type SelectOption } from '@/ui'
 import { formatTime } from '@/features/usage/format'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
-import { useEngineState, PERMISSION_INFO } from '@/features/engine'
+import { useEngineState } from '@/features/engine'
 import { useEngineCatalog } from '@/features/engine/catalog'
-import { effortLabel } from '@/features/engine/labels'
 import { effortDefaultsFor } from '@/features/engine/effortDefaults'
 import { machineOf, useMachines } from '@/features/machines/store'
 import type { AgentMember, Channel } from '@/data/types'
@@ -55,25 +54,25 @@ import {
 } from '../../../../shared/channels/alerts'
 import { MemberTools } from './MemberTools'
 import { useRunners } from '@/features/machines/RunnerRow'
-import { AiFilled, MemberQuickFill } from './MemberQuickFill'
+import { AiFilled, QuickFillButton, useQuickFill } from './MemberQuickFill'
+import { CfgRow, CloseButton, EffortPicker, FolderPicker, FormShell, PermissionPicker } from './AgentFormParts'
+import { MemberAvatar } from './ChannelMessage'
+import { ModelSourceMenu } from '@/features/session/ModelSourceMenu'
+import type { ChannelChoice } from '@/features/model-channels/channelModel'
+import { memberOfChoice, memberSourceController } from './memberSourceMenu'
 import { SessionPicker } from './SessionPicker'
 import { firstTab, pickBlocked, sessionCandidates, type SessionCandidate } from './sessionPick'
 import { PROMPT_CONTEXT_LIMIT, type AiMemberDraft, type MemberDraftField } from '../../../../shared/types/ai'
-import { formatMultiplier, groupProblem, usePlatformCatalog } from '@/features/account/platform'
+import { usePlatformCatalog } from '@/features/account/platform'
 import { useProviders } from '@/features/account/providers'
-import { channelLabel } from '@/features/model-channels/channelLabels'
 import {
   applyDraft,
   memberDraftContext,
-  modelChoices,
   modelForSource,
   pickRoute,
-  platformRoutesFor,
   resolveRoute,
-  routeModelsFor,
   settingsForSource,
   sourceKeyOf,
-  sourceOptions,
   memberEngines,
   usableSource,
   type DraftContext,
@@ -85,7 +84,7 @@ const INPUT =
   'w-full min-w-0 rounded-md border border-line bg-surface px-3 py-2 text-ui text-fg outline-none focus:border-accent-line focus:ring-2 focus:ring-composer-ring'
 
 /** 频道的定时运行列表（docs/ui/channels-pipeline.md §10.3）：开关、删除马上存，不跟对话框的「保存」走 */
-function ScheduleList({ channelId }: { channelId: string }) {
+export function ScheduleList({ channelId }: { channelId: string }) {
   useI18n()
   const toast = useToast()
   const list = useChannels(s => s.channels.find(c => c.id === channelId)?.schedules) ?? []
@@ -775,8 +774,10 @@ export function AgentDialog({
   others,
   onClose,
   onSaved,
+  onCreated,
 }: {
-  channel: Channel
+  /** null：还没有频道（新建频道时新建成员），只建成员不加进任何频道 */
+  channel: Channel | null
   editing: AgentConfig | null
   /** 复制这个成员（docs/ui/channel-member-row.md §3）：新建，设置都先填成它的；绑定的会话不带 */
   from?: AgentConfig
@@ -785,6 +786,8 @@ export function AgentDialog({
   onClose: () => void
   /** 保存成功之后（成员卡「打开设置再改…」用来把卡标成已改，docs/ui/channels-member-tools.md §1.3） */
   onSaved?: () => Promise<void>
+  /** 新建成员后拿到它的 id（新建频道里用来顺手选上它） */
+  onCreated?: (id: string) => void
 }) {
   useI18n()
   const engines = useEngineState(s => s.engines)
@@ -818,17 +821,18 @@ export function AgentDialog({
     effort: Effort | ''
   } | null>(null)
   const [engine, setEngine] = useState<EngineId>(seed?.engine ?? ready[0]?.id ?? 'claude')
-  const firstProject = channel.projectId ?? currentProject ?? projectOptions.find(o => !o.disabled)?.value ?? ''
+  const firstProject = channel?.projectId ?? currentProject ?? projectOptions.find(o => !o.disabled)?.value ?? ''
   const [projectId, setProjectId] = useState(seed?.projectId ?? firstProject)
   const [copyId, setCopyId] = useState<string>(seed?.copyId ?? '')
   const [copyPerTask, setCopyPerTask] = useState(seed?.copyPerTask === true)
   // 同一目录有活在做时（docs/multica-learn.md §11.2）
   const [sameDir, setSameDir] = useState<SameDirPolicy>(seed?.sameDir ?? 'queue')
+  // 在哪干活：跟着频道的主目录，或固定在选的目录
+  const [pinDir, setPinDir] = useState(seed?.pinDir === true)
   const [model, setModel] = useState<string>(seed?.settings.model ?? '')
   const [source, setSource] = useState<SourceKey>(sourceKeyOf(seed?.settings))
-  // 平台线路：记的是用户选的那条，实际用哪条按模型对齐（resolveRoute）；swap 是换线路时顺手换掉的模型，可以撤销
+  // 平台线路：记的是用户选的那条，实际用哪条按模型对齐（resolveRoute）
   const [groupId, setGroupId] = useState<string | null>(seed?.settings.platform?.groupId ?? null)
-  const [swap, setSwap] = useState<{ groupId: string | null; model: string; to: string } | null>(null)
   const [permission, setPermission] = useState<PermissionMode | ''>(seed?.settings.permissionMode ?? '')
   // 推理强度那几项（docs/ui/channels-pipeline.md 第 19 项）：'' / follow = 跟随引擎设置里的默认
   const [effort, setEffort] = useState<Effort | ''>(seed?.settings.effort ?? '')
@@ -842,7 +846,7 @@ export function AgentDialog({
   // 一句话建成员（docs/ui/channels-member-quickstart-memory.md §A）：AI 填过的字段 → 为什么；用户改了这个字段就去掉
   const [ai, setAi] = useState<Partial<Record<MemberDraftField, string>>>({})
   const [drafted, setDrafted] = useState(false)
-  const [quick, setQuick] = useState({ typed: false, running: false })
+  const [advanced, setAdvanced] = useState(!!editing)
   const unmark = (...keys: MemberDraftField[]) => {
     // 自己重新选了来源、模型、档位、权限：换引擎的那句说明不用再留着
     if (keys.some(k => k === 'source' || k === 'model' || k === 'effort' || k === 'permission')) setEngineNote(null)
@@ -864,14 +868,13 @@ export function AgentDialog({
   const runnerMachine = useMachines().machines.find(m => m.id === runner?.machineId)?.name ?? ''
   const dirty =
     drafted ||
-    quick.typed ||
     name !== initial.name ||
     instructions !== initial.instructions ||
     (onRunner !== null && onRunner !== boundRunner)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // 分「已有成员 / 已有会话 / 新建成员」三块（docs/ui/import-collab.md 第 5 项 ②b）：只在本机频道新建成员时
-  const tabbed = !editing && !from && channel.scope === 'local'
+  const tabbed = !editing && !from && channel?.scope === 'local'
   const toast = useToast()
   const engineSessions = useEngineState(s => s.sessions)
   const engineProjects = useEngineState(s => s.projects)
@@ -902,34 +905,8 @@ export function AgentDialog({
   const { providers } = useProviders()
   const sourceCtx: SourceContext = { email: platform.email, groups: platform.groups, providers }
   const ownModels = (catalog?.models ?? []).map(m => ({ id: m.id, label: m.label }))
-  // 额度来源（docs/ui/channels-local-ai.md §3.1 #1）：自有账号 / 像素星空平台 / 这个引擎能用的自定义接口
-  const selfHint =
-    engine === 'claude' ? channelLabel('claude') : engine === 'codex' ? channelLabel('chatgpt') : undefined
   const engineLoggedIn = loggedIn(engine)
   const engineName = engines.find(e => e.id === engine)?.name ?? engine
-  const sourceSelect: SelectOption<SourceKey>[] = sourceOptions(engine, sourceCtx, engineLoggedIn).map(o =>
-    o.kind === 'self'
-      ? {
-          value: o.value,
-          label: tr('channels.agent.source.self'),
-          hint: selfHint,
-          disabled: !!o.disabled && source !== 'self',
-          description: o.disabled ? tr('channels.agent.source.login', { engine: engineName }) : undefined,
-        }
-      : o.kind === 'platform'
-        ? {
-            value: o.value,
-            label: tr('channels.agent.source.platform'),
-            disabled: !!o.disabled && source !== 'platform',
-            description: o.disabled
-              ? tr(o.disabled === 'signin' ? 'channels.agent.source.signin' : 'channels.agent.source.noRoute')
-              : undefined,
-          }
-        : { value: o.value, label: o.name ?? o.value, hint: channelLabel('custom') },
-  )
-  // 编辑时原来的接口已经删了：留一项，保存时提示
-  if (source.startsWith('custom:') && !sourceSelect.some(o => o.value === source))
-    sourceSelect.push({ value: source, label: tr('channels.agent.source.providerGone'), disabled: true })
   // 没登录的引擎用不了自有账号：新建时换成平台或第一个能用的自定义接口。平台目录、接口列表是后加载的，加载出来再换；
   // 引擎下面写着它没登录、只能用平台或自定义接口。编辑已有成员不自动改，只提示
   // 登录了像素星空就等平台目录加载完（或出错）再换，免得先换成自定义接口、错过平台
@@ -945,55 +922,46 @@ export function AgentDialog({
     setModel(autoModel)
     // 换过之后来源不再是自有账号，autoSource 变回 null，不会反复换
   }, [autoSource, autoModel])
-  const choices = modelChoices(engine, source, sourceCtx, ownModels)
-  const modelOptions: SelectOption<string>[] =
-    source === 'self'
-      ? [
-          { value: '', label: tr('channels.agent.default') },
-          ...ownModels.map(m => ({ value: m.id, label: m.label, hint: m.id !== m.label ? m.id : undefined })),
-          ...(model && !ownModels.some(m => m.id === model) ? [{ value: model, label: model }] : []),
-        ]
-      : [
-          ...choices.map(m => ({ value: m.id, label: m.label })),
-          ...(model && !choices.some(m => m.id === model) ? [{ value: model, label: model }] : []),
-        ]
-  const pickSource = (key: SourceKey): void => {
-    unmark('source', 'model')
-    setSource(key)
-    setModel(modelForSource(engine, key, model, sourceCtx, ownModels))
-  }
-  // 线路（只有额度来源是像素星空平台时显示）：列出这个引擎能用的全部线路，没有当前模型的写明会换成哪个
-  const routeId = source === 'platform' ? resolveRoute(engine, platform.groups, groupId, model).groupId : null
-  const route = platform.groups.find(g => g.id === routeId)
-  const routeOptions: SelectOption<string>[] = platformRoutesFor(engine, platform.groups).map(g => {
-    const models = routeModelsFor(engine, g)
-    return {
-      value: g.id,
-      label: g.name,
-      hint: formatMultiplier(g.rate_multiplier),
-      disabled: models.length === 0,
-      description: !models.length
-        ? (groupProblem(g, null) ?? tr('channels.agent.route.noModels'))
-        : model && !models.includes(model)
-          ? tr('channels.agent.route.swap', { model, next: models[0] })
-          : g.description || undefined,
+  /** 换执行者：权限退回这个引擎有的、记下换之前的设置（换回去时放回原样） */
+  const changeEngine = (v: EngineId): void => {
+    const before = engineNote ?? { engine, source, model, permission, effort: effortValue }
+    setEngine(v)
+    if (v === before.engine) {
+      setPermission(before.permission)
+      setEngineNote(null)
+      return
     }
-  })
+    setEngineNote(before)
+    if (permission && !engines.find(e => e.id === v)?.caps.permissionModes.includes(permission)) setPermission('')
+  }
+  // 平台线路：用户选的那条，实际按模型对齐（在模型菜单的线路子页里换）
+  const routeId = source === 'platform' ? resolveRoute(engine, platform.groups, groupId, model).groupId : null
   const pickGroup = (id: string): void => {
     const next = pickRoute(engine, platform.groups, id, model)
     if (!next) return
     if (next.model !== model) unmark('model')
-    setSwap(next.model !== model ? { groupId: routeId, model, to: next.model } : null)
     setGroupId(next.groupId)
     setModel(next.model)
   }
-  const swapped = swap && route && swap.to === model ? swap : null
-  const permissionOptions: SelectOption<PermissionMode | ''>[] = [
-    { value: '', label: tr('channels.agent.default') },
-    ...PERMISSION_MODES.filter(
-      m => engines.find(e => e.id === engine)?.caps.permissionModes.includes(m) ?? m !== 'auto',
-    ).map(m => ({ value: m, label: PERMISSION_INFO[m].label, hint: PERMISSION_INFO[m].hint })),
-  ]
+  // 模型选择复用输入框的模型菜单（docs/ui/channel-workspace.md §4）：选了直接写回对话框，不碰新对话的默认
+  const [modelMenu, setModelMenu] = useState(false)
+  const pickChoice = (c: ChannelChoice): void => {
+    const next = memberOfChoice(c)
+    if (next.engine !== engine) changeEngine(next.engine)
+    unmark('engine', 'source', 'model')
+    setSource(next.source)
+    setModel(next.model)
+    setModelMenu(false)
+  }
+  const memberSource = memberSourceController({
+    engine,
+    source,
+    model,
+    groupId: routeId,
+    engines,
+    onChoice: pickChoice,
+    onGroup: pickGroup,
+  })
   // 推理强度那几项按执行者能力显示（和会话里的菜单同一套：模型目录里的档位优先，没有就用引擎能力表）
   const caps = engines.find(e => e.id === engine)?.caps
   const efforts = (model && catalog?.models?.find(m => m.id === model)?.efforts) || caps?.efforts || []
@@ -1002,23 +970,11 @@ export function AgentDialog({
   const hasFast = caps ? caps.fast : true
   const hasUltracode = caps ? caps.ultracode : true
   const panelDefaults = effortDefaultsFor(engineConfig, engineDefaults, engine)
-  const onOff = (v: boolean) => tr(v ? 'channels.agent.on' : 'channels.agent.off')
   // 换引擎后和换之前不一样的几项（docs/ui/channel-member-row.md §3）
   const reset = engineResetFields(engineNote, { source, model, permission, effort: effortValue })
   const resetNames = (['source', 'model', 'permission', 'effort'] as const)
     .filter(k => reset[k])
     .map(k => tr(`channels.agent.${k}`))
-  const RESET_RING = 'ring-1 ring-warn/50'
-  const followLabel = (value: string) => tr('channels.agent.follow', { value })
-  const effortOptions: SelectOption<Effort | ''>[] = [
-    { value: '', label: followLabel(effortLabel(panelDefaults.effort)) },
-    ...efforts.map(e => ({ value: e, label: effortLabel(e) })),
-  ]
-  const toggleOptions = (dflt: boolean): SelectOption<Toggle>[] => [
-    { value: 'follow', label: followLabel(onOff(dflt)) },
-    { value: 'on', label: tr('channels.agent.on') },
-    { value: 'off', label: tr('channels.agent.off') },
-  ]
   const draftCtx = (): DraftContext => ({
     ready: ready.map(e => ({ id: e.id, name: e.name, loggedIn: e.status === 'ready', caps: e.caps })),
     engine,
@@ -1038,7 +994,6 @@ export function AgentDialog({
       setSource(v.source)
       setModel(v.model ?? '')
       setGroupId(v.groupId ?? null)
-      setSwap(null)
     }
     if (v.permission) setPermission(v.permission)
     if (v.effort) setEffort(v.effort)
@@ -1057,6 +1012,7 @@ export function AgentDialog({
     setDrafted(true)
     return count
   }
+  const fill = useQuickFill(() => memberDraftContext(draftCtx(), PROMPT_CONTEXT_LIMIT), applyAi)
   const canSave =
     !!name.trim() &&
     !!projectId &&
@@ -1078,7 +1034,7 @@ export function AgentDialog({
     if (!canSave) return
     // async：来源不能用时 settingsForSource 抛的错也走 run 的错误提示
     run(async () => {
-      await channelActions.saveMember(editing ? null : channel.id, {
+      const savedId = await channelActions.saveMember(editing ? null : (channel?.id ?? null), {
         ...(editing ? { id: editing.id } : {}),
         name,
         engine,
@@ -1100,6 +1056,7 @@ export function AgentDialog({
           ? { copyPerTask: true }
           : {}),
         ...(sameDir !== 'queue' ? { sameDir } : {}),
+        ...(pinDir ? { pinDir: true } : {}),
       })
       // 存好设置再改由谁接：换成别的引擎的不再由执行机接
       const wantRunner = runnerChoice && runnerEngine && !!runner
@@ -1107,6 +1064,7 @@ export function AgentDialog({
       const boundAny = !!editing && runners.list.some(r => r.members.includes(editing.id))
       if (editing && (wantRunner ? !boundRunner : boundAny))
         await window.pixelsky!.channels.bindRunner(editing.id, wantRunner)
+      if (!editing) onCreated?.(savedId)
       await onSaved?.()
     })
   }
@@ -1117,7 +1075,7 @@ export function AgentDialog({
     if (!picked || pickName === picked.title.slice(0, 20)) setPickName(c.title.slice(0, 20))
   }
   const join = () => {
-    if (!picked || !canJoin) return
+    if (!picked || !canJoin || !channel) return
     const shown = pickBound ? picked.tag!.name : pickName.trim()
     run(async () => {
       await channelActions.joinSession({
@@ -1130,62 +1088,135 @@ export function AgentDialog({
     })
   }
   const onSession = tabbed && tab === 'session'
+  const onNew = !tabbed || tab === 'new'
+  const fastValue = hasFast && caps?.fast ? (toggleValue(fast) ?? null) : undefined
+  const ultraValue = hasUltracode && caps?.ultracode ? (toggleValue(ultracode) ?? null) : undefined
+  const permModes = PERMISSION_MODES.filter(
+    m => engines.find(e => e.id === engine)?.caps.permissionModes.includes(m) ?? m !== 'auto',
+  )
+  const avatarPreview: AgentMember = {
+    kind: 'agent',
+    id: editing?.id ?? 'new',
+    name: name || '?',
+    engine,
+    model: model || null,
+    machineId: 'local',
+    avatar: seed ? (seed.avatar ?? null) : defaultAvatar((name || '?').replace(/\s+/g, ' ').trim()),
+  } as AgentMember
+  const confirmLabel = tr(editing ? 'channels.dialog.save' : onSession ? 'channels.join.confirm' : 'channels.agent.add')
+  const confirmDisabled = busy || (onSession ? !canJoin : !canSave || fill.running)
+  const advancedSum = [
+    tr(mode === 'shared' ? 'channels.agent.mode.shared' : 'channels.agent.mode.perTask'),
+    copyPerTask && mode === 'per-task' && !copyId && machineOf(projectId) === 'local'
+      ? tr('channels.land.copyPerTask')
+      : tr(`channels.agent.sameDir.${sameDir}`),
+    tools ? tr('channels.agent.toolsOnly') : tr('channels.agent.toolsFollow'),
+  ].join(' · ')
 
   return (
-    <ConfirmDialog
-      title={editing ? tr('channels.agent.editTitle', { name: editing.name }) : tr('channels.agent.addTitle')}
-      confirmLabel={tr(editing ? 'channels.dialog.save' : onSession ? 'channels.join.confirm' : 'channels.agent.add')}
-      cancelLabel={tr('channels.dialog.cancel')}
-      busy={busy}
-      error={error}
-      focusInput={!!editing || !!from || (tabbed ? tab !== 'member' : others.length === 0)}
-      confirmDisabled={onSession ? !canJoin : !canSave || quick.running}
-      hideConfirm={tabbed && tab === 'member'}
+    <FormShell
+      label={editing ? tr('channels.agent.editTitle', { name: editing.name }) : tr('channels.agent.addTitle')}
       dirty={dirty || !!pickRole.trim()}
-      onConfirm={onSession ? join : submit}
-      onCancel={onClose}
-      description={
-        <div className="-mx-1 flex max-h-[min(60vh,560px)] flex-col gap-4 overflow-y-auto px-1 [scrollbar-width:thin]">
+      busy={busy}
+      onClose={onClose}
+    >
+      <div
+        className="flex min-h-0 flex-col"
+        onKeyDown={e => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !confirmDisabled && !(tabbed && tab === 'member')) {
+            e.preventDefault()
+            if (onSession) join()
+            else submit()
+          }
+        }}
+      >
+        {/* 顶行：频道 › 添加 AI 成员 ……… 新建 / 已有成员 / 从会话 ✕ */}
+        <div className="flex items-center gap-1.5 pt-3 pr-3 pl-4 text-list text-fg-muted">
+          {channel && (
+            <>
+              <span className="flex h-6 max-w-[160px] items-center truncate rounded-md border border-line px-2 font-medium text-fg-secondary">
+                # {channel.name}
+              </span>
+              <span className="text-fg-faint">›</span>
+            </>
+          )}
+          <span className="truncate">
+            {editing ? tr('channels.agent.editTitle', { name: editing.name }) : tr('channels.agent.addTitle')}
+          </span>
+          <span className="flex-1" />
+          {tabbed && (
+            <span
+              role="tablist"
+              aria-label={tr('channels.agent.tabs')}
+              className="flex shrink-0 gap-0.5 rounded-md bg-subtle p-0.5"
+            >
+              {(
+                [
+                  { value: 'new' as const, label: tr('channels.agent.tab.new') },
+                  ...(others.length ? [{ value: 'member' as const, label: tr('channels.agent.tab.member') }] : []),
+                  { value: 'session' as const, label: tr('channels.agent.tab.session') },
+                ] as const
+              ).map(o => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === o.value}
+                  onClick={() => {
+                    setTab(o.value)
+                    setError(null)
+                  }}
+                  className={cn(
+                    'rounded px-2.5 py-0.5 text-meta whitespace-nowrap',
+                    tab === o.value ? 'bg-surface font-medium text-fg shadow-sm' : 'text-fg-muted hover:text-fg',
+                  )}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </span>
+          )}
+          <CloseButton onClick={onClose} />
+        </div>
+
+        <div className="flex min-h-0 flex-col overflow-y-auto [scrollbar-width:thin]">
           {from && (
-            <p data-copied-from className="rounded-md bg-accent-soft px-2.5 py-2 text-meta text-fg-secondary">
+            <p data-copied-from className="mx-4 mt-3 rounded-md bg-accent-soft px-2.5 py-2 text-meta text-fg-secondary">
               {tr('channels.agent.copiedFrom', { name: from.name })}
             </p>
           )}
-          {tabbed && (
-            <Segmented
-              label={tr('channels.agent.tabs')}
-              value={tab}
-              options={[
-                ...(others.length ? [{ value: 'member' as const, label: tr('channels.agent.tab.member') }] : []),
-                { value: 'session' as const, label: tr('channels.agent.tab.session') },
-                { value: 'new' as const, label: tr('channels.agent.new') },
-              ]}
-              onChange={v => {
-                setTab(v)
-                setError(null)
-              }}
-            />
-          )}
           {onSession && (
-            <SessionPicker
-              channel={channel}
-              picked={picked}
-              onPick={pick}
-              name={pickName}
-              onName={setPickName}
-              instructions={pickRole}
-              onInstructions={setPickRole}
-              onSubmit={join}
-            />
+            <div className="px-4 pt-3 pb-2">
+              <SessionPicker
+                channel={channel!}
+                picked={picked}
+                onPick={pick}
+                name={pickName}
+                onName={setPickName}
+                instructions={pickRole}
+                onInstructions={setPickRole}
+                onSubmit={join}
+              />
+            </div>
           )}
-          {!editing && !from && others.length > 0 && (!tabbed || tab === 'member') && (
-            <section className="flex flex-col gap-1">
-              <h4 className="text-meta font-medium text-fg-muted">{tr('channels.agent.existing')}</h4>
+          {channel && tabbed && tab === 'member' && (
+            <section className="flex flex-col gap-0.5 px-3 pt-3 pb-2">
               {others.map(a => (
-                <div key={a.id} className="flex h-9 items-center gap-2 rounded-md px-1 hover:bg-hover">
-                  <EngineIcon engine={a.engine} size={14} />
-                  <span className="min-w-0 truncate text-list text-fg">{a.name}</span>
-                  <span className="min-w-0 flex-1 truncate text-meta text-fg-faint">{a.project}</span>
+                <div key={a.id} className="flex min-h-11 items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover">
+                  <MemberAvatar member={a} size={28} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-list text-fg">
+                      <span className="font-medium">{a.name}</span>
+                      <span className="ml-1.5 text-meta text-fg-faint">
+                        {[a.model, a.project].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    {a.config?.instructions.trim() && (
+                      <span className="truncate text-meta text-fg-muted">
+                        {a.config.instructions.trim().split(/\r?\n/)[0]}
+                      </span>
+                    )}
+                  </span>
                   <Button
                     className="h-7 shrink-0 px-2.5 text-meta"
                     disabled={busy}
@@ -1195,373 +1226,345 @@ export function AgentDialog({
                   </Button>
                 </div>
               ))}
-              {!tabbed && (
-                <h4 className="mt-3 border-t border-line-subtle pt-3 text-meta font-medium text-fg-muted">
-                  {tr('channels.agent.new')}
-                </h4>
-              )}
             </section>
           )}
-          {!editing && !from && (
-            // 切到别的块时只藏起来：新建表单里填了一半的、一句话描述都留着
-            <div hidden={tabbed && tab !== 'new'}>
-              <MemberQuickFill
-                context={() => memberDraftContext(draftCtx(), PROMPT_CONTEXT_LIMIT)}
-                apply={applyAi}
-                onState={setQuick}
-              />
-            </div>
-          )}
+
           <form
-            hidden={tabbed && tab !== 'new'}
-            inert={quick.running}
-            className={cn('flex flex-col gap-3', quick.running && 'opacity-60')}
+            hidden={!onNew}
+            inert={fill.running}
+            className={cn('flex flex-col px-4 pt-3 pb-2', fill.running && 'opacity-60')}
             onSubmit={e => {
               e.preventDefault()
               submit()
             }}
           >
-            <Field label={tr('channels.agent.name')}>
-              <input
-                value={name}
-                maxLength={40}
-                onChange={e => {
-                  setName(e.target.value)
-                  unmark('name')
-                }}
-                className={INPUT}
-              />
-            </Field>
-            <AiFilled field={tr('channels.agent.name')} reason={ai.name} />
-            <div className="flex flex-col gap-1.5">
-              <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.engine')}</span>
-              {ready.length ? (
-                <Segmented
-                  label={tr('channels.agent.engine')}
-                  // 引擎多（没登录的也列出来）时换行，不撑出横向滚动条
-                  className="max-w-full flex-wrap"
-                  value={engine}
-                  options={ready.map(e => {
-                    const label = e.version ? `${e.name} ${e.version}` : e.name
-                    return {
-                      value: e.id,
-                      label: e.status === 'ready' ? label : tr('channels.agent.engineUnauth', { name: label }),
-                    }
-                  })}
-                  onChange={v => {
-                    const before = engineNote ?? { engine, source, model, permission, effort: effortValue }
-                    unmark('engine', 'source', 'model')
-                    setEngine(v)
-                    // 换回原来的引擎：被换掉的几项原样放回去（说明已经被 unmark 清掉）
-                    if (v === before.engine) {
-                      setSource(before.source)
-                      setModel(before.model)
-                      setPermission(before.permission)
-                      return
-                    }
-                    // 放在 unmark 后面：它会清掉说明
-                    setEngineNote(before)
-                    // 自动审核只有部分引擎有：换到没有的引擎就退回跟随默认，不留一个选择框里没有的值
-                    if (permission && !engines.find(e => e.id === v)?.caps.permissionModes.includes(permission))
-                      setPermission('')
-                    // 换了引擎：来源这个引擎用不了（接口协议不对、平台没线路）就回到自有账号
-                    const keep = sourceOptions(v, sourceCtx).some(o => o.value === source && !o.disabled)
-                    setSource(keep ? source : 'self')
-                    setModel(keep && source !== 'self' ? modelForSource(v, source, model, sourceCtx, []) : '')
+            {/* 名片：头像、名字、职责；职责旁边让 AI 按它配好下面 */}
+            <div className="flex items-start gap-3">
+              <MemberAvatar member={avatarPreview} size={40} />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <input
+                  value={name}
+                  maxLength={40}
+                  data-member-name=""
+                  aria-label={tr('channels.agent.name')}
+                  placeholder={tr('channels.agent.namePlaceholder')}
+                  onChange={e => {
+                    setName(e.target.value)
+                    unmark('name')
                   }}
+                  className="bg-transparent py-0.5 text-[18px] leading-tight font-semibold text-fg outline-none placeholder:font-medium placeholder:text-fg-faint"
                 />
-              ) : (
-                <p className="text-meta text-warn">{tr('channels.agent.noEngine')}</p>
-              )}
-              {/* 复制的成员用的引擎现在没就绪：上面没有选中项、「添加」点不了，写明原因 */}
-              {!editing && ready.length > 0 && !ready.some(e => e.id === engine) && (
-                <p data-engine-gone className="text-meta text-warn">
-                  {tr('channels.agent.engineGone', { engine: engines.find(e => e.id === engine)?.name ?? engine })}
-                </p>
-              )}
-              {!engineLoggedIn &&
-                (source === 'self' ? (
-                  <p data-engine-login className="text-meta text-warn">
-                    {tr('channels.agent.unauthBlocked', { engine: engineName })}
-                  </p>
-                ) : (
-                  <p data-engine-login className="text-meta text-fg-muted">
-                    {tr('channels.agent.unauthNote', { engine: engineName })}
-                  </p>
-                ))}
-              {resetNames.length > 0 && (
-                <p data-engine-reset className="text-meta text-warn">
-                  {tr('channels.agent.engineReset', {
-                    engine: engines.find(e => e.id === engine)?.name ?? engine,
-                    fields: resetNames.join(tr('channels.composer.nameSep')),
-                  })}
-                </p>
-              )}
-              <AiFilled field={tr('channels.agent.engine')} reason={ai.engine} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.project')}</span>
-              {projectOptions.length ? (
-                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-                  <Select
-                    label={tr('channels.agent.project')}
-                    value={projectId}
-                    options={projectOptions}
-                    onChange={v => {
-                      setProjectId(v)
-                      setCopyId('')
+                <div className="flex items-start gap-2">
+                  <textarea
+                    value={instructions}
+                    maxLength={2000}
+                    rows={2}
+                    data-member-duty=""
+                    aria-label={tr('channels.agent.instructions')}
+                    placeholder={tr('channels.agent.dutyPlaceholder')}
+                    onChange={e => {
+                      setInstructions(e.target.value)
+                      unmark('instructions')
                     }}
+                    className="min-h-[42px] min-w-0 flex-1 resize-none bg-transparent pt-0.5 text-ui leading-relaxed text-fg-secondary outline-none placeholder:text-fg-faint"
                   />
-                  <Select
-                    label={tr('channels.agent.mainTree')}
-                    value={copyId}
-                    options={[
-                      { value: '', label: tr('channels.agent.mainTree') },
-                      ...copies
-                        .filter(c => c.copyId)
-                        .map(c => ({ value: c.copyId!, label: c.name, hint: c.branch ?? undefined })),
-                    ]}
-                    onChange={setCopyId}
-                  />
+                  {!editing && !from && <QuickFillButton fill={fill} text={instructions} />}
                 </div>
-              ) : (
-                <p className="text-meta text-warn">{tr('channels.agent.noProjects')}</p>
-              )}
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.source')}</span>
-                <Select
-                  label={tr('channels.agent.source')}
-                  value={source}
-                  options={sourceSelect}
-                  onChange={pickSource}
-                  className={reset.source || (!engineLoggedIn && source === 'self') ? RESET_RING : undefined}
-                />
               </div>
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.model')}</span>
-                {modelOptions.length ? (
-                  <Select
-                    label={tr('channels.agent.model')}
-                    value={model}
-                    options={modelOptions}
-                    onChange={v => {
-                      setModel(v)
-                      unmark('model')
+            </div>
+            {!editing && !from && !instructions.trim() && (
+              <div className="mt-1 ml-[52px] flex flex-wrap gap-1.5">
+                {TEMPLATES.map(([label, text]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      setInstructions(tr(text))
+                      if (!name.trim()) setName(tr(label))
+                      unmark('instructions')
                     }}
-                    mono
-                    className={reset.model ? RESET_RING : undefined}
-                  />
-                ) : (
-                  <p className="flex h-8 items-center text-meta text-warn">{tr('channels.agent.source.noModels')}</p>
-                )}
-              </div>
-            </div>
-            <AiFilled field={tr('channels.agent.source')} reason={ai.source} />
-            <AiFilled field={tr('channels.agent.model')} reason={ai.model} />
-            {source === 'platform' && routeOptions.length > 0 && (
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.route')}</span>
-                <Select
-                  label={tr('channels.agent.route')}
-                  value={routeId ?? ''}
-                  options={routeOptions}
-                  onChange={pickGroup}
-                />
-                {swapped ? (
-                  <p className="flex items-center gap-2 text-meta text-warn">
-                    <span className="min-w-0 flex-1">
-                      {tr('channels.agent.route.swapped', { model: swapped.model, next: swapped.to })}
-                    </span>
-                    <button
-                      type="button"
-                      className="shrink-0 font-medium text-accent-fg hover:underline"
-                      onClick={() => {
-                        setGroupId(swapped.groupId)
-                        setModel(swapped.model)
-                        setSwap(null)
-                      }}
-                    >
-                      {tr('channels.agent.route.undo')}
-                    </button>
-                  </p>
-                ) : (
-                  route && (
-                    <p className="text-meta text-fg-faint">
-                      {tr('channels.agent.route.facts', {
-                        rate: Number(route.rate_multiplier.toFixed(3)),
-                        count: routeModelsFor(engine, route).length,
-                      })}
-                    </p>
-                  )
-                )}
+                    className="rounded-full border border-line px-2 py-px text-meta text-fg-muted hover:border-accent-line hover:text-accent-fg"
+                  >
+                    {tr(label)}
+                  </button>
+                ))}
               </div>
             )}
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.permission')}</span>
-                <Select
-                  label={tr('channels.agent.permission')}
-                  value={permission}
-                  options={permissionOptions}
-                  onChange={v => {
-                    setPermission(v)
-                    unmark('permission')
-                  }}
-                  className={reset.permission ? RESET_RING : undefined}
-                />
-              </div>
-              {efforts.length > 0 && (
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.effort')}</span>
-                  <Select
-                    label={tr('channels.agent.effort')}
+            {fill.note && (
+              <p
+                role={fill.failed ? 'alert' : undefined}
+                className={cn('mt-1 ml-[52px] text-meta', fill.failed ? 'text-danger' : 'text-ultracode')}
+              >
+                {fill.note}
+              </p>
+            )}
+            <AiFilled field={tr('channels.agent.name')} reason={ai.name} />
+            <AiFilled field={tr('channels.agent.instructions')} reason={ai.instructions} />
+
+            {/* 配置表 */}
+            <div className="mt-3 rounded-lg border border-line">
+              <CfgRow
+                label={tr('channels.agent.model')}
+                below={
+                  <>
+                    {!editing && ready.length > 0 && !ready.some(e => e.id === engine) && (
+                      <p data-engine-gone className="text-meta text-warn">
+                        {tr('channels.agent.engineGone', {
+                          engine: engines.find(e => e.id === engine)?.name ?? engine,
+                        })}
+                      </p>
+                    )}
+                    {!engineLoggedIn && (
+                      <p
+                        data-engine-login
+                        className={cn('text-meta', source === 'self' ? 'text-warn' : 'text-fg-muted')}
+                      >
+                        {tr(source === 'self' ? 'channels.agent.unauthBlocked' : 'channels.agent.unauthNote', {
+                          engine: engineName,
+                        })}
+                      </p>
+                    )}
+                    {resetNames.length > 0 && (
+                      <p data-engine-reset className="text-meta text-warn">
+                        {tr('channels.agent.engineReset', {
+                          engine: engineName,
+                          fields: resetNames.join(tr('channels.composer.nameSep')),
+                        })}
+                      </p>
+                    )}
+                    <AiFilled field={tr('channels.agent.engine')} reason={ai.engine} />
+                    <AiFilled field={tr('channels.agent.model')} reason={ai.model ?? ai.source} />
+                  </>
+                }
+              >
+                {ready.length ? (
+                  <div
+                    data-member-model=""
+                    className="flex h-8 w-full min-w-0 items-center rounded-md border border-line bg-surface"
+                  >
+                    <ModelSourceMenu
+                      embedded
+                      live={memberSource}
+                      open={modelMenu}
+                      onOpenChange={setModelMenu}
+                      onRequestChoice={pickChoice}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-meta text-warn">{tr('channels.agent.noEngine')}</p>
+                )}
+              </CfgRow>
+              <CfgRow
+                label={tr('channels.agent.effortPerm')}
+                below={
+                  <>
+                    <AiFilled field={tr('channels.agent.effort')} reason={ai.effort} />
+                    <AiFilled field={tr('channels.agent.permission')} reason={ai.permission} />
+                    {permission === 'full' && <p className="text-meta text-warn">{tr('channels.agent.fullWarning')}</p>}
+                  </>
+                }
+              >
+                <div className="grid w-full grid-cols-2 gap-2">
+                  <EffortPicker
+                    engine={engine}
+                    efforts={efforts}
                     value={effortValue}
-                    options={effortOptions}
                     onChange={v => {
                       setEffort(v)
                       unmark('effort')
                     }}
-                    className={reset.effort ? RESET_RING : undefined}
+                    defaults={{
+                      effort: panelDefaults.effort,
+                      fast: panelDefaults.fast,
+                      ultracode: panelDefaults.ultracode,
+                    }}
+                    fast={fastValue}
+                    ultracode={ultraValue}
+                    onFast={on => {
+                      setFast(on === null ? 'follow' : on ? 'on' : 'off')
+                      unmark('fast')
+                    }}
+                    onUltracode={on => {
+                      setUltracode(on === null ? 'follow' : on ? 'on' : 'off')
+                      unmark('ultracode')
+                    }}
                   />
+                  <PermissionPicker
+                    value={permission}
+                    modes={permModes}
+                    defaultMode={engineDefaults?.permissionMode ?? null}
+                    onChange={v => {
+                      setPermission(v)
+                      unmark('permission')
+                    }}
+                  />
+                </div>
+              </CfgRow>
+              <CfgRow label={tr('channels.agent.project')}>
+                {projectOptions.length ? (
+                  <FolderPicker
+                    projects={projectOptions}
+                    projectId={projectId}
+                    onProject={setProjectId}
+                    copies={copies
+                      .filter(c => c.copyId)
+                      .map(c => ({ copyId: c.copyId!, name: c.name, branch: c.branch }))}
+                    copyId={copyId}
+                    onCopy={setCopyId}
+                  />
+                ) : (
+                  <p className="text-meta text-warn">{tr('channels.agent.noProjects')}</p>
+                )}
+              </CfgRow>
+            </div>
+            <button type="submit" hidden />
+          </form>
+
+          {/* 高级：工作方式、Git 副本、同目录、执行机、工具 */}
+          {onNew && (
+            <div className="border-t border-line-subtle">
+              <button
+                type="button"
+                aria-expanded={advanced}
+                onClick={() => setAdvanced(v => !v)}
+                className="flex w-full min-w-0 items-center gap-1.5 px-4 py-2.5 text-left text-meta text-fg-muted hover:text-fg"
+              >
+                <ChevronRight size={13} className={cn('shrink-0 transition-transform', advanced && 'rotate-90')} />
+                <span className="shrink-0">{tr('channels.agent.advanced')}</span>
+                {!advanced && <span className="min-w-0 truncate text-fg-faint">{advancedSum}</span>}
+              </button>
+              {advanced && (
+                <div className="flex flex-col gap-3 px-4 pb-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="text-list text-fg">{tr('channels.agent.mode')}</span>
+                      <span className="text-meta text-fg-muted">{tr('channels.agent.modeHint')}</span>
+                    </span>
+                    <Segmented
+                      label={tr('channels.agent.mode')}
+                      value={mode}
+                      options={[
+                        { value: 'per-task', label: tr('channels.agent.mode.perTask') },
+                        { value: 'shared', label: tr('channels.agent.mode.shared') },
+                      ]}
+                      onChange={v => {
+                        setMode(v)
+                        unmark('mode')
+                      }}
+                    />
+                  </div>
+                  <AiFilled field={tr('channels.agent.mode')} reason={ai.mode} />
+                  {mode === 'per-task' && !copyId && machineOf(projectId) === 'local' && (
+                    <label className="flex items-center gap-3">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-list text-fg">{tr('channels.land.copyPerTask')}</span>
+                        <span className="text-meta text-fg-muted">{tr('channels.land.copyPerTaskHint')}</span>
+                      </span>
+                      <Switch
+                        size="sm"
+                        checked={copyPerTask}
+                        label={tr('channels.land.copyPerTask')}
+                        onChange={setCopyPerTask}
+                      />
+                    </label>
+                  )}
+                  {!(copyPerTask && mode === 'per-task' && !copyId && machineOf(projectId) === 'local') && (
+                    <div className="flex items-center gap-3">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-list text-fg">{tr('channels.agent.sameDir')}</span>
+                        <span className="text-meta text-fg-muted">{tr('channels.agent.sameDirHint')}</span>
+                      </span>
+                      <Select
+                        label={tr('channels.agent.sameDir')}
+                        value={sameDir}
+                        options={(['queue', 'copy', 'together'] as const).map(v => ({
+                          value: v,
+                          label: tr(`channels.agent.sameDir.${v}`),
+                        }))}
+                        onChange={v => setSameDir(v as SameDirPolicy)}
+                        className="h-8 w-auto"
+                        fitContent
+                      />
+                    </div>
+                  )}
+                  {!copyId && machineOf(projectId) === 'local' && !seed?.bound && (
+                    <div className="flex items-center gap-3">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-list text-fg">{tr('channels.agent.workDir')}</span>
+                        <span className="text-meta text-fg-muted">{tr('channels.agent.workDirHint')}</span>
+                      </span>
+                      <Select
+                        label={tr('channels.agent.workDir')}
+                        value={pinDir ? 'pin' : 'follow'}
+                        options={(['follow', 'pin'] as const).map(v => ({
+                          value: v,
+                          label: tr(`channels.agent.workDir.${v}`),
+                        }))}
+                        onChange={v => setPinDir(v === 'pin')}
+                        className="h-8 w-auto"
+                        fitContent
+                      />
+                    </div>
+                  )}
+                  {editing && runner && runnerEngine && (
+                    <div className="flex items-center gap-3">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-list text-fg">{tr('runner.member.label')}</span>
+                        <span className="text-meta text-fg-muted">{tr('runner.member.hint')}</span>
+                      </span>
+                      <Select
+                        label={tr('runner.member.label')}
+                        value={runnerChoice ? 'runner' : 'desktop'}
+                        options={[
+                          { value: 'desktop', label: tr('runner.member.desktop') },
+                          { value: 'runner', label: tr('runner.member.runner', { name: runnerMachine }) },
+                        ]}
+                        onChange={v => setOnRunner(v === 'runner')}
+                        className="h-8 w-auto"
+                        fitContent
+                      />
+                    </div>
+                  )}
+                  {!editing?.bound && (
+                    <MemberTools engine={engine} projectId={projectId} value={tools ?? null} onChange={setTools} />
+                  )}
                 </div>
               )}
             </div>
-            {(caps?.fast || caps?.ultracode) && (
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-                {caps.fast && (
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.fast')}</span>
-                    <Select
-                      label={tr('channels.agent.fast')}
-                      value={fast}
-                      options={toggleOptions(panelDefaults.fast)}
-                      onChange={v => {
-                        setFast(v)
-                        unmark('fast')
-                      }}
-                    />
-                  </div>
-                )}
-                {caps.ultracode && (
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <span className="text-meta font-medium text-ultracode">{tr('channels.agent.ultracode')}</span>
-                    <Select
-                      label={tr('channels.agent.ultracode')}
-                      value={ultracode}
-                      options={toggleOptions(panelDefaults.ultracode)}
-                      onChange={v => {
-                        setUltracode(v)
-                        unmark('ultracode')
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-            <AiFilled field={tr('channels.agent.permission')} reason={ai.permission} />
-            {effortValue && <AiFilled field={tr('channels.agent.effort')} reason={ai.effort} />}
-            {hasFast && caps?.fast && <AiFilled field={tr('channels.agent.fast')} reason={ai.fast} />}
-            {hasUltracode && caps?.ultracode && (
-              <AiFilled field={tr('channels.agent.ultracode')} reason={ai.ultracode} />
-            )}
-            {permission === 'full' && <p className="-mt-1 text-meta text-warn">{tr('channels.agent.fullWarning')}</p>}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.instructions')}</span>
-                <Select
-                  label={tr('channels.agent.template')}
-                  value={'' as string}
-                  placeholder={tr('channels.agent.template')}
-                  options={TEMPLATES.map(([label, text]) => ({ value: text, label: tr(label) }))}
-                  onChange={key => {
-                    setInstructions(tr(key as (typeof TEMPLATES)[number][1]))
-                    unmark('instructions')
-                  }}
-                  className="h-7 w-auto"
-                  fitContent
-                />
-              </div>
-              <textarea
-                value={instructions}
-                maxLength={2000}
-                rows={3}
-                onChange={e => {
-                  setInstructions(e.target.value)
-                  unmark('instructions')
-                }}
-                className={cn(INPUT, 'resize-none')}
-              />
-              <AiFilled field={tr('channels.agent.instructions')} reason={ai.instructions} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.mode')}</span>
-              <Segmented
-                label={tr('channels.agent.mode')}
-                value={mode}
-                options={[
-                  { value: 'per-task', label: tr('channels.agent.mode.perTask') },
-                  { value: 'shared', label: tr('channels.agent.mode.shared') },
-                ]}
-                onChange={v => {
-                  setMode(v)
-                  unmark('mode')
-                }}
-              />
-              <AiFilled field={tr('channels.agent.mode')} reason={ai.mode} />
-            </div>
-            {mode === 'per-task' && !copyId && machineOf(projectId) === 'local' && (
-              <label className="flex items-start gap-3">
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-list text-fg">{tr('channels.land.copyPerTask')}</span>
-                  <span className="text-meta text-fg-muted">{tr('channels.land.copyPerTaskHint')}</span>
-                </span>
-                <Switch
-                  size="sm"
-                  checked={copyPerTask}
-                  label={tr('channels.land.copyPerTask')}
-                  onChange={setCopyPerTask}
-                />
-              </label>
-            )}
-            {!(copyPerTask && mode === 'per-task' && !copyId && machineOf(projectId) === 'local') && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-meta font-medium text-fg-muted">{tr('channels.agent.sameDir')}</span>
-                <Select
-                  label={tr('channels.agent.sameDir')}
-                  value={sameDir}
-                  options={(['queue', 'copy', 'together'] as const).map(v => ({
-                    value: v,
-                    label: tr(`channels.agent.sameDir.${v}`),
-                  }))}
-                  onChange={v => setSameDir(v as SameDirPolicy)}
-                />
-                <span className="text-meta text-fg-faint">{tr('channels.agent.sameDirHint')}</span>
-              </div>
-            )}
-            {editing && runner && runnerEngine && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-meta font-medium text-fg-muted">{tr('runner.member.label')}</span>
-                <Select
-                  label={tr('runner.member.label')}
-                  value={runnerChoice ? 'runner' : 'desktop'}
-                  options={[
-                    { value: 'desktop', label: tr('runner.member.desktop') },
-                    { value: 'runner', label: tr('runner.member.runner', { name: runnerMachine }) },
-                  ]}
-                  onChange={v => setOnRunner(v === 'runner')}
-                />
-                <span className="text-meta text-fg-faint">{tr('runner.member.hint')}</span>
-              </div>
-            )}
-            {!editing?.bound && (
-              <MemberTools engine={engine} projectId={projectId} value={tools ?? null} onChange={setTools} />
-            )}
-            <button type="submit" hidden />
-          </form>
+          )}
         </div>
-      }
-    />
+
+        {error && (
+          <p role="alert" className="px-4 pb-2 text-meta break-words text-danger">
+            {error}
+          </p>
+        )}
+        {!(tabbed && tab === 'member') && (
+          <div className="flex items-center gap-2 border-t border-line-subtle py-2.5 pr-3.5 pl-4">
+            <span className="min-w-0 flex-1 truncate text-meta text-fg-faint">
+              {onNew && !editing ? tr('channels.agent.footHint') : ''}
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClose}
+              className="press h-8 rounded-md px-3 text-ui text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
+            >
+              {tr('channels.dialog.cancel')}
+            </button>
+            <button
+              type="button"
+              data-member-submit=""
+              disabled={confirmDisabled}
+              onClick={onSession ? join : submit}
+              className="press flex h-8 items-center gap-2 rounded-md bg-primary px-3.5 text-ui font-medium text-primary-fg disabled:opacity-50"
+            >
+              {confirmLabel}
+              <span className="font-mono text-label opacity-70">Ctrl ↵</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </FormShell>
   )
 }

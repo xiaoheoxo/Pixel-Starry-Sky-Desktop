@@ -1,11 +1,13 @@
-// 频道的「任务」页（docs/ui/channels-unify.md §2）：这个频道里的任务卡按状态分组；只看已经读进来的消息，能往前翻
+// 频道的「任务」页（docs/ui/channels-unify.md §2）：最上面是进行中的流程（画布铺满整页宽），下面是任务卡按状态分组；
+// 只看已经读进来的消息，能往前翻
 import { useMemo, useState } from 'react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage, type TranslationKey } from '../../i18n/core'
 import { cn, Spinner, useToast } from '@/ui'
 import { SEGMENT_TRACK, segmentItem } from '@/ui/Segmented'
-import type { Channel, ChannelMember, ChannelMessage } from '@/data/types'
+import type { Channel, ChannelMember, ChannelMessage, ChannelTextMessage } from '@/data/types'
 import { ChannelTaskCard, type TaskCardActions } from './ChannelTaskCard'
+import { ChannelFlowCard } from './ChannelFlowCard'
 import { groupTasks, type TaskFilter, type TaskGroupId } from './unifyModel'
 
 const GROUP_LABEL: Record<TaskGroupId, TranslationKey> = {
@@ -21,6 +23,7 @@ export function ChannelTasks({
   channel,
   messages,
   members,
+  channelMembers,
   more,
   onLoadOlder,
   taskActions,
@@ -28,6 +31,8 @@ export function ChannelTasks({
   channel: Channel
   messages: readonly ChannelMessage[]
   members: readonly ChannelMember[]
+  /** 频道里的成员（流程卡换人、拟计划用） */
+  channelMembers: readonly ChannelMember[]
   /** 前面还有更早的消息没读进来 */
   more?: boolean
   onLoadOlder?: () => Promise<void>
@@ -39,7 +44,23 @@ export function ChannelTasks({
   const [loading, setLoading] = useState(false)
   const team = channel.scope === 'team'
   const selfId = taskActions.selfId ?? null
-  const groups = useMemo(() => groupTasks(messages, selfId, team ? filter : 'all'), [messages, selfId, team, filter])
+  // 开工了、还没结束的流程：画布放最上面；它的步骤在画布上看，进行中、排队的步骤卡不再在下面列一遍
+  const flows = useMemo(
+    () =>
+      messages.filter(
+        (m): m is ChannelTextMessage =>
+          m.kind === 'message' && !m.threadId && (m.flow?.status === 'running' || m.flow?.status === 'paused'),
+      ),
+    [messages],
+  )
+  const groups = useMemo(() => {
+    const onCanvas = new Set(flows.map(f => f.id))
+    return groupTasks(messages, selfId, team ? filter : 'all').flatMap(g => {
+      if (g.id !== 'running' && g.id !== 'queued') return [g]
+      const tasks = g.tasks.filter(t => !(t.flow && onCanvas.has(t.flow.messageId)))
+      return tasks.length ? [{ ...g, tasks }] : []
+    })
+  }, [messages, selfId, team, filter, flows])
   const membersById = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
   const loadOlder = () => {
     if (!onLoadOlder || loading) return
@@ -56,6 +77,22 @@ export function ChannelTasks({
       aria-label={tr('unify.tab.tasks')}
       className="conversation-scroller selectable relative min-h-0 flex-1 overflow-y-auto"
     >
+      {flows.length > 0 && (
+        <section data-task-group="flows" className="flex flex-col gap-2 px-8 pt-5">
+          <h3 className="text-label font-medium text-fg-muted">{tr('unify.tasks.flows', { count: flows.length })}</h3>
+          {flows.map(f => (
+            <ChannelFlowCard
+              key={f.id}
+              message={f}
+              membersById={membersById}
+              channelMembers={channelMembers}
+              readOnly={!!channel.archivedAt || channel.scope !== 'local'}
+              attached
+              onOpenSession={channel.scope === 'local' ? taskActions.onOpenSession : undefined}
+            />
+          ))}
+        </section>
+      )}
       <div className="conversation-inset conversation-reading flex flex-col gap-5 pt-5 pb-6">
         {team && (
           <div role="radiogroup" aria-label={tr('unify.tasks.filter')} className={cn(SEGMENT_TRACK, 'self-start')}>
@@ -74,7 +111,7 @@ export function ChannelTasks({
             ))}
           </div>
         )}
-        {groups.length === 0 && (
+        {groups.length === 0 && flows.length === 0 && (
           <p className="py-10 text-center text-list text-fg-faint">
             {tr(filter === 'all' || !team ? 'unify.tasks.empty' : 'unify.tasks.emptyFiltered')}
           </p>
