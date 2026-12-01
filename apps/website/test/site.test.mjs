@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
 import { after, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
@@ -162,6 +163,16 @@ describe('构建', () => {
       // 版本数据能解析，正文里的 </script> 不会提前结束标签
       const json = html.match(/<script type="application\/json" id="ps-releases">([\s\S]*?)<\/script>/)[1]
       assert.ok(Array.isArray(JSON.parse(json)))
+      // 内容安全策略：排在第一个脚本前面；不放行任意内联脚本；页面里每段会执行的内联脚本都按内容的哈希放行
+      const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)" \/>/)
+      assert.ok(csp && csp.index < html.indexOf('<script'), `${p} 的内容安全策略没有排在脚本前面`)
+      const scripts = csp[1].split('; ').find(d => d.startsWith('script-src '))
+      assert.ok(!/unsafe-inline|unsafe-eval|https?:|\*/.test(scripts), `${p} 的 script-src 太宽：${scripts}`)
+      for (const [, tag, body] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+        if (/\bsrc=|type="application\/json"/.test(tag)) continue
+        const digest = createHash('sha256').update(body).digest('base64')
+        assert.ok(scripts.includes(`'sha256-${digest}'`), `${p} 有一段内联脚本没被放行`)
+      }
     }
     assert.deepEqual(broken, [])
   })

@@ -34,6 +34,28 @@ const read = p => readFileSync(join(src, p), 'utf8')
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const hash = s => createHash('sha256').update(s).digest('hex').slice(0, 10)
 
+/**
+ * 页面的内容安全策略（docs/security-hardening.md §7 第 3 条）：下载站和账号面板同一个网址，面板的登录令牌在 localStorage 里，
+ * 这里要是被注入了脚本就能读走。脚本只许本站的文件，加上页面里写死的那几段内联脚本（按内容的 sha256 放行，
+ * 版本数据是 application/json，不执行、不用放行）；请求只许本站和 GitHub 的版本接口。
+ */
+export function cspFor(html) {
+  const inline = [
+    ...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g),
+  ]
+  const hashes = inline.map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
+  return [
+    "default-src 'self'",
+    `script-src ${["'self'", ...hashes].join(' ')}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'self' https://api.github.com",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+  ].join('; ')
+}
+
 /** lib.js 在 node 里也能跑：取 fromGitHub、channels，和页面用同一份转换 */
 function lib() {
   const ctx = {}
@@ -110,6 +132,13 @@ export async function build() {
       .replaceAll('{{js}}', base + jsName)
       .replaceAll('{{base}}', base)
     if (/\{\{\w+\}\}/.test(html)) throw new Error(`${page.file} 还有没替换的占位：${html.match(/\{\{\w+\}\}/)[0]}`)
+    // 策略要算进页面里最终的内联脚本，所以放在全部替换之后；紧跟 charset，排在任何脚本和样式前面
+    if (!html.includes('<meta charset="utf-8" />')) throw new Error(`${page.file} 缺少 <meta charset="utf-8" />`)
+    html = html.replace(
+      '<meta charset="utf-8" />',
+      () => `<meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="${cspFor(html)}" />`,
+    )
     mkdirSync(dirname(join(out, page.out)), { recursive: true })
     writeFileSync(join(out, page.out), html)
   }
