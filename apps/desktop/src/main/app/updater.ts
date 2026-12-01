@@ -53,7 +53,8 @@ function saveBeta(beta: boolean): void {
 }
 
 export function initUpdater(ctx: AppContext): void {
-  const feed = process.env.PIXELSKY_UPDATE_FEED
+  // 测试源只在开发版认：安装包没有签名，正式包里认它的话，能改环境变量的人就能把更新指到任意地址（docs/security-hardening.md §2）
+  const feed = app.isPackaged ? undefined : process.env.PIXELSKY_UPDATE_FEED
   const supported = app.isPackaged || !!feed
   const runAs = channel()
   // 便携版没法替换自己；macOS 版没有签名，系统不让自动更新替换：都只检查、提示去下载
