@@ -11,7 +11,7 @@ import { nativeText } from '../app/ui-language'
 import type { AppContext } from '../app/context'
 import { workspaceToolsHost } from './resolve'
 import { stopTerminalsUnder } from '../terminal/ipc'
-import { initProjectBrowser } from './browser'
+import { externalUrl, initProjectBrowser } from './browser'
 import { machineOf, remoteMethod } from '../machines/identity'
 import type { WorkspaceChoice } from '../../shared/types/machines'
 import { issueJustDone } from '../../shared/channels/wakeup'
@@ -101,11 +101,7 @@ export async function initProjectTools(ctx: AppContext): Promise<void> {
     if (error) throw new Error(error)
   })
   handle('projectTools:openExternal', async (_, input) => {
-    const url = new URL(value(input, 4000, true))
-    // 浏览器标签里打开的本地 HTML（main/workspace/browser.ts 的 pageUrl）也能交给系统浏览器；别的本地文件不行
-    const html = url.protocol === 'file:' && /\.html?$/i.test(url.pathname)
-    if (!['http:', 'https:'].includes(url.protocol) && !html) throw new Error('只支持 HTTP 或 HTTPS 地址')
-    await shell.openExternal(url.href)
+    await shell.openExternal(externalUrl(input))
   })
   await initProjectBrowser(ctx, dir, host)
   ctx.lifecycle.onShutdown(async () => {

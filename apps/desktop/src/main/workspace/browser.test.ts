@@ -5,7 +5,29 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ BrowserWindow: {}, WebContentsView: class {}, dialog: {}, session: {}, shell: {} }))
 vi.mock('../ipc/guard', () => ({ handle: vi.fn() }))
 
-const { browserUrl, pageUrl } = await import('./browser')
+const { browserUrl, externalUrl, pageUrl } = await import('./browser')
+
+describe('能交给系统浏览器的地址', () => {
+  it('http / https 和本机的 HTML 文件', () => {
+    expect(externalUrl('https://example.com/a?b=1')).toBe('https://example.com/a?b=1')
+    expect(externalUrl('http://127.0.0.1:5173/')).toBe('http://127.0.0.1:5173/')
+    expect(externalUrl('file:///C:/proj/docs/mock.html')).toBe('file:///C:/proj/docs/mock.html')
+    expect(externalUrl('file:///home/me/proj/index.htm#top')).toBe('file:///home/me/proj/index.htm#top')
+  })
+
+  it('带主机名的 file: 地址（网络共享）不放行', () => {
+    expect(() => externalUrl('file://evil.example/share/x.html')).toThrow()
+    expect(() => externalUrl('file://10.0.0.5/c$/x.html')).toThrow()
+    expect(() => externalUrl('file:////evil.example/share/x.html')).toThrow()
+    expect(() => externalUrl('file:\\\\evil.example\\share\\x.html')).toThrow()
+  })
+
+  it('别的本地文件、别的协议不放行', () => {
+    expect(() => externalUrl('file:///C:/Windows/System32/calc.exe')).toThrow()
+    expect(() => externalUrl('ms-msdt:/id')).toThrow()
+    expect(() => externalUrl('javascript:alert(1)')).toThrow()
+  })
+})
 
 describe('网页标签能打开的地址', () => {
   const root = join(process.cwd(), 'fixture-project')

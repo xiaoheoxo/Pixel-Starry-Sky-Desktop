@@ -139,6 +139,18 @@ export function pageUrl(raw: unknown, root: string | null): string {
   if (!root || !inside || inside.startsWith('..') || isAbsolute(inside)) throw new Error('只能打开项目目录里的文件')
   return url.href
 }
+/**
+ * 能交给系统浏览器的地址：http / https；网页标签里打开的本地 HTML（pageUrl）也行，别的本地文件不行。
+ * file: 地址不能指向别的主机：file://主机/共享/x.html、file:////主机/共享/x.html 在 Windows 上是网络共享，
+ * 打开它会向那台主机发登录凭据
+ */
+export function externalUrl(raw: unknown): string {
+  const url = new URL(value(raw, 4000, true))
+  const local = url.host === '' && !url.pathname.startsWith('//')
+  const html = url.protocol === 'file:' && local && /\.html?$/i.test(url.pathname)
+  if (!['http:', 'https:'].includes(url.protocol) && !html) throw new Error('只支持 HTTP 或 HTTPS 地址')
+  return url.href
+}
 /** 标签标题：网页没写标题时用主机名，本地文件用文件名 */
 const pageTitle = (url: string): string => {
   const parsed = new URL(url)
