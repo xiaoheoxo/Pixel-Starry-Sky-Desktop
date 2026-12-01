@@ -33,9 +33,42 @@ function versionFile(): Plugin {
   }
 }
 
+/**
+ * 内容安全策略（docs/security-hardening.md §7 第 3 条）：手机网页版和账号面板同一个网址，面板的登录令牌在 localStorage 里，
+ * 这一页显示的又是电脑传来的会话内容，被注入脚本就能读走。脚本只许本站的文件，不许内联、不许 eval。
+ * - 只在构建时加：开发服务器要往页面里塞内联脚本（React 热更新）。
+ * - connect-src 放行任意 https / wss / ws：中转节点的地址是云端分配的，本机测试的中转是 ws。
+ * - img-src 放行 https：回复里的 Markdown 图片照旧能显示。
+ */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: mediastream:",
+  "font-src 'self' data:",
+  "connect-src 'self' https: wss: ws:",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ')
+
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: 'pixelsky-csp',
+    apply: 'build',
+    transformIndexHtml: () => [
+      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
+    ],
+  }
+}
+
 export default defineConfig({
   base: '/m/',
-  plugins: [react(), tailwindcss(), versionFile()],
+  plugins: [react(), tailwindcss(), versionFile(), contentSecurityPolicy()],
   define: { __BUILD_ID__: JSON.stringify(buildId) },
   resolve: { alias: { '@': resolve(import.meta.dirname, 'src') } },
   server: {
