@@ -14,6 +14,16 @@ allowBuilds:
   '@google/genai': false
   protobufjs: false
 
+# 间接依赖的已知漏洞（docs/security-hardening.md §1）：只对有问题的版本生效，上游升上去以后这些条目不再起作用，可以删
+overrides:
+  'cross-spawn@<7.1.0': ^7.1.0
+  'body-parser@>=2.0.0 <2.4.0': ^2.4.0
+  'hono@<4.13.16': ^4.13.16
+  '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.6
+  'fast-uri@>=3.0.0 <3.1.9': ^3.1.9
+  'qs@>=6.7.0 <6.16.1': ^6.16.1
+  'ip-address@<10.7.4': ^10.7.4
+
 patchedDependencies:
   # 补丁的每一处改动都有金丝雀测试：packages/cli/test/pi-patch.test.ts（重做补丁漏了哪一块、或某块不再起作用，对应那条会变红）
   '@earendil-works/pi-coding-agent@1.5.2': patches/@earendil-works__pi-coding-agent@1.5.2.patch
