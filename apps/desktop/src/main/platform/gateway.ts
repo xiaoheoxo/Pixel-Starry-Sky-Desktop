@@ -38,10 +38,27 @@ export function eventEnd(buf: Buffer): number {
 }
 
 /**
- * 去掉 SSE 注释行（`: ping` 这类保活）。agy 用的 Google genai 客户端只认 `data:` 行，见到注释行就报
- * 「iterateResponseStream: invalid stream chunk: : ping」、断开重发整段上下文，长时间思考时一轮重试十几次后失败
+ * Gemini 流整理成每个事件都是 `data: <内容>\n\n`。agy 用的 Google genai 客户端按空行切事件、要求每块以 `data:` 开头，
+ * 见到注释行（`: ping`）、多余的空行（中转保活）、event: / id: 行就报「iterateResponseStream: invalid stream chunk」，
+ * 断开重发整段上下文。只保留 data: 行，JSON 内容不动。
+ * 多行 data 用 \n 拼进同一个 `data:` 后面（不拆回多行 data:）：genai 把「data: 之后的整块」当 JSON 解析，换行是合法空白。
+ * 传进来的是完整事件（eventEnd 切好的）；流结束时最后一段没有空行也照样补发
  */
-export const dropSseComments = (text: string): string => text.replace(/^:.*(?:\r?\n|$)/gm, '')
+export function normalizeGeminiSse(text: string): string {
+  let out = ''
+  let data: string[] = []
+  const emit = (): void => {
+    if (data.length) out += `data: ${data.join('\n')}\n\n`
+    data = []
+  }
+  for (const raw of text.split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
+    if (line === '') emit()
+    else if (line.startsWith('data:')) data.push(line.slice(line.startsWith('data: ') ? 6 : 5))
+  }
+  emit()
+  return out
+}
 
 /**
  * 上游中途断开时的说明。只用中文：Pi 按错误原文里的英文关键词（terminated、connection、timeout、stream ended、5xx 状态码……）
@@ -368,8 +385,8 @@ export function platformGateway(options: {
       // Responses / Chat 只对像素星空（掐断的话 Pi 报 terminated、按它的规则重试三次）。Codex 遇到 response.failed 怎么处理没验证过，照旧
       // Gemini 原样转发（agy 自己处理断流），不按 Messages 的事件规则补错误事件
       const sse = !gemini && output['Content-Type'].includes('text/event-stream') && (pixel || (!responses && !chat))
-      // Gemini 流只按完整事件转发、去掉注释行（dropSseComments），其余原样
-      const geminiSse = !!gemini && output['Content-Type'].includes('text/event-stream')
+      // Gemini 流只按完整事件转发、整理成标准格式（normalizeGeminiSse），其余原样
+      const geminiSse = !!gemini && upstream.ok && output['Content-Type'].includes('text/event-stream')
       const protocol = responses ? 'responses' : chat ? 'chat' : 'messages'
       const failEvent = (): string => (responses ? responsesFailed() : chat ? chatFailed : midStreamError)
       // 像素星空：上游正常结束却没有收尾事件（云端的 Responses 中途断开就是这样）时也补一个错误事件，
@@ -410,7 +427,7 @@ export function platformGateway(options: {
               const all = tail.length ? Buffer.concat([tail, out]) : out
               const end = eventEnd(all)
               tail = all.subarray(end)
-              out = Buffer.from(dropSseComments(all.subarray(0, end).toString('utf8')), 'utf8')
+              out = Buffer.from(normalizeGeminiSse(all.subarray(0, end).toString('utf8')), 'utf8')
             } else if (tap && !upstream.ok) tap.body(out.toString('utf8'))
             if (out.length && !res.write(out)) await once(res, 'drain', { signal: abort.signal })
           }
@@ -433,7 +450,7 @@ export function platformGateway(options: {
         res.end(failEvent())
         return
       }
-      if (tail.length) res.write(geminiSse ? dropSseComments(tail.toString('utf8')) : tail)
+      if (tail.length) res.write(geminiSse ? normalizeGeminiSse(tail.toString('utf8')) : tail)
       res.end()
       tap?.end()
       if (abort.signal.aborted) {
