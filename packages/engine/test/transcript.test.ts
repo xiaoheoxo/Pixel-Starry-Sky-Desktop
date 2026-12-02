@@ -1,5 +1,5 @@
 // 截断点在上下文压缩之前时，自己复制 Claude Code 的记录（docs/ui/rewind-fork-sidechat.md §2.4）
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -434,12 +434,23 @@ describe('pinnedMemoryDir', () => {
     const repo = join(dir, 'repo')
     mkdirSync(join(repo, '.git'), { recursive: true })
     mkdirSync(join(repo, 'a', 'b'), { recursive: true })
-    expect(pinnedMemoryDir(projects, join(repo, 'a', 'b'))).toBe(join(projects, enc(repo), 'memory'))
+    expect(pinnedMemoryDir(projects, join(repo, 'a', 'b'))).toBe(
+      join(projects, enc(realpathSync.native(repo)), 'memory'),
+    )
     // 临时目录上面可能正好有仓库：只在没有时核对「按工作目录」
     const plain = join(dir, 'plain')
     mkdirSync(plain)
     const got = pinnedMemoryDir(projects, plain)
-    if (got?.includes(enc(dir))) expect(got).toBe(join(projects, enc(plain), 'memory'))
+    if (got?.includes(enc(realpathSync.native(dir))))
+      expect(got).toBe(join(projects, enc(realpathSync.native(plain)), 'memory'))
+  })
+  it('工作目录是目录联接 / 符号链接：按真实路径算（Claude Code 也是）；目录不在了不固定', () => {
+    const real = join(dir, 'real')
+    mkdirSync(join(real, '.git'), { recursive: true })
+    const link = join(dir, 'link')
+    symlinkSync(real, link, 'junction')
+    expect(pinnedMemoryDir(projects, link)).toBe(join(projects, enc(realpathSync.native(real)), 'memory'))
+    expect(pinnedMemoryDir(projects, join(dir, 'gone'))).toBeNull()
   })
   it('工作树 / 子模块（.git 是文件）、文件夹名太长：不固定', () => {
     const tree = join(dir, 'tree')
