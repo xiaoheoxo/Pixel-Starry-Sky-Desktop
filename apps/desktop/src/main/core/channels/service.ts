@@ -214,6 +214,7 @@ import {
   wakeupRequest,
   type FlowInput,
   type Handoff,
+  type LinkedSessionRef,
   type WakeupTarget,
 } from './prompt'
 import {
@@ -277,6 +278,7 @@ const TRANSCRIPT_CHUNK = 6000
 /** 频道说明最多这么长；置顶最多这么多条（docs/ui/channels-local-ai.md §3.1 #9） */
 export const NOTES_MAX = 2000
 export const PIN_MAX = 10
+export const LINKED_SESSIONS_MAX = 50
 /**
  * AI 互相派活（docs/ui/import-collab.md 第 5 项①）：停下的规则按频道设置（shared/types/channels.ts 的 RelayRules）；
  * 这里是一条回复最多交给几个成员、记几条「不再限制」的接力
@@ -396,6 +398,8 @@ export interface ChannelsDeps {
   usageRecords?: (now: number) => Promise<UsageRecord[]>
   /** 把文件夹登记成本机项目（跟着频道的成员在频道主目录干活），返回项目 id；没接时不登记，退回成员自己的项目 */
   addProject?: (path: string) => Promise<string>
+  /** 读取频道关联的本机对话原文（供 MCP session_read 使用） */
+  readSession?: (sessionId: string, opts: { turn?: number; count?: number }) => Promise<string>
   /** 流程里并行的步骤用 Git 副本（docs/ui/channels-pipeline.md §6.4）；没接时都在主目录做 */
   copies?: {
     create(
@@ -855,6 +859,7 @@ export class Channels {
         topic: c.topic,
         notes: c.notes ?? null,
         pinned: c.pinned ?? [],
+        linkedSessions: c.linkedSessions ?? [],
         notify: c.notify ?? 'all',
         archivedAt: c.archivedAt ?? null,
         ...(c.sideOf ? { sideOf: c.sideOf, sideMirror: c.sideMirror !== false } : {}),
@@ -1604,6 +1609,63 @@ export class Channels {
     if (!elsewhere && !this.memberInUse(member.id)) await this.deleteMember(member.id)
   }
 
+  /** 频道关联的本机对话索引（只保留标题和 id，派活时带上，细节用 session_read 读取） */
+  private linkedSessionRefs(c: StoredChannel): LinkedSessionRef[] {
+    const ids = c.linkedSessions ?? []
+    if (!ids.length) return []
+    const sessions = new Map(this.deps.sessions().map(s => [s.record.id, s.record]))
+    const projects = new Map(this.deps.projects().map(p => [p.id, p.name]))
+    const refs: LinkedSessionRef[] = []
+    for (const id of ids) {
+      const r = sessions.get(id)
+      if (!r) continue
+      refs.push({
+        id: r.id,
+        title: r.title || '（无标题）',
+        engine: ENGINE_INFO[r.engine]?.name ?? r.engine,
+        project: projects.get(r.projectId) ?? null,
+      })
+    }
+    return refs
+  }
+
+  /** 将已有的本机对话关联到频道（只作参考背景，不加入成员）；支持批量添加 */
+  async linkSessions(channelId: string, rawIds: readonly string[]): Promise<void> {
+    if (this.isTeam(channelId)) throw new Error('团队频道暂时不支持关联本机对话')
+    const c = this.writable(channelId)
+    const ids = Array.isArray(rawIds) ? rawIds.filter((id): id is string => typeof id === 'string' && !!id) : []
+    if (!ids.length) return
+    const existing = c.linkedSessions ?? []
+    const sessions = new Map(this.deps.sessions().map(s => [s.record.id, s.record]))
+    const added: SessionRecord[] = []
+    const next = [...existing]
+    for (const id of ids) {
+      if (next.includes(id)) continue
+      const record = sessions.get(id)
+      if (!record) throw new Error('对话不存在')
+      if (record.archivedAt) throw new Error('归档的对话不能关联到频道，恢复后再加')
+      if (!ENGINES.has(record.engine)) throw new Error('不支持的引擎')
+      if (this.deps.machineOf(record.id) !== 'local') throw new Error('暂时只支持关联本机对话')
+      if (next.length >= LINKED_SESSIONS_MAX) throw new Error(`一个频道最多关联 ${LINKED_SESSIONS_MAX} 段对话`)
+      next.push(id)
+      added.push(record)
+    }
+    if (!added.length) return
+    await this.store.saveChannel({ ...c, linkedSessions: next })
+    for (const record of added) this.event(channelId, 'sessionLinked', { value: record.title || record.id })
+    this.changed()
+  }
+
+  /** 从频道移除已关联的对话 */
+  async unlinkSession(channelId: string, sessionId: string): Promise<void> {
+    if (this.isTeam(channelId)) throw new Error('团队频道暂时不支持关联本机对话')
+    const c = this.writable(channelId)
+    const existing = c.linkedSessions ?? []
+    if (!existing.includes(sessionId)) return
+    await this.store.saveChannel({ ...c, linkedSessions: existing.filter(id => id !== sessionId) })
+    this.changed()
+  }
+
   // -------------------------------------------------------------------------
   // 发消息、派活
   // -------------------------------------------------------------------------
@@ -2044,6 +2106,7 @@ export class Channels {
       channel: { name: c.name, topic: c.topic },
       notes: c.notes ?? null,
       pinned: this.pinnedLines(c),
+      linkedSessions: this.linkedSessionRefs(c),
       author: relay ? relay.author : this.nameOf(SELF_ID),
       instructions: member.instructions,
       ...this.workspaceOf(c, member),
@@ -2856,6 +2919,18 @@ export class Channels {
   }
 
   /**
+   * 绑定已有会话加入频道的成员在非隔离（无 Git 副本、无临时设置）的流程步骤里也沿用原会话继续做，
+   * 避免「把已有会话设为牵头后发消息又开新会话」
+   */
+  private stepInShared(run: TaskRun, member: AgentConfig): boolean {
+    if (!member.bound || !run.flow?.stepId || !member.sharedSessionId) return false
+    const step = this.flowStepOf(run)
+    if (!step || step.copy || (run.copyPlan && run.copyPlan.kind !== 'main')) return false
+    if (step.settings && Object.values(step.settings).some(v => v !== undefined && v !== null)) return false
+    return this.sessionExists(member.sharedSessionId) && this.sessionIdle(member.sharedSessionId)
+  }
+
+  /**
    * 拟计划这一轮要切成计划模式的会话：返回原来的权限。已经在计划模式（你自己切的、新开的计划会话）、
    * 引擎没有计划模式、有排着的消息时 null。上一轮刚结束、切回还没生效时用要切回的那档（切回先发，这次的切换排在它后面）
    */
@@ -2967,7 +3042,9 @@ export class Channels {
           member.mode === 'shared' &&
           !rules &&
           project === member.projectId &&
-          (!current.flow || (planning && this.planInShared(current, member)))
+          (!current.flow ||
+            (planning && this.planInShared(current, member)) ||
+            (!planning && this.stepInShared(current, member)))
         sessionId = shared && this.sessionExists(member.sharedSessionId) ? member.sharedSessionId : null
         // 自动派出的活、牵头的唤醒卡：接着用成员在这个频道最近的对话（docs/ui/channels-lead-auto-approve.md §2.1）
         if (!sessionId && !rules && !current.flow && !current.team) {
@@ -3489,6 +3566,19 @@ export class Channels {
     ]
       .filter(Boolean)
       .join('\n')
+  }
+
+  /** session_read：只读读取频道里已关联的某段本机对话的原文 */
+  async toolSessionRead(
+    callerSessionId: string,
+    targetId: string,
+    opts: { turn?: number; count?: number },
+  ): Promise<string> {
+    const { c } = this.callerOf(callerSessionId)
+    if (!(c.linkedSessions ?? []).includes(targetId))
+      throw new Error(`频道 #${c.name} 里没有关联 id 为 ${targetId} 的对话`)
+    if (!this.deps.readSession) throw new Error('当前环境不支持读取关联对话')
+    return this.deps.readSession(targetId, opts)
   }
 
   /** 记一次工具使用；超过次数时报错 */
@@ -4205,6 +4295,7 @@ export class Channels {
       channel: { name: c.name, topic: c.topic },
       notes: c.notes ?? null,
       pinned: this.pinnedLines(c),
+      linkedSessions: this.linkedSessionRefs(c),
       instructions: this.member(step.memberId)?.instructions ?? '',
       ...(stepMember ? this.workspaceOf(c, stepMember) : {}),
       flow: flow.title,
@@ -5900,6 +5991,7 @@ export class Channels {
           route,
           mention,
           ...this.planWorkspace(c, planner.memberId),
+          linkedSessions: this.linkedSessionRefs(c),
         })
         const name = this.plannerTaskName(title, auto, mention)
         const attach = source?.attached ? [source.id] : undefined

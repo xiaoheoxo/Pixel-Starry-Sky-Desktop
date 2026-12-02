@@ -19,6 +19,7 @@ function fakeChannels(calls: unknown[][]): Channels {
     sessionMember: (id: string) => (id === 's1' ? { memberId: 'm1', tools: { mode: 'only', ids: ['x'] } } : null),
     toolRead: (...args: unknown[]) => (calls.push(['read', ...args]), '读到了'),
     toolThread: (...args: unknown[]) => (calls.push(['thread', ...args]), '串'),
+    toolSessionRead: async (...args: unknown[]) => (calls.push(['sessionRead', ...args]), '对话原文'),
     toolReply: async (...args: unknown[]) => (calls.push(['reply', ...args]), '已发'),
     toolPropose: async (...args: unknown[]) => (calls.push(['propose', ...args]), '已提议'),
     toolAttachments: async () => ({ text: '1 张图片', images: [{ dataBase64: 'QUJD', mediaType: 'image/png' }] }),
@@ -50,6 +51,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(tools.map(t => t.name)).toEqual([
       'channel_read',
       'thread_read',
+      'session_read',
       'channel_reply',
       'task_propose',
       'task_handover',
@@ -83,6 +85,9 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     })
     const text = (r: unknown) => (r as { content: { text: string }[] }).content[0].text
     expect(text(await client.callTool({ name: 'channel_read', arguments: { before: 'm9', limit: 5 } }))).toBe('读到了')
+    expect(text(await client.callTool({ name: 'session_read', arguments: { id: 's2', turn: 1, count: 2 } }))).toBe(
+      '对话原文',
+    )
     expect(text(await client.callTool({ name: 'channel_reply', arguments: { text: '进展' } }))).toBe('已发')
     expect(text(await client.callTool({ name: 'task_propose', arguments: { member: '文档', request: '写' } }))).toBe(
       '已提议',
@@ -101,6 +106,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     ).toBe('已挂上')
     expect(calls).toEqual([
       ['read', 's1', { before: 'm9', limit: 5 }],
+      ['sessionRead', 's1', 's2', { turn: 1, count: 2 }],
       ['reply', 's1', '进展'],
       ['propose', 's1', '文档', '写'],
       ['wakeup', 's1', { text: '看 CI', after_minutes: 30 }],

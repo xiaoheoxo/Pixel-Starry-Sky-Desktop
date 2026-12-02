@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProjectRecord, SessionSummary } from '@pixelsky/protocol'
 import type { AgentMember } from '@/data/types'
-import { SESSION_PICK_LIMIT, firstTab, pickBlocked, sessionCandidates } from './sessionPick'
+import { SESSION_PICK_LIMIT, firstTab, linkableSessions, pickBlocked, sessionCandidates } from './sessionPick'
 
 const projects = [
   { id: 'p1', name: 'web' },
@@ -109,5 +109,43 @@ describe('firstTab', () => {
     expect(firstTab(true, true)).toBe('session')
     expect(firstTab(false, true)).toBe('member')
     expect(firstTab(false, false)).toBe('new')
+  })
+})
+
+describe('linkableSessions', () => {
+  it('只列本机、未归档、非 dot 对话，支持按项目和关键词筛选并标记已关联', () => {
+    const out = linkableSessions({
+      sessions: [
+        session('s1', { updatedAt: 10, title: '鉴权方案' }),
+        session('s2', { updatedAt: 20, projectId: 'p2', title: '接口错误码' }),
+        session('s3', { updatedAt: 30, projectId: 'chat', title: '独立聊天' }),
+        session('s4', { updatedAt: 40, archivedAt: 1 }),
+        session('s5', { updatedAt: 50, engine: 'dot' }),
+        session('ssh-1~remote', { updatedAt: 60 }),
+      ],
+      projects,
+      linkedIds: ['s1'],
+      projectId: null,
+      query: '',
+      machineOf: id => (id.startsWith('ssh-') ? 'ssh-1' : 'local'),
+    })
+    expect(out.map(x => [x.id, x.linked])).toEqual([
+      ['s3', false],
+      ['s2', false],
+      ['s1', true],
+    ])
+    expect(
+      linkableSessions({
+        sessions: [
+          session('s1', { updatedAt: 10, title: '鉴权方案' }),
+          session('s2', { updatedAt: 20, projectId: 'p2', title: '接口错误码' }),
+        ],
+        projects,
+        linkedIds: [],
+        projectId: 'p2',
+        query: '错误',
+        machineOf: () => 'local',
+      }).map(x => x.id),
+    ).toEqual(['s2'])
   })
 })

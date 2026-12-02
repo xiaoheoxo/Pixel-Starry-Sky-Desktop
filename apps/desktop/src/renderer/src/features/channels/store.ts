@@ -119,7 +119,7 @@ export interface ChannelsState {
 }
 
 /** 频道详情栏里的段落（docs/ui/channel-workspace.md §3） */
-export type DetailsSection = 'notes' | 'folders' | 'members' | 'flow'
+export type DetailsSection = 'notes' | 'folders' | 'linked' | 'members' | 'flow'
 
 let state: ChannelsState = {
   ready: !channelsLive,
@@ -803,6 +803,27 @@ export const channelActions = {
   leaveSession(sessionId: string, channelId: string): Promise<void> {
     if (!channelsBridge) return Promise.resolve()
     return channelsBridge.leaveSession(sessionId, channelId)
+  },
+  async linkSessions(channelId: string, sessionIds: string[]): Promise<void> {
+    if (channelsBridge) return channelsBridge.linkSessions(channelId, sessionIds)
+    const ids = sessionIds.filter(Boolean)
+    if (!ids.length) return
+    set({
+      channels: state.channels.map(c => {
+        if (c.id !== channelId) return c
+        const next = [...(c.linkedSessions ?? [])]
+        for (const id of ids) if (!next.includes(id)) next.push(id)
+        return { ...c, linkedSessions: next }
+      }),
+    })
+  },
+  async unlinkSession(channelId: string, sessionId: string): Promise<void> {
+    if (channelsBridge) return channelsBridge.unlinkSession(channelId, sessionId)
+    set({
+      channels: state.channels.map(c =>
+        c.id === channelId ? { ...c, linkedSessions: (c.linkedSessions ?? []).filter(id => id !== sessionId) } : c,
+      ),
+    })
   },
   addMember(channelId: string, memberId: string): Promise<void> {
     return channelsBridge ? channelsBridge.addMember(channelId, memberId) : demo.addMember(channelId, memberId)

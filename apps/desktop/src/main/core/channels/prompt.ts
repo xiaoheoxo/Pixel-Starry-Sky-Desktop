@@ -222,6 +222,26 @@ export interface Handoff {
 /** 交接时最多列出这么多个改动的文件 */
 const HANDOFF_FILES = 20
 
+/** 频道关联的本机对话索引（只带标题和 id，细节用 session_read 读取） */
+export interface LinkedSessionRef {
+  id: string
+  title: string
+  engine: string
+  project?: string | null
+}
+
+function linkedSessionsText(refs: readonly LinkedSessionRef[] | undefined, locale: Locale): string {
+  if (!refs?.length) return ''
+  const sep = en(locale) ? ', ' : '、'
+  const lines = refs.map(r => {
+    const meta = [r.engine, r.project].filter(Boolean).join(' · ')
+    return `- [${r.id}] ${r.title}${meta ? (en(locale) ? ` (${meta})` : `（${meta}）`) : ''}`
+  })
+  return en(locale)
+    ? `Linked conversations in this channel (title and id only${sep}use session_read(id) to read turns if needed):\n${lines.join('\n')}`
+    : `频道里关联的对话（只带标题和 id，需要上下文细节时用 session_read(id) 读取）：\n${lines.join('\n')}`
+}
+
 export interface DispatchInput {
   locale: Locale
   channel: { name: string; topic: string | null }
@@ -229,6 +249,8 @@ export interface DispatchInput {
   notes?: string | null
   /** 置顶的资料（「名字：原文」） */
   pinned?: string[]
+  /** 频道关联的本机对话（只传索引，Agent 按需用 session_read 读取） */
+  linkedSessions?: LinkedSessionRef[]
   author: string
   instructions: string
   /** 成员在这个频道里负责什么（docs/ui/channel-workspace.md）：写了就和成员自己的职责一起带上 */
@@ -275,7 +297,7 @@ function deliveryFallback(locale: Locale): string {
 function toolsText(tools: { relay: boolean; auto?: { perBatch: number } | null }, locale: Locale): string {
   if (en(locale))
     return [
-      "You have the channel tools (MCP server pixelsky_channel): channel_read reads earlier messages in this channel (only the last few are above), thread_read reads the discussion thread of a task card, channel_reply posts a short note in this task's thread (progress, questions; it does not interrupt anyone), and task_propose suggests giving a task to another AI member (the user decides whether to send it).",
+      "You have the channel tools (MCP server pixelsky_channel): channel_read reads earlier messages in this channel (only the last few are above), thread_read reads the discussion thread of a task card, session_read reads turns of a conversation linked to this channel, channel_reply posts a short note in this task's thread (progress, questions; it does not interrupt anyone), and task_propose suggests giving a task to another AI member (the user decides whether to send it).",
       "member_list shows who is in this channel. If a member's model, effort or role does not fit the work, propose a change with member_update, or propose removing it from the channel with member_remove; both wait for the user to approve.",
       toolLookup(locale),
       attachmentHint(locale),
@@ -289,7 +311,7 @@ function toolsText(tools: { relay: boolean; auto?: { perBatch: number } | null }
       .filter(Boolean)
       .join('\n')
   return [
-    '你有频道工具（MCP 服务 pixelsky_channel）：channel_read 读这个频道更早的消息（上面只带了最近几条），thread_read 读某张任务卡的讨论串，channel_reply 在这项活的串里写一句（进展、问题，不会打断别人），task_propose 提议把一项活交给别的 AI 成员（由用户决定派不派）。',
+    '你有频道工具（MCP 服务 pixelsky_channel）：channel_read 读这个频道更早的消息（上面只带了最近几条），thread_read 读某张任务卡的讨论串，session_read 读频道关联对话的原文，channel_reply 在这项活的串里写一句（进展、问题，不会打断别人），task_propose 提议把一项活交给别的 AI 成员（由用户决定派不派）。',
     'member_list 看频道里有谁；觉得某个成员的模型、强度、职责不合适，用 member_update 提议改，用 member_remove 提议移出频道，都要用户点头。',
     toolLookup(locale),
     attachmentHint(locale),
@@ -369,6 +391,8 @@ export function dispatchPrompt(input: DispatchInput): string {
     if (input.workspace) parts.push(input.workspace)
     if (input.notes?.trim()) parts.push(`Channel guidelines (follow them for every task here):\n${input.notes.trim()}`)
     if (pinned.length) parts.push(`Pinned reference in this channel:\n${pinned.map(p => `- ${p}`).join('\n')}`)
+    const linked = linkedSessionsText(input.linkedSessions, locale)
+    if (linked) parts.push(linked)
     if (input.history.length) parts.push(`Recent discussion (oldest first):\n${input.history.join('\n')}`)
     if (input.quoted) parts.push(`Quoted message:\n> ${input.quoted.replace(/\n/g, '\n> ')}`)
     if (input.handoff) parts.push(handoffText(input.handoff, locale))
@@ -390,6 +414,8 @@ export function dispatchPrompt(input: DispatchInput): string {
     if (input.workspace) parts.push(input.workspace)
     if (input.notes?.trim()) parts.push(`频道说明（这个频道里每项活都要照着做）：\n${input.notes.trim()}`)
     if (pinned.length) parts.push(`频道里置顶的资料：\n${pinned.map(p => `- ${p}`).join('\n')}`)
+    const linked = linkedSessionsText(input.linkedSessions, locale)
+    if (linked) parts.push(linked)
     if (input.history.length) parts.push(`最近的讨论（从旧到新）：\n${input.history.join('\n')}`)
     if (input.quoted) parts.push(`引用的消息：\n> ${input.quoted.replace(/\n/g, '\n> ')}`)
     if (input.handoff) parts.push(handoffText(input.handoff, locale))
@@ -586,6 +612,7 @@ export interface FlowStepPromptInput {
   channel: { name: string; topic: string | null }
   notes?: string | null
   pinned?: string[]
+  linkedSessions?: LinkedSessionRef[]
   instructions: string
   duty?: string
   workspace?: string
@@ -696,6 +723,7 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
       input.workspace ?? '',
       input.notes?.trim() ? `Channel guidelines:\n${input.notes.trim()}` : '',
       pinned.length ? `Pinned reference:\n${pinned.map(p => `- ${p}`).join('\n')}` : '',
+      linkedSessionsText(input.linkedSessions, locale),
       briefText(input.brief, locale),
       `The flow (→ is your step):\n${overview}`,
       input.inputs.length
@@ -735,6 +763,7 @@ export function flowStepPrompt(input: FlowStepPromptInput): string {
     input.workspace ?? '',
     input.notes?.trim() ? `频道说明：\n${input.notes.trim()}` : '',
     pinned.length ? `频道里置顶的资料：\n${pinned.map(p => `- ${p}`).join('\n')}` : '',
+    linkedSessionsText(input.linkedSessions, locale),
     briefText(input.brief, locale),
     `整个流程（→ 是你这一步）：\n${overview}`,
     input.inputs.length ? `前面的步骤交上来的：\n${input.inputs.map(i => inputText(i, locale)).join('\n')}` : '',
@@ -783,6 +812,7 @@ export function flowPlanPrompt(input: {
   handover?: string
   /** 工作区一段（shared/channels/workspace.ts 的 workspaceText）：拟计划时也要知道去哪找代码 */
   workspace?: string
+  linkedSessions?: LinkedSessionRef[]
 }): string {
   const sep = en(input.locale) ? ': ' : '：'
   const list = input.members.map(m => `- ${m.name}${m.role ? `${sep}${m.role}` : ''}`).join('\n')
@@ -791,6 +821,7 @@ export function flowPlanPrompt(input: {
       `In the channel #${input.channel}, the user wants this done by several AI members as a flow:\n${input.request}`,
       `Members you can use:\n${list}`,
       input.workspace ?? '',
+      linkedSessionsText(input.linkedSessions, input.locale),
       'You are in plan mode (read-only): look, do not change anything. Deliver through task_done; do not call ExitPlanMode or ask to leave plan mode. Look into things yourself: do not start subagents (Agent / Task tools), and do not end your turn to wait for results; call task_done in this same turn.',
       'Pick a template and fill in its blanks; the app builds the steps, checks and the final report (do not add a summary step, and do not write steps). template: "small" (clear and small: just change), "std" (look first, then change; the default) or "big" (several things to look into in parallel, then change). research: what to look into, each {title (at most 12 characters), goal (one line: what conclusion to deliver), member}; leave member empty to do it yourself (preferred for a single topic); "small" has none, "std" uses only the first. changes: who changes what, each {title (at most 12 characters), goal (one line: what to deliver), member}; changes run in parallel, so they must not touch the same files. review: leave empty by default (no review); fill in the reviewing member only when the user asks for a review (it may be you or the member who made the change). With several research items you write the change brief yourself before the changes start. Do not do the work yourself.',
       'Ask first, all at once: if something changes the result and cannot be inferred, call task_done once with summary and questions (at most 6, each {q, options}: 2-4 short options where possible) and no steps. The answers will be sent to you. Ask only what really matters; if nothing, skip this.',
@@ -815,6 +846,7 @@ export function flowPlanPrompt(input: {
     `用户想在频道 #${input.channel} 里让几个 AI 成员按流程做这件事：\n${input.request}`,
     `能用的成员：\n${list}`,
     input.workspace ?? '',
+    linkedSessionsText(input.linkedSessions, input.locale),
     '你现在在计划模式（只读）：只看不改。计划用 task_done 交，不要调用 ExitPlanMode，也不要申请退出计划模式。自己看代码，不要开子智能体（Agent / Task 工具），也不要结束这一轮去等结果；在这一轮里就调用 task_done。',
     '选一个模板、填空；步骤、检查和最后的交付报告由软件生成（不要加汇总步骤，也不要写 steps）。template："small"（简单：需求明确、改动小，直接修改）、"std"（标准：先调研再修改，默认用它）、"big"（复杂：多个方向并行调研再修改）。research：调研什么，每项 {title（12 字以内）, goal（一句话：交付什么结论）, member}；member 留空就是你自己调研（只有一个方向时优先你自己）；small 不写，std 只用第一项。changes：谁改什么，每项 {title（12 字以内）, goal（一句话：交付什么）, member}；修改会同时做，不要让两项改同一批文件。review：默认留空，不审查；只有用户要求审查时才填审修改的成员（可以是你自己或执行修改的成员）。调研有好几项时，开始修改前由你写一份改动说明。不要自己动手做这件事。',
     '先问、一次问完：有影响结果、又推不出来的事要用户定时，先只调用一次 task_done，写 summary 和 questions（最多 6 个，每个 {q, options}，尽量给 2–4 个简短选项），不写 steps。用户答完会发给你。只问真正要紧的，没有就跳过这一步。',

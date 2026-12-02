@@ -53,6 +53,8 @@ function eventText(event: ChannelEvent, name: (id: string | null | undefined) =>
       return tr('channels.event.archived', { actor: name(event.actorId) })
     case 'restored':
       return tr('channels.event.restored', { actor: name(event.actorId) })
+    case 'sessionLinked':
+      return tr('channels.event.sessionLinked', { actor: name(event.actorId), value: event.value ?? '' })
   }
 }
 

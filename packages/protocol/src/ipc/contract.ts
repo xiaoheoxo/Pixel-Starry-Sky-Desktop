@@ -110,6 +110,8 @@ export const IPC_CONTRACT = {
   'channels:deleteMember': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:joinSession': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:leaveSession': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'channels:linkSessions': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'channels:unlinkSession': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:flow': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:markNeeds': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:markRead': { kind: 'invoke', route: 'local', trust: 'sender' },

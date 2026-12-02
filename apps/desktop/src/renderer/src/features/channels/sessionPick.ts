@@ -75,3 +75,45 @@ export function sessionCandidates(input: {
 export function firstTab(hasSessions: boolean, hasOthers: boolean): 'session' | 'member' | 'new' {
   return hasSessions ? 'session' : hasOthers ? 'member' : 'new'
 }
+
+export interface LinkableSession {
+  id: string
+  title: string
+  engine: SessionSummary['record']['engine']
+  projectId: string
+  project: string
+  updatedAt: number
+  linked: boolean
+}
+
+/** 频道右侧「关联对话」弹窗候选列表（只列本机、未归档、非 dot 的会话，支持按项目/最近/搜索筛选） */
+export function linkableSessions(input: {
+  sessions: readonly SessionSummary[]
+  projects: readonly ProjectRecord[]
+  linkedIds: readonly string[]
+  projectId: string | null
+  query: string
+  machineOf: (id: string) => string
+}): LinkableSession[] {
+  const names = new Map(input.projects.map(p => [p.id, p.name]))
+  const linked = new Set(input.linkedIds)
+  const q = input.query.trim().toLowerCase()
+  return input.sessions
+    .filter(({ record: r }) => {
+      if (r.archivedAt || r.engine === 'dot' || input.machineOf(r.id) !== 'local') return false
+      if (input.projectId && r.projectId !== input.projectId) return false
+      const proj = names.get(r.projectId) ?? ''
+      return !q || r.title.toLowerCase().includes(q) || proj.toLowerCase().includes(q)
+    })
+    .sort((a, b) => b.record.updatedAt - a.record.updatedAt)
+    .slice(0, SESSION_PICK_LIMIT)
+    .map(({ record: r }) => ({
+      id: r.id,
+      title: r.title,
+      engine: r.engine,
+      projectId: r.projectId,
+      project: names.get(r.projectId) ?? '',
+      updatedAt: r.updatedAt,
+      linked: linked.has(r.id),
+    }))
+}

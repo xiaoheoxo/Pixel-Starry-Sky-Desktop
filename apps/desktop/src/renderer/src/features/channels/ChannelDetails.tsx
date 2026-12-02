@@ -13,17 +13,20 @@ import {
   Ellipsis,
   Eye,
   Folder,
+  MessageSquare,
   Pin,
   Plus,
   Trash2,
   X,
 } from 'lucide-react'
+import { isChatProject } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-import { cn, IconButton, Popover, Select, Switch, useToast } from '@/ui'
+import { cn, EngineIcon, IconButton, Popover, Select, Switch, useToast } from '@/ui'
 import { ActionMenu } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { useEngineState } from '@/features/engine'
+import { relativeTime } from '@/features/engine/labels'
 import { pickFolders } from '@/features/engine/store'
 import type { AgentMember, Channel, ChannelMember } from '@/data/types'
 import type { AgentConfig, ChannelFolder, ChannelNotify, ChannelRole } from '../../../../shared/types/channels'
@@ -38,6 +41,7 @@ import {
 } from '../../../../shared/channels/alerts'
 import { MemberAvatar } from './ChannelMessage'
 import { AgentDialog, ScheduleList } from './ChannelDialogs'
+import { LinkSessionDialog } from './LinkSessionDialog'
 import { AlertRulesEditor } from './AlertRules'
 import { LeadAutoEditor } from './LeadAutoEditor'
 import { SavePresetDialog } from './ChannelPresets'
@@ -292,13 +296,16 @@ export function ChannelDetails({
   useI18n()
   const toast = useToast()
   const engineProjects = useEngineState(s => s.projects)
+  const engineSessions = useEngineState(s => s.sessions)
+  const engines = useEngineState(s => s.engines)
   const archived = !!channel.archivedAt
   const agents = members.filter((m): m is AgentMember => m.kind === 'agent')
   const folders = channel.folders ?? []
+  const linkedSessions = channel.linkedSessions ?? []
   const roles = channel.roles ?? {}
   const [open, setOpen] = useState<string | null>(null)
   const [dialog, setDialog] = useState<
-    | { kind: 'alerts' | 'schedules' | 'lead' | 'preview' | 'savePreset' | 'delete' }
+    | { kind: 'alerts' | 'schedules' | 'lead' | 'preview' | 'savePreset' | 'delete' | 'link' }
     | { kind: 'agent'; editing: AgentConfig | null }
     | { kind: 'remove'; member: AgentMember }
     | null
@@ -503,6 +510,101 @@ export function ChannelDetails({
               </Row>
             )
           })}
+        </Block>
+
+        {/* 关联对话 */}
+        <Block
+          section="linked"
+          title={tr('channels.detail.linkedSessions')}
+          count={linkedSessions.length}
+          action={
+            !archived && (
+              <HeadAction onClick={() => setDialog({ kind: 'link' })}>{tr('channels.detail.add')}</HeadAction>
+            )
+          }
+        >
+          {linkedSessions.length === 0 ? (
+            <p className="text-meta text-fg-faint">{tr('channels.detail.linkedEmpty')}</p>
+          ) : (
+            linkedSessions.map(sid => {
+              const key = `s:${sid}`
+              const session = engineSessions.find(x => x.record.id === sid)
+              const rec = session?.record
+              const engineName = rec ? (engines.find(e => e.id === rec.engine)?.name ?? rec.engine) : null
+              const projName = rec ? engineProjects.find(p => p.id === rec.projectId)?.name : null
+              const boundMember = agents.find(
+                m => m.config?.bound && m.config.sharedSessionId === sid && channel.memberIds.includes(m.id),
+              )
+              const canConvert =
+                !archived &&
+                !boundMember &&
+                !!rec &&
+                !rec.archivedAt &&
+                rec.engine !== 'dot' &&
+                !isChatProject(rec.projectId) &&
+                !!projName
+              const convert = () => {
+                if (!rec) return
+                const name = rec.title.trim().slice(0, 20) || rec.id.slice(0, 12)
+                void channelActions
+                  .joinSession({ sessionId: sid, channelId: channel.id, name, instructions: '' })
+                  .then(() => toast(tr('channels.detail.linkedConverted', { name })))
+                  .catch(() => channelActions.openJoin(sid, rec.title))
+              }
+              return (
+                <Row
+                  key={sid}
+                  dataId={key}
+                  open={open === key}
+                  onToggle={() => setOpen(open === key ? null : key)}
+                  icon={
+                    rec ? <EngineIcon engine={rec.engine} size={14} /> : <MessageSquare size={14} strokeWidth={1.5} />
+                  }
+                  title={rec?.title || sid}
+                  badges={
+                    boundMember ? (
+                      <Badge tone="blue">{tr('channels.detail.linkedIsMember', { name: boundMember.name })}</Badge>
+                    ) : undefined
+                  }
+                  sub={
+                    rec
+                      ? [engineName, projName, relativeTime(rec.updatedAt)].filter(Boolean).join(' · ')
+                      : tr('channels.detail.linkedGone')
+                  }
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {rec && (
+                      <button
+                        type="button"
+                        className="text-accent-fg hover:underline"
+                        onClick={() => onOpenSession(sid)}
+                      >
+                        {tr('channels.openSession')}
+                      </button>
+                    )}
+                    {canConvert && (
+                      <button type="button" className="text-accent-fg hover:underline" onClick={convert}>
+                        {tr('channels.detail.linkedConvertMember')}
+                      </button>
+                    )}
+                    <span className="flex-1" />
+                    {!archived && (
+                      <button
+                        type="button"
+                        className="text-fg-muted hover:text-danger"
+                        onClick={() => {
+                          setOpen(null)
+                          void channelActions.unlinkSession(channel.id, sid).catch(failed)
+                        }}
+                      >
+                        {tr('channels.detail.remove')}
+                      </button>
+                    )}
+                  </div>
+                </Row>
+              )
+            })
+          )}
         </Block>
 
         {/* 成员 */}
@@ -867,6 +969,7 @@ export function ChannelDetails({
       {dialog?.kind === 'agent' && (
         <AgentDialog channel={channel} editing={dialog.editing} others={others} onClose={() => setDialog(null)} />
       )}
+      {dialog?.kind === 'link' && <LinkSessionDialog channel={channel} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'savePreset' && <SavePresetDialog channel={channel} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'delete' && (
         <ConfirmDialog

@@ -709,6 +709,10 @@ export const channelMessages = {
   'channels.event.topic': { zh: '{actor} 把频道主题改为「{value}」', en: '{actor} set the channel topic to "{value}"' },
   'channels.event.archived': { zh: '{actor} 归档了频道', en: '{actor} archived the channel' },
   'channels.event.restored': { zh: '{actor} 恢复了频道', en: '{actor} restored the channel' },
+  'channels.event.sessionLinked': {
+    zh: '{actor} 关联了对话「{value}」',
+    en: '{actor} linked conversation “{value}”',
+  },
   'channels.working': { zh: '{name} 正在处理「{task}」', en: '{name} is working on "{task}"' },
   'channels.workingNoTask': { zh: '{name} 正在处理频道里的任务', en: '{name} is working on a channel task' },
   'channels.members.title': { zh: '频道信息', en: 'Channel details' },
@@ -756,6 +760,14 @@ export const channelMessages = {
   'channels.join.demo': { zh: '演示模式不能加入频道', en: 'Channels cannot be joined in demo mode' },
   'channels.join.done': { zh: '已加入 #{channel}，在频道里叫「{name}」', en: 'Added to #{channel} as “{name}”' },
   'channels.join.open': { zh: '打开频道', en: 'Open channel' },
+  'channels.link.menu': { zh: '关联到频道', en: 'Link to channel' },
+  'channels.link.asMember': {
+    zh: '在原对话继续（作为成员加入…）',
+    en: 'Continue in conversation (add as member…)',
+  },
+  'channels.link.linked': { zh: '已关联到 #{channel}', en: 'Linked to #{channel}' },
+  'channels.link.unlinked': { zh: '已从 #{channel} 移出关联', en: 'Unlinked from #{channel}' },
+  'channels.link.emptyChannels': { zh: '还没有本机频道', en: 'No local channels yet' },
   'channels.members.bound': { zh: '绑定会话「{title}」', en: 'Bound to “{title}”' },
   'channels.members.boundGone': {
     zh: '绑定的会话已删除，下次派活会新开一个',

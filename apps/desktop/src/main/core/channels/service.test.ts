@@ -1805,3 +1805,89 @@ describe('协作频道：成员跟着频道换目录', () => {
     expect(created().map(x => (x as { projectId: string }).projectId)).toEqual(['p1', 'p1', 'p1'])
   })
 })
+
+describe('协作频道：关联已有对话（session_read）与绑定会话在流程里继续', () => {
+  it('关联对话：写入频道、产生事件、派活提示词只带标题与 id，允许通过 session_read 读取；取消关联后拒绝读取', async () => {
+    const readCalls: { id: string; turn?: number; count?: number }[] = []
+    const c = await open({
+      channelTools: true,
+      readSession: async (id, opts) => {
+        readCalls.push({ id, ...opts })
+        return `对话 ${id} 原文`
+      },
+    })
+    engine.sessions.push(
+      {
+        record: { id: 'sess-ref', title: '鉴权方案讨论', engine: 'claude', projectId: 'p1', archivedAt: null },
+        state: 'idle',
+      } as SessionSummary,
+      {
+        record: { id: 'sess-other', title: '别的对话', engine: 'codex', projectId: 'p1', archivedAt: null },
+        state: 'idle',
+      } as SessionSummary,
+      {
+        record: { id: 'sess-arch', title: '归档对话', engine: 'claude', projectId: 'p1', archivedAt: 10 },
+        state: 'idle',
+      } as SessionSummary,
+      {
+        record: { id: 'ssh-ab~remote', title: '远程对话', engine: 'claude', projectId: 'ssh-ab~p2', archivedAt: null },
+        state: 'idle',
+      } as SessionSummary,
+    )
+    const memberId = await c.saveMember(null, agent('前端助手'))
+    const channelId = await c.create({ name: 'auth', topic: '', memberIds: [memberId] })
+
+    await expect(c.linkSessions(channelId, ['sess-arch'])).rejects.toThrow('归档')
+    await expect(c.linkSessions(channelId, ['ssh-ab~remote'])).rejects.toThrow('本机对话')
+
+    await c.linkSessions(channelId, ['sess-ref', 'sess-ref'])
+    expect(c.state().channels.find(x => x.id === channelId)?.linkedSessions).toEqual(['sess-ref'])
+    expect(c.messages(channelId).messages.filter(m => m.kind === 'event' && m.event === 'sessionLinked')).toMatchObject(
+      [{ event: 'sessionLinked', value: '鉴权方案讨论' }],
+    )
+
+    await c.post(channelId, { text: '@前端助手 按关联对话写拦截器', clientId: 'k1' })
+    await settle()
+    const send = engine.sends().at(-1)!
+    expect(send.text).toContain('频道里关联的对话')
+    expect(send.text).toContain('[sess-ref] 鉴权方案讨论')
+    expect(send.text).toContain('session_read')
+
+    expect(await c.toolSessionRead(send.sessionId, 'sess-ref', { turn: 1, count: 2 })).toBe('对话 sess-ref 原文')
+    expect(readCalls).toEqual([{ id: 'sess-ref', turn: 1, count: 2 }])
+    await expect(c.toolSessionRead(send.sessionId, 'sess-other', {})).rejects.toThrow('没有关联')
+
+    await c.unlinkSession(channelId, 'sess-ref')
+    expect(c.state().channels.find(x => x.id === channelId)?.linkedSessions).toEqual([])
+    await expect(c.toolSessionRead(send.sessionId, 'sess-ref', {})).rejects.toThrow('没有关联')
+  })
+
+  it('从已有会话加入并设为牵头：非隔离流程步骤也沿用原会话继续，不另开新会话', async () => {
+    const c = await open({ channelTools: true })
+    engine.sessions.push({
+      record: {
+        id: 'sess-a',
+        title: '会话A',
+        engine: 'claude',
+        projectId: 'p1',
+        archivedAt: null,
+        permissionMode: 'ask',
+      },
+      state: 'idle',
+    } as SessionSummary)
+    const { channelId, memberId } = await c.joinSession({ sessionId: 'sess-a', channelName: 'dev', name: '会话A' })
+    await c.update(channelId, { lead: memberId })
+    const createdBefore = engine.calls.filter(x => x.channel === 'engine:createSession').length
+
+    const { messageId } = await c.flowAction(channelId, {
+      type: 'create',
+      title: '继续改造',
+      steps: [{ title: '写代码', memberId }],
+    })
+    await c.flowAction(channelId, { type: 'start', messageId })
+    await settle()
+
+    expect(engine.calls.filter(x => x.channel === 'engine:createSession')).toHaveLength(createdBefore)
+    expect(engine.sends().at(-1)?.sessionId).toBe('sess-a')
+  })
+})

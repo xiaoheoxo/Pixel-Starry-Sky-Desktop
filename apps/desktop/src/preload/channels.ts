@@ -168,6 +168,10 @@ export interface ChannelsBridge {
   joinSession(input: JoinSessionInput): Promise<{ channelId: string; memberId: string }>
   /** 会话退出频道（绑着它的成员不在任何频道里了就删掉，会话不动） */
   leaveSession(sessionId: string, channelId: string): Promise<void>
+  /** 把已有的本机对话关联到频道（只供查阅，不加入成员） */
+  linkSessions(channelId: string, sessionIds: string[]): Promise<void>
+  /** 从频道移除已关联的对话 */
+  unlinkSession(channelId: string, sessionId: string): Promise<void>
   /** memberId：reassign 时改派给谁 */
   task(taskId: string, action: ChannelTaskAction, memberId?: string): Promise<void>
   /** 排队控制（docs/ui/channels-local-ai.md #5）：上移 / 下移 / 先做这个 */

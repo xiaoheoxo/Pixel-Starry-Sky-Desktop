@@ -48,6 +48,21 @@ const TOOLS = [
     annotations: READ_ONLY,
   },
   {
+    name: 'session_read',
+    description:
+      '只读地读取本频道关联对话的原文（用户消息、助手回复、命令及输出、工具调用、文件改动）。id 来自派活提示词里列出的频道关联对话。不给 turn 时读最后 count 轮（默认 3，最多 5）；给 turn 时从第 turn 轮起读 count 轮。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', minLength: 1, description: '关联对话的 sessionId' },
+        turn: { type: 'integer', minimum: 0, description: '起始轮次编号，不填时读最后几轮' },
+        count: { type: 'integer', minimum: 1, maximum: 5, description: '读几轮，默认 3，最多 5' },
+      },
+      required: ['id'],
+    },
+    annotations: READ_ONLY,
+  },
+  {
     name: 'channel_reply',
     description:
       '在你现在这项活的讨论串里写一句：进展、发现的问题、想让用户知道的事。只发在串里，不上主时间线、不派活、不 @ 人。最后的结果不用发，做完后会自动发回频道。',
@@ -334,7 +349,7 @@ const TOOLS = [
 }))
 
 const INSTRUCTIONS =
-  '你是像素星空协作频道里的 AI 成员。channel_read / thread_read 查频道记录；channel_reply 在你这项活的串里写进展；' +
+  '你是像素星空协作频道里的 AI 成员。channel_read / thread_read 查频道记录；session_read 按 id 读频道关联对话的原文；channel_reply 在你这项活的串里写进展；' +
   'task_propose 提议给别的成员派活（用户决定）；频道允许时 task_handover 直接交接。' +
   'member_list 看频道里有谁；member_update / member_remove 提议改成员的模型、强度、职责或移出频道（用户点了才生效）。' +
   '流程里的一步：做完调用 task_done 交付，需要别的成员提供东西用 member_ask，要用户拍板的用 user_ask。' +
@@ -375,6 +390,13 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
           return text(c.toolRead(sessionId, { before: str(args, 'before'), limit: integer(args, 'limit') }))
         case 'thread_read':
           return text(c.toolThread(sessionId, str(args, 'id')))
+        case 'session_read':
+          return text(
+            await c.toolSessionRead(sessionId, str(args, 'id', true)!, {
+              turn: integer(args, 'turn'),
+              count: integer(args, 'count'),
+            }),
+          )
         case 'channel_reply':
           return text(await c.toolReply(sessionId, str(args, 'text', true)!))
         case 'task_propose':

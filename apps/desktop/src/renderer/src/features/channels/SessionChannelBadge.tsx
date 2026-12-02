@@ -10,10 +10,12 @@ export function SessionChannelBadge({ sessionId }: { sessionId: string }) {
   const channels = useChannels(s => s.channels)
   const members = useChannels(s => s.members)
   const first = bindings.find(b => channels.some(c => c.id === b.channelId))
-  if (!first) return null
-  const channel = channels.find(c => c.id === first.channelId)!
-  const member = members.find(m => m.id === first.memberId)
-  const more = bindings.length - 1
+  const linked = channels.filter(c => c.linkedSessions?.includes(sessionId))
+  const channel = first ? channels.find(c => c.id === first.channelId)! : linked[0]
+  if (!channel) return null
+  const member = first ? members.find(m => m.id === first.memberId) : undefined
+  const total = new Set([...bindings.map(b => b.channelId), ...linked.map(c => c.id)]).size
+  const more = total - 1
   const label = [`# ${channel.name}`, member?.name].filter(Boolean).join(' · ') + (more > 0 ? ` +${more}` : '')
   return (
     <button

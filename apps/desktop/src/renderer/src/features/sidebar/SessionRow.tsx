@@ -5,6 +5,8 @@ import {
   ArchiveRestore,
   ArrowDownToLine,
   ArrowUpFromLine,
+  Check,
+  ChevronRight,
   Circle,
   CircleDot,
   Columns2,
@@ -25,6 +27,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { isLive, useEngineState } from '@/features/engine'
 import { markSessionUnread } from '@/features/engine/store'
 import { paneActions } from '@/features/panes/store'
+import { setPage } from '@/features/layout/page'
 import { useSessionActions, type SessionTarget } from './SessionActions'
 import { channelActions, channelsLive, useChannels, useSessionBindings } from '@/features/channels/store'
 import { translateMessage } from '@/i18n/core'
@@ -65,12 +68,18 @@ export function SessionRow({
     actions = useSessionActions(),
     row = useRef<HTMLDivElement>(null),
     button = useRef<HTMLButtonElement>(null),
-    menu = useRef<HTMLDivElement>(null)
+    menu = useRef<HTMLDivElement>(null),
+    subMenu = useRef<HTMLDivElement>(null),
+    channelTrigger = useRef<HTMLButtonElement>(null)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null),
-    [coords, setCoords] = useState<{ x: number; y: number } | null>(null)
+    [coords, setCoords] = useState<{ x: number; y: number } | null>(null),
+    [channelSub, setChannelSub] = useState(false),
+    [subCoords, setSubCoords] = useState<{ x: number; y: number } | null>(null)
   const close = (restore = true): void => {
     setPosition(null)
     setCoords(null)
+    setChannelSub(false)
+    setSubCoords(null)
     if (restore) button.current?.focus({ preventScroll: true })
   }
   const unread = useEngineState(s => !!s.unread[target.id])
@@ -111,10 +120,17 @@ export function SessionRow({
       y: Math.max(8, Math.min(position.y, window.innerHeight - rect.height - 8)),
     })
     const down = (e: PointerEvent): void => {
-      if (!menu.current?.contains(e.target as Node) && !row.current?.contains(e.target as Node)) close(false)
+      const targetNode = e.target as Node
+      if (
+        !menu.current?.contains(targetNode) &&
+        !subMenu.current?.contains(targetNode) &&
+        !row.current?.contains(targetNode)
+      )
+        close(false)
     }
     const scroll = (e: Event): void => {
-      if (!menu.current?.contains(e.target as Node)) close(false)
+      const targetNode = e.target as Node
+      if (!menu.current?.contains(targetNode) && !subMenu.current?.contains(targetNode)) close(false)
     }
     const resize = (): void => close(false)
     document.addEventListener('pointerdown', down)
@@ -130,6 +146,21 @@ export function SessionRow({
     if (coords)
       menu.current?.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus({ preventScroll: true })
   }, [coords])
+  useLayoutEffect(() => {
+    if (!channelSub || !channelTrigger.current || !subMenu.current) {
+      setSubCoords(null)
+      return
+    }
+    const trig = channelTrigger.current.getBoundingClientRect()
+    const subRect = subMenu.current.getBoundingClientRect()
+    const x = trig.right + subRect.width + 8 <= window.innerWidth ? trig.right + 2 : trig.left - subRect.width - 2
+    setSubCoords({
+      x: Math.max(8, Math.min(x, window.innerWidth - subRect.width - 8)),
+      y: Math.max(8, Math.min(trig.top - 4, window.innerHeight - subRect.height - 8)),
+    })
+  }, [channelSub, coords, channels.length])
+  const localChannels = channels.filter(c => c.scope === 'local' && !c.archivedAt)
+  const linkable = channelsLive && !target.archived && !remote && record?.engine !== 'dot'
   return (
     <div
       ref={row}
@@ -320,12 +351,39 @@ export function SessionRow({
               disabled={actions.busy}
               onClick={() => run(() => actions.request('rename', target))}
             />
-            {channelsLive && !target.archived && !chat && (
-              <MenuItem
-                icon={Hash}
-                label={t('channels.join.menu')}
-                onClick={() => run(() => channelActions.openJoin(target.id, target.title))}
-              />
+            {linkable && (
+              <button
+                ref={channelTrigger}
+                type="button"
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={channelSub}
+                data-menu-item="link-channel"
+                onMouseEnter={() => setChannelSub(true)}
+                onClick={() => setChannelSub(v => !v)}
+                onKeyDown={e => {
+                  if (e.key === 'ArrowRight') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setChannelSub(true)
+                    requestAnimationFrame(() =>
+                      subMenu.current
+                        ?.querySelector<HTMLButtonElement>(
+                          '[role=menuitem]:not(:disabled), [role=menuitemcheckbox]:not(:disabled)',
+                        )
+                        ?.focus({ preventScroll: true }),
+                    )
+                  }
+                }}
+                className={cn(
+                  'group/item flex h-[30px] w-full items-center gap-2.5 rounded-md px-2.5 text-left text-list hover:bg-hover focus-visible:bg-hover focus-visible:outline-none',
+                  channelSub && 'bg-hover',
+                )}
+              >
+                <Hash size={15} strokeWidth={1.5} className="shrink-0 text-fg-muted group-hover/item:text-fg" />
+                <span className="min-w-0 flex-1 truncate text-fg">{t('channels.link.menu')}</span>
+                <ChevronRight size={14} className="shrink-0 text-fg-faint" />
+              </button>
             )}
             {bindings.map(b => (
               <MenuItem
@@ -375,6 +433,103 @@ export function SessionRow({
               disabled={actions.busy}
               onClick={() => run(() => actions.request('delete', target))}
             />
+          </div>,
+          document.body,
+        )}
+      {position &&
+        linkable &&
+        channelSub &&
+        createPortal(
+          <div
+            ref={subMenu}
+            role="menu"
+            aria-label={t('channels.link.menu')}
+            data-session-channel-submenu
+            className="pop-in no-drag fixed z-[71] max-h-[calc(100vh-16px)] w-56 overflow-y-auto rounded-xl border border-line-card bg-popover p-1 text-fg shadow-menu"
+            style={{
+              left: subCoords?.x ?? (coords?.x ?? position.x) + 220,
+              top: subCoords?.y ?? coords?.y ?? position.y,
+              visibility: subCoords ? 'visible' : 'hidden',
+            }}
+            onKeyDown={event => {
+              const items = [
+                  ...subMenu.current!.querySelectorAll<HTMLButtonElement>(
+                    '[role=menuitem]:not(:disabled), [role=menuitemcheckbox]:not(:disabled)',
+                  ),
+                ],
+                i = items.indexOf(document.activeElement as HTMLButtonElement)
+              if (event.key === 'Escape' || event.key === 'ArrowLeft') {
+                event.preventDefault()
+                event.stopPropagation()
+                setChannelSub(false)
+                channelTrigger.current?.focus({ preventScroll: true })
+              } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                event.preventDefault()
+                items[
+                  event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? items.length - 1
+                      : (i + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length
+                ]?.focus({ preventScroll: true })
+              } else if (event.key === 'Tab') {
+                event.preventDefault()
+                close()
+              }
+            }}
+          >
+            {localChannels.length === 0 ? (
+              <div className="px-2.5 py-1.5 text-meta text-fg-faint">{t('channels.link.emptyChannels')}</div>
+            ) : (
+              localChannels.map(c => {
+                const linked = !!c.linkedSessions?.includes(target.id)
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={linked}
+                    onClick={() => {
+                      const op = linked
+                        ? channelActions.unlinkSession(c.id, target.id)
+                        : channelActions.linkSessions(c.id, [target.id])
+                      void op
+                        .then(() => {
+                          if (linked) toast(t('channels.link.unlinked', { channel: c.name }))
+                          else
+                            toast(t('channels.link.linked', { channel: c.name }), {
+                              action: {
+                                label: t('channels.join.open'),
+                                run: () => {
+                                  setPage('channels')
+                                  channelActions.openNeeds(false)
+                                  channelActions.select(c.id)
+                                },
+                              },
+                            })
+                        })
+                        .catch(e => toast(translateMessage((e as Error)?.message ?? String(e))))
+                    }}
+                    className="flex h-[30px] w-full items-center gap-2 rounded-md px-2.5 text-left text-list text-fg hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                  >
+                    <span className="flex w-3.5 shrink-0 justify-center text-accent-fg">
+                      {linked && <Check size={13} strokeWidth={2.5} />}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate"># {c.name}</span>
+                  </button>
+                )
+              })
+            )}
+            {!chat && (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  icon={Hash}
+                  label={t('channels.link.asMember')}
+                  onClick={() => run(() => channelActions.openJoin(target.id, target.title))}
+                />
+              </>
+            )}
           </div>,
           document.body,
         )}

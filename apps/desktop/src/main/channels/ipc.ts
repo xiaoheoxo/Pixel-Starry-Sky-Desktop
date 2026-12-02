@@ -5,8 +5,9 @@ import { hostname, userInfo } from 'node:os'
 import { app, shell } from 'electron'
 import { dataRoot } from '../app/data-dir'
 import { exec, git } from '../core/project-tools/common'
-import { describeError, logger } from '@pixelsky/engine'
+import { describeError, historyRead, historyTurns, logger } from '@pixelsky/engine'
 import type { EngineCatalog, HostEvent } from '@pixelsky/protocol'
+import { ENGINES } from '@pixelsky/protocol'
 import * as ipc from '../ipc/guard'
 import type { AppContext } from '../app/context'
 import { windowLocale } from '../app/ui-language'
@@ -140,6 +141,27 @@ export async function initChannels(ctx: AppContext): Promise<void> {
     addProject: async path => {
       if (!ctx.engine) throw new Error('项目尚未加载')
       return ctx.engine.addProject(path).id
+    },
+    readSession: async (sessionId, opts) => {
+      if (!ctx.engine) throw new Error('引擎还没有就绪，稍后再试')
+      const target = (ctx.machines?.sessions() ?? ctx.engine.sessions()).find(s => s.record.id === sessionId)
+      if (!target) throw new Error(`对话 ${sessionId} 已不存在`)
+      const r = target.record
+      const items = await ctx.engine.historyItems(sessionId)
+      const turns = historyTurns(items, r.engine)
+      const engineName = ENGINES[r.engine]?.name ?? r.engine
+      const head = `对话「${r.title || '（无标题）'}」（${engineName} · id=${r.id}）`
+      if (!turns.length) return `${head}还没有内容。`
+      const count = Math.min(Math.max(opts.count ?? 3, 1), 5)
+      const first = turns[0].number
+      const last = turns.at(-1)!.number
+      const start = opts.turn ?? Math.max(first, last - count + 1)
+      const body = historyRead(items, { turn: start, count, fallbackEngine: r.engine })
+        .replaceAll('read(turn=', `session_read(id="${sessionId}", turn=`)
+        .replace('先用 outline 看目录', '不给 turn 时读最后几轮')
+      const earlier =
+        opts.turn === undefined && start > first ? `更早的轮次用 session_read(id="${sessionId}", turn=...) 读。` : ''
+      return [`${head}共 ${turns.length} 轮（#${first}–#${last}）。${earlier}`, body].join('\n\n')
     },
     selfName,
     locale: () => windowLocale(),
@@ -423,6 +445,15 @@ export async function initChannels(ctx: AppContext): Promise<void> {
   ipc.handle('channels:joinSession', (_e, input) => channels.joinSession((input ?? {}) as JoinSessionInput))
   ipc.handle('channels:leaveSession', (_e, sessionId, channelId) =>
     channels.leaveSession(str(sessionId, '会话'), str(channelId, '频道')),
+  )
+  ipc.handle('channels:linkSessions', (_e, channelId, sessionIds) =>
+    channels.linkSessions(
+      str(channelId, '频道'),
+      Array.isArray(sessionIds) ? (sessionIds as unknown[]).filter((x): x is string => typeof x === 'string') : [],
+    ),
+  )
+  ipc.handle('channels:unlinkSession', (_e, channelId, sessionId) =>
+    channels.unlinkSession(str(channelId, '频道'), str(sessionId, '会话')),
   )
   ipc.handle('channels:task', (_e, taskId, action, memberId) => {
     if (!ACTIONS.has(action as ChannelTaskAction)) throw new Error('不支持的操作')

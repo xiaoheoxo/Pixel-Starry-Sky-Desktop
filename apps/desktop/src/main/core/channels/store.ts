@@ -44,6 +44,8 @@ export interface StoredChannel {
   notes?: string | null
   /** 置顶的消息 id（先后顺序），派活时作为资料带上；旧数据没有 */
   pinned?: string[]
+  /** 关联的本机对话 id（先后顺序）；旧数据没有 */
+  linkedSessions?: string[]
   /** 系统提醒级别；旧数据没有（= all） */
   notify?: ChannelNotify
   /** 归档的时间；旧数据没有（= 没归档） */

@@ -302,6 +302,8 @@ export interface Channel {
   notes?: string | null
   /** 置顶的消息 id（先后顺序），派活时作为资料带上 */
   pinned?: string[]
+  /** 关联的本机对话 id（先后顺序）：只留标题和简要信息，派活时带索引并允许用 session_read 读原文 */
+  linkedSessions?: string[]
   /** 这个频道的系统提醒（§3.1 #13）：全部 / 只提醒要我处理的（等你确认、失败）/ 不提醒；没写是全部 */
   notify?: ChannelNotify
   /** 归档的时间（§3.1 #11）：收进列表底部「已归档」，只读，可恢复；没归档是 null / 没写 */
@@ -1197,6 +1199,7 @@ export interface ChannelEvent extends ChannelMessageBase {
     | 'agentRemoved'
     | 'archived'
     | 'restored'
+    | 'sessionLinked'
   actorId: string
   targetId?: string | null
   value?: string | null
