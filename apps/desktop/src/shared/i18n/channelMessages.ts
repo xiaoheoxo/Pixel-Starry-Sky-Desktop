@@ -118,6 +118,11 @@ export const channelMessages = {
   'channels.task.cancel': { zh: '取消', en: 'Cancel' },
   // 牵头按职责分派（docs/ui/channels-auto-route.md）
   'channels.task.routed': { zh: '{name} 分派的', en: 'Assigned by {name}' },
+  // 牵头分派的活没做就停了：流程卡不显示，只有这张卡，要说清楚
+  'channels.task.routedEnded': {
+    zh: '{lead} 分派给 {name} 的活没有做完就停了，提案卡不会再出现',
+    en: '{lead} handed this to {name}, but it stopped before finishing. No plan card will appear.',
+  },
   // 牵头派活自动放行（docs/ui/channels-lead-auto-approve.md）
   'channels.task.routedAuto': { zh: '{name} 分派 · 自动放行', en: 'Assigned by {name} · auto-approved' },
   'channels.task.autoQueued': {

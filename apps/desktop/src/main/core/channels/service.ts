@@ -5054,8 +5054,14 @@ export class Channels {
     this.store.runs.set(run.taskId, { ...run, done })
     this.saveRuns()
     const note = dropped.length ? `（这些路径不在工作区里，没有记下：${dropped.join('、')}）` : ''
-    if (!ref.stepId && done.questions) return '问题已交给用户，答完会发给你。可以结束这一轮了。'
-    return ref.stepId ? `已交付，可以结束这一轮了。${note}` : '拆好的流程已交回，等用户确认后开始。可以结束这一轮了。'
+    if (ref.stepId) return `已交付，可以结束这一轮了。${note}`
+    if (done.questions) return '问题已交给用户，答完会发给你。可以结束这一轮了。'
+    // 只拆出一步、牵头直接分派：这一轮结束后就派给那个成员，不出草稿、不等用户确认
+    const m = this.flowMessage(run.channelId, ref.messageId)
+    const route = m ? this.leadRouteOf(c, m, done.steps, done.questions, run.followUps.length > 0) : null
+    if (route)
+      return `只有一步：这一轮结束后会直接交给「${this.nameOf(route.step.memberId)}」去做，不出草稿、不用等用户确认。可以结束这一轮了，回复里不要说在等用户确认。`
+    return '拆好的流程已交回，等用户确认后开始。可以结束这一轮了。'
   }
 
   /** 交付内容（task_done 的参数，或写在回复里的同样 JSON）；不合格时抛错，错误信息给模型看 */
@@ -5881,22 +5887,40 @@ export class Channels {
     questions: unknown[] | undefined,
     more: boolean,
   ): boolean {
-    const planner = m.flow.planner
     const c = this.store.channels.get(run.channelId)
-    if (!c || c.leadRoute === false || !planner?.auto || !planner.sourceId) return false
-    if (finish.status !== 'done' || steps?.length !== 1 || questions?.length || m.flow.steps.length || more)
-      return false
-    const step = steps[0]
-    if (!c.memberIds.includes(step.memberId) || !this.member(step.memberId)) return false
-    const source = this.store.messages.get(c.id)?.find(x => x.id === planner.sourceId)
-    if (source?.kind !== 'message') return false
-    // 聊天里的需求不直接派给不会问你的成员：留成草稿，计划发到聊天里写明
-    if (m.chat && !this.chatAccess(step.memberId).allowed) return false
+    if (!c || finish.status !== 'done') return false
+    const route = this.leadRouteOf(c, m, steps, questions, more)
+    if (!route) return false
+    const { step, source } = route
+    const planner = m.flow.planner!
     this.updateFlow(run.channelId, m.id, f => ({ ...f, status: 'stopped' }))
     const id = this.newTask(c, source, step.memberId, null)
     this.patch(c.id, id, { routedBy: { memberId: planner.memberId, note: step.title.slice(0, 200) } })
     void this.pump(step.memberId)
     return true
+  }
+
+  /**
+   * 这份交回的计划会不会被牵头直接分派（leadRoutes 的条件，不看这一轮怎么结束的）：会就是那一步和原来那条消息。
+   * task_done 也按它回话，免得拟计划的成员以为在等用户确认
+   */
+  private leadRouteOf(
+    c: StoredChannel,
+    m: ChannelTextMessage & { flow: ChannelFlow },
+    steps: FlowStep[] | undefined,
+    questions: unknown[] | undefined,
+    more: boolean,
+  ): { step: FlowStep; source: ChannelTextMessage } | null {
+    const planner = m.flow.planner
+    if (c.leadRoute === false || !planner?.auto || !planner.sourceId) return null
+    if (steps?.length !== 1 || questions?.length || m.flow.steps.length || more) return null
+    const step = steps[0]
+    if (!c.memberIds.includes(step.memberId) || !this.member(step.memberId)) return null
+    const source = this.store.messages.get(c.id)?.find(x => x.id === planner.sourceId)
+    if (source?.kind !== 'message') return null
+    // 聊天里的需求不直接派给不会问你的成员：留成草稿，计划发到聊天里写明
+    if (m.chat && !this.chatAccess(step.memberId).allowed) return null
+    return { step, source }
   }
 
   /** 牵头成员拆这条需求：和「让成员拆」同一条路，拆出的是草稿，你确认后才开始；只是问题时它直接回答 */

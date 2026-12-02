@@ -212,8 +212,10 @@ export function ChannelTaskCard({
   // 要你处理的：等你确认、等主人同意、接力停下等放行
   const attention = !!held || task.status === 'waiting' || task.status === 'approval'
   const expanded = expandedByUser ?? attention
+  // 牵头直接分派的活停下了：它的流程卡不显示，这张状态条是唯一的痕迹，标出来并写明
+  const routedEnded = !!task.routedBy && task.status === 'stopped'
   // 失败、要你决定的事：状态条上标出来
-  const flagged = attention || task.status === 'failed' || !!task.decision
+  const flagged = attention || task.status === 'failed' || !!task.decision || routedEnded
   // AI 交给 AI、派活那句不在主时间线上（task_handover 发在串里）：淡化成居中的一行
   const relayLine = compact && !attached && !!task.relay && !attention
   // 状态条下面的动态；点开时放进卡片；流程里的活写在流程卡上，不重复
@@ -776,6 +778,29 @@ export function ChannelTaskCard({
             </p>
           )}
         </ActivityLines>
+      )}
+      {routedEnded && !expanded && !block && (
+        <div
+          data-task-routed-ended
+          className="ml-[11px] flex max-w-[640px] min-w-0 flex-wrap items-center gap-x-3 border-l border-warn/50 pl-3 text-meta text-fg-muted"
+        >
+          <span className="min-w-0">
+            {tr('channels.task.routedEnded', {
+              lead: membersById.get(task.routedBy!.memberId)?.name ?? '?',
+              name: assignee?.name ?? '?',
+            })}
+          </span>
+          {live && control && !pending && !land.locked && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => run(() => onAction!(task.id, 'retry'))}
+              className="press text-fg-muted hover:text-fg hover:underline disabled:opacity-50"
+            >
+              {tr('channels.task.retry')}
+            </button>
+          )}
+        </div>
       )}
       {expanded && article(false)}
     </div>

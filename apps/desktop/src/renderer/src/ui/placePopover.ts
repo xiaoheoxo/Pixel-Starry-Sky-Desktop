@@ -17,6 +17,8 @@ export interface PlaceOptions {
   margin?: number
   /** 上下弹出时横向尽量留在这个范围里（例如锚点所在的窗格）；放不下时只夹在视口内 */
   within?: { left: number; right: number }
+  /** 上下弹出时纵向尽量留在这个范围里（例如锚点所在的模态框）；哪边都放不下整个弹层时退回整个视口 */
+  bounds?: { top: number; bottom: number }
 }
 
 export interface Placement {
@@ -39,14 +41,19 @@ export function placePopover(
   viewport: { width: number; height: number },
   opts: PlaceOptions = {},
 ): Placement {
-  const { side = 'bottom', align = 'start', offset = 4, margin = 8, within } = opts
+  const { side = 'bottom', align = 'start', offset = 4, margin = 8, within, bounds } = opts
   const vertical = side === 'bottom' || side === 'top'
   const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, Math.max(min, max)))
   let used: PopoverSide = side
   if (vertical) {
-    const room = {
-      bottom: viewport.height - anchor.bottom - offset - margin,
-      top: anchor.top - offset - margin,
+    const roomIn = (top: number, bottom: number) => ({
+      bottom: bottom - anchor.bottom - offset - margin,
+      top: anchor.top - offset - top - margin,
+    })
+    let room = roomIn(0, viewport.height)
+    if (bounds) {
+      const inner = roomIn(Math.max(0, bounds.top), Math.min(viewport.height, bounds.bottom))
+      if (Math.max(inner.top, inner.bottom) >= size.height) room = inner
     }
     const opposite = side === 'bottom' ? 'top' : 'bottom'
     if (size.height > room[side] && room[opposite] > room[side]) used = opposite

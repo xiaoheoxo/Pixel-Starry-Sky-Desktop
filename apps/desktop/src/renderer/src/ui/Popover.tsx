@@ -113,7 +113,7 @@ export function Popover({
         r,
         size,
         { width: vw, height: vh },
-        { side, align, offset, within: within?.() ?? undefined },
+        { side, align, offset, within: within?.() ?? undefined, bounds: modalBounds(a) },
       )
       if (size.height > p.maxHeight) {
         el.style.maxHeight = `${p.maxHeight}px`
@@ -249,4 +249,12 @@ export function PopoverItem({
       {hint && <span className="shrink-0 font-mono text-meta text-fg-faint">{hint}</span>}
     </button>
   )
+}
+
+/** 锚点在模态框里（例如设置弹窗）时，弹层尽量不越出模态框的上下边 */
+function modalBounds(anchor: HTMLElement): { top: number; bottom: number } | undefined {
+  const modal = anchor.closest('[aria-modal="true"]')
+  if (!modal) return undefined
+  const r = modal.getBoundingClientRect()
+  return { top: r.top, bottom: r.bottom }
 }

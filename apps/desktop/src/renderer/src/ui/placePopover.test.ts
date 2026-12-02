@@ -63,4 +63,15 @@ describe('placePopover', () => {
     const end = placePopover(rect(100, 20), { width: 200, height: 300 }, vp, { side: 'right', align: 'end' })
     expect(end.top).toBe(8)
   })
+
+  it('bounds：锚点贴近模态框底边时在框内翻到上方', () => {
+    const p = placePopover(rect(100, 600), { width: 200, height: 150 }, vp, { bounds: { top: 50, bottom: 660 } })
+    expect(p.side).toBe('top')
+    expect(p.top).toBe(600 - 4 - 150)
+  })
+
+  it('bounds：框内哪边都放不下时退回整个视口', () => {
+    const p = placePopover(rect(100, 100), { width: 200, height: 150 }, vp, { bounds: { top: 50, bottom: 200 } })
+    expect(p).toMatchObject({ side: 'bottom', top: 132 })
+  })
 })
