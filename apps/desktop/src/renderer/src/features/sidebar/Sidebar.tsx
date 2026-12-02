@@ -269,6 +269,7 @@ export function Sidebar({ selectedSessionId, onSelectSession }: SidebarProps) {
                   size={22}
                   iconSize={14}
                   aria-haspopup="menu"
+                  aria-expanded={!!moreMenu}
                   onClick={e => {
                     const rect = e.currentTarget.getBoundingClientRect()
                     setMoreMenu({ x: rect.left, y: rect.bottom + 4 })
@@ -280,7 +281,9 @@ export function Sidebar({ selectedSessionId, onSelectSession }: SidebarProps) {
                 label={tr('sidebar.action.addProject')}
                 size={22}
                 iconSize={14}
+                data-sidebar-always-visible
                 aria-haspopup={isLive ? 'menu' : undefined}
+                aria-expanded={isLive ? !!addMenu : undefined}
                 onClick={openAddMenu}
               />
             </span>

@@ -9,7 +9,24 @@ import type { SessionCard, SessionLane } from '@/features/board/sessionLanes'
 import { LANE_LABEL, LANE_TONE } from './RunStatusPill'
 import type { Session } from '@/data'
 import { SessionRow } from './SessionRow'
-import { useSessionChannel } from '@/features/channels/store'
+import { useChannels, useSessionBindings, useSessionChannel } from '@/features/channels/store'
+
+/** 解析频道内部会话的角色标签（牵头优先，其次成员名） */
+function useChannelRoleTag(sessionId: string, enabled: boolean): { kind: 'lead' | 'member'; label: string } | null {
+  const task = useChannels(s => (enabled ? s.sessionTasks[sessionId] : undefined))
+  const bindings = useSessionBindings(sessionId)
+  const channels = useChannels(s => (enabled ? s.channels : undefined))
+  const members = useChannels(s => (enabled ? s.members : undefined))
+  if (!enabled || !channels || !members) return null
+  const ref = task ?? bindings[0]
+  if (!ref) return null
+  const channel = channels.find(c => c.id === ref.channelId)
+  if (channel?.lead && channel.lead === ref.memberId) {
+    return { kind: 'lead', label: tr('sidebar.channelFold.lead') }
+  }
+  const member = members.find(m => m.id === ref.memberId)
+  return member?.name ? { kind: 'member', label: member.name } : null
+}
 
 /**
  * 项目下面的对话（docs/ui/sidebar-styles.md「大文件夹」版）：标题和项目名对齐，状态挂在项目文件夹图标正下方，
@@ -47,6 +64,7 @@ export function SessionItem({
   // 协作频道派活开出来的会话（docs/ui/channels-phase-b.md §2.4）
   const named = useSessionChannel(session.id)
   const channel = inChannel ? null : named
+  const roleTag = useChannelRoleTag(session.id, !!inChannel)
   const status = useRowStatus(session.id, { card, running, unread })
   // 运行中的图标用这个会话的引擎标志（docs/ui/running-icons.md）：会话列表里有就用列表的，演示模式只有快照
   const engine = useEngineState(s =>
@@ -57,6 +75,14 @@ export function SessionItem({
       : null,
   )
   const ring = ringOf(selected)
+  const depth = session.branch?.depth ?? 0
+  const indent = inChannel
+    ? depth
+      ? 8 + Math.min(depth, 2) * 12
+      : 8
+    : depth
+      ? 28 + Math.min(depth, 3) * 14
+      : undefined
   return (
     <SessionRow
       target={{
@@ -70,8 +96,8 @@ export function SessionItem({
       selected={selected}
       onSelect={onSelect}
       flipKey={flipKey}
-      className={session.branch?.depth ? undefined : inChannel ? '[&>button]:pl-[44px]' : '[&>button]:pl-[28px]'}
-      indent={session.branch?.depth ? 28 + Math.min(session.branch.depth, 3) * 14 : undefined}
+      className={cn(inChannel ? '[&>button]:gap-1.5 pr-1.5' : !depth && '[&>button]:pl-[28px]')}
+      indent={indent}
       trailing={
         reason && lane ? (
           <span className={cn('shrink-0 text-meta', LANE_TONE[lane])}>{tr(LANE_LABEL[lane])}</span>
@@ -82,21 +108,43 @@ export function SessionItem({
         )
       }
     >
-      {/* 左边那一格；悬停卡挂在整行上（没有图标、PR 图标藏了也能弹） */}
+      {/* 状态槽位：外层个人对话挂在 left-[5px]；频道嵌卡内部收进卡内并对齐 */}
       <StatusHover
         sessionId={session.id}
         title={session.title}
         status={status}
         card={card}
-        className="absolute left-[5px] flex w-3.5 items-center justify-center"
+        className={
+          inChannel
+            ? 'flex w-3.5 shrink-0 items-center justify-center'
+            : 'absolute left-[5px] flex w-3.5 items-center justify-center'
+        }
       >
-        {status.mark && <SessionStatusMark status={status} ring={ring} engine={engine} />}
+        {status.mark ? (
+          <SessionStatusMark status={status} ring={ring} engine={engine} />
+        ) : (
+          inChannel && <span aria-hidden className="size-1.5 rounded-full bg-fg-faint/55" />
+        )}
       </StatusHover>
-      {!!session.branch?.depth && (
+      {depth > 0 && (
         <span
           aria-hidden
-          className="-mt-2.5 -mr-1 h-3 w-2.5 shrink-0 rounded-bl-md border-b border-l border-fg-faint/70"
+          data-branch-connector
+          className="-mt-3 -mr-0.5 h-3.5 w-3 shrink-0 rounded-bl-md border-b-[1.5px] border-l-[1.5px] border-line-strong"
         />
+      )}
+      {roleTag && (
+        <span
+          data-channel-role={roleTag.kind}
+          className={cn(
+            'inline-flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-medium',
+            roleTag.kind === 'lead'
+              ? 'bg-status-working/15 text-status-working'
+              : 'max-w-14 truncate bg-selected text-fg-muted',
+          )}
+        >
+          {roleTag.label}
+        </span>
       )}
       <span
         className={cn(
@@ -112,13 +160,22 @@ export function SessionItem({
           data-branch-tag={session.branch.tag}
           className={cn(
             'mr-auto inline-flex h-[18px] shrink-0 items-center rounded-full px-1.5 text-[10.5px] font-medium',
-            session.branch.tag === 'copy' ? 'bg-accent-soft text-accent-fg' : 'bg-subtle text-fg-muted',
+            session.branch.tag === 'copy'
+              ? 'bg-accent-soft text-accent-fg'
+              : 'border border-line-subtle bg-subtle text-fg-muted',
           )}
         >
           {tr(`branch.tag.${session.branch.tag}`)}
         </span>
       )}
-      {channel && <span className="max-w-[45%] shrink-0 truncate text-meta text-fg-faint"># {channel}</span>}
+      {channel && (
+        <span
+          data-session-channel-tag
+          className="max-w-[45%] shrink-0 truncate rounded bg-status-working/12 px-1.5 py-px text-meta font-medium text-status-working"
+        >
+          # {channel}
+        </span>
+      )}
     </SessionRow>
   )
 }

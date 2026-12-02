@@ -227,19 +227,20 @@ describe('频道的会话收成一行（sidebar-channel-fold.md）', () => {
     expect([hidden, count]).toEqual([1, 6])
   })
 
-  it('频道只有 1 个会话时照常一行；频道行带在跑、等你的数目', () => {
+  it('频道只有 1 个会话时也收进频道卡片，不与自己开的对话混排；频道行带在跑、等你的数目', () => {
     const lanes = new Map<string, SessionLane>([
       ['m1', 'running'],
       ['m2', 'waiting'],
     ])
-    const { entries } = foldChannels([session('m1', 'running'), session('m2'), session('x')], {
+    const { entries, own: count } = foldChannels([session('m1', 'running'), session('m2'), session('x')], {
       channelOf: id => (id === 'x' ? '别的频道' : channelOf(id)),
       all: false,
       selected: null,
       lanes,
     })
-    expect(entries[0]).toMatchObject({ kind: 'channel', running: 1, waiting: 1 })
-    expect(entries[1]).toMatchObject({ kind: 'session', session: { id: 'x' } })
+    expect(entries[0]).toMatchObject({ kind: 'channel', name: 'MV制作', running: 1, waiting: 1 })
+    expect(entries[1]).toMatchObject({ kind: 'channel', name: '别的频道', sessions: [session('x')] })
+    expect(count).toBe(0)
   })
 
   it('不收（筛选时传 channelOf 返回 null）就和原来一样', () => {

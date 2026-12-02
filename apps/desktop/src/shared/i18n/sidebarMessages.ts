@@ -126,6 +126,7 @@ export const sidebarMessages = {
   'sidebar.channelFold.agents': { zh: '{count} 个 AI', en: '{count} agents' },
   'sidebar.channelFold.running': { zh: '{count} 在跑', en: '{count} running' },
   'sidebar.channelFold.waiting': { zh: '{count} 等你', en: '{count} need you' },
+  'sidebar.channelFold.lead': { zh: '牵头', en: 'Lead' },
   'sidebar.channelFold.toggle': { zh: '频道「{name}」的 {count} 个会话', en: '{count} chats in #{name}' },
   'sidebar.tree.tag.waiting': { zh: '等你', en: 'Needs you' },
   'sidebar.tree.tag.failed': { zh: '出错', en: 'Error' },

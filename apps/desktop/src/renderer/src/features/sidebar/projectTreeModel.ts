@@ -153,8 +153,8 @@ export type FoldEntry<T> =
   | { kind: 'channel'; key: string; name: string; sessions: T[]; running: number; waiting: number }
 
 /**
- * 同一个频道有 2 个及以上会话时收成一行，放在它最近那个会话的位置；
- * 「先列 5 个」只算项目自己的对话（visibleSessions），频道行不占名额。
+ * 同一个频道的会话（哪怕只有 1 个）统一收进频道卡片，放在它最近那个会话的位置，不与用户自开对话混排；
+ * 「先列 5 个」只算项目自己的对话（visibleSessions），频道卡片不占名额。
  * hidden / own 是项目自己的对话收起了几个、一共几个；channelOf 返回 null 的会话照常列
  */
 export function foldChannels<T extends Pick<Session, 'id' | 'status'>>(
@@ -172,18 +172,14 @@ export function foldChannels<T extends Pick<Session, 'id' | 'status'>>(
     const name = options.channelOf(s.id)
     if (name) byChannel.set(name, [...(byChannel.get(name) ?? []), s])
   }
-  const folded = new Map([...byChannel].filter(([, list]) => list.length > 1))
-  const own = sessions.filter(s => {
-    const name = options.channelOf(s.id)
-    return !name || !folded.has(name)
-  })
+  const own = sessions.filter(s => !options.channelOf(s.id))
   const { shown, hidden } = visibleSessions(own, options)
   const shownIds = new Set(shown.map(s => s.id))
   const entries: FoldEntry<T>[] = []
   const placed = new Set<string>()
   for (const s of sessions) {
     const name = options.channelOf(s.id)
-    const list = name ? folded.get(name) : undefined
+    const list = name ? byChannel.get(name) : undefined
     if (name && list) {
       if (placed.has(name)) continue
       placed.add(name)

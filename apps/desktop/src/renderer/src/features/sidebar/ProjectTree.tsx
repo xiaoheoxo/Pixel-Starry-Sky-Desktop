@@ -375,13 +375,19 @@ export function ProjectTree({
             {rows.map(row => {
               if (row.kind === 'session') return item(row.session)
               const key = `${p.id}/${row.key}`
-              const opened = channelOpen[key] ?? row.sessions.some(s => s.id === selectedSessionId)
+              // 只有 1 条会话的频道默认展开展示在卡片内；多条会话默认收起，选中其中一条时自动展开
+              const opened =
+                channelOpen[key] ?? (row.sessions.length === 1 || row.sessions.some(s => s.id === selectedSessionId))
               // 收起时也露出来：等你处理的、当前打开的
               const members = opened
                 ? row.sessions
                 : row.sessions.filter(s => s.id === selectedSessionId || needsYou(lanes.get(s.id)))
               return (
-                <div key={key} data-channel-fold-group={row.name} className="flex flex-col gap-px">
+                <div
+                  key={key}
+                  data-channel-fold-group={row.name}
+                  className="my-1 ml-1.5 flex flex-col overflow-hidden rounded-lg border border-status-working/25 border-l-[2.5px] border-l-status-working bg-status-working/[0.045]"
+                >
                   <ChannelFoldRow
                     name={row.name}
                     count={row.sessions.length}
@@ -392,7 +398,11 @@ export function ProjectTree({
                     open={opened}
                     onClick={() => setChannelOpen(state => ({ ...state, [key]: !opened }))}
                   />
-                  {members.map(s => item(s, true))}
+                  {members.length > 0 && (
+                    <div className="flex flex-col gap-px border-t border-status-working/15 p-1">
+                      {members.map(s => item(s, true))}
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -626,7 +636,7 @@ function GroupHeader({
 }
 
 /** 在跑几个（橙色胶囊带转圈）、等你几个（黄底数字）；项目行和分区标题共用 */
-/** 同一频道的成员会话收成的一行（docs/ui/sidebar-channel-fold.md）：「# 频道 · 1 等你 · 1 在跑 · 5 个 AI」，点了展开 / 收起 */
+/** 同一频道的成员会话收进嵌卡容器的标题行（方案 A）：# 徽章 + 频道名 + 在跑/等你/AI 数 + 折叠箭头 + 时间 */
 function ChannelFoldRow({
   name,
   count,
@@ -647,12 +657,6 @@ function ChannelFoldRow({
   open: boolean
   onClick: () => void
 }) {
-  // 等你放最前：侧栏窄，后面的会被截掉
-  const parts = [
-    waiting > 0 && { text: tr('sidebar.channelFold.waiting', { count: waiting }), warn: true },
-    running > 0 && { text: tr('sidebar.channelFold.running', { count: running }), warn: false },
-    { text: tr('sidebar.channelFold.agents', { count }), warn: false },
-  ].filter(Boolean) as { text: string; warn: boolean }[]
   return (
     <button
       type="button"
@@ -660,33 +664,42 @@ function ChannelFoldRow({
       aria-expanded={open}
       title={tr('sidebar.channelFold.toggle', { name, count })}
       onClick={onClick}
-      className="relative flex h-8 w-full min-w-0 shrink-0 items-center gap-1.5 rounded-md pr-2.5 pl-[28px] text-left text-list text-fg-secondary outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+      className="flex h-[30px] w-full min-w-0 shrink-0 items-center gap-1.5 px-2 text-left text-[12.5px] font-medium text-fg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
     >
-      <span className="absolute left-[5px] flex w-3.5 items-center justify-center">
-        {running > 0 ? (
-          <Spinner size={11} className="text-active!" />
-        ) : waiting > 0 ? (
-          <span className="size-1.5 rounded-full bg-warn" />
-        ) : unread ? (
-          <Dot tone="accent" size={6} />
-        ) : null}
+      <span
+        aria-hidden
+        className="inline-flex size-[17px] shrink-0 items-center justify-center rounded-[4px] bg-status-working/15 text-status-working"
+      >
+        <Hash size={11} strokeWidth={2.2} />
       </span>
-      <Hash size={13} strokeWidth={1.6} className="shrink-0 text-fg-muted" />
-      <span className="max-w-[45%] shrink-0 truncate">{name}</span>
-      <span className="min-w-0 truncate text-meta text-fg-faint">
-        {parts.map((part, i) => (
-          <span key={i} className={part.warn ? 'text-warn-fg' : undefined}>
-            {' · '}
-            {part.text}
-          </span>
-        ))}
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      {running > 0 && (
+        <span
+          title={tr('sidebar.channelFold.running', { count: running })}
+          className="inline-flex shrink-0 items-center gap-1 text-meta text-active tabular-nums"
+        >
+          <Spinner size={10} className="text-active!" />
+          {running}
+        </span>
+      )}
+      {waiting > 0 && (
+        <span
+          title={tr('sidebar.channelFold.waiting', { count: waiting })}
+          className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warn px-1 text-[10.5px] font-semibold text-panel tabular-nums"
+        >
+          {waiting}
+        </span>
+      )}
+      {!open && unread && running === 0 && waiting === 0 && <Dot tone="accent" size={6} />}
+      <span className="shrink-0 text-meta text-fg-faint tabular-nums">
+        {tr('sidebar.channelFold.agents', { count })}
       </span>
       <ChevronRight
         size={12}
-        strokeWidth={1.6}
-        className={cn('shrink-0 text-fg-faint transition-transform', open && 'rotate-90')}
+        strokeWidth={1.75}
+        className={cn('shrink-0 text-fg-faint transition-transform duration-150', open && 'rotate-90')}
       />
-      {time && <span className="ml-auto shrink-0 pl-2 text-meta text-fg-faint">{time}</span>}
+      {time && <span className="shrink-0 pl-0.5 text-meta text-fg-faint tabular-nums">{time}</span>}
     </button>
   )
 }
