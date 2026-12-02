@@ -18,7 +18,7 @@ const out = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) +
 const upd = u => out({ method: 'session/update', params: { sessionId: 'a1', update: u } })
 createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line)
-  if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1 } })
+  if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, load: {}, list: {}, close: {} } } } })
   else if (m.method === 'session/list')
     m.params.cursor
       ? out({ id: m.id, result: { sessions: [

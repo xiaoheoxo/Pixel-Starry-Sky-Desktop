@@ -18,6 +18,55 @@ export class AcpError extends Error {
 /** ACP 规定：没登录时请求回 -32000 Authentication required */
 export const ACP_AUTH_REQUIRED = -32000
 
+/** 我们实现的 ACP 版本 */
+export const ACP_PROTOCOL_VERSION = 1
+
+/** 一行最长多少字符：对方一直不换行（进程出错）时断开，不让缓冲区无限长。图片回放一行也就几 MB */
+export const ACP_MAX_LINE = 64 * 1024 * 1024
+
+declare const __PIXELSKY_VERSION__: string | undefined
+/** 应用版本：打包时 electron-vite 注入，测试里没有 */
+const CLIENT_VERSION = typeof __PIXELSKY_VERSION__ === 'string' ? __PIXELSKY_VERSION__ : '0.0.0-dev'
+
+/** initialize 回包里我们用到的部分（规范 schema.json 的 InitializeResponse 子集） */
+export interface AcpAgentInfo {
+  protocolVersion: number
+  /** session/load：读终端里用过的会话 */
+  loadSession: boolean
+  /** session/resume：接上原来的会话、不回放 */
+  resume: boolean
+  /** prompt 里能放图片 */
+  image: boolean
+  name: string | null
+  version: string | null
+}
+
+/** 解析 initialize 回包；版本不是我们实现的那个时报错，不往下跑出看不懂的失败 */
+export function agentInfo(result: unknown): AcpAgentInfo {
+  const r = obj(result)
+  const caps = obj(r.agentCapabilities)
+  const session = obj(caps.sessionCapabilities)
+  const info = obj(r.agentInfo)
+  const version = r.protocolVersion
+  if (version !== ACP_PROTOCOL_VERSION)
+    throw new AcpError(
+      -32603,
+      `对方的 ACP 协议版本是 ${typeof version === 'number' ? version : '未知'}，像素星空只支持 ${ACP_PROTOCOL_VERSION}；请更新像素星空或换一个版本的 CLI`,
+    )
+  return {
+    protocolVersion: version,
+    loadSession: caps.loadSession === true,
+    resume: 'resume' in session,
+    image: obj(caps.promptCapabilities).image === true,
+    name: typeof info.name === 'string' ? info.name : null,
+    version: typeof info.version === 'string' ? info.version : null,
+  }
+}
+
+function obj(v: unknown): AcpMessage {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as AcpMessage) : {}
+}
+
 export interface AcpHandlers {
   /** 对方发来的通知（session/update 等） */
   notification?(method: string, params: AcpMessage): void
@@ -34,6 +83,8 @@ export class AcpConnection {
   private buffer = ''
   private stderr = ''
   private exited = false
+  /** initialize 之后才有 */
+  agent: AcpAgentInfo | null = null
 
   /** 当前 ACP 子进程的 PID；还没拿到或启动失败时为 undefined */
   get pid(): number | undefined {
@@ -80,6 +131,21 @@ export class AcpConnection {
     })
   }
 
+  /** 握手：报我们的版本和能力（不读写文件、不借终端），核对对方的版本，记下对方的能力 */
+  async initialize(timeoutMs?: number): Promise<AcpAgentInfo> {
+    const result = await this.request(
+      'initialize',
+      {
+        protocolVersion: ACP_PROTOCOL_VERSION,
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientInfo: { name: 'pixelsky', version: CLIENT_VERSION },
+      },
+      timeoutMs,
+    )
+    this.agent = agentInfo(result)
+    return this.agent
+  }
+
   notify(method: string, params: AcpMessage = {}): void {
     if (!this.exited) this.write({ jsonrpc: '2.0', method, params })
   }
@@ -115,6 +181,12 @@ export class AcpConnection {
         continue
       }
       this.dispatch(msg)
+    }
+    if (this.buffer.length > ACP_MAX_LINE) {
+      this.buffer = ''
+      this.stderr += `
+ACP 输出一行超过 ${ACP_MAX_LINE / 1024 / 1024} MB 还没换行，已断开`
+      killTree(this.child)
     }
   }
 

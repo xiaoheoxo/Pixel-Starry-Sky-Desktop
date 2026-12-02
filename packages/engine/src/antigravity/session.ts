@@ -226,11 +226,7 @@ export class AntigravitySession implements EngineSession {
     })
     this.conn = conn
     try {
-      await conn.request('initialize', {
-        protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-        clientInfo: { name: 'pixelsky', version: '1' },
-      })
+      const agent = await conn.initialize()
       if (this.env.GEMINI_API_KEY?.trim()) await conn.request('authenticate', { methodId: 'gemini-api-key' })
       // 应用自己的只读 MCP（查看别的会话、对话历史、频道工具）走会话参数；系统提示追加说明
       const append = agySystemPrompt(this.launch)
@@ -240,7 +236,11 @@ export class AntigravitySession implements EngineSession {
         ...(append ? { _meta: { antigravity: { systemPrompt: { append } } } } : {}),
       }
       let result: Msg | null = null
-      if (record.engineSessionId)
+      // 对方不支持 resume：当会话没接上处理，新开并把之前的聊天带过去
+      if (record.engineSessionId && !agent.resume) {
+        this.lost = '这个版本的 Antigravity 不支持接上原来的会话'
+        this.lastContext = null
+      } else if (record.engineSessionId)
         try {
           // resume 不回放历史（load 会回放），我们自己存着对话
           result = obj(
@@ -520,10 +520,14 @@ export class AntigravitySession implements EngineSession {
     try {
       await this.open()
       if (this.active !== active || !this.conn || !this.sessionId) return
-      // 原来的会话没接上：之前的聊天做成交接材料放在最前面
+      // 对方不收图：用户这次带的图直接报错（在取交接材料之前，免得材料被这一轮用掉）
+      const canImage = !!this.conn.agent?.image
+      if (!canImage && (handoffImages.length || attachments.length))
+        throw new Error('这个版本的 Antigravity 不支持在消息里发图片')
+      // 原来的会话没接上：之前的聊天做成交接材料放在最前面（对方不收图时只带文字）
       const recovered = this.recoverLost(rawText, userItemId)
       const text = recovered ? `${recovered.seed.fallback}\n\n${rawText}` : rawText
-      const images = [...(recovered?.seed.fallbackImages ?? []), ...handoffImages, ...attachments]
+      const images = [...(canImage ? (recovered?.seed.fallbackImages ?? []) : []), ...handoffImages, ...attachments]
       // 从这里起 agy 那边有 prompt 在跑（含代发的 /compact）：停止要发 session/cancel，不能只在本地结束
       active.promptSent = true
       // 自动压缩阈值：agy 固定约 256K 才自己压，设了阈值时到了就先发一次 /compact（§12 实测上下文 53.7K → 15.4K，这一步不出文字）

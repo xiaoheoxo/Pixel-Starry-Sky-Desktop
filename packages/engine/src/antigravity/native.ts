@@ -136,6 +136,7 @@ export async function agyReadNative(
       env,
       async conn => {
         if (opts.signal?.aborted) return
+        if (!conn.agent?.loadSession) throw new Error('这个版本的 Antigravity 不支持读取已有的会话')
         await conn.request('session/load', { sessionId: id, cwd, mcpServers: [] }, 60_000)
         await conn.request('session/close', { sessionId: id }, 10_000).catch(() => {})
       },

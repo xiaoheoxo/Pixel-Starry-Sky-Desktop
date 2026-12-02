@@ -191,15 +191,7 @@ async function agyOnce<T>(
   forgetKeyAuth(env)
   const conn = new AcpConnection(launcher, ['acp', ...args], cwd, env, handlers)
   try {
-    await conn.request(
-      'initialize',
-      {
-        protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-        clientInfo: { name: 'pixelsky', version: '1' },
-      },
-      15_000,
-    )
+    await conn.initialize(15_000)
     const key = !!env.GEMINI_API_KEY?.trim()
     if (key) await conn.request('authenticate', { methodId: 'gemini-api-key' }, 20_000)
     return await body(conn, key, cwd)

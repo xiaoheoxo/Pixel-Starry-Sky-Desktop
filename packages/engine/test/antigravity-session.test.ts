@@ -32,7 +32,9 @@ createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line)
   log(m)
   if (m.id === 'p1' && waiting) return waiting(m.result)
-  if (m.method === 'initialize') return out({ id: m.id, result: { protocolVersion: 1 } })
+  // FAKE_NO_CAPS：老版本，没报 resume、图片
+  if (m.method === 'initialize' && process.env.FAKE_NO_CAPS) return out({ id: m.id, result: { protocolVersion: 1 } })
+  if (m.method === 'initialize') return out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, load: {}, list: {}, close: {} } } } })
   if (m.method === 'authenticate') return out({ id: m.id, result: {} })
   if (m.method === 'session/new') return out({ id: m.id, result: { sessionId: 's1', configOptions: opts() } })
   // crash：接上时进程退出（和超时一样不是 agy 回的错误）
@@ -534,6 +536,19 @@ describe('Antigravity 会话（假 agy）', () => {
     await again.turnDone('t1')
     expect(again.sent().map(m => m.method)).not.toContain('session/new')
     await again.session.close()
+  })
+
+  it('对方没报 resume、图片：不发 resume 直接新开；带图的消息报错', async () => {
+    const t = setup({ engineSessionId: 's1' }, undefined, undefined, undefined, undefined, { FAKE_NO_CAPS: '1' })
+    t.session.send('hi', 't1', 'u1')
+    await t.turnDone('t1')
+    expect(t.sent().map(m => m.method)).not.toContain('session/resume')
+    expect(t.sent().map(m => m.method)).toContain('session/new')
+    const img = { mediaType: 'image/png', dataBase64: 'AA==' }
+    t.session.send('看图', 't2', 'u2', [img as never])
+    expect(await t.turnDone('t2')).toMatchObject({ outcome: 'failed' })
+    expect(t.events.some(e => JSON.stringify(e).includes('不支持在消息里发图片'))).toBe(true)
+    await t.session.close()
   })
 
   it('接上时超时、进程退出：这一轮报错，不新开、不换会话 id', async () => {

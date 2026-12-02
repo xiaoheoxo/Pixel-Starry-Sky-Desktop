@@ -36,6 +36,10 @@ function embedOnigWasm(): Plugin {
 export default defineConfig({
   main: {
     plugins: [embedOnigWasm()],
+    // ACP 的 clientInfo 报应用版本（packages/engine/src/acp/connection.ts）
+    define: {
+      __PIXELSKY_VERSION__: JSON.stringify(JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version),
+    },
     build: {
       // ext-check：本机按上传标准检查扩展的子进程（utilityProcess），语法引擎只在这个入口里，主进程不带
       lib: {

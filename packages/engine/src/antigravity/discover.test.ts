@@ -126,7 +126,7 @@ const keyMode = existsSync(state) && readFileSync(state, 'utf8').includes('gemin
 const out = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n')
 createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line)
-  if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1 } })
+  if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { resume: {}, load: {}, list: {}, close: {} } } } })
   else if (m.method === 'session/list')
     keyMode ? out({ id: m.id, error: { code: -32000, message: 'Authentication required' } }) : out({ id: m.id, result: { sessions: [] } })
 })
