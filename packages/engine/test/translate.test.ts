@@ -10,7 +10,7 @@ import {
   type SessionRecord,
   type TurnOutcome,
 } from '@pixelsky/protocol'
-import { ClaudeTranslator } from '../src/claude/translate'
+import { ClaudeTranslator, classifierDenial } from '../src/claude/translate'
 
 function fixture(name: string): Record<string, unknown>[] {
   return readFileSync(fileURLToPath(new URL(`./fixtures/${name}.jsonl`, import.meta.url)), 'utf8')
@@ -372,5 +372,25 @@ describe('ClaudeTranslator（真实录像）', () => {
         expect.objectContaining({ type: 'item_completed', status: 'completed', preTokens: 50_000, postTokens: null }),
       ])
     })
+  })
+})
+
+describe('自动模式的审查拦下（classifierDenial）', () => {
+  const meta = (decision: string, reason_type?: string) => [
+    { id: 't1', permission_decision: { decision, reason_type } },
+  ]
+  it('reject + classifier：取 Reason 后面的原因', () => {
+    const text = 'Permission for this action has been denied. Reason: force push overwrites remote work'
+    expect(classifierDenial(meta('reject', 'classifier'), 't1', text)).toBe('force push overwrites remote work')
+  })
+  it('没有 meta 的版本按文字认', () => {
+    expect(
+      classifierDenial(undefined, 't1', 'x was denied by the Claude Code auto mode classifier. Reason: risky'),
+    ).toBe('risky')
+  })
+  it('放行的、用户自己拒绝的、别的条目的不算', () => {
+    expect(classifierDenial(meta('accept', 'classifier'), 't1', 'ok')).toBeNull()
+    expect(classifierDenial(meta('reject'), 't1', 'The user rejected this')).toBeNull()
+    expect(classifierDenial(meta('reject', 'classifier'), 't2', 'ok')).toBeNull()
   })
 })

@@ -26,7 +26,7 @@ import type {
 } from '@pixelsky/protocol'
 import { backgroundAgents, estimateCost, officialPrice } from '@pixelsky/protocol'
 import { Runs } from './runs'
-import { completeToolItem, toolItem } from './tools'
+import { completeToolItem, resultText, toolItem } from './tools'
 import { TaskBoard } from './tasks'
 import { RequestCacheReader } from './request-cache'
 import { requestRetryState } from './retry-state'
@@ -58,8 +58,23 @@ const TASK_PREVIEW = 300
 export const FROM_CLAUDE_MODE: Record<string, PermissionMode> = {
   default: 'ask',
   acceptEdits: 'edits',
+  auto: 'auto',
   plan: 'plan',
   bypassPermissions: 'full',
+}
+
+/**
+ * 自动模式的审查拦下了这一步：结果旁的 tool_result_meta 写 reject + classifier（2.1.334：放行的实测过，拦下的形状取自程序里的定义），
+ * 没带这段的版本按结果文字认。返回审查给的原因；不是被审查拦下的返回 null
+ */
+export function classifierDenial(meta: unknown, toolUseId: string, text: string): string | null {
+  const entry = Array.isArray(meta) ? (meta as Msg[]).find(m => str(m?.id) === toolUseId) : undefined
+  const decision = obj(entry?.permission_decision)
+  const byMeta = decision.decision === 'reject' && decision.reason_type === 'classifier'
+  const at = text.search(/denied by the Claude Code auto mode classifier/i)
+  if (!byMeta && at < 0) return null
+  const reason = /Reason:\s*([\s\S]*)/.exec(at < 0 ? text : text.slice(at))
+  return (reason ? reason[1] : text).trim()
 }
 
 interface OpenBlock {
@@ -870,7 +885,13 @@ export class ClaudeTranslator {
         this.syncBackground()
         continue
       }
-      const done = completeToolItem(item, block.content, isError, msg.tool_use_result, status)
+      const completed = completeToolItem(item, block.content, isError, msg.tool_use_result, status)
+      const denial = classifierDenial(msg.tool_result_meta, id, resultText(block.content))
+      const done =
+        denial !== null &&
+        (completed.kind === 'command' || completed.kind === 'file_change' || completed.kind === 'tool')
+          ? { ...completed, review: { status: 'denied' as const, rationale: denial, quiet: true } }
+          : completed
       // 任务清单那一行几次调用共用：结果晚到时写现在的清单，不拿这次调用时的旧快照盖掉后面的
       this.cb.emit({
         type: 'item_completed',

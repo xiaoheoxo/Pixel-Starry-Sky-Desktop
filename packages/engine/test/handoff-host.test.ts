@@ -236,19 +236,27 @@ describe('跨引擎接力：换引擎', () => {
     expect(snap().record.engineSessions).toBeUndefined()
   })
 
-  it('换到没有自动审核的引擎：权限模式退回每次询问（开始过的、没开始过的都一样）', async () => {
-    const started = setup()
-    await started.host.update(started.record.id, { engine: 'codex' })
+  it('换到没有自动审核的引擎：权限模式退回每次询问（开始过的、没开始过的都一样）；Claude 有这一档，换过去留着', async () => {
+    const withPixel = () => {
+      const pixel = new FakeAdapter('pixel', false, false)
+      return setup({ adapters: { claude: new FakeAdapter('claude', false, false), pixel } })
+    }
+    const started = withPixel()
     await started.host.update(started.record.id, { permissionMode: 'auto' })
     await started.say('第一句')
-    await started.host.update(started.record.id, { engine: 'claude' })
-    expect(started.snap().record).toMatchObject({ engine: 'claude', permissionMode: 'ask' })
+    await started.host.update(started.record.id, { engine: 'pixel' })
+    expect(started.snap().record).toMatchObject({ engine: 'pixel', permissionMode: 'ask' })
 
-    const fresh = setup()
-    await fresh.host.update(fresh.record.id, { engine: 'codex' })
+    const fresh = withPixel()
     await fresh.host.update(fresh.record.id, { permissionMode: 'auto' })
-    await fresh.host.update(fresh.record.id, { engine: 'claude' })
-    expect(fresh.snap().record).toMatchObject({ engine: 'claude', permissionMode: 'ask' })
+    await fresh.host.update(fresh.record.id, { engine: 'pixel' })
+    expect(fresh.snap().record).toMatchObject({ engine: 'pixel', permissionMode: 'ask' })
+
+    const kept = setup()
+    await kept.host.update(kept.record.id, { engine: 'codex' })
+    await kept.host.update(kept.record.id, { permissionMode: 'auto' })
+    await kept.host.update(kept.record.id, { engine: 'claude' })
+    expect(kept.snap().record).toMatchObject({ engine: 'claude', permissionMode: 'auto' })
   })
 
   it('开始过的空闲会话可以换引擎：关进程、存旧引擎的会话 id、给新引擎新会话', async () => {

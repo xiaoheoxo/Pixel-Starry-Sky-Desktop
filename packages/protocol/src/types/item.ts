@@ -119,6 +119,8 @@ export interface ItemReview {
   risk?: 'low' | 'medium' | 'high' | 'critical'
   rationale?: string
   overridden?: boolean
+  /** 无感的显示（Claude 的自动模式）：拦下只写一行淡字，点开才看原因，没有「仍要执行」 */
+  quiet?: boolean
 }
 
 export type Item = ItemVariant & {

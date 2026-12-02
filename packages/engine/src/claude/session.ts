@@ -63,8 +63,8 @@ type Msg = Record<string, unknown>
 
 /** 我们的权限模式 → Claude 的 --permission-mode */
 export const TO_CLAUDE_MODE: Record<PermissionMode, string> = {
-  // Claude 没有这一档，换引擎时带过来的按每次询问
-  auto: 'default',
+  // Claude Code 自己的自动模式：要审批的操作先由它的审查模型判断（docs/ui/codex-auto-review.md「Claude 也加这一档」）
+  auto: 'auto',
   ask: 'default',
   edits: 'acceptEdits',
   plan: 'plan',

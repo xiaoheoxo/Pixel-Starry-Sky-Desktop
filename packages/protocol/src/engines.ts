@@ -34,7 +34,8 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       sideChat: true,
       liveModelSwitch: true,
       livePermissionSwitch: true,
-      permissionModes: ['ask', 'edits', 'plan', 'full'],
+      // auto：Claude Code 自己的自动模式（--permission-mode auto）
+      permissionModes: ['ask', 'edits', 'auto', 'plan', 'full'],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       ultracode: true,
       fast: true,

@@ -63,6 +63,14 @@ export const codexMessages = {
     zh: '没判断出结果，不等于危险',
     en: 'No decision was reached, which does not mean it is dangerous',
   },
+  // Claude 自动模式的无感显示（docs/ui/codex-auto-review.md「Claude 也加这一档」）
+  'codex.review.quietDenied': { zh: '审查没放行', en: 'Not approved by review' },
+  'codex.review.why': { zh: '看原因', en: 'Why' },
+  'codex.review.decide': { zh: '让我来决定', en: 'Let me decide' },
+  'codex.review.decideHint': {
+    zh: '切到「每次询问」，让它重做这一步，由你来点',
+    en: 'Switches to Ask every time and retries this step so you decide',
+  },
   'codex.review.override': { zh: '仍要执行', en: 'Run anyway' },
   'codex.review.overrideHint': {
     zh: '会带上你的同意再审一次，可能还是被拦下',

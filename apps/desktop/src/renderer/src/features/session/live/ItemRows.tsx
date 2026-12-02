@@ -420,6 +420,13 @@ function ReviewMark({ review }: { review: ItemReview }) {
         </span>
       )
     case 'denied':
+      // 无感（Claude 的自动模式）：不出红色标签，一句淡字
+      if (review.quiet)
+        return (
+          <span data-review="denied" className="shrink-0 text-fg-faint">
+            {tr('codex.review.quietDenied')}
+          </span>
+        )
       return (
         <span data-review="denied" className={cn(chip, 'bg-danger/12 text-danger')}>
           <ShieldX size={12} strokeWidth={1.75} />
@@ -457,7 +464,9 @@ function ReviewNote({ item, review }: { item: ItemOf<'command' | 'file_change' |
     setBusy(true)
     try {
       // 宿主记不下同意也继续（旧版远端没有这个通道）：下面这条消息本身就写明了用户同意
-      await engine.approveReview(sessionId, item.id).catch(() => {})
+      // 无感的没有「带着同意再审」的接口：切到每次询问，重做时由用户自己点
+      if (review.quiet) await engine.updateSession(sessionId, { permissionMode: 'ask' })
+      else await engine.approveReview(sessionId, item.id).catch(() => {})
       await engine.send(sessionId, reviewRetryMessage(item))
       noteReviewRetry(sessionId, item.id, true)
       setSent(true)
@@ -468,6 +477,31 @@ function ReviewNote({ item, review }: { item: ItemOf<'command' | 'file_change' |
       setBusy(false)
     }
   }
+  if (review.quiet)
+    return (
+      <details data-review-note="quiet" className="my-0.5 ml-9 text-meta text-fg-muted">
+        <summary className="cursor-pointer text-fg-faint hover:text-fg-secondary">{tr('codex.review.why')}</summary>
+        {review.rationale && <p className="mt-1 break-words whitespace-pre-wrap">{review.rationale}</p>}
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          {done ? (
+            <span>{tr('codex.review.overridden')}</span>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-review-override
+                disabled={busy}
+                onClick={() => void retry()}
+                className="press text-accent-fg hover:underline disabled:opacity-50"
+              >
+                {tr('codex.review.decide')}
+              </button>
+              <span className="text-fg-faint">{tr('codex.review.decideHint')}</span>
+            </>
+          )}
+        </div>
+      </details>
+    )
   return (
     <div data-review-note className="my-0.5 ml-9 border-l-2 border-danger/50 py-1 pl-2.5 text-meta text-fg-secondary">
       {review.rationale && <p className="break-words whitespace-pre-wrap">{review.rationale}</p>}
