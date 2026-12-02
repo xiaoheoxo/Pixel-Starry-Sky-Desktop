@@ -2,6 +2,7 @@
 // 模块只在方法调用时经 ctx.m 访问别的模块，不在构造时互相取值。
 import type {
   AccountQuota,
+  ContextWindow,
   EngineId,
   ExtensionLaunch,
   HostEvent,
@@ -118,6 +119,8 @@ export interface TurnTrack {
 }
 
 export interface Runtime {
+  /** 最后一次作数的上下文占用：进程退出、重开后接着显示它（events.ts 的 keepContext）；压缩、换模型后清掉 */
+  lastContext?: ContextWindow | null
   inspectingContext?: boolean
   /**
    * 这次运行里切到了终端、终端还开着（只在内存里）。记录上的 tui 标记会落盘：重启后标记还在、这个为假，

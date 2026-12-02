@@ -772,6 +772,18 @@ export const catalog = {
     zh: '上下文窗口详情',
     en: 'Context window details',
   },
+  'session.ContextWindowButton.saved': {
+    zh: '上次保存的',
+    en: 'Last saved',
+  },
+  'session.ContextWindowButton.savedHint': {
+    zh: '保存于 {p0}。发下一条消息后更新。',
+    en: 'Saved at {p0}. Updates after your next message.',
+  },
+  'session.ContextWindowButton.savedTitle': {
+    zh: '上次保存于 {p0}：{p1} / {p2}（{p3}%）。发下一条消息后更新',
+    en: 'Last saved at {p0}: {p1} / {p2} ({p3}%). Updates after your next message',
+  },
   'session.ContextWindowButton.waitingForUpdate': {
     zh: '等待更新',
     en: 'Waiting for update',

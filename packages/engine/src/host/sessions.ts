@@ -239,7 +239,11 @@ export class HostSessions {
     } catch {
       // 读不到以前的追踪数据不影响打开会话
     }
+    // 上次存下的上下文占用：还没有新请求时接着显示，标成「上次保存的」
+    const lastContext = ctx.store.loadContext(id)
+    if (lastContext) snapshot.context = { ...lastContext, stale: false, compacting: false, saved: true }
     const rt: Runtime = {
+      lastContext,
       snapshot,
       seq: 0,
       session: null,

@@ -58,6 +58,15 @@ function demoRefreshed(context: ContextWindow, n: number): ContextWindow {
   }
 }
 
+/** 今天只写时间，更早带上月日 */
+function savedTime(at: number): string {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} ${time}`
+}
+
 export function ContextWindowButton({ sessionId, engine }: { sessionId: string | null; engine: EngineId }) {
   useI18n()
   const toast = useToast()
@@ -67,6 +76,9 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
   const context = isDemo ? demoRefreshed(demo().context, demoRefreshes) : snapshot?.context
   const percent = contextPercentage(context),
     segments = contextSegments(context)
+  // 进程退出、应用重开后接着显示的最后一次（docs/ui/context-window.md「关掉再打开」）：淡一级，写明是上次的
+  const saved = !!context?.saved && percent !== null
+  const savedAt = saved && context?.observedAt ? savedTime(context.observedAt) : ''
   const [open, setOpen] = useState(false),
     [details, setDetails] = useState(false),
     [busy, setBusy] = useState<'inspect' | 'compact' | null>(null),
@@ -279,24 +291,32 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
         ref={trigger}
         type="button"
         data-context-trigger
+        data-context-saved={saved ? '' : undefined}
         aria-label={tr('session.ContextWindowButton.contextWindow')}
         aria-haspopup="dialog"
         aria-expanded={open}
         title={
           context?.compacting
             ? tr('session.ContextWindowButton.compactingContext')
-            : percent !== null
-              ? tr('session.ContextWindowButton.context', {
-                  p0: contextNumber(context?.used),
-                  p1: contextNumber(context?.window),
-                  p2: percent.toFixed(1),
+            : saved
+              ? tr('session.ContextWindowButton.savedTitle', {
+                  p0: savedAt,
+                  p1: contextNumber(context?.used),
+                  p2: contextNumber(context?.window),
+                  p3: percent.toFixed(1),
                 })
-              : tr('session.ContextWindowButton.viewContextWindow')
+              : percent !== null
+                ? tr('session.ContextWindowButton.context', {
+                    p0: contextNumber(context?.used),
+                    p1: contextNumber(context?.window),
+                    p2: percent.toFixed(1),
+                  })
+                : tr('session.ContextWindowButton.viewContextWindow')
         }
         onClick={() => setOpen(v => !v)}
         className={cn(
           'press no-drag inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-meta hover:bg-hover',
-          percent !== null && percent >= 80 ? 'text-warn' : 'text-fg-muted',
+          saved ? 'text-fg-faint' : percent !== null && percent >= 80 ? 'text-warn' : 'text-fg-muted',
         )}
       >
         <ContextRing percent={Math.min(100, Math.max(0, percent ?? 0))} size={16} />
@@ -328,7 +348,14 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
             }}
           >
             <div className="flex items-center gap-2">
-              <h2 className="flex-1 text-ui font-medium">{tr('session.ContextWindowButton.contextWindow')}</h2>
+              <h2 className="flex flex-1 items-center gap-2 text-ui font-medium">
+                {tr('session.ContextWindowButton.contextWindow')}
+                {saved && (
+                  <span className="rounded-sm border border-line px-1 text-label font-normal text-fg-muted">
+                    {tr('session.ContextWindowButton.saved')}
+                  </span>
+                )}
+              </h2>
               <span className="text-ui text-fg-secondary tabular-nums">
                 {context?.stale
                   ? tr('session.ContextWindowButton.waitingForUpdate')
@@ -343,6 +370,11 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
                 <X size={14} />
               </button>
             </div>
+            {saved && (
+              <p className="mt-1 text-meta text-fg-muted">
+                {tr('session.ContextWindowButton.savedHint', { p0: savedAt })}
+              </p>
+            )}
             <div
               role="progressbar"
               aria-label={tr('session.ContextWindowButton.contextUsage')}

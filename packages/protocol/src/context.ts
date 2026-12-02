@@ -38,6 +38,11 @@ export interface ContextWindow {
   compacting: boolean
   diagnostic: ContextDiagnostic | null
   diagnosticStale: boolean
+  /**
+   * 不是这一刻的：进程退出、应用重开后接着显示的最后一次（宿主加的，docs/ui/context-window.md「关掉再打开」）。
+   * 收到新请求的计数或刷新明细后就没有了
+   */
+  saved?: boolean
 }
 export const contextCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 

@@ -31,6 +31,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type {
+  ContextWindow,
   Effort,
   EngineDefaults,
   EngineId,
@@ -40,7 +41,7 @@ import type {
   SessionDefaults,
   SessionRecord,
 } from '@pixelsky/protocol'
-import { cutItem, isQuietWarning, parseSubagentOverrides, withBodies } from '@pixelsky/protocol'
+import { contextCount, cutItem, isQuietWarning, parseSubagentOverrides, withBodies } from '@pixelsky/protocol'
 import { messageInput, type QueueFile } from './queue'
 import { retryLimit } from './retry'
 import { removeTree } from './exec'
@@ -767,6 +768,21 @@ export class Store {
       return []
     }
     return names.filter(name => existsSync(join(this.dir, 'sessions', name, 'checkpoints')))
+  }
+
+  /** 会话最后一次作数的上下文占用（docs/ui/context-window.md「关掉再打开」）；没有、读不了、形状不对都当没有 */
+  loadContext(id: string): ContextWindow | null {
+    const c = readJson<ContextWindow>(join(this.sessionDir(id), 'context.json'))
+    return c && contextCount(c.used) && contextCount(c.window) && c.window > 0 ? c : null
+  }
+
+  /** null：删掉（压缩、换模型 / 来源 / 引擎之后旧数字不算数） */
+  saveContext(id: string, context: ContextWindow | null): void {
+    const dir = this.sessionDir(id)
+    const file = join(dir, 'context.json')
+    if (!context) return rmSync(file, { force: true })
+    mkdirSync(dir, { recursive: true })
+    writeJson(file, context)
   }
 
   loadCheckpoints(id: string): unknown {

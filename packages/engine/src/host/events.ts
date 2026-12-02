@@ -6,6 +6,7 @@ import {
   cutItem,
   reduce,
   replyPreview,
+  type ContextWindow,
   type EngineEvent,
   type Item,
   type SessionRecord,
@@ -99,6 +100,7 @@ export class HostEvents {
     if (event.type !== 'item_delta') this.flushDelta(id)
     const rt = ctx.runtimes.get(id)
     if (!rt) return
+    if (event.type === 'context') event = this.keepContext(id, rt, event)
     const before = rt.snapshot.items
     // 开始时也写一次：重开会话时条目按开始的先后排（和实时一致），没等到完成的也不会丢（读出时标成已中断）
     if (event.type === 'item_completed' || event.type === 'item_started') ctx.store.appendItem(id, event.item)
@@ -117,6 +119,8 @@ export class HostEvents {
       if (stored) ctx.store.appendItem(id, stored)
     }
     rt.seq++
+    // 空闲下来时把最后一次作数的上下文占用存盘：关掉应用再打开还看得到
+    if (event.type === 'status' && rt.snapshot.state === 'idle') this.saveContext(id, rt)
     // 一轮结束时收尾的条目（还在跑的标成完成 / 中断 / 失败）也要落盘，不然重开后状态不一致；落盘后再截
     if (event.type === 'turn_completed' && rt.snapshot.items !== before) {
       const old = new Map(before.map(item => [item.id, item]))
@@ -138,6 +142,42 @@ export class HostEvents {
     else if (event.type === 'background' && rt.snapshot.state === 'idle') this.broadcastSessions()
   }
 
+  private readonly contextOnDisk = new Map<string, ContextWindow>()
+
+  private saveContext(id: string, rt: Runtime): void {
+    const c = rt.lastContext
+    if (!c || this.contextOnDisk.get(id) === c) return
+    this.contextOnDisk.set(id, c)
+    this.ctx.store.saveContext(id, c)
+  }
+
+  /**
+   * 上下文占用接着显示最后一次的（docs/ui/context-window.md「关掉再打开」）：
+   * 引擎进程一退出、一启动就把占用标成过期，数字要等下一个请求才回来；这里把过期的换成最后一次作数的那份，标 saved。
+   * 压缩开始、换引擎（context 为 null）之后旧数字不对了，不留；换模型 / 来源、回退由调用方先 dropContext
+   */
+  private keepContext(id: string, rt: Runtime, event: Extract<EngineEvent, { type: 'context' }>): EngineEvent {
+    const c = event.context
+    if (c && !c.stale && c.used !== null && !c.saved) {
+      rt.lastContext = c
+      // 空闲时来的（刷新明细）没有后面的状态事件，这里就存
+      if (rt.snapshot.state === 'idle') this.saveContext(id, rt)
+      return event
+    }
+    if (!c || c.compacting) this.dropContext(id)
+    else if (rt.lastContext) return { type: 'context', context: { ...rt.lastContext, saved: true } }
+    // 没换成的过期事件可能是照着快照拼的（回退、换模型、压缩），别把 saved 带下去
+    return c?.saved ? { type: 'context', context: { ...c, saved: false } } : event
+  }
+
+  /** 最后一次的上下文占用不再算数：内存里和盘上的都清掉 */
+  dropContext(id: string): void {
+    const rt = this.ctx.runtimes.get(id)
+    if (rt) rt.lastContext = null
+    this.contextOnDisk.delete(id)
+    this.ctx.store.saveContext(id, null)
+  }
+
   patchRecord(id: string, patch: Partial<SessionRecord>): SessionRecord {
     const { ctx } = this
     const rt = ctx.runtimes.get(id)
@@ -148,6 +188,7 @@ export class HostEvents {
       patch.engine !== undefined
     ) {
       ctx.m.cache.reset(id)
+      this.dropContext(id)
       if (rt?.snapshot.context)
         this.apply(id, { type: 'context', context: { ...rt.snapshot.context, stale: true, diagnosticStale: true } })
     }

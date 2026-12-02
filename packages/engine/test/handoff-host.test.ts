@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type {
+  ContextWindow,
   EngineId,
   EngineInfo,
   EngineModel,
@@ -1295,5 +1296,72 @@ describe('接着引擎自己的会话（docs/ui/claude-resume.md）', () => {
     await expect(t.host.nativeSessionAction(t.record.id, 'earlier')).rejects.toThrow('不是接着')
     // 自动同步（native-sync.md §3）：普通对话也能 check / sync，没有可补的就是 0
     await expect(t.host.nativeSessionAction(t.record.id, 'check')).resolves.toEqual({ added: 0 })
+  })
+})
+
+// docs/ui/context-window.md「关掉再打开」
+describe('上下文占用接着显示最后一次的', () => {
+  const usage = (used: number, extra: Partial<ContextWindow> = {}): ContextWindow => ({
+    model: 'm',
+    used,
+    window: 200_000,
+    input: null,
+    cacheRead: null,
+    cacheWrite: null,
+    output: null,
+    observedAt: 1,
+    source: 'request',
+    stale: false,
+    compacting: false,
+    diagnostic: null,
+    diagnosticStale: false,
+    ...extra,
+  })
+  const reopen = (id: string) => {
+    const host = new EngineHost({
+      dataDir: join(root, 'data'),
+      adapters: { claude: new FakeAdapter('claude'), codex: new FakeAdapter('codex', true) },
+      emit: () => {},
+    })
+    hosts.push(host)
+    return { host, context: host.open(id).context }
+  }
+
+  it('进程退出标过期：换成最后一次的并标 saved；重开应用还在；换模型后不留', async () => {
+    const { host, claude, record, say, snap } = setup()
+    await say('第一句')
+    const emit = claude.sessions[0].ctx.emit
+    emit({ type: 'context', context: usage(1000) })
+    expect(snap().context).toMatchObject({ used: 1000, stale: false })
+    expect(snap().context?.saved).toBeUndefined()
+    // Claude 进程退出、新进程启动时发的：过期、还没有计数
+    emit({ type: 'context', context: usage(1000, { stale: true }) })
+    expect(snap().context).toMatchObject({ used: 1000, stale: false, saved: true })
+    emit({ type: 'context', context: { ...usage(0), used: null } })
+    expect(snap().context).toMatchObject({ used: 1000, saved: true })
+    // 新请求的计数来了：换成真的
+    emit({ type: 'context', context: usage(1200) })
+    expect(snap().context?.saved).toBeUndefined()
+    expect(reopen(record.id).context).toMatchObject({ used: 1200, stale: false, saved: true })
+    await host.update(record.id, { model: 'm2' })
+    expect(snap().context?.stale).toBe(true)
+    expect(reopen(record.id).context).toBeNull()
+    // 重开后带着 saved 的快照再换模型：过期的那份不再标 saved
+    emit({ type: 'context', context: usage(1300) })
+    const again = reopen(record.id)
+    await again.host.update(record.id, { model: 'm3' })
+    expect(again.host.open(record.id).context).toMatchObject({ stale: true, saved: false })
+  })
+
+  it('压缩开始后旧数字不算数：之后的过期不再换回去，重开也没有', async () => {
+    const { claude, record, say, snap } = setup()
+    await say('第一句')
+    const emit = claude.sessions[0].ctx.emit
+    emit({ type: 'context', context: usage(1000) })
+    emit({ type: 'context', context: usage(1000, { stale: true, compacting: true }) })
+    emit({ type: 'context', context: usage(1000, { stale: true }) })
+    expect(snap().context).toMatchObject({ stale: true })
+    expect(snap().context?.saved).toBeUndefined()
+    expect(reopen(record.id).context).toBeNull()
   })
 })

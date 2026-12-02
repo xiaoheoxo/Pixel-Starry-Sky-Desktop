@@ -380,6 +380,7 @@ export class HostBranch {
           text: `无法在 ${ENGINES[record.engine].name} 记录中回退到这条消息，已开始新的引擎会话，下一条消息会带上之前对话的交接`,
         },
       })
+    m.events.dropContext(id)
     if (rt.snapshot.context)
       m.events.apply(id, { type: 'context', context: { ...rt.snapshot.context, stale: true, diagnosticStale: true } })
     if (rt.snapshot.suggestion) m.events.apply(id, { type: 'suggestion', text: null })
