@@ -27,6 +27,8 @@ import {
   useAccountsQuota,
 } from './accountsStore'
 import { canRemove, duplicateIds, removeNext } from './accountsModel'
+import { useEngineCatalog } from '@/features/engine/catalog'
+import { CvpBadge, offersMythos } from './cvp'
 
 const ENGINE_NAME: Record<AccountEngine, string> = { codex: 'Codex', claude: 'Claude Code' }
 
@@ -227,6 +229,8 @@ function AccountRow({
   const input = useRef<HTMLInputElement>(null)
   const login = useEngineLogin(engine)
   const relogging = loginRunning(login) && login?.target === a.id
+  // 模型表是当前账号的，所以只标当前这一行
+  const cvp = offersMythos(useEngineCatalog('claude', current && engine === 'claude'))
   const expired = a.status === 'expired'
   const { short, week } = quotaWindows(quota)
   const saveLabel = (): void => {
@@ -247,6 +251,7 @@ function AccountRow({
               {a.email ?? accountName(a)}
             </span>
             <PlanTag engine={engine} plan={a.plan} />
+            {current && engine === 'claude' && cvp && <CvpBadge full />}
             {current && (
               <span className="shrink-0 rounded-full bg-accent/15 px-1.5 text-label leading-[18px] text-accent-fg">
                 {tr('accounts.current')}

@@ -31,6 +31,24 @@ function load(engine: EngineId, key: string, machine: string): void {
       if (dirty.delete(key)) load(engine, key, machine)
     })
 }
+/**
+ * 只读已经取到的目录，不触发读取（侧栏每一行都用，免得每行发一次请求）。
+ * shortcut: 还没有哪个界面取过时是 null，输入框一出现就会取；要一启动就有时在侧栏顶上取一次
+ */
+export function useLoadedCatalog(engine: EngineId): EngineCatalog | null {
+  const key = useMachines().currentId + ':' + engine
+  return useSyncExternalStore(
+    fn => {
+      listeners.add(fn)
+      return () => {
+        listeners.delete(fn)
+      }
+    },
+    () => catalogs[key] ?? null,
+    // 测试里用服务端渲染
+    () => null,
+  )
+}
 /** enabled 为假时不取（hook 不能按条件调用，调用方用它关掉） */
 export function useEngineCatalog(engine: EngineId, enabled = true): EngineCatalog | null {
   const { currentId } = useMachines(),

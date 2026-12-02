@@ -308,6 +308,13 @@ export const modelChannelMessages = {
     zh: '现在用不了的 {p0} 个（{p1} 不可用）',
     en: '{p0} unavailable right now ({p1} unavailable)',
   },
+  // CVP 账号的小标（docs/ui/cvp-badge-mockup.html）
+  'cvp.badge': { zh: 'CVP', en: 'CVP' },
+  'cvp.verified': { zh: 'CVP 已认证', en: 'CVP verified' },
+  'cvp.title': {
+    zh: '这个 Claude 账号通过了网络安全验证计划（CVP），可以选 Mythos 模型',
+    en: 'This Claude account is in the Cyber Verification Program (CVP) and can use Mythos models',
+  },
   'modelChannels.menu.usable': { zh: '{p0} 个可用', en: '{p0} available' },
   'modelChannels.menu.apiKey': { zh: 'API Key', en: 'API key' },
   'modelChannels.tab.platform': { zh: '平台', en: 'PixelSky' },

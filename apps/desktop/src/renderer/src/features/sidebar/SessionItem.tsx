@@ -2,6 +2,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { cn } from '@/ui'
 import { SessionMarks, SessionStatusMark, StatusLabel, ringOf } from './SessionMarks'
+import { SessionCvpMark } from '@/features/model-channels/cvp'
 import { StatusHover } from './SessionStatusCard'
 import { useRowStatus } from './useRowStatus'
 import { useEngineState } from '@/features/engine'
@@ -104,7 +105,10 @@ export function SessionItem({
         ) : status.label ? (
           <StatusLabel status={status} ring={ring} />
         ) : (
-          <SessionMarks running={running} unread={unread} time={session.time} status={status} ring={ring} />
+          <>
+            <SessionCvpMark sessionId={session.id} />
+            <SessionMarks running={running} unread={unread} time={session.time} status={status} ring={ring} />
+          </>
         )
       }
     >
