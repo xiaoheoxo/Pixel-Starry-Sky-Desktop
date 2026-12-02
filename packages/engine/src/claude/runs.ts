@@ -328,6 +328,10 @@ function agentFile(sessionDir: string, agentId: string): string | null {
   return null
 }
 
+/** 整段只有 <system-reminder>（可以有几段），没有别的话 */
+const reminderOnly = (text: string): boolean =>
+  text.includes('<system-reminder>') && !text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim()
+
 /** 编排智能体的任务前面有一段框架说明，真正的任务在「The computed task text follows:」之后、缩进两格 */
 function taskText(text: string): string {
   const mark = 'The computed task text follows:\n'
@@ -380,6 +384,8 @@ export function transcriptItems(rows: readonly Msg[], cwd: string, opts: Transcr
   let n = 0
   const seq = (p: string) => `${p}-${++n}`
   const plain = opts.task ? taskText : (t: string) => t
+  // 子智能体记录里整段只有 <system-reminder> 的用户文字是 Claude Code 塞的说明，不是谁发的话：不显示
+  const skip = (t: string): boolean => !!opts.task && reminderOnly(t)
   const complete = (at: number, block: Msg, row: Msg) => {
     const done = completeToolItem(items[at], block.content, block.is_error === true, row.toolUseResult)
     items[at] = opts.noImages ? dropImages(done) : done
@@ -392,11 +398,13 @@ export function transcriptItems(rows: readonly Msg[], cwd: string, opts: Transcr
       const createdAt = Date.parse(str(row.timestamp)) || 0
       if (hooks?.user) items.push(...hooks.user(row))
       else if (typeof content === 'string') {
+        if (skip(content)) continue
         items.push({ kind: 'user', id: byUuid && uuid ? uuid : seq('user'), text: plain(content), createdAt })
         continue
       }
       let texts = 0
       for (const block of arr(content)) {
+        if (block.type === 'text' && skip(str(block.text))) continue
         if (block.type === 'text' && str(block.text).trim() && !hooks?.user) {
           items.push({
             kind: 'user',

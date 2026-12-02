@@ -6,7 +6,7 @@ import { tr, type TranslationKey } from '../../../i18n/core'
 // 会话主区右侧的抽屉。总览：每个多智能体编排一节（按阶段折叠，阶段一行带圆点，docs/ui/agent-trace-phases.md），
 // 再加「子智能体（Agent 工具）」一节（每个下面一行「正在做什么」）；
 // 点一个智能体进入它的会话（只读），还在运行时每 2.5 秒刷新。
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Bot,
@@ -45,6 +45,12 @@ import { progressAgents } from './progressData'
 import { useFirstSeen } from './useFirstSeen'
 import { Markdown } from '@/ui/markdown/Markdown'
 import { ReasoningBlock, ToolItemRow, UserBubble } from './ItemRows'
+import { foldTurns } from './turnFold'
+import { ProcessGroup } from './ProcessGroup'
+import { TurnProcess } from './TurnProcess'
+import { JumpToLatest } from './JumpToLatest'
+import { nearBottom } from './scrollFollow'
+import { RowModeContext, useProcessStyle, useViewMode } from '../viewMode'
 import { useDockFloat, type DragKind } from './useDockFloat'
 import { ChangedFilesCard } from '../ChangedFilesCard'
 import { agentFileCount, filesByAgent } from './changeBlocks'
@@ -599,6 +605,53 @@ function TranscriptItem({ item }: { item: Item }) {
   }
 }
 
+const renderRows = (list: Item[]) => list.map(it => <TranscriptItem key={it.id} item={it} />)
+
+/** 智能体详情的滚动：打开到最新；停在底部时新内容跟着走，往上翻了就不动（docs/ui/agent-trace-fold.md） */
+function useFollowBottom(active: string | null) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const [away, setAway] = useState(false)
+  useEffect(() => {
+    const el = scroller.current
+    const content = el?.firstElementChild
+    if (!el || !content || !active) return
+    stick.current = true
+    const follow = (): void => {
+      if (stick.current) el.scrollTop = el.scrollHeight
+      setAway(!nearBottom(el))
+    }
+    const onScroll = (): void => {
+      stick.current = nearBottom(el)
+      setAway(!stick.current)
+    }
+    // 内容变高（取到对话、新的一步、图片排好）都从这里跟
+    const observer = new ResizeObserver(follow)
+    observer.observe(content)
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('scroll', onScroll)
+      // 下一个智能体打开时按钮不先闪一下
+      setAway(false)
+    }
+  }, [active])
+  return {
+    scroller,
+    away: !!active && away,
+    /** 点开了一组：留在原地看，不被顶到底 */
+    release: useCallback(() => {
+      stick.current = false
+    }, []),
+    jump: useCallback(() => {
+      const el = scroller.current
+      if (!el) return
+      stick.current = true
+      el.scrollTop = el.scrollHeight
+    }, []),
+  }
+}
+
 /** 一个智能体的详情：任务说明 + 它的对话（只读） */
 function AgentFocus({
   sessionId,
@@ -606,12 +659,15 @@ function AgentFocus({
   run,
   now,
   onBack,
+  onExpand,
 }: {
   sessionId: string
   agent: AgentRun
   run: WorkflowRun | null
   now: number
   onBack: () => void
+  /** 点开了一组过程 */
+  onExpand: () => void
 }) {
   useI18n()
   const [items, setItems] = useState<Item[] | null>(null)
@@ -653,7 +709,17 @@ function AgentFocus({
 
   // 第一条用户消息就是任务说明，单独折叠显示
   const task = items?.[0]?.kind === 'user' ? items[0].text : agent.prompt
-  const rest = items?.[0]?.kind === 'user' ? items.slice(1) : (items ?? [])
+  const rest = useMemo(() => (items?.[0]?.kind === 'user' ? items.slice(1) : (items ?? [])), [items])
+  // 工具折叠和主对话一样、跟查看模式走：聊天按段收成一行，普通整个过程一行，详细全展开
+  const viewMode = useViewMode()
+  const interleave = useProcessStyle() === 'claude' || viewMode.mode === 'chat'
+  const entries = useMemo(() => foldTurns(rest, live, { interleave }), [rest, live, interleave])
+  const [folds, setFolds] = useState<Record<string, boolean>>({})
+  const toggle = (key: string, open: boolean): void => {
+    if (open) onExpand()
+    // 没变就不换对象：ProcessGroup 的展开请求在 effect 里调这里
+    setFolds(f => (f[key] === open ? f : { ...f, [key]: open }))
+  }
   // 它改了哪些文件：从它自己的对话里汇总（docs/ui/subagent-changes.md §2.3）
   const changes = useMemo(
     () =>
@@ -740,7 +806,24 @@ function AgentFocus({
         ) : rest.length === 0 ? (
           <div className="text-meta text-fg-faint">{tr('session.live.AgentTracePanel.noOutputYet')}</div>
         ) : (
-          rest.map(it => <TranscriptItem key={it.id} item={it} />)
+          <RowModeContext.Provider value={viewMode}>
+            {entries.map(e => {
+              if (e.type === 'item') return <TranscriptItem key={e.item.id} item={e.item} />
+              const common = {
+                items: e.items,
+                running: e.running,
+                durationMs: e.durationMs,
+                toggled: folds[e.key] ?? (viewMode.mode === 'detailed' ? true : null),
+                onToggle: (open: boolean) => toggle(e.key, open),
+                render: renderRows,
+              }
+              return interleave ? (
+                <ProcessGroup key={e.key} {...common} />
+              ) : (
+                <TurnProcess key={e.key} latest {...common} />
+              )
+            })}
+          </RowModeContext.Provider>
         )}
       </div>
     </div>
@@ -841,6 +924,7 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
     headerHeight: PANEL_HEADER,
   })
   const cancelDrag = win.cancelDrag
+  const follow = useFollowBottom(focused?.agent.id ?? null)
 
   // Esc 关闭：在捕获阶段先拿到并标记已处理，输入框就不会再用这次 Esc 停止回复（docs/ui/conversation-ux.md §2.5）
   // 拖动窗口时 Esc 只撤回这次拖动；停靠宽度把手拖动中由把手自己处理（它在 data-layout-resize 期间接管 Esc）
@@ -958,7 +1042,7 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
         {floatToggle}
         <IconButton icon={X} label={tr('session.live.AgentTracePanel.closeEsc')} onClick={onClose} />
       </header>
-      <div className="selectable @container min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div ref={follow.scroller} className="selectable @container min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {focus && focused ? (
           <AgentFocus
             key={focused.agent.id}
@@ -967,6 +1051,7 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
             run={focused.run}
             now={now}
             onBack={() => onFocus(null)}
+            onExpand={follow.release}
           />
         ) : empty ? (
           <div className="flex flex-col items-center px-6 pt-16 text-center">
@@ -1079,6 +1164,7 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
           </div>
         )}
       </div>
+      {follow.away && <JumpToLatest unseen={false} onClick={follow.jump} />}
     </aside>
   )
 }

@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { loadSavedRuns } from '../src/claude/runs'
+import { loadSavedRuns, transcriptItems } from '../src/claude/runs'
 import { makeTmp, removeTmp } from './helpers/tmp'
 
 let root: string
@@ -110,5 +110,22 @@ describe('Claude 重新打开会话：loadSavedRuns 预过滤', () => {
     writeFileSync(join(root, 'plain.jsonl'), [text('user', '只是聊天'), image].join('\n'))
     expect(loadSavedRuns(join(root, 'plain'))).toEqual({ workflows: [], agents: [] })
     rmSync(join(root, 'plain.jsonl'))
+  })
+})
+
+describe('子智能体的对话：transcriptItems', () => {
+  it('整段只有 <system-reminder> 的用户文字不显示，带了别的话的照旧；主会话的记录不受影响', () => {
+    const reminder = '<system-reminder>\n交接说明\n</system-reminder>'
+    const mixed = `${reminder}\n另外注意`
+    const rows = [
+      { type: 'user', message: { content: '做这件事' } },
+      { type: 'user', message: { content: reminder } },
+      { type: 'user', message: { content: [{ type: 'text', text: `${reminder}\n${reminder}` }] } },
+      { type: 'user', message: { content: [{ type: 'text', text: mixed }] } },
+    ]
+    const texts = (task: boolean) =>
+      transcriptItems(rows, '/proj', { task }).map(i => (i.kind === 'user' ? i.text : ''))
+    expect(texts(true)).toEqual(['做这件事', mixed])
+    expect(texts(false)).toHaveLength(4)
   })
 })
