@@ -579,6 +579,13 @@ export const IPC_CONTRACT = {
     remote: 'engine:subagentTranscript',
     trust: 'sender',
   },
+  'engine:subagentUsage': {
+    kind: 'invoke',
+    route: 'resource',
+    ids: [0],
+    remote: 'engine:subagentUsage',
+    trust: 'sender',
+  },
   'engine:taskOutput': { kind: 'invoke', route: 'resource', ids: [0, 1], remote: 'engine:taskOutput', trust: 'sender' },
   'engine:update': { kind: 'invoke', route: 'selected', ids: [0], remote: 'engine:update', trust: 'sender' },
   'engine:importCandidates': { kind: 'invoke', route: 'selected', picker: true, trust: 'sender' },

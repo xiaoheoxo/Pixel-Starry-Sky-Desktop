@@ -64,6 +64,15 @@ export interface AgentRun {
   toolUseId: string | null
 }
 
+/** 一个子智能体自己花掉的量（从它的记录里加出来，四项互不包含），docs/ui/agent-trace-usage.md */
+export interface SubagentUsage {
+  model: string
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+}
+
 /** 一次多智能体编排（Workflow） */
 export interface WorkflowRun {
   id: string

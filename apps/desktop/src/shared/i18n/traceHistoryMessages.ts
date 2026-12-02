@@ -39,4 +39,13 @@ export const traceHistoryMessages = {
   'trace.phase.other': { zh: '其他', en: 'Other' },
   'trace.phase.count': { zh: '{done}/{total} 个完成', en: '{done} of {total} done' },
   'trace.phase.more': { zh: '还有 {n} 个', en: '{n} more' },
+  // 子智能体的花费（docs/ui/agent-trace-usage.md）
+  'trace.usage.cost': { zh: '≈ 花费', en: '≈ Cost' },
+  'trace.usage.costHint': { zh: '按官方单价估算', en: 'Estimated at list prices' },
+  'trace.usage.cacheRead': { zh: '缓存读', en: 'Cache read' },
+  'trace.usage.cacheWrite': { zh: '缓存写', en: 'Cache write' },
+  'trace.usage.output': { zh: '输出', en: 'Output' },
+  'trace.usage.input': { zh: '输入', en: 'Input' },
+  'trace.usage.hit': { zh: '命中 {p}%', en: '{p}% hit' },
+  'trace.usage.share': { zh: '花费构成', en: 'Cost breakdown' },
 } as const

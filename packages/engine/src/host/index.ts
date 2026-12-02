@@ -28,6 +28,7 @@ import type {
   EngineQuotaProvider,
   EngineUpdateResult,
   Item,
+  SubagentUsage,
   MessageInput,
   NativeActionResult,
   NativeImportResult,
@@ -780,6 +781,11 @@ export class EngineHost {
   /** 智能体追踪：读一个子智能体的对话（只读） */
   subagentTranscript(id: string, agentId: string): Item[] | Promise<Item[]> {
     return this.m.turn.subagentTranscript(id, agentId)
+  }
+
+  /** 智能体追踪：每个子智能体花掉的量 */
+  subagentUsage(id: string): Record<string, SubagentUsage> {
+    return this.m.turn.subagentUsage(id)
   }
 
   /** 引擎自己的 HTML 导出（oh-my-pi，docs/omp-engine.md §13.3） */

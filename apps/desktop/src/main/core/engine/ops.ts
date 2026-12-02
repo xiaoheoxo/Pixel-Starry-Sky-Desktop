@@ -367,6 +367,7 @@ export const ENGINE_OPS = {
   'engine:mcp': (c, id, op) => c.host.mcp(str(id, 'id'), mcpOp(op)),
   'engine:taskOutput': (c, id, taskId) => c.host.taskOutput(str(id, 'id'), str(taskId, 'taskId')),
   'engine:subagentTranscript': (c, id, agentId) => c.host.subagentTranscript(str(id, 'id'), str(agentId, 'agentId')),
+  'engine:subagentUsage': (c, id) => c.host.subagentUsage(str(id, 'id')),
   // 用量与调用记录（docs/ui/usage.md §6.3）
   'engine:usageSummary': (c, q) => c.host.usageSummary(usageQuery(q)),
   'engine:usageList': (c, q) => c.host.usageList(usageListQuery(q)),

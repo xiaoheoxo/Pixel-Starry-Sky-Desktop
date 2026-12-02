@@ -6,7 +6,7 @@
 //   <会话目录>/subagents/workflows/<run>/agent-<id>.jsonl   编排里智能体的对话
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentRun, AgentRuns, Item, WorkflowRun } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, Item, SubagentUsage, WorkflowRun } from '@pixelsky/protocol'
 import { completeToolItem, toolItem } from './tools'
 import { obj, num, str } from './shape'
 
@@ -308,7 +308,147 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
       })
     }
   }
+  // 结果里没带总数的（后台跑的、用 SendMessage 接着用的、技能分叉出来的）：按磁盘上它自己的记录补上
+  const launched = new Map<string, { label: string; type: string; prompt: string; call: string }>()
+  for (const row of rows) {
+    const result = obj(row.toolUseResult)
+    const id = str(result.agentId)
+    if (!id || launched.has(id)) continue
+    const call = str(arr(obj(row.message).content).find(b => b.type === 'tool_result')?.tool_use_id)
+    const skill = str(result.commandName)
+    launched.set(id, { ...(labels.get(call) ?? { label: skill ? `/${skill}` : '', type: '', prompt: '' }), call })
+  }
+  for (const { id, file, workflow } of agentFiles(sessionDir)) {
+    if (workflow || agents.some(a => a.id === id)) continue
+    const sum = summarizeAgentFile(file)
+    if (!sum) continue
+    const from = launched.get(id)
+    const u = sum.usage
+    agents.push({
+      ...emptyAgent(),
+      id,
+      label: from?.label || sum.task.split('\n')[0].slice(0, 80),
+      type: sum.type || from?.type || '',
+      prompt: (from?.prompt || sum.task).slice(0, 400),
+      model: u.model,
+      state: sum.done ? 'completed' : 'stopped',
+      startedAt: sum.startedAt,
+      durationMs: sum.activeMs,
+      tokens: u.input + u.output + u.cacheRead + u.cacheWrite,
+      toolCalls: sum.toolCalls,
+      toolUseId: from?.call || null,
+    })
+  }
+  agents.sort((a, b) => a.startedAt - b.startedAt)
   return { workflows, agents }
+}
+
+/** 会话目录下所有子智能体的记录文件（直接派的，和编排里的） */
+function agentFiles(sessionDir: string): { id: string; file: string; workflow: boolean }[] {
+  const out: { id: string; file: string; workflow: boolean }[] = []
+  const scan = (dir: string, workflow: boolean): void => {
+    let names: string[]
+    try {
+      names = readdirSync(dir)
+    } catch {
+      return
+    }
+    for (const n of names) {
+      const id = /^agent-([A-Za-z0-9]+)\.jsonl$/.exec(n)?.[1]
+      if (id) out.push({ id, file: join(dir, n), workflow })
+    }
+  }
+  const root = join(sessionDir, 'subagents')
+  scan(root, false)
+  try {
+    for (const run of readdirSync(join(root, 'workflows'))) scan(join(root, 'workflows', run), true)
+  } catch {
+    // 没有编排目录
+  }
+  return out
+}
+
+interface AgentFileSummary {
+  usage: SubagentUsage
+  type: string
+  toolCalls: number
+  startedAt: number
+  /** 干活的时间：相邻两行隔了 5 分钟以上的不算（接着用之前的空档） */
+  activeMs: number
+  task: string
+  /** 最后一行是不带工具调用的回复 */
+  done: boolean
+}
+const IDLE_GAP = 5 * 60_000
+const summaries = new Map<string, { size: number; mtimeMs: number; summary: AgentFileSummary }>()
+const SUMMARY_CACHE = 2048
+
+/** 从一个子智能体的记录里加出用量、工具次数、起止时间；同一条回复分几行写时用量只算一次 */
+function summarizeAgentFile(file: string): AgentFileSummary | null {
+  let stat: { size: number; mtimeMs: number }
+  try {
+    stat = statSync(file)
+  } catch {
+    return null
+  }
+  const hit = summaries.get(file)
+  if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.summary
+  const rows = readRows(file)
+  if (!rows.length) return null
+  const usage: SubagentUsage = { model: '', input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const perMessage = new Map<string, Msg>()
+  const tools = new Set<string>()
+  let task = ''
+  let startedAt = 0
+  let last = 0
+  let activeMs = 0
+  let done = false
+  for (const row of rows) {
+    const at = Date.parse(str(row.timestamp)) || 0
+    if (at) {
+      if (!startedAt) startedAt = at
+      if (last && at - last < IDLE_GAP) activeMs += at - last
+      last = at
+    }
+    const message = obj(row.message)
+    const content = message.content
+    if (row.type === 'user' && !task)
+      task = taskText(typeof content === 'string' ? content : str(arr(content).find(b => b.type === 'text')?.text))
+    if (row.type !== 'assistant') continue
+    const blocks = arr(content)
+    for (const b of blocks) if (b.type === 'tool_use') tools.add(str(b.id))
+    done = blocks.some(b => b.type === 'text') && !blocks.some(b => b.type === 'tool_use')
+    const model = str(message.model)
+    if (model && model !== '<synthetic>') usage.model = model
+    if (message.usage) perMessage.set(str(message.id) || `row-${perMessage.size}`, obj(message.usage))
+  }
+  for (const u of perMessage.values()) {
+    usage.input += num(u.input_tokens)
+    usage.output += num(u.output_tokens)
+    usage.cacheRead += num(u.cache_read_input_tokens)
+    usage.cacheWrite += num(u.cache_creation_input_tokens)
+  }
+  let type = ''
+  try {
+    type = str((JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as Msg).agentType)
+  } catch {
+    // 旧版本没有 meta 文件
+  }
+  const summary = { usage, type, toolCalls: tools.size, startedAt, activeMs, task, done }
+  summaries.delete(file)
+  summaries.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, summary })
+  while (summaries.size > SUMMARY_CACHE) summaries.delete(summaries.keys().next().value!)
+  return summary
+}
+
+/** 每个子智能体花掉的量（键是子智能体 id），追踪面板算花费用 */
+export function loadSubagentUsage(sessionDir: string): Record<string, SubagentUsage> {
+  const out: Record<string, SubagentUsage> = {}
+  for (const { id, file } of agentFiles(sessionDir)) {
+    const sum = summarizeAgentFile(file)
+    if (sum) out[id] = sum.usage
+  }
+  return out
 }
 
 /** 子智能体的对话文件 */

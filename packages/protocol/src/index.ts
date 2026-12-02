@@ -41,6 +41,7 @@ export type {
   EngineAccounts,
   AgentRun,
   AgentRuns,
+  SubagentUsage,
   AlwaysScope,
   ApprovalDecision,
   ApprovalRequest,

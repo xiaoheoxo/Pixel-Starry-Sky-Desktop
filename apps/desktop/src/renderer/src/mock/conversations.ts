@@ -2735,6 +2735,14 @@ export function showcaseSubagentTranscript(_sessionId: string, agentId: string):
   return items
 }
 
+/** 追踪面板的花费（docs/ui/agent-trace-usage.md）：只给两个子智能体，其余显示「—」 */
+export function showcaseSubagentUsage(): Record<string, import('@pixelsky/protocol').SubagentUsage> {
+  return {
+    'agent-explore': { model: 'claude-haiku-4-5', input: 42, output: 1_860, cacheRead: 96_400, cacheWrite: 14_200 },
+    'agent-tests': { model: 'claude-opus-4-5', input: 18, output: 41_200, cacheRead: 2_910_000, cacheWrite: 214_000 },
+  }
+}
+
 const TASK_OUTPUT: Record<string, TaskOutput> = {
   'task-dev': {
     output: [

@@ -254,6 +254,8 @@ export interface EngineBridge {
   mcp(id: string, op: McpOp): Promise<McpOpResult>
   /** 智能体追踪：读一个子智能体的对话（只读） */
   subagentTranscript(id: string, agentId: string): Promise<Item[]>
+  /** 智能体追踪：每个子智能体花掉的量（键是子智能体 id）；读不出的引擎给空对象 */
+  subagentUsage(id: string): Promise<Record<string, import('@pixelsky/protocol').SubagentUsage>>
   /** 用量汇总（docs/ui/usage.md §6.3）；tzOffset 目前没用到，按主进程本地时区计算 */
   usageSummary(q: UsageQuery & { now: number; tzOffset?: number }): Promise<UsageSummary>
   /** 热力图：最近 53 周每天的合计（docs/ui/usage-learn.md §2） */

@@ -215,6 +215,7 @@ export interface DemoSource {
   conversations: {
     snapshots: Record<string, SessionSnapshot>
     subagentTranscript(sessionId: string, agentId: string): Item[]
+    subagentUsage(sessionId: string): Record<string, import('@pixelsky/protocol').SubagentUsage>
     taskOutput(sessionId: string, taskId: string): TaskOutput
     /** 回退前的代码检查（docs/ui/rewind-fork-sidechat.md §1） */
     rewindPreview(sessionId: string, itemId: string, firstUserId: string | null): RewindPreview

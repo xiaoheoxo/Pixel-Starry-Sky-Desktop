@@ -6,7 +6,7 @@ import { tr, type TranslationKey } from '../../../i18n/core'
 // 会话主区右侧的抽屉。总览：每个多智能体编排一节（按阶段折叠，阶段一行带圆点，docs/ui/agent-trace-phases.md），
 // 再加「子智能体（Agent 工具）」一节（每个下面一行「正在做什么」）；
 // 点一个智能体进入它的会话（只读），还在运行时每 2.5 秒刷新。
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Bot,
@@ -21,7 +21,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import type { AgentRun, AgentRuns, Item, WorkflowRun } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, Item, SubagentUsage, WorkflowRun } from '@pixelsky/protocol'
 import { IconButton, ResizeHandle, Spinner, cn } from '@/ui'
 import { bridge, effortLabel, toChangedFiles, useEngineState } from '@/features/engine'
 import { isDemo } from '@/data'
@@ -50,6 +50,8 @@ import { ProcessGroup } from './ProcessGroup'
 import { TurnProcess } from './TurnProcess'
 import { JumpToLatest } from './JumpToLatest'
 import { nearBottom } from './scrollFollow'
+import { agentCost, costText, sumCost, type UsagePart } from './traceUsage'
+import { formatTokens } from '../../usage/format'
 import { RowModeContext, useProcessStyle, useViewMode } from '../viewMode'
 import { useDockFloat, type DragKind } from './useDockFloat'
 import { ChangedFilesCard } from '../ChangedFilesCard'
@@ -111,10 +113,45 @@ function StateIcon({ state }: { state: string }) {
   )
 }
 
-/** 智能体表的列：状态、名字、耗时、tokens、工具次数；面板窄（340 以下）时去掉 tokens */
+/** 智能体表的列：状态、名字、耗时、tokens、（花费）、工具次数；面板窄（340 以下）时去掉 tokens */
 const ROW_GRID =
   'grid grid-cols-[16px_minmax(0,1fr)_64px_70px_36px] gap-2 @max-[340px]:grid-cols-[16px_minmax(0,1fr)_56px_32px]'
+const ROW_GRID_COST =
+  'grid grid-cols-[16px_minmax(0,1fr)_64px_70px_56px_36px] gap-2 @max-[340px]:grid-cols-[16px_minmax(0,1fr)_56px_52px_32px]'
 const TOKENS_COL = '@max-[340px]:hidden'
+
+/** 每个子智能体花掉的量（键是子智能体 id）；引擎读不出时是空的，花费那一列就不出现（docs/ui/agent-trace-usage.md） */
+type UsageMap = Readonly<Record<string, SubagentUsage>>
+const NO_USAGE: UsageMap = {}
+const UsageContext = createContext<UsageMap>(NO_USAGE)
+const hasUsage = (usage: UsageMap): boolean => Object.keys(usage).length > 0
+const agentCostText = (usage: UsageMap, id: string): string => costText(usage[id] ? agentCost(usage[id]).usd : null)
+
+/** 打开面板时取一次，子智能体数目变了再取；有在跑的每 5 秒取一次（窗口在后台不取） */
+function useSubagentUsage(sessionId: string, running: boolean, stamp: string): UsageMap {
+  const [usage, setUsage] = useState<UsageMap>(NO_USAGE)
+  useEffect(() => {
+    let cancelled = false
+    const load = (): void => {
+      const request = isDemo
+        ? Promise.resolve().then(() => demo().conversations.subagentUsage(sessionId))
+        : bridge?.subagentUsage(sessionId)
+      request
+        ?.then(next => {
+          if (!cancelled) setUsage(next)
+        })
+        // 读不到就不显示花费，别的照常
+        .catch(() => {})
+    }
+    load()
+    const timer = running ? window.setInterval(() => document.visibilityState === 'visible' && load(), 5000) : undefined
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [sessionId, running, stamp])
+  return usage
+}
 
 /** 名字下面那一行（docs/ui/agent-trace-phases.md §2）：Agent 工具的子智能体写「正在做什么」，编排里的只在失败时写原因 */
 export interface RowLine {
@@ -155,6 +192,8 @@ function AgentRow({
     .filter(Boolean)
     .join(' · ')
   const act = line?.activity
+  const usage = useContext(UsageContext)
+  const cost = hasUsage(usage)
   return (
     <button
       type="button"
@@ -165,7 +204,7 @@ function AgentRow({
         act && seen ? activityTooltip(act, line?.steps ?? [], seen, now) : runActivity(a)?.full || a.prompt || a.label
       }
       className={cn(
-        ROW_GRID,
+        cost ? ROW_GRID_COST : ROW_GRID,
         'w-full items-center rounded-md px-2 py-1 text-left text-meta hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent',
       )}
     >
@@ -201,6 +240,7 @@ function AgentRow({
       </span>
       <span className="text-right text-fg-muted tabular-nums">{formatDuration(elapsed(a, s, now))}</span>
       <span className={cn('text-right text-fg-muted tabular-nums', TOKENS_COL)}>{formatCount(a.tokens)}</span>
+      {cost && <span className="text-right text-fg tabular-nums">{agentCostText(usage, a.id)}</span>}
       <span className="text-right text-fg-muted tabular-nums">{a.toolCalls}</span>
     </button>
   )
@@ -223,14 +263,20 @@ function UnseenTag() {
 
 function ColumnHead({ model = '' }: { model?: string }) {
   useI18n()
+  const cost = hasUsage(useContext(UsageContext))
   return (
-    <div className={cn(ROW_GRID, 'px-2 pb-0.5 text-label text-fg-faint')}>
+    <div className={cn(cost ? ROW_GRID_COST : ROW_GRID, 'px-2 pb-0.5 text-label text-fg-faint')}>
       <span />
       <span className="truncate" title={model || undefined}>
         {model ? shortModel(model) : tr('session.contextData.agents')}
       </span>
       <span className="text-right">{tr('session.live.AgentTracePanel.duration')}</span>
       <span className={cn('text-right', TOKENS_COL)}>Tokens</span>
+      {cost && (
+        <span className="text-right" title={tr('trace.usage.costHint')}>
+          {tr('trace.usage.cost')}
+        </span>
+      )}
       <span className="text-right">{tr('session.live.AgentTracePanel.tools')}</span>
     </div>
   )
@@ -436,6 +482,8 @@ function HistoryRow({ entry, now, onClick }: { entry: TraceEntry; now: number; o
     entry.kind === 'workflow'
       ? countText(entry.run.agents.length, 'trace.history.agentsOne', 'trace.history.agentsMany')
       : tr('trace.history.subagent')
+  const usage = useContext(UsageContext)
+  const cost = sumCost(entry.kind === 'workflow' ? entry.run.agents.map(a => a.id) : [entry.run.id], usage)
   return (
     <button
       type="button"
@@ -453,6 +501,11 @@ function HistoryRow({ entry, now, onClick }: { entry: TraceEntry; now: number; o
         {formatDuration(elapsed(run, s, now))}
       </span>
       <span className="w-16 shrink-0 text-right text-fg-muted tabular-nums">{formatCount(run.tokens)}</span>
+      {hasUsage(usage) && (
+        <span className="w-14 shrink-0 text-right text-fg tabular-nums" title={tr('trace.usage.costHint')}>
+          {costText(cost)}
+        </span>
+      )}
       <span className="w-14 shrink-0 text-right text-fg-faint tabular-nums">
         {endedAt(run) > 0 ? ago(endedAt(run), now) : ''}
       </span>
@@ -481,13 +534,21 @@ function TraceHistory({
   const [open, setOpen] = useState(false)
   const [cards, setCards] = useState<Record<string, boolean>>({})
   const tokens = entries.reduce((n, e) => n + e.run.tokens, 0)
+  const usage = useContext(UsageContext)
+  const cost = sumCost(
+    entries.flatMap(e => (e.kind === 'workflow' ? e.run.agents.map(a => a.id) : [e.run.id])),
+    usage,
+  )
   const allCleared = entries.length === 0 && clearedCount > 0
   const summary = [
     onlyTurn
       ? tr('trace.history.thisTurn', { n: entries.length })
       : tr('trace.history.completed', { n: entries.length }),
     tr('session.live.AgentTracePanel.tokensTotal', { tokens: formatCount(tokens) }),
-  ].join(' · ')
+    cost !== null && `≈ ${costText(cost)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const small =
     'shrink-0 rounded-md px-2 py-0.5 text-label text-fg-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent'
   return (
@@ -607,6 +668,72 @@ function TranscriptItem({ item }: { item: Item }) {
 
 const renderRows = (list: Item[]) => list.map(it => <TranscriptItem key={it.id} item={it} />)
 
+const PART_LABEL: Record<UsagePart, TranslationKey> = {
+  cacheRead: 'trace.usage.cacheRead',
+  cacheWrite: 'trace.usage.cacheWrite',
+  output: 'trace.usage.output',
+  input: 'trace.usage.input',
+}
+/** 构成条的颜色：最大的一项用主色，其余灰阶 */
+const PART_SHADE = ['bg-accent', 'bg-fg-faint', 'bg-line-strong', 'bg-line-strong']
+
+/** 详情里的用量：花费、缓存读、缓存写、输出四格，下面一条画出花费里各项占多少 */
+function UsageBlock({ usage }: { usage: SubagentUsage }) {
+  useI18n()
+  const cost = agentCost(usage)
+  const cell = 'min-w-0 border-l border-line-subtle px-3 py-2 first:border-l-0'
+  const label = 'block truncate text-label text-fg-muted'
+  const value = 'text-section font-medium text-fg'
+  return (
+    <div data-trace-usage className="flex flex-col gap-1.5">
+      <div className="grid grid-cols-4 rounded-lg border border-line tabular-nums">
+        <div className={cell} title={tr('trace.usage.costHint')}>
+          <span className={label}>{tr('trace.usage.cost')}</span>
+          <span className={value}>{costText(cost.usd)}</span>
+        </div>
+        <div className={cell}>
+          <span className={label}>
+            {tr('trace.usage.cacheRead')}
+            {cost.hitRate !== null && ` · ${tr('trace.usage.hit', { p: (cost.hitRate * 100).toFixed(1) })}`}
+          </span>
+          <span className={value}>{formatTokens(usage.cacheRead)}</span>
+        </div>
+        <div className={cell}>
+          <span className={label}>{tr('trace.usage.cacheWrite')}</span>
+          <span className={value}>{formatTokens(usage.cacheWrite)}</span>
+        </div>
+        <div className={cell}>
+          <span className={label}>{tr('trace.usage.output')}</span>
+          <span className={value}>{formatTokens(usage.output)}</span>
+        </div>
+      </div>
+      {cost.parts.length > 1 && (
+        <>
+          <div
+            role="img"
+            aria-label={`${tr('trace.usage.share')}: ${cost.parts
+              .map(p => `${tr(PART_LABEL[p.key])} ${Math.round(p.share * 100)}%`)
+              .join(', ')}`}
+            className="flex h-1.5 gap-0.5 overflow-hidden rounded-full"
+          >
+            {cost.parts.map((p, i) => (
+              <span key={p.key} className={PART_SHADE[i]} style={{ width: `${p.share * 100}%` }} />
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-x-4 text-label text-fg-muted tabular-nums">
+            {cost.parts.map((p, i) => (
+              <span key={p.key} className="inline-flex items-center gap-1.5">
+                <span aria-hidden className={cn('size-2 rounded-sm', PART_SHADE[i])} />
+                {tr(PART_LABEL[p.key])} {costText(p.usd)}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 /** 智能体详情的滚动：打开到最新；停在底部时新内容跟着走，往上翻了就不动（docs/ui/agent-trace-fold.md） */
 function useFollowBottom(active: string | null) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -673,6 +800,7 @@ function AgentFocus({
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
+  const usage = useContext(UsageContext)[agent.id]
   const s = runState(agent.state)
   const live = s === 'running'
 
@@ -767,6 +895,7 @@ function AgentFocus({
           <span>{toolCallsText(agent.toolCalls)}</span>
         </div>
       </div>
+      {usage && <UsageBlock usage={usage} />}
       {task && (
         <section className="rounded-lg border border-line bg-surface">
           <button
@@ -925,6 +1054,15 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
   })
   const cancelDrag = win.cancelDrag
   const follow = useFollowBottom(focused?.agent.id ?? null)
+  const usage = useSubagentUsage(sessionId, running, `${runs.agents.length}:${runs.workflows.length}`)
+  const totalCost = useMemo(
+    () =>
+      sumCost(
+        [...runs.agents, ...runs.workflows.flatMap(w => w.agents)].map(a => a.id),
+        usage,
+      ),
+    [runs, usage],
+  )
 
   // Esc 关闭：在捕获阶段先拿到并标记已处理，输入框就不会再用这次 Esc 停止回复（docs/ui/conversation-ux.md §2.5）
   // 拖动窗口时 Esc 只撤回这次拖动；停靠宽度把手拖动中由把手自己处理（它在 data-layout-resize 期间接管 Esc）
@@ -1036,6 +1174,7 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
             {tr('trace.history.historyCount', { n: part.history.length })}
             {' · '}
             {tr('session.live.AgentTracePanel.tokensTotal', { tokens: formatCount(part.totalTokens) })}
+            {totalCost !== null && ` · ≈ ${costText(totalCost)}`}
           </span>
         )}
         <span className="flex-1" />
@@ -1043,126 +1182,130 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
         <IconButton icon={X} label={tr('session.live.AgentTracePanel.closeEsc')} onClick={onClose} />
       </header>
       <div ref={follow.scroller} className="selectable @container min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {focus && focused ? (
-          <AgentFocus
-            key={focused.agent.id}
-            sessionId={sessionId}
-            agent={focused.agent}
-            run={focused.run}
-            now={now}
-            onBack={() => onFocus(null)}
-            onExpand={follow.release}
-          />
-        ) : empty ? (
-          <div className="flex flex-col items-center px-6 pt-16 text-center">
-            <Bot size={28} strokeWidth={1.25} className="text-fg-faint" />
-            <div className="mt-3 text-ui text-fg">{tr('session.live.AgentTracePanel.noSubagentsRunningYet')}</div>
-            <p className="mt-1.5 max-w-80 text-meta text-fg-muted">
-              {tr('session.live.AgentTracePanel.enableUltracodeOrAsk')}
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {runningCount > 0 && (
-              <>
-                <div className="px-0.5 text-label font-medium text-fg-muted">{tr('trace.history.sectionRunning')}</div>
-                {part.running.workflows.map(w => (
-                  <WorkflowSection
-                    key={w.id}
-                    run={w}
-                    open={open[w.id] ?? true}
-                    onToggle={() => setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? true) }))}
-                    now={now}
-                    onPick={onFocus}
-                  />
-                ))}
-                {part.running.agents.length > 0 && (
-                  <section className="rounded-xl border border-line bg-surface px-1.5 pt-2.5 pb-1.5 shadow-sm">
-                    <div className="px-2 pb-2 text-ui font-medium text-fg">
-                      {tr('session.live.AgentTracePanel.subagentsAgentTool')}
-                    </div>
-                    <ColumnHead />
-                    {part.running.agents.map(a => (
-                      <AgentRow
-                        key={a.id}
-                        a={a}
-                        now={now}
-                        files={agentFileCount(fileCounts, a.toolUseId, a.label)}
-                        line={agentLines.get(a.id)}
-                        seen={stepSeen}
-                        onPick={onFocus}
-                      />
-                    ))}
-                  </section>
-                )}
-              </>
-            )}
-            {part.attention.length > 0 && (
-              <>
-                <div className="px-0.5 text-label font-medium text-fg-muted">
-                  {tr('trace.history.sectionAttention')}
-                </div>
-                {part.attention.map(e =>
-                  e.kind === 'workflow' ? (
+        <UsageContext.Provider value={usage}>
+          {focus && focused ? (
+            <AgentFocus
+              key={focused.agent.id}
+              sessionId={sessionId}
+              agent={focused.agent}
+              run={focused.run}
+              now={now}
+              onBack={() => onFocus(null)}
+              onExpand={follow.release}
+            />
+          ) : empty ? (
+            <div className="flex flex-col items-center px-6 pt-16 text-center">
+              <Bot size={28} strokeWidth={1.25} className="text-fg-faint" />
+              <div className="mt-3 text-ui text-fg">{tr('session.live.AgentTracePanel.noSubagentsRunningYet')}</div>
+              <p className="mt-1.5 max-w-80 text-meta text-fg-muted">
+                {tr('session.live.AgentTracePanel.enableUltracodeOrAsk')}
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {runningCount > 0 && (
+                <>
+                  <div className="px-0.5 text-label font-medium text-fg-muted">
+                    {tr('trace.history.sectionRunning')}
+                  </div>
+                  {part.running.workflows.map(w => (
                     <WorkflowSection
-                      key={`w-${e.run.id}`}
-                      run={e.run}
-                      unseen
-                      open={open[e.run.id] ?? false}
-                      onToggle={() => {
-                        const w = e.run
-                        // 展开时留在原地；收起就放走，已记为看过的这时才挪进历史
-                        setHeld(h => {
-                          const next = new Set(h)
-                          if (open[w.id] ?? false) next.delete(w.id)
-                          else next.add(w.id)
-                          return next
-                        })
-                        setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? false) }))
-                      }}
+                      key={w.id}
+                      run={w}
+                      open={open[w.id] ?? true}
+                      onToggle={() => setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? true) }))}
                       now={now}
                       onPick={onFocus}
                     />
-                  ) : (
-                    <section
-                      key={`a-${e.run.id}`}
-                      className="flex items-center gap-1 rounded-xl border border-warn/35 bg-surface px-1.5 py-1 shadow-sm"
-                    >
-                      <div className="min-w-0 flex-1">
+                  ))}
+                  {part.running.agents.length > 0 && (
+                    <section className="rounded-xl border border-line bg-surface px-1.5 pt-2.5 pb-1.5 shadow-sm">
+                      <div className="px-2 pb-2 text-ui font-medium text-fg">
+                        {tr('session.live.AgentTracePanel.subagentsAgentTool')}
+                      </div>
+                      <ColumnHead />
+                      {part.running.agents.map(a => (
                         <AgentRow
-                          a={e.run}
+                          key={a.id}
+                          a={a}
                           now={now}
-                          files={agentFileCount(fileCounts, e.run.toolUseId, e.run.label)}
-                          line={agentLines.get(e.run.id)}
+                          files={agentFileCount(fileCounts, a.toolUseId, a.label)}
+                          line={agentLines.get(a.id)}
                           seen={stepSeen}
                           onPick={onFocus}
                         />
-                      </div>
-                      <UnseenTag />
+                      ))}
                     </section>
-                  ),
-                )}
-              </>
-            )}
-            {allDone && (
-              <div className="flex flex-col items-center px-6 py-6 text-center">
-                <CircleCheck size={26} strokeWidth={1.5} className="text-success" />
-                <div className="mt-2 text-ui text-fg">{tr('trace.history.allDone')}</div>
-                <p className="mt-1 text-meta text-fg-muted">{tr('trace.history.allDoneDetail')}</p>
-              </div>
-            )}
-            {showHistory && (
-              <TraceHistory
-                sessionId={sessionId}
-                entries={part.history}
-                clearedCount={part.clearedCount}
-                onlyTurn={hist.onlyTurn}
-                now={now}
-                onPick={onFocus}
-              />
-            )}
-          </div>
-        )}
+                  )}
+                </>
+              )}
+              {part.attention.length > 0 && (
+                <>
+                  <div className="px-0.5 text-label font-medium text-fg-muted">
+                    {tr('trace.history.sectionAttention')}
+                  </div>
+                  {part.attention.map(e =>
+                    e.kind === 'workflow' ? (
+                      <WorkflowSection
+                        key={`w-${e.run.id}`}
+                        run={e.run}
+                        unseen
+                        open={open[e.run.id] ?? false}
+                        onToggle={() => {
+                          const w = e.run
+                          // 展开时留在原地；收起就放走，已记为看过的这时才挪进历史
+                          setHeld(h => {
+                            const next = new Set(h)
+                            if (open[w.id] ?? false) next.delete(w.id)
+                            else next.add(w.id)
+                            return next
+                          })
+                          setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? false) }))
+                        }}
+                        now={now}
+                        onPick={onFocus}
+                      />
+                    ) : (
+                      <section
+                        key={`a-${e.run.id}`}
+                        className="flex items-center gap-1 rounded-xl border border-warn/35 bg-surface px-1.5 py-1 shadow-sm"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <AgentRow
+                            a={e.run}
+                            now={now}
+                            files={agentFileCount(fileCounts, e.run.toolUseId, e.run.label)}
+                            line={agentLines.get(e.run.id)}
+                            seen={stepSeen}
+                            onPick={onFocus}
+                          />
+                        </div>
+                        <UnseenTag />
+                      </section>
+                    ),
+                  )}
+                </>
+              )}
+              {allDone && (
+                <div className="flex flex-col items-center px-6 py-6 text-center">
+                  <CircleCheck size={26} strokeWidth={1.5} className="text-success" />
+                  <div className="mt-2 text-ui text-fg">{tr('trace.history.allDone')}</div>
+                  <p className="mt-1 text-meta text-fg-muted">{tr('trace.history.allDoneDetail')}</p>
+                </div>
+              )}
+              {showHistory && (
+                <TraceHistory
+                  sessionId={sessionId}
+                  entries={part.history}
+                  clearedCount={part.clearedCount}
+                  onlyTurn={hist.onlyTurn}
+                  now={now}
+                  onPick={onFocus}
+                />
+              )}
+            </div>
+          )}
+        </UsageContext.Provider>
       </div>
       {follow.away && <JumpToLatest unseen={false} onClick={follow.jump} />}
     </aside>

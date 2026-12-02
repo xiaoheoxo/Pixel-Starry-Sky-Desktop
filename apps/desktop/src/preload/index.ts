@@ -207,6 +207,7 @@ const engine: EngineBridge = {
   taskOutput: (id, taskId) => call('engine:taskOutput', id, taskId),
   mcp: (id, op) => call('engine:mcp', id, op),
   subagentTranscript: (id, agentId) => call('engine:subagentTranscript', id, agentId),
+  subagentUsage: id => call('engine:subagentUsage', id),
   usageSummary: q => call('engine:usageSummary', q),
   usageList: q => call('engine:usageList', q),
   usageDaily: q => call('engine:usageDaily', q),

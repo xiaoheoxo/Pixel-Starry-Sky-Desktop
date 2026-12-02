@@ -5,6 +5,7 @@ import {
   EFFORTS,
   codedError,
   type AgentRuns,
+  type SubagentUsage,
   type ContextWindows,
   type Effort,
   type EngineCatalog,
@@ -61,7 +62,7 @@ import {
   reservedClaudeArg,
   type ClaudeLaunchOptions,
 } from './session'
-import { loadSavedRuns, loadSubagentTranscript } from './runs'
+import { loadSavedRuns, loadSubagentTranscript, loadSubagentUsage } from './runs'
 import {
   anchorPosition,
   claudeSessionDir,
@@ -447,6 +448,11 @@ export class ClaudeAdapter implements EngineAdapter {
     const dir = this.sessionDir(record)
     if (!dir) throw new Error('这个会话还没有保存记录')
     return loadSubagentTranscript(dir, agentId, record.cwd)
+  }
+
+  subagentUsage(record: SessionRecord): Record<string, SubagentUsage> {
+    const dir = this.sessionDir(record)
+    return dir ? loadSubagentUsage(dir) : {}
   }
 
   /** 会话进程和辅助进程共用的环境：平台网关变量、重试次数、自动压缩点、文件检查点、插件 PATH */

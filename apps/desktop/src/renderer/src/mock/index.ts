@@ -12,6 +12,7 @@ import {
   animateStreaming,
   showcaseSnapshots,
   showcaseSubagentTranscript,
+  showcaseSubagentUsage,
   showcaseTaskOutput,
 } from './conversations'
 import { codingSnapshots } from './coding'
@@ -121,6 +122,7 @@ export const demoSource: DemoSource = {
       ...codexFlowSnapshots,
     },
     subagentTranscript: showcaseSubagentTranscript,
+    subagentUsage: showcaseSubagentUsage,
     taskOutput: showcaseTaskOutput,
     rewindPreview: demoRewindPreview,
     sideAnswer: demoSideAnswer,

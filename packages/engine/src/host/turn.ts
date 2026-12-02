@@ -10,6 +10,7 @@ import type {
   InterruptOptions,
   SessionGoal,
   Item,
+  SubagentUsage,
   SendReceipt,
   McpOp,
   McpOpResult,
@@ -531,5 +532,10 @@ export class HostTurn {
     )
       throw new Error('子智能体不属于当前会话')
     return adapter.subagentTranscript(record, agentId)
+  }
+
+  subagentUsage(id: string): Record<string, SubagentUsage> {
+    const record = this.ctx.m.sessions.runtime(id).snapshot.record
+    return this.ctx.adapters[record.engine]?.subagentUsage?.(record) ?? {}
   }
 }
