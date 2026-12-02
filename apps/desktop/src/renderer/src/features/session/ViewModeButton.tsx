@@ -96,7 +96,11 @@ export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void })
         })}
         <div className="mt-1 border-t border-line-subtle px-2 pt-2 pb-1.5">
           <div className="mb-1.5 text-meta text-fg-faint">{tr('viewMode.styleTitle')}</div>
-          <div className="grid grid-cols-3 gap-1 rounded-md bg-bg-subtle p-0.5" role="group" aria-label={tr('viewMode.styleTitle')}>
+          <div
+            className="grid grid-cols-3 gap-1 rounded-md bg-bg-subtle p-0.5"
+            role="group"
+            aria-label={tr('viewMode.styleTitle')}
+          >
             {PROCESS_STYLES.map(s => {
               const active = s === style
               return (

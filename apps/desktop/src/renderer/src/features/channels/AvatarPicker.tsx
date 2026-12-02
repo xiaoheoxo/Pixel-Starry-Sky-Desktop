@@ -101,7 +101,10 @@ export function AvatarEditorButton({
           setText(value.text ?? '')
           setOpen(o => !o)
         }}
-        className={cn('press inline-flex shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-accent', className)}
+        className={cn(
+          'press inline-flex shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-accent',
+          className,
+        )}
       >
         <MemberAvatar member={member} size={size} />
       </button>

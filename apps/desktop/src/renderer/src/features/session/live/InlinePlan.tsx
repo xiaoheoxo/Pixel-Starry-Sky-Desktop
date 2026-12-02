@@ -59,7 +59,9 @@ function PlanStepIcon({ status }: { status: TodoStep['status'] }) {
   if (status === 'in_progress') {
     return <span className="inline-block size-[14px] shrink-0 rounded-full border-[1.5px] border-fg" />
   }
-  return <span className="inline-block size-[14px] shrink-0 rounded-full border-[1.4px] border-dashed border-fg-faint" />
+  return (
+    <span className="inline-block size-[14px] shrink-0 rounded-full border-[1.4px] border-dashed border-fg-faint" />
+  )
 }
 
 export function PlanStepsCard({ steps, className }: { steps: readonly TodoStep[]; className?: string }) {

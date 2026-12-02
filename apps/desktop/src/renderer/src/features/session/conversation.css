@@ -172,7 +172,10 @@
   border-radius: 0;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
 }
-:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] > *:not(:has([data-step-row])):not([data-step-row]) {
+:root[data-process-style='claude']
+  [data-turn-process]
+  > [data-process-rows]
+  > *:not(:has([data-step-row])):not([data-step-row]) {
   padding: 8px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
 }
