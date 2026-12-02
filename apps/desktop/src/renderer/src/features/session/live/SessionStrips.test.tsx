@@ -9,6 +9,7 @@ vi.hoisted(() => {
 import { I18nProvider } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 import { TaskStrip } from './SessionStrips'
+import { TraceContext, type TraceTarget } from './trace'
 
 const tasks = [{ id: 't', kind: 'local_bash', description: 'npm run dev', message: 'ready on http://localhost:5173/' }]
 const render = (props: Partial<Parameters<typeof TaskStrip>[0]>): string =>
@@ -41,5 +42,30 @@ describe('TaskStrip', () => {
     expect(render({ bare: true, onOpenPort: () => {}, tasks: [{ ...tasks[0], message: null }] })).not.toContain(
       'lucide-external-link',
     )
+  })
+})
+
+// docs/ui/progress-card.md：子智能体行整行可点，直接看它的对话
+describe('TaskStrip 打开追踪', () => {
+  const rows = [
+    { id: 'a1', kind: 'local_agent', description: 'freeze', message: null },
+    { id: 'w1', kind: 'local_workflow', description: 'flow', message: null },
+    ...tasks,
+  ]
+  const html = (open: ((t?: TraceTarget) => void) | null, bare = false): string =>
+    renderToStaticMarkup(
+      <I18nProvider>
+        <TraceContext.Provider value={open}>
+          <TaskStrip sessionId="s" tasks={rows} bare={bare} />
+        </TraceContext.Provider>
+      </I18nProvider>,
+    )
+  it('子智能体、编排行是按钮，后台命令行不是；没有追踪面板时都不是', () => {
+    for (const bare of [false, true]) {
+      const on = html(() => {}, bare)
+      expect(on.split('group/main').length - 1).toBe(2)
+      expect(on).toContain(`title="${tr('session.live.SessionStrips.viewSubagentConversation')}"`)
+      expect(html(null, bare)).not.toContain('group/main')
+    }
   })
 })

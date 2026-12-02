@@ -2,8 +2,8 @@ import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 对话流上方的后台任务条（docs/engines.md §15.3，参考 JuCode TaskStrip）；子智能体在进度卡片里（docs/ui/progress-card.md）
-import { useEffect, useState } from 'react'
-import { Activity, ExternalLink, Globe, Square, SquareTerminal } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ChevronRight, ExternalLink, Globe, Square, SquareTerminal } from 'lucide-react'
 import type { BackgroundTask, TaskOutput } from '@pixelsky/protocol'
 import { IconButton, Spinner, cn } from '@/ui'
 import { AnsiText } from '@/ui/code/AnsiText'
@@ -18,6 +18,30 @@ const LINK = 'shrink-0 rounded px-1.5 py-0.5 text-meta text-fg-muted hover:bg-ho
 
 /** 后台命令、监视任务的输出能读回来 */
 const hasOutput = (kind: string) => kind.startsWith('local_bash') || kind.startsWith('monitor')
+
+/** 任务行里「停止」等按钮以外的部分：能看追踪的是一个按钮，其余只是一行字 */
+function RowMain({
+  view,
+  className,
+  children,
+}: {
+  view: { onClick: () => void; title: string } | null
+  className?: string
+  children: ReactNode
+}) {
+  const box = cn('flex min-w-0 flex-1 items-center', className)
+  if (!view) return <span className={box}>{children}</span>
+  return (
+    <button
+      type="button"
+      title={view.title}
+      onClick={view.onClick}
+      className={cn(box, 'group/main press -mx-1 rounded-md px-1 text-left hover:bg-hover')}
+    >
+      {children}
+    </button>
+  )
+}
 
 /** 后台任务条：每个任务可以停止；后台命令能看输出；多智能体编排能打开追踪 */
 export function TaskStrip({
@@ -84,6 +108,19 @@ export function TaskStrip({
     >
       {tasks.map(t => {
         const out = outputs[t.id]
+        // 子智能体行点了直接看它自己的对话（任务 id 就是追踪里的智能体 id），编排行打开总览（docs/ui/progress-card.md）
+        const agentRow = t.kind.startsWith('local_agent')
+        const view =
+          openTrace && (agentRow || t.kind.startsWith('local_workflow'))
+            ? {
+                onClick: () => openTrace(agentRow ? { agentId: t.id } : undefined),
+                title: tr(
+                  agentRow
+                    ? 'session.live.SessionStrips.viewSubagentConversation'
+                    : 'session.live.ItemRows.viewActivity',
+                ),
+              }
+            : null
         const port = onOpenPort && findPorts(t.message ?? '')[0]
         const ops = (
           <>
@@ -98,11 +135,6 @@ export function TaskStrip({
                 onClick={() => onOpenPort?.(port)}
               >
                 <Globe size={12} strokeWidth={1.6} />:{port}
-              </button>
-            )}
-            {openTrace && t.kind.startsWith('local_workflow') && (
-              <button type="button" className={LINK} onClick={() => openTrace()}>
-                {tr('session.live.ItemRows.viewActivity')}{' '}
               </button>
             )}
             {hasOutput(t.kind) && (
@@ -142,22 +174,15 @@ export function TaskStrip({
                 className="group/task -mx-1 rounded-xl px-1.5 pt-1.5 pb-[7px] text-meta focus-within:bg-hover hover:bg-hover"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <Spinner size={13} className="mx-px shrink-0" />
-                  <b title={t.description} className="min-w-0 truncate font-medium text-fg">
-                    {t.description}
-                  </b>
-                  <span className="shrink-0 font-mono text-label text-fg-faint">{taskKindLabel(t.kind)}</span>
-                  <span className="flex-1" />
+                  <RowMain view={view} className="gap-2">
+                    <Spinner size={13} className="mx-px shrink-0" />
+                    <b title={view ? undefined : t.description} className="min-w-0 truncate font-medium text-fg">
+                      {t.description}
+                    </b>
+                    <span className="shrink-0 font-mono text-label text-fg-faint">{taskKindLabel(t.kind)}</span>
+                    <span className="flex-1" />
+                  </RowMain>
                   <span className="flex shrink-0 items-center opacity-0 group-focus-within/task:opacity-100 group-hover/task:opacity-100">
-                    {openTrace && t.kind.startsWith('local_workflow') && (
-                      <IconButton
-                        icon={Activity}
-                        label={tr('session.live.ItemRows.viewActivity')}
-                        size={22}
-                        iconSize={13}
-                        onClick={() => openTrace()}
-                      />
-                    )}
                     {hasOutput(t.kind) && (
                       <IconButton
                         icon={SquareTerminal}
@@ -208,12 +233,21 @@ export function TaskStrip({
                 )}
               </div>
             ) : (
-              <div className="flex min-w-0 items-center gap-2 text-meta">
-                <Spinner size={12} />
-                {kind}
-                {description}
-                {message}
-                <span className="flex-1" />
+              <div className="flex min-w-0 items-center gap-1 text-meta">
+                <RowMain view={view} className="gap-2 py-0.5">
+                  <Spinner size={12} />
+                  {kind}
+                  {description}
+                  {message}
+                  <span className="flex-1" />
+                  {view && (
+                    <ChevronRight
+                      size={13}
+                      strokeWidth={1.5}
+                      className="shrink-0 text-fg-faint opacity-0 group-hover/main:opacity-100 group-focus-visible/main:opacity-100"
+                    />
+                  )}
+                </RowMain>
                 {ops}
               </div>
             )}
