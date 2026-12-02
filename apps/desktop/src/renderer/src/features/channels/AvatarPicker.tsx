@@ -28,8 +28,6 @@ const chip = (on: boolean) =>
 export function AvatarPicker({ member, size, editable }: { member: AgentMember; size: number; editable: boolean }) {
   useI18n()
   const toast = useToast()
-  const anchor = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
   // 保存中先显示新的；store 里的头像变了（保存成功推回来）就跟着 store
   const [draft, setDraft] = useState<AgentAvatar | null | undefined>(undefined)
   const stored = member.avatar ?? null
@@ -46,27 +44,50 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
       toast(tr('channels.task.actionFailed', { error: translateMessage((e as Error).message) }))
     })
   }
-  const pick = (patch: Partial<AgentAvatar>) => save({ ...current, ...patch })
+
+  if (!editable) return <MemberAvatar member={member} size={size} />
+  return <AvatarEditorButton member={view} size={size} value={current} onChange={save} />
+}
+
+/** 头像按钮 + 弹出换头像面板（复用于成员卡、添加成员弹窗、成员模板编辑器） */
+export function AvatarEditorButton({
+  member,
+  size,
+  value,
+  onChange,
+  layer = 'page',
+  className,
+}: {
+  member: AgentMember
+  size: number
+  value: AgentAvatar
+  onChange: (next: AgentAvatar) => void
+  layer?: 'page' | 'dialog'
+  className?: string
+}) {
+  useI18n()
+  const anchor = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const pick = (patch: Partial<AgentAvatar>) => onChange({ ...value, ...patch })
 
   // 文字：输入法选字中不存，停 300ms 或失焦再存
-  const [text, setText] = useState(current.text ?? '')
+  const [text, setText] = useState(value.text ?? '')
   const composing = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const flushText = (value: string) => {
+  const flushText = (raw: string) => {
     clearTimeout(timer.current)
-    const t = [...value.trim()].slice(0, 2).join('')
-    if (t !== (current.text ?? '')) pick({ text: t || undefined })
+    const t = [...raw.trim()].slice(0, 2).join('')
+    if (t !== (value.text ?? '')) pick({ text: t || undefined })
   }
-  const typeText = (value: string) => {
-    setText(value)
+  const typeText = (raw: string) => {
+    setText(raw)
     if (composing.current) return
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => flushText(value), TEXT_DEBOUNCE)
+    timer.current = setTimeout(() => flushText(raw), TEXT_DEBOUNCE)
   }
 
-  if (!editable) return <MemberAvatar member={member} size={size} />
-  const worded = current.style === 'letter' || current.style === 'gradient'
+  const worded = value.style === 'letter' || value.style === 'gradient'
   return (
     <>
       <button
@@ -77,24 +98,25 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
         aria-expanded={open}
         title={tr('channels.avatar.change')}
         onClick={() => {
-          setText(current.text ?? '')
+          setText(value.text ?? '')
           setOpen(o => !o)
         }}
-        className="press inline-flex rounded-md focus-visible:outline-2 focus-visible:outline-accent"
+        className={cn('press inline-flex shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-accent', className)}
       >
-        <MemberAvatar member={view} size={size} />
+        <MemberAvatar member={member} size={size} />
       </button>
       <Popover
         open={open}
         onClose={() => setOpen(false)}
         anchor={anchor}
+        layer={layer}
         role="dialog"
         aria-label={tr('channels.avatar.change')}
         className="w-72 p-3"
       >
         <div className="flex flex-col gap-2 text-meta">
           <div className="flex items-center gap-2.5 pb-1">
-            <MemberAvatar member={view} size={40} />
+            <MemberAvatar member={member} size={40} />
             <span className="min-w-0 truncate text-list font-medium text-fg">{member.name}</span>
           </div>
           <span className="font-medium text-fg-muted">{tr('channels.avatar.style')}</span>
@@ -103,18 +125,18 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
               <button
                 key={style}
                 type="button"
-                aria-pressed={current.style === style}
+                aria-pressed={value.style === style}
                 // 面板挂在 body 末尾：打开时把焦点放进来，键盘才够得着
-                autoFocus={current.style === style}
+                autoFocus={value.style === style}
                 onClick={() => pick({ style })}
-                className={cn(chip(current.style === style), 'h-8 justify-start gap-1.5 px-1.5 text-fg-secondary')}
+                className={cn(chip(value.style === style), 'h-8 justify-start gap-1.5 px-1.5 text-fg-secondary')}
               >
-                <MemberAvatar member={{ ...member, avatar: { ...current, style } }} size={18} />
+                <MemberAvatar member={{ ...member, avatar: { ...value, style } }} size={18} />
                 <span className="truncate">{tr(`channels.avatar.style.${style}` as TranslationKey)}</span>
               </button>
             ))}
           </div>
-          {current.style !== 'engine' && (
+          {value.style !== 'engine' && (
             <>
               <span className="font-medium text-fg-muted">{tr('channels.avatar.color')}</span>
               <div className="flex flex-wrap gap-1.5">
@@ -122,13 +144,13 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
                   <button
                     key={color}
                     type="button"
-                    aria-pressed={current.color === color}
+                    aria-pressed={value.color === color}
                     aria-label={tr(`channels.avatar.color.${color}`)}
                     title={tr(`channels.avatar.color.${color}`)}
                     onClick={() => pick({ color })}
                     className={cn(
                       'press size-6 rounded-full ring-offset-2 ring-offset-surface',
-                      current.color === color && 'ring-2 ring-accent',
+                      value.color === color && 'ring-2 ring-accent',
                     )}
                     style={{ background: `var(--avatar-${color})` }}
                   />
@@ -136,7 +158,7 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
               </div>
             </>
           )}
-          {current.style === 'icon' && (
+          {value.style === 'icon' && (
             <>
               <span className="font-medium text-fg-muted">{tr('channels.avatar.icon')}</span>
               <div className="grid grid-cols-6 gap-1">
@@ -146,11 +168,11 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
                     <button
                       key={icon}
                       type="button"
-                      aria-pressed={current.icon === icon}
+                      aria-pressed={value.icon === icon}
                       aria-label={tr(`channels.avatar.icon.${icon}`)}
                       title={tr(`channels.avatar.icon.${icon}`)}
                       onClick={() => pick({ icon })}
-                      className={cn(chip(current.icon === icon), 'h-8 text-fg-secondary')}
+                      className={cn(chip(value.icon === icon), 'h-8 text-fg-secondary')}
                     >
                       <Icon size={16} strokeWidth={1.9} />
                     </button>
@@ -159,7 +181,7 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
               </div>
             </>
           )}
-          {current.style === 'emoji' && (
+          {value.style === 'emoji' && (
             <>
               <span className="font-medium text-fg-muted">{tr('channels.avatar.emoji')}</span>
               <div className="grid grid-cols-6 gap-1">
@@ -167,10 +189,10 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
                   <button
                     key={emoji}
                     type="button"
-                    aria-pressed={current.emoji === emoji}
+                    aria-pressed={value.emoji === emoji}
                     aria-label={emoji}
                     onClick={() => pick({ emoji })}
-                    className={cn(chip(current.emoji === emoji), 'h-8 text-ui')}
+                    className={cn(chip(value.emoji === emoji), 'h-8 text-ui')}
                   >
                     {emoji}
                   </button>
@@ -178,7 +200,7 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
               </div>
             </>
           )}
-          {current.style === 'pixel' && (
+          {value.style === 'pixel' && (
             <>
               <span className="font-medium text-fg-muted">{tr('channels.avatar.pattern')}</span>
               <div className="grid grid-cols-6 gap-1">
@@ -186,12 +208,12 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
                   <button
                     key={seed}
                     type="button"
-                    aria-pressed={(current.seed ?? 1) === seed}
+                    aria-pressed={(value.seed ?? 1) === seed}
                     aria-label={tr('channels.avatar.patternN', { n: seed })}
                     onClick={() => pick({ seed })}
-                    className={cn(chip((current.seed ?? 1) === seed), 'h-8')}
+                    className={cn(chip((value.seed ?? 1) === seed), 'h-8')}
                   >
-                    <MemberAvatar member={{ ...member, avatar: { ...current, seed } }} size={22} />
+                    <MemberAvatar member={{ ...member, avatar: { ...value, seed } }} size={22} />
                   </button>
                 ))}
               </div>
@@ -216,7 +238,7 @@ export function AvatarPicker({ member, size, editable }: { member: AgentMember; 
               <span className="text-fg-faint">{tr('channels.avatar.textHint')}</span>
             </label>
           )}
-          {current.style === 'engine' && <p className="text-fg-faint">{tr('channels.avatar.engineHint')}</p>}
+          {value.style === 'engine' && <p className="text-fg-faint">{tr('channels.avatar.engineHint')}</p>}
         </div>
       </Popover>
     </>

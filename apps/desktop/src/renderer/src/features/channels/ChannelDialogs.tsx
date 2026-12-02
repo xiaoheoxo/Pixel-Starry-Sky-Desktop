@@ -15,6 +15,7 @@ import type { AgentMember, Channel } from '@/data/types'
 import {
   DEFAULT_LEAD_AUTO,
   relayRulesOf,
+  type AgentAvatar,
   type AgentConfig,
   type LeadAutoPolicy,
   type RelayRules,
@@ -56,7 +57,15 @@ import { MemberTools } from './MemberTools'
 import { useRunners } from '@/features/machines/RunnerRow'
 import { AiFilled, QuickFillButton, useQuickFill } from './MemberQuickFill'
 import { CfgRow, CloseButton, EffortPicker, FolderPicker, FormShell, PermissionPicker } from './AgentFormParts'
+import { AvatarEditorButton } from './AvatarPicker'
 import { MemberAvatar } from './ChannelMessage'
+import {
+  ManageMemberTemplatesDialog,
+  MemberTemplateMenuButton,
+  MemberTemplateStrip,
+  SaveMemberTemplateDialog,
+} from './MemberTemplateDialogs'
+import { resolveMemberTemplate, type MemberTemplate } from './memberTemplates'
 import { ModelSourceMenu } from '@/features/session/ModelSourceMenu'
 import type { ChannelChoice } from '@/features/model-channels/channelModel'
 import { memberOfChoice, memberSourceController } from './memberSourceMenu'
@@ -736,13 +745,6 @@ export function ChannelDialog({
 // AI 成员
 // ---------------------------------------------------------------------------
 
-const TEMPLATES = [
-  ['channels.agent.template.frontend', 'channels.agent.template.frontendText'],
-  ['channels.agent.template.review', 'channels.agent.template.reviewText'],
-  ['channels.agent.template.docs', 'channels.agent.template.docsText'],
-  ['channels.agent.template.release', 'channels.agent.template.releaseText'],
-] as const
-
 /** Git 副本列表（主工作树 + 副本） */
 function useCopies(projectId: string): WorkspaceChoice[] {
   const [copies, setCopies] = useState<WorkspaceChoice[]>([])
@@ -841,8 +843,13 @@ export function AgentDialog({
   const engineConfig = useEngineState(s => s.config)
   const engineDefaults = useEngineState(s => s.defaults)
   const [instructions, setInstructions] = useState(seed?.instructions ?? '')
+  const [avatar, setAvatar] = useState<AgentAvatar | null>(() => (seed ? (seed.avatar ?? null) : null))
   const [mode, setMode] = useState<AgentConfig['mode']>(seed?.mode ?? 'per-task')
   const [tools, setTools] = useState<AgentConfig['tools']>(seed?.tools ?? null)
+  const [activeTplId, setActiveTplId] = useState<string | null>(null)
+  const [lastTplName, setLastTplName] = useState('')
+  const [savingTpl, setSavingTpl] = useState(false)
+  const [managingTpl, setManagingTpl] = useState<{ open: boolean; id?: string | null }>({ open: false })
   // 一句话建成员（docs/ui/channels-member-quickstart-memory.md §A）：AI 填过的字段 → 为什么；用户改了这个字段就去掉
   const [ai, setAi] = useState<Partial<Record<MemberDraftField, string>>>({})
   const [drafted, setDrafted] = useState(false)
@@ -870,6 +877,7 @@ export function AgentDialog({
     drafted ||
     name !== initial.name ||
     instructions !== initial.instructions ||
+    JSON.stringify(avatar) !== JSON.stringify(seed?.avatar ?? null) ||
     (onRunner !== null && onRunner !== boundRunner)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1013,6 +1021,56 @@ export function AgentDialog({
     return count
   }
   const fill = useQuickFill(() => memberDraftContext(draftCtx(), PROMPT_CONTEXT_LIMIT), applyAi)
+  const applyTemplate = (rawTpl: MemberTemplate) => {
+    const tpl = resolveMemberTemplate(rawTpl)
+    setActiveTplId(tpl.id)
+    const nextName = tpl.memberName?.trim() || tpl.label
+    if (nextName && (!name.trim() || name === lastTplName)) {
+      setName(nextName)
+      setLastTplName(nextName)
+    }
+    if (tpl.avatar !== undefined) setAvatar(tpl.avatar ?? null)
+    setInstructions(tpl.instructions)
+    const targetEngine = tpl.engine && ready.some(e => e.id === tpl.engine) ? tpl.engine : engine
+    if (targetEngine !== engine) changeEngine(targetEngine)
+    const targetCaps = engines.find(e => e.id === targetEngine)?.caps
+    if (tpl.engine && targetEngine === tpl.engine) {
+      const targetLoggedIn = loggedIn(targetEngine)
+      const nextSource =
+        usableSource(targetEngine, tpl.source || source, sourceCtx, targetLoggedIn) ?? source
+      const own = targetEngine === engine ? ownModels : []
+      const nextModel = modelForSource(targetEngine, nextSource, tpl.model ?? '', sourceCtx, own)
+      setSource(nextSource)
+      setModel(nextModel)
+      setGroupId(nextSource === 'platform' ? (tpl.groupId ?? groupId) : null)
+    }
+    if (tpl.effort !== undefined) {
+      setEffort(!tpl.effort || !targetCaps || targetCaps.efforts.includes(tpl.effort) ? tpl.effort : '')
+    }
+    if (tpl.permission !== undefined) {
+      setPermission(
+        !tpl.permission || !targetCaps || targetCaps.permissionModes.includes(tpl.permission) ? tpl.permission : '',
+      )
+    }
+    if (tpl.fast) setFast(tpl.fast)
+    if (tpl.ultracode) setUltracode(tpl.ultracode)
+    if (tpl.mode) setMode(tpl.mode)
+    if (tpl.tools !== undefined) setTools(tpl.tools)
+    unmark('name', 'instructions', 'engine', 'source', 'model', 'effort', 'permission', 'fast', 'ultracode', 'mode')
+  }
+  const resetBlank = () => {
+    setActiveTplId(null)
+    setLastTplName('')
+    setName(initial.name)
+    setInstructions(initial.instructions)
+    setAvatar(seed ? (seed.avatar ?? null) : null)
+    setEffort(seed?.settings.effort ?? '')
+    setPermission(seed?.settings.permissionMode ?? '')
+    setFast(toggleOf(seed?.settings.fast))
+    setUltracode(toggleOf(seed?.settings.ultracode))
+    setMode(seed?.mode ?? 'per-task')
+    setTools(seed?.tools ?? null)
+  }
   const canSave =
     !!name.trim() &&
     !!projectId &&
@@ -1050,8 +1108,8 @@ export function AgentDialog({
         instructions,
         mode,
         tools,
-        // 编辑、复制沿用原来的头像；新建按名字给一个默认的
-        avatar: seed ? (seed.avatar ?? null) : defaultAvatar(name.replace(/\s+/g, ' ').trim()),
+        // 编辑、复制沿用原来的头像；用户选过或模板带了就存它，否则新建按名字给一个默认的
+        avatar: avatar ?? (seed ? (seed.avatar ?? null) : defaultAvatar(name.replace(/\s+/g, ' ').trim())),
         ...(copyPerTask && mode === 'per-task' && !copyId && machineOf(projectId) === 'local'
           ? { copyPerTask: true }
           : {}),
@@ -1094,6 +1152,7 @@ export function AgentDialog({
   const permModes = PERMISSION_MODES.filter(
     m => engines.find(e => e.id === engine)?.caps.permissionModes.includes(m) ?? m !== 'auto',
   )
+  const resolvedAvatar = avatar ?? defaultAvatar((name || '?').replace(/\s+/g, ' ').trim())
   const avatarPreview: AgentMember = {
     kind: 'agent',
     id: editing?.id ?? 'new',
@@ -1101,7 +1160,7 @@ export function AgentDialog({
     engine,
     model: model || null,
     machineId: 'local',
-    avatar: seed ? (seed.avatar ?? null) : defaultAvatar((name || '?').replace(/\s+/g, ' ').trim()),
+    avatar: resolvedAvatar,
   } as AgentMember
   const confirmLabel = tr(editing ? 'channels.dialog.save' : onSession ? 'channels.join.confirm' : 'channels.agent.add')
   const confirmDisabled = busy || (onSession ? !canJoin : !canSave || fill.running)
@@ -1176,6 +1235,15 @@ export function AgentDialog({
               ))}
             </span>
           )}
+          {!editing && !from && onNew && (
+            <MemberTemplateMenuButton
+              activeId={activeTplId}
+              onApply={applyTemplate}
+              onBlank={resetBlank}
+              onSaveCurrent={() => setSavingTpl(true)}
+              onManage={() => setManagingTpl({ open: true, id: activeTplId })}
+            />
+          )}
           <CloseButton onClick={onClose} />
         </div>
 
@@ -1240,7 +1308,13 @@ export function AgentDialog({
           >
             {/* 名片：头像、名字、职责；职责旁边让 AI 按它配好下面 */}
             <div className="flex items-start gap-3">
-              <MemberAvatar member={avatarPreview} size={40} />
+              <AvatarEditorButton
+                member={avatarPreview}
+                size={40}
+                value={resolvedAvatar}
+                layer="dialog"
+                onChange={next => setAvatar(next)}
+              />
               <div className="flex min-w-0 flex-1 flex-col">
                 <input
                   value={name}
@@ -1272,23 +1346,15 @@ export function AgentDialog({
                 </div>
               </div>
             </div>
-            {!editing && !from && !instructions.trim() && (
-              <div className="mt-1 ml-[52px] flex flex-wrap gap-1.5">
-                {TEMPLATES.map(([label, text]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => {
-                      setInstructions(tr(text))
-                      if (!name.trim()) setName(tr(label))
-                      unmark('instructions')
-                    }}
-                    className="rounded-full border border-line px-2 py-px text-meta text-fg-muted hover:border-accent-line hover:text-accent-fg"
-                  >
-                    {tr(label)}
-                  </button>
-                ))}
-              </div>
+            {!editing && !from && (
+              <MemberTemplateStrip
+                activeId={activeTplId}
+                onApply={applyTemplate}
+                onEdit={id => setManagingTpl({ open: true, id })}
+                onBlank={resetBlank}
+                onSaveCurrent={() => setSavingTpl(true)}
+                onManage={() => setManagingTpl({ open: true, id: activeTplId })}
+              />
             )}
             {fill.note && (
               <p
@@ -1544,6 +1610,16 @@ export function AgentDialog({
             <span className="min-w-0 flex-1 truncate text-meta text-fg-faint">
               {onNew && !editing ? tr('channels.agent.footHint') : ''}
             </span>
+            {onNew && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setSavingTpl(true)}
+                className="press h-8 rounded-md border border-line px-2.5 text-meta text-fg-secondary hover:bg-hover hover:text-fg disabled:opacity-50"
+              >
+                + {tr('channels.agent.tpl.saveCurrent')}
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
@@ -1565,6 +1641,34 @@ export function AgentDialog({
           </div>
         )}
       </div>
+      {savingTpl && (
+        <SaveMemberTemplateDialog
+          form={{
+            name,
+            avatar,
+            instructions,
+            engine,
+            source,
+            model,
+            groupId: routeId,
+            effort: effortValue,
+            permission,
+            fast,
+            ultracode,
+            mode,
+            tools: tools ?? null,
+          }}
+          onSaved={tpl => setActiveTplId(tpl.id)}
+          onClose={() => setSavingTpl(false)}
+        />
+      )}
+      {managingTpl.open && (
+        <ManageMemberTemplatesDialog
+          initialId={managingTpl.id}
+          onApply={onNew && !editing && !from ? applyTemplate : undefined}
+          onClose={() => setManagingTpl({ open: false })}
+        />
+      )}
     </FormShell>
   )
 }

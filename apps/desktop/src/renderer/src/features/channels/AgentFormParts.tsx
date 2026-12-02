@@ -40,8 +40,8 @@ export function FormShell({
     const previous = document.activeElement as HTMLElement | null
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
-      // 菜单开着时 Esc 只关菜单；里面又开了一层弹窗（新建成员上面的确认）时交给它
-      if (document.querySelector('[data-popover]')) return
+      // 菜单或确认弹窗开着时 Esc 只关它们自己；里面又开了一层 FormShell 时交给最上层
+      if (document.querySelector('[data-popover],[data-session-confirm]')) return
       const shells = document.querySelectorAll('[data-agent-form]')
       if (shells[shells.length - 1] !== ref.current) return
       e.preventDefault()
