@@ -83,19 +83,14 @@
     display: inline-flex;
   }
 }
-/* 两排控件少写字（docs/ui/conversation-polish.md ②）：机器、检查点 / 查看模式 / 旁聊、「优化」、额度、模型来源任何宽度都只留图标，
-   全称在悬停提示里。权限模式、模型名、推理强度、上下文百分比照常写（窄了再收，见下面） */
+/* 两排控件少写字（docs/ui/conversation-polish.md ②）：机器、检查点 / 查看模式 / 旁聊、「优化」、模型来源任何宽度都只留图标，
+   全称在悬停提示里。权限模式、模型名、推理强度、上下文百分比照常写（窄了再收，见下面）。
+   额度的「周 61%」不在这里藏：它有自己的设置（图标和百分比 / 只有图标），只在窄的时候收 */
 .composer-area [data-composer-extra-label],
 .composer-area [data-composer-machine-label],
 .composer-area .composer-toolbar [data-composer-label],
-.composer-area [data-composer-quota] [data-quota-label],
 .composer-area [data-model-source] {
   display: none;
-}
-.composer-area [data-composer-quota] [data-quota-trigger] {
-  width: 32px;
-  padding: 0;
-  justify-content: center;
 }
 @container composer (width < 560px) {
   /* 机器只留图标，项目、分支截断 */
