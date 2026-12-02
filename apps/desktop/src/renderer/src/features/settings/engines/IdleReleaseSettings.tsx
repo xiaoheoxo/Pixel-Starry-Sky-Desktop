@@ -1,5 +1,5 @@
 // 设置 › 本机引擎「闲置后释放引擎进程」（docs/engine-idle-release.md）：会话停下多久关掉它的引擎进程。
-// 只管本机（SSH / WSL 机器上按默认 10 分钟），选着远程机器时不显示；照 SystemProxySettings 的写法
+// 只管本机（SSH / WSL 机器上按默认 30 分钟），选着远程机器时不显示；照 SystemProxySettings 的写法
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '@/i18n/core'

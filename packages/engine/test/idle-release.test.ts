@@ -83,9 +83,9 @@ function spyTimers() {
 }
 
 describe('闲置时长设置', () => {
-  it('默认 10 分钟；改了存进设置文件，重开宿主还在；不合法的值报错', async () => {
+  it('默认 30 分钟；改了存进设置文件，重开宿主还在；不合法的值报错', async () => {
     const { root, host } = setup()
-    expect(host.idleRelease()).toEqual({ minutes: 10 })
+    expect(host.idleRelease()).toEqual({ minutes: 30 })
     expect(host.setIdleRelease(5)).toEqual({ minutes: 5 })
     const file = JSON.parse(readFileSync(join(root, 'data', 'engine-settings.json'), 'utf8'))
     expect(file.idleReleaseMinutes).toBe(5)
@@ -97,15 +97,15 @@ describe('闲置时长设置', () => {
     expect(again.host.idleRelease()).toEqual({ minutes: null })
   })
 
-  it('设置文件里的值坏了按 10 分钟', () => {
+  it('设置文件里的值坏了按 30 分钟', () => {
     const root = makeTmp('idle-release')
     roots.push(root)
     const first = setup({ root })
-    first.host.setIdleRelease(30)
+    first.host.setIdleRelease(5)
     const path = join(root, 'data', 'engine-settings.json')
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), idleReleaseMinutes: 999 }))
     const again = setup({ root })
-    expect(again.host.idleRelease()).toEqual({ minutes: 10 })
+    expect(again.host.idleRelease()).toEqual({ minutes: 30 })
   })
 })
 
@@ -116,7 +116,7 @@ describe('到点释放', () => {
     await start(id)
     const timers = spyTimers()
     await finish(id)
-    const idle = timers.filter(t => t.ms === 10 * MIN)
+    const idle = timers.filter(t => t.ms === 30 * MIN)
     expect(idle).toHaveLength(1)
     idle[0].fn()
     await vi.waitFor(() => expect(closed(id)).toBe(1))
@@ -156,7 +156,7 @@ describe('到点释放', () => {
     const timers = spyTimers()
     const clears = vi.spyOn(globalThis, 'clearTimeout')
     await finish(id)
-    expect(timers.filter(t => t.ms === 10 * MIN)).toHaveLength(1)
+    expect(timers.filter(t => t.ms === 30 * MIN)).toHaveLength(1)
     host.setIdleRelease(null)
     expect(clears).toHaveBeenCalled()
     expect(timers.filter(t => t.ms >= MIN)).toHaveLength(1)
@@ -258,7 +258,7 @@ describe('审查补的回归', () => {
     await start(id)
     const timers = spyTimers()
     await finish(id)
-    const idle = timers.find(t => t.ms === 10 * MIN)!
+    const idle = timers.find(t => t.ms === 30 * MIN)!
     // 模拟补终端轮次、撤回改动这类流程正占着会话
     const changing = (host as unknown as { ctx: { changingSessions: Set<string> } }).ctx.changingSessions
     changing.add(id)

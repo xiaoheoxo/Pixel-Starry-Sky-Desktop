@@ -50,7 +50,7 @@ const VERSION = 1
 /** 闲置多久关掉会话的引擎进程（分钟）；null 是不释放（docs/engine-idle-release.md） */
 export type IdleReleaseMinutes = 5 | 10 | 30 | null
 export const IDLE_RELEASE_CHOICES: readonly IdleReleaseMinutes[] = [5, 10, 30, null]
-export const DEFAULT_IDLE_RELEASE: IdleReleaseMinutes = 10
+export const DEFAULT_IDLE_RELEASE: IdleReleaseMinutes = 30
 
 /** 校验闲置时长：只认 5 / 10 / 30 / null，别的抛错 */
 export function idleReleaseMinutes(value: unknown): IdleReleaseMinutes {

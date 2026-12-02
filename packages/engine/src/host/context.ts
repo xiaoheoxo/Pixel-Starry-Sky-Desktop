@@ -66,7 +66,7 @@ export interface EngineHostOptions {
   emit(event: HostEvent): void
   /** 当前账号的额度快照变了（docs/ui/account-quota.md §4.4）：主进程广播给所有窗口；远程机器上不传，只静默合并 */
   onQuota?: (quota: AccountQuota) => void
-  /** 测试用：空闲多久关闭引擎进程，盖过设置里的闲置时长（不给按设置，默认 10 分钟，docs/engine-idle-release.md） */
+  /** 测试用：空闲多久关闭引擎进程，盖过设置里的闲置时长（不给按设置，默认 30 分钟，docs/engine-idle-release.md） */
   idleMs?: number
   /** 测试用：替换适配器 */
   adapters?: Partial<Record<EngineId, EngineAdapter>>
