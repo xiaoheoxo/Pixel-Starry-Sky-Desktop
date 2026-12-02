@@ -133,6 +133,13 @@ describe('Codex 的 npm 安装位置', () => {
     expect(npmPrefixOf('/opt/odd/node_modules/@openai/codex/bin/codex', false)).toBeNull()
   })
 
+  it('别的包（Claude Code 更新失败改用 npm 时认它的位置）', () => {
+    const pkg = '@anthropic-ai/claude-code'
+    const exe = String.raw`C:\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe`
+    expect(npmPrefixOf(exe, true, pkg)).toBe(String.raw`C:\npm`)
+    expect(npmPrefixOf(String.raw`C:\Users\me\.local\bin\claude.exe`, true, pkg)).toBeNull()
+  })
+
   it('不是 npm 装的返回 null', () => {
     expect(npmPrefixOf('C:\\Users\\me\\.local\\bin\\codex.exe', true)).toBeNull()
     expect(npmPrefixOf('/usr/bin/codex', false)).toBeNull()

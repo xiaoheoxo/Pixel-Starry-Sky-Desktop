@@ -29,7 +29,8 @@ import type {
 import type { QuotaReading } from '../quota'
 import { engineEnv, systemProxyEnv } from '../env'
 import { globalNpm, npmForInstall, npmInstallGlobal, withPath, type NodeRuntime } from '../npm'
-import { outputTail, run, runInteractive, runStream, startupReason } from '../exec'
+import { IS_WINDOWS, outputTail, run, runInteractive, runStream, startupReason } from '../exec'
+import { npmPrefixOf } from '../codex/update'
 import { engineBase } from '../registry'
 import { Rerun } from '../rerun'
 import {
@@ -818,15 +819,35 @@ export class ClaudeAdapter implements EngineAdapter {
     }
   }
 
-  /** 检查更新：运行 claude update（最多 5 分钟） */
+  /**
+   * 检查更新：运行 claude update（最多 5 分钟）。没成功、这份又是 npm 全局装的：改用 npm 装到原来的位置（官方源不行再换镜像）。
+   * 官方安装器装的不换 npm：会多出一份，检测先找到的还是旧的那份
+   */
   async update(onLine: (line: string) => void = () => undefined): Promise<EngineUpdateResult> {
     const d = await this.discover(false)
     if (!d.launcher) throw new Error(d.info.message ?? '没找到 Claude Code')
     const env = this.env()
     const r = await this.holding(env, () => runStream(d.launcher!, ['update'], env, 5 * 60_000, onLine))
-    this.dropCatalog()
     // 版本由宿主重新检测后填上（重新检测会广播给界面）
-    return { ok: r.ok, output: outputTail(r), version: null }
+    let result: EngineUpdateResult = { ok: r.ok, output: outputTail(r), version: null }
+    const prefix = !r.ok && d.info.path ? npmPrefixOf(d.info.path, IS_WINDOWS, this.npmPackage) : null
+    const npm = prefix ? await npmForInstall(env, this.opts.nodeRuntime, onLine) : null
+    if (npm && prefix) {
+      onLine('claude update 没成功，改用 npm 更新 Claude Code')
+      const n = await this.holding(env, () =>
+        npmInstallGlobal({ ...npm, prefix }, this.npmPackage, env, onLine, 5 * 60_000),
+      )
+      // 两种都没成：把 claude update 的输出也带上
+      result = n.ok
+        ? n
+        : {
+            ...n,
+            output: `${result.output}
+${n.output}`.trim(),
+          }
+    }
+    this.dropCatalog()
+    return result
   }
 
   /** 授权登录：claude auth login（浏览器登录；命令自己会打开浏览器，粘贴授权码从 stdin 写入） */

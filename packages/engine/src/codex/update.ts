@@ -11,8 +11,8 @@ export const CODEX_NPM_PACKAGE = '@openai/codex'
  * 原生程序在 <前缀>/node_modules/@openai/codex/… 下（Linux / macOS 是 <前缀>/lib/node_modules/…）时，返回这个前缀；
  * 不是 npm 全局装的返回 null
  */
-export function npmPrefixOf(exe: string, windows = IS_WINDOWS): string | null {
-  const i = exe.replace(/\\/g, '/').toLowerCase().indexOf('/node_modules/@openai/codex/')
+export function npmPrefixOf(exe: string, windows = IS_WINDOWS, pkg = CODEX_NPM_PACKAGE): string | null {
+  const i = exe.replace(/\\/g, '/').toLowerCase().indexOf(`/node_modules/${pkg}/`)
   if (i <= 0) return null
   const root = exe.slice(0, i)
   if (windows) return root
