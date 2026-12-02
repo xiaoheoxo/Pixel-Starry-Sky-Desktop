@@ -162,7 +162,7 @@
     "steer": false,
     "rewind": false,
     "fork": false,
-    "sideChat": false,
+    "sideChat": true,
     "liveModelSwitch": true,
     "livePermissionSwitch": true,
     "permissionModes": [

@@ -18,6 +18,8 @@ export interface HandoffInput {
   images?: readonly HandoffImage[]
   /** 更早消息里没带上的图片张数，交接材料里说一声 */
   omittedImages?: number
+  /** 换掉开头的说明（旁聊用：不是别的引擎交接过来的） */
+  intro?: readonly string[]
 }
 
 export const HANDOFF_TAG = 'pixelsky-handoff'
@@ -315,16 +317,15 @@ export function buildHandoff(input: HandoffInput): { text: string; count: number
   const names = engines.length ? engines.map(e => ENGINES[e].name).join('、') : '其他 AI 引擎'
   const open = `<${HANDOFF_TAG} conversation="${conversationId}">`
   const close = `</${HANDOFF_TAG}>`
-  const intro: string[] =
-    mode === 'full'
-      ? [`这段对话之前由${names}在像素星空里处理过。下面是像素星空为你整理的交接材料，帮你接上之前的进展。`]
-      : [
-          `自你上次处理这段对话以来，${names}又在像素星空里继续了 ${items.filter(isNormalUser).length} 轮。下面是这期间发生的事，帮你补上进展。`,
-        ]
-  intro.push(
-    '上一个引擎的内部推理、等待批准的操作和正在运行的工具都没有带过来。',
-    '请直接回应用户最新的消息，不要复述这份交接材料。',
-  )
+  const intro: string[] = input.intro
+    ? [...input.intro]
+    : [
+        mode === 'full'
+          ? `这段对话之前由${names}在像素星空里处理过。下面是像素星空为你整理的交接材料，帮你接上之前的进展。`
+          : `自你上次处理这段对话以来，${names}又在像素星空里继续了 ${items.filter(isNormalUser).length} 轮。下面是这期间发生的事，帮你补上进展。`,
+        '上一个引擎的内部推理、等待批准的操作和正在运行的工具都没有带过来。',
+        '请直接回应用户最新的消息，不要复述这份交接材料。',
+      ]
   if (input.historyTool)
     intro.push(
       '需要更早几轮的细节时，用 MCP 服务器 pixelsky_history 的 outline（目录）/ read（读某几轮原文）/ search（按关键词查）工具查询这段对话，不要凭印象猜；Claude Code 里它们叫 mcp__pixelsky_history__outline 等。',

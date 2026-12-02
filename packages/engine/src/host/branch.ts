@@ -21,6 +21,7 @@ import type {
   SideTurn,
 } from '@pixelsky/protocol'
 import { CHECKPOINT_EXPIRED } from '../checkpoints'
+import { buildHandoff } from '../handoff'
 import { ENGINES } from '../registry'
 import type { HostContext } from './context'
 import { lastTurnReply } from './events'
@@ -618,7 +619,13 @@ export class HostBranch {
     const controller = new AbortController()
     this.sideQuestions.set(id, controller)
     try {
-      return await adapter.sideQuestion(record, sidePrompt(text, history), controller.signal)
+      let prompt = sidePrompt(text, history)
+      // 引擎分叉不了会话（Antigravity）：把对话整理成文字放在前面
+      if (adapter.sideTranscript) {
+        const transcript = sideTranscript(ctx.m.sessions.runtime(id).snapshot.items, record.engine, id)
+        if (transcript) prompt = `${transcript}\n\n${prompt}`
+      }
+      return await adapter.sideQuestion(record, prompt, controller.signal)
     } finally {
       if (this.sideQuestions.get(id) === controller) this.sideQuestions.delete(id)
     }
@@ -653,6 +660,22 @@ export function compactedAfter(items: readonly Item[], index: number): boolean {
 function displayPath(cwd: string, file: string): string {
   const rel = relative(cwd, file)
   return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replaceAll('\\', '/') : file
+}
+
+/** 旁聊带的对话文字（引擎分叉不了会话时用）：交接材料的整理方式，开头换成旁聊的说明；没有可带的内容返回 null */
+export function sideTranscript(items: readonly Item[], engine: EngineId, conversationId: string): string | null {
+  return (
+    buildHandoff({
+      items,
+      mode: 'full',
+      target: engine,
+      conversationId,
+      intro: [
+        '下面是你和用户在像素星空里正在进行的对话（像素星空整理的文字版，图片和较早的工具输出可能省略了）。',
+        '用户就这段对话顺便问一个问题，问题在这段材料后面。不要复述这份材料。',
+      ],
+    })?.text ?? null
+  )
 }
 
 /** 旁聊的问题：说明规则，带上前几问，最后是这次的问题 */

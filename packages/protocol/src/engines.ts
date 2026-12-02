@@ -149,7 +149,8 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       steer: false,
       rewind: false,
       fork: false,
-      sideChat: false,
+      // 旁聊：宿主把对话整理成文字，临时 agy 问一次（docs/antigravity-engine.md §19）
+      sideChat: true,
       // 模型、思考档位、模式都是会话选项，运行中改实时生效
       liveModelSwitch: true,
       livePermissionSwitch: true,

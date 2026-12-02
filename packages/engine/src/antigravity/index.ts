@@ -1,5 +1,13 @@
 // Antigravity CLI 引擎（agy acp，docs/antigravity-engine.md）：检测、安装、更新、模型目录、会话（session.ts）
-import type { EngineCatalog, EngineInfo, EngineUpdateResult, Item, SessionRecord, TuiMark } from '@pixelsky/protocol'
+import {
+  viaGateway,
+  type EngineCatalog,
+  type EngineInfo,
+  type EngineUpdateResult,
+  type Item,
+  type SessionRecord,
+  type TuiMark,
+} from '@pixelsky/protocol'
 import type { EngineAdapter, EngineSession, Launcher, LoginProcess, SessionContext, TuiLaunch } from '../adapter'
 import type { NewerTurns } from '../native/types'
 import { forgetKeyAuth, rememberKeyAuth } from './auth-state'
@@ -10,6 +18,7 @@ import { agyCatalog, agyInstaller, agyLogout, agyOneShot, customAgy, discoverAgy
 import { OneShotError, type OneShotReply, type OneShotRequest } from '../oneshot'
 import type { QuotaReading } from '../quota'
 import { fetchAgyUsage } from './quota'
+import { SIDE_TIMEOUT_MS } from '../pixel/side'
 import type { AgyProcessOps } from './background'
 import { AntigravitySession, type AgyLaunch } from './session'
 import { agyNativeSessions, agyProjectDirs, agyReadNative } from './native'
@@ -235,6 +244,27 @@ export class AntigravityAdapter implements EngineAdapter {
       throw new OneShotError('notAuthorized', info.message ?? 'Antigravity 没有登录')
     if (info.status !== 'ready') throw new OneShotError('failed', info.message ?? 'Antigravity 不可用')
     return agyOneShot(launcher, this.opts.launchArgs?.() ?? [], this.env(), req, signal)
+  }
+
+  /** ACP 分叉不了会话：宿主把对话整理成文字放在问题前面（docs/antigravity-engine.md §19） */
+  readonly sideTranscript = true
+
+  /** 旁聊：临时 agy 在临时目录里问一次，不用工具、审批一律拒，环境和会话进程一样（走平台线路的也一样） */
+  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string> {
+    const info = await this.info()
+    const launcher = this.cached?.launcher
+    if (!launcher || (info.status !== 'ready' && !(viaGateway(record) && info.status === 'unauthenticated')))
+      throw new Error(info.message ?? 'Antigravity 不可用')
+    const env = { ...this.env(), ...this.opts.sessionEnv?.(record) }
+    const reply = await agyOneShot(
+      launcher,
+      this.opts.launchArgs?.() ?? [],
+      env,
+      { prompt, model: record.model },
+      signal,
+      SIDE_TIMEOUT_MS,
+    )
+    return reply.text
   }
 
   /** 取消授权：退出 Google 登录（环境变量里的 GEMINI_API_KEY 不动，有它时宿主会提示仍可用） */

@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { EngineId, EngineInfo, HostEvent } from '@pixelsky/protocol'
+import type { EngineId, EngineInfo, HostEvent, Item } from '@pixelsky/protocol'
 import { ClaudeAdapter, EngineHost } from '../src'
 import type { EngineAdapter, EngineSession, SessionContext } from '../src/adapter'
 import { ENGINES } from '../src/registry'
 import { helpersExited, parseRewindReply, parseSideAnswer, sideQuestionArgs } from '../src/claude/helper'
 import { claudeArgs } from '../src/claude/session'
-import { sidePrompt } from '../src/host/branch'
+import { sidePrompt, sideTranscript } from '../src/host/branch'
 import { codexAnchor, type CodexTurnInfo } from '../src/codex/branch'
 
 const FAKE = fileURLToPath(new URL('./fakes/fake-claude.mjs', import.meta.url))
@@ -762,6 +762,19 @@ describe('旁聊', () => {
     await waitFor(() => turnsDone(record.id) === 4)
     const answer = await host.sideQuestion(record.id, '现在呢', [])
     expect(answer).toBe('问：现在呢｜工具=[]｜看到=一,六')
+  })
+
+  it('引擎分叉不了会话时带的对话文字：旁聊的开头说明，不说别的引擎交接过来；没内容时为 null', () => {
+    const items = [
+      { kind: 'user', id: 'u1', text: '把登录页改成深色', attachments: [], createdAt: 0, mode: 'normal' },
+      { kind: 'assistant', id: 'a1', text: '已改好 login.css', createdAt: 0, status: 'completed' },
+    ] as unknown as Item[]
+    const text = sideTranscript(items, 'antigravity', 's1')!
+    expect(text).toContain('你和用户在像素星空里正在进行的对话')
+    expect(text).toContain('把登录页改成深色')
+    expect(text).toContain('已改好 login.css')
+    expect(text).not.toContain('处理过')
+    expect(sideTranscript([], 'antigravity', 's1')).toBeNull()
   })
 
   it('还没发过消息时不能用', async () => {

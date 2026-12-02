@@ -124,7 +124,7 @@ const engines = <String, EngineDescriptor>{
     liveModelSwitch: true,
     livePermissionSwitch: true,
     rewind: false,
-    sideChat: false,
+    sideChat: true,
   ),
   'dot': EngineDescriptor(
     id: 'dot',

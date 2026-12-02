@@ -278,6 +278,8 @@ export async function agyOneShot(
   env: NodeJS.ProcessEnv,
   req: OneShotRequest,
   signal: AbortSignal,
+  /** 等回答的上限（旁聊比写提交信息等得久） */
+  timeout = ONE_SHOT_TIMEOUT,
 ): Promise<OneShotReply> {
   let text = ''
   try {
@@ -301,10 +303,12 @@ export async function agyOneShot(
         const cancel = (): void => conn.notify('session/cancel', { sessionId })
         signal.addEventListener('abort', cancel)
         try {
+          // 起进程、建会话期间已经停了：不发问题（旁聊换问题、关面板时常见，不然白跑一整轮）
+          if (signal.aborted) throw new OneShotError('cancelled', '已停止')
           const res = await conn.request<Record<string, unknown>>(
             'session/prompt',
             { sessionId, prompt: [{ type: 'text', text: req.prompt }] },
-            ONE_SHOT_TIMEOUT,
+            timeout,
           )
           if (signal.aborted || res.stopReason === 'cancelled') throw new OneShotError('cancelled', '已停止')
           const reply = text.trim()

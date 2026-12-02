@@ -9,7 +9,7 @@ import type { SessionContext } from '../src/adapter'
 import type { AgyProcessOps } from '../src/antigravity/background'
 import { nextPlanReturn, reportedMode } from '../src/host/plan-return'
 import { AntigravitySession, agySystemPrompt, pickEffort, type AgyLaunch } from '../src/antigravity/session'
-import { agyModels } from '../src/antigravity/discover'
+import { agyModels, agyOneShot } from '../src/antigravity/discover'
 
 const dir = mkdtempSync(join(tmpdir(), 'pixelsky-agy-session-'))
 const fake = join(dir, 'fake-agy.mjs')
@@ -725,5 +725,30 @@ describe('模型和档位', () => {
         isDefault: false,
       }),
     ])
+  })
+})
+
+describe('单次提问（旁聊、写提交信息）', () => {
+  it('起进程期间已经停了：不发问题，报已停止', async () => {
+    const logFile = join(dir, 'oneshot-abort.log')
+    writeFileSync(logFile, '')
+    const controller = new AbortController()
+    controller.abort()
+    const env = { ...process.env, FAKE_LOG: logFile, GEMINI_API_KEY: 'k' }
+    await expect(
+      agyOneShot(
+        { command: process.execPath, args: [fake] },
+        [],
+        env,
+        { prompt: '问', model: null },
+        controller.signal,
+      ),
+    ).rejects.toThrow('已停止')
+    const methods = (require('node:fs').readFileSync(logFile, 'utf8') as string)
+      .split('\n')
+      .filter(Boolean)
+      .map(l => JSON.parse(l).method)
+    expect(methods).toContain('session/new')
+    expect(methods).not.toContain('session/prompt')
   })
 })

@@ -311,6 +311,8 @@ export interface EngineAdapter {
   close?(opts?: CloseOptions): Promise<void>
   /** 旁聊：带着会话上下文单独问一次，没有工具、不写记录（§3） */
   sideQuestion?(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string>
+  /** 旁聊带不了引擎自己的会话（Antigravity）：宿主把对话整理成文字放在 prompt 前面 */
+  readonly sideTranscript?: boolean
   /** 引擎自己的 HTML 导出（oh-my-pi，docs/omp-engine.md §13.3）：返回整个网页 */
   exportHtml?(record: SessionRecord): Promise<string>
   /** 不带会话、用引擎自己的登录单独问一次（AI 写提交信息，docs/ui/ai-commit-channels.md）；出错抛 OneShotError */
