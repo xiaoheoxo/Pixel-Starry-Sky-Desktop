@@ -6,7 +6,7 @@ import { Check, ChevronRight, Circle, Layers } from 'lucide-react'
 import type { Item } from '@pixelsky/protocol'
 import { cn } from '@/ui'
 import { ConnectorActivitySummary } from './ConnectorActivitySummary'
-import { connectorCallCount, connectorUsage } from './connectorActivity'
+import { connectorCall, connectorCallCount, connectorUsage } from './connectorActivity'
 import { REQUEST_MS, useExpandAny } from '@/features/search/expand'
 import { formatDuration } from './agentTrace'
 import { useExpandMotion } from '@/ui/useExpandMotion'
@@ -17,7 +17,9 @@ import { currentStep } from './currentStep'
 import { useLiveOwned } from './liveOwner'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { ImageThumbs } from '../attachments/ImageAttachments'
-import { useRowMode, type ViewMode } from '../viewMode'
+import { useRowMode, useProcessStyle, type ViewMode } from '../viewMode'
+import { PlanStepsCard, StepsRing } from './InlinePlan'
+import { useProgressOpen } from './progressOpen'
 import { processTail } from '../viewModeModel'
 
 /** 看得见的步骤不超过这么多时不套「执行」这一行，直接排出来（docs/ui/conversation-polish.md ④） */
@@ -184,7 +186,29 @@ export function TurnProcess({
   useI18n()
   const minimal = useMinimal()
   const { mode } = useRowMode()
-  const summary = useMemo(() => summarize(items), [items])
+  const processStyle = useProcessStyle()
+  const isAgy = processStyle === 'antigravity'
+  const isClaude = processStyle === 'claude'
+  const [stepsOpen, setStepsOpen] = useState(false)
+  const latestTodo = useMemo(() => {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i]
+      if (it?.kind === 'todo' && it.steps.length > 0) return it
+    }
+    return null
+  }, [items])
+  const todoHiddenByCard = useProgressOpen(latestTodo?.id ?? '')
+  const showExternalTodo = processStyle !== 'default' && !!latestTodo && !todoHiddenByCard
+  const bodyItems = useMemo(() => {
+    if (processStyle === 'default') return items
+    return items.filter(i => {
+      if (showExternalTodo && i.kind === 'todo') return false
+      if (connectorCall(i)?.provider === 'pixelsky_turn') return false
+      if (i.kind === 'reasoning' && i.status !== 'running') return false
+      return true
+    })
+  }, [processStyle, showExternalTodo, items])
+  const summary = useMemo(() => summarize(bodyItems), [bodyItems])
   const open = toggled ?? processOpenByDefault(items, mode)
   const expand = useExpandMotion<HTMLDivElement>(open)
   // 对话内搜索的「展开」、全局搜索跳到里面的条目：执行块先展开，里面的条目自己再展开
@@ -206,8 +230,8 @@ export function TurnProcess({
   const owned = useLiveOwned()
   const live = useMemo(() => (owned && running ? (currentStep(items)?.item ?? null) : null), [owned, running, items])
   const tail = useMemo(
-    () => (open ? [] : processTail(items, shown, running, live)),
-    [open, items, shown, running, live],
+    () => (open || processStyle !== 'default' ? [] : processTail(items, shown, running, live)),
+    [open, processStyle, items, shown, running, live],
   )
   if (sections && toggled === null && (running || latest))
     return (
@@ -234,18 +258,43 @@ export function TurnProcess({
       )
   const connectors = connectorUsage(items)
   const summaryLine = summaryText(summary, shown.length, { coveredMcp: connectorCallCount(connectors) })
-  return (
-    <div data-fold={open ? 'open' : 'closed'} data-fold-items={hidden.join(' ') || undefined} data-turn-process>
+  const agyStepsBtn =
+    isAgy && showExternalTodo && latestTodo ? (
       <button
         type="button"
-        aria-expanded={open}
-        title={tr(open ? 'session.process.collapse' : 'session.process.expand')}
-        onClick={() => {
-          if (!open) expand.capture()
-          onToggle(!open)
-        }}
-        className="flex h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary"
+        aria-expanded={stepsOpen}
+        onClick={() => setStepsOpen(v => !v)}
+        className={cn(
+          'inline-flex h-[28px] items-center gap-1.5 rounded-full border px-2.5 text-list transition-colors',
+          stepsOpen
+            ? 'border-line-card bg-subtle text-fg'
+            : 'border-transparent text-fg-muted hover:border-line-card hover:bg-subtle hover:text-fg-secondary',
+        )}
       >
+        <StepsRing
+          done={latestTodo.steps.filter(s => s.status === 'completed').length}
+          total={latestTodo.steps.length}
+        />
+        <span className="tabular-nums">
+          {latestTodo.steps.filter(s => s.status === 'completed').length}/{latestTodo.steps.length} steps
+        </span>
+      </button>
+    ) : null
+
+  return (
+    <div data-fold={open ? 'open' : 'closed'} data-fold-items={hidden.join(' ') || undefined} data-turn-process>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-process-toggle
+          aria-expanded={open}
+          title={tr(open ? 'session.process.collapse' : 'session.process.expand')}
+          onClick={() => {
+            if (!open) expand.capture()
+            onToggle(!open)
+          }}
+          className="flex h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary"
+        >
         {/* 运行中也只是安静的标题：在做什么写在底部的状态行上（LiveStatusLine），这里不再重复、不再闪 */}
         <Layers size={15} strokeWidth={1.5} className="mr-0.5 shrink-0" />
         <span className="shrink-0 text-fg-secondary">{tr('session.process.title')}</span>
@@ -295,12 +344,17 @@ export function TurnProcess({
             {formatDuration(durationMs)}
           </span>
         )}
-        <ChevronRight
-          size={15}
-          strokeWidth={1.5}
-          className={cn('shrink-0 transition-transform duration-(--dur-fast)', open && 'rotate-90')}
-        />
-      </button>
+          <ChevronRight
+            size={15}
+            strokeWidth={1.5}
+            className={cn('shrink-0 transition-transform duration-(--dur-fast)', open && 'rotate-90')}
+          />
+        </button>
+        {agyStepsBtn}
+      </div>
+      {isAgy && showExternalTodo && stepsOpen && latestTodo && (
+        <PlanStepsCard steps={latestTodo.steps} className="mt-2" />
+      )}
       {viewed.length > 0 && (
         <div className="mt-1 mb-0.5 ml-[31px]">
           <ImageThumbs entries={viewed} />
@@ -315,12 +369,14 @@ export function TurnProcess({
           <PlanSections sections={sections} render={render} />
         </div>
       ) : (
-        (open || tail.length > 0) && (
+        (open || tail.length > 0) &&
+        bodyItems.length > 0 && (
           <div ref={expand.ref} data-process-rows className={ROWS}>
-            {render(open ? items : tail)}
+            {render(open ? bodyItems : tail)}
           </div>
         )
       )}
+      {isClaude && showExternalTodo && latestTodo && <PlanStepsCard steps={latestTodo.steps} className="mt-2" />}
     </div>
   )
 }

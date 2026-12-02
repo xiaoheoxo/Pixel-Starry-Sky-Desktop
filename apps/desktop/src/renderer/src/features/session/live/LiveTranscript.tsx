@@ -106,7 +106,7 @@ import { LiveStatusLine } from './LiveStatusLine'
 import { RunningChangesRow, useRunningChanges } from '../RunningChangesRow'
 import { LiveOwnerContext } from './liveOwner'
 import { useNativeCheck } from '@/features/resume/useNativeCheck'
-import { RowModeContext, onBeforeViewModeChange, useViewMode, type ViewMode } from '../viewMode'
+import { RowModeContext, onBeforeViewModeChange, useProcessStyle, useViewMode, type ViewMode } from '../viewMode'
 import { loadingImportedEngine } from '@/features/resume/model'
 import { RESUME_ENGINE_NAMES } from '@/features/resume/store'
 
@@ -496,8 +496,9 @@ export function LiveTranscript({
   // 断线自动重连：自动发的「继续」显示成一行小字，接着重连了的那几次断线报错不显示
   const pendingReconnect = !!snapshot?.queue.some(isReconnecting)
   const reconnects = useMemo(() => reconnectView(shownItems, pendingReconnect), [shownItems, pendingReconnect])
-  // 聊天模式：中间的回复直接显示，两段回复之间的过程各收成一行（docs/ui/view-mode.md §3，D276、D281），所有引擎一样
-  const interleave = viewMode.mode === 'chat'
+  // 聊天模式或 Claude Code 风格：中间的回复直接显示，两段回复之间的过程各收成一行
+  const processStyle = useProcessStyle()
+  const interleave = viewMode.mode === 'chat' || processStyle === 'claude'
   const blocks = useMemo(() => {
     if (changesCache.current.sessionId !== sessionId) changesCache.current = { sessionId, map: new Map() }
     return toBlocks(reconnects.items, running, changesCache.current.map, { subagents, interleave })

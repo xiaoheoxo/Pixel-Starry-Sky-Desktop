@@ -73,7 +73,9 @@ import {
 } from '@/features/model-channels/PlatformFallbackNoticeActions'
 import { clipOutput, OUTPUT_ALL_MAX } from './outputClip'
 import { useItemBody } from './itemBody'
-import { CLAMP_DRAWN_LINES, clampLines, overClamp, streamChunks, useRowMode } from '../viewMode'
+import { CLAMP_DRAWN_LINES, clampLines, overClamp, streamChunks, useProcessStyle, useRowMode } from '../viewMode'
+import { summarizeCommand } from './commandSummary'
+import { PlanStepsCard } from './InlinePlan'
 
 type ItemOf<K extends Item['kind']> = Extract<Item, { kind: K }>
 
@@ -325,6 +327,7 @@ function capThinking(map: Map<string, number>): void {
  */
 export function ReasoningBlock({ item }: { item: ItemOf<'reasoning'> }) {
   useI18n()
+  const processStyle = useProcessStyle()
   const running = item.status === 'running'
   const look = rowLook(running, useLiveOwned())
   const hasText = !!item.text.trim()
@@ -354,7 +357,8 @@ export function ReasoningBlock({ item }: { item: ItemOf<'reasoning'> }) {
     : took !== null
       ? tr('session.live.thoughtFor', { time: formatDuration(took) })
       : tr('session.live.ItemRows.thinking2')
-  if (!running && !hasText)
+  if (!running && processStyle !== 'default') return null
+  if (!running && !hasText) {
     return (
       <div data-step-row className="flex h-[30px] items-center gap-2 px-2 text-list text-fg-muted">
         <StatusDot status="none" />
@@ -362,6 +366,7 @@ export function ReasoningBlock({ item }: { item: ItemOf<'reasoning'> }) {
         <span>{label}</span>
       </div>
     )
+  }
   return (
     <div data-fold={fold}>
       <button
@@ -595,6 +600,8 @@ function Row({
   action?: ReactNode
 }) {
   useI18n()
+  const processStyle = useProcessStyle()
+  const isClaude = processStyle === 'claude'
   const running = status === 'running'
   const look = rowLook(running, useLiveOwned())
   const row = (
@@ -610,7 +617,7 @@ function Row({
         expandable ? 'hover:bg-hover' : 'cursor-default',
       )}
     >
-      <RunningIcon icon={icon} status={status} />
+      {(!isClaude || running) && <RunningIcon icon={icon} status={status} />}
       {verb && (
         <span data-tool-verb className={cn('shrink-0', look.shimmer && 'step-shimmer')}>
           {verb}
@@ -759,6 +766,45 @@ function fileVerb(changes: FileChange[]): string {
 const parentName = (path: string): string =>
   baseName(path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))))
 
+function FileExtBadge({ path }: { path: string }) {
+  const clean = path.replace(/\s+#?L?\d.*$/, '').trim()
+  const dot = clean.lastIndexOf('.')
+  const ext = dot >= 0 ? clean.slice(dot + 1).toLowerCase() : ''
+  if (ext === 'tsx' || ext === 'jsx')
+    return <span className="inline-flex w-4 shrink-0 justify-center text-[13px] leading-none text-sky-500">⚛</span>
+  if (ext === 'ts')
+    return (
+      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[9.5px] font-bold tracking-tight text-blue-600">
+        TS
+      </span>
+    )
+  if (ext === 'css' || ext === 'scss')
+    return (
+      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[10.5px] font-bold text-sky-600">
+        {'{}'}
+      </span>
+    )
+  if (ext === 'md' || ext === 'mdx')
+    return (
+      <span className="inline-flex w-4 shrink-0 items-center justify-center font-mono text-[9.5px] leading-none font-bold text-blue-500">
+        M↓
+      </span>
+    )
+  if (ext === 'html' || ext === 'xml')
+    return (
+      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[10px] font-bold text-orange-500">
+        {'</>'}
+      </span>
+    )
+  if (ext === 'json' || ext === 'yml' || ext === 'yaml')
+    return (
+      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[10px] font-bold text-amber-600">
+        {'{}'}
+      </span>
+    )
+  return <FileText size={14} strokeWidth={1.6} className="shrink-0 text-fg-muted" />
+}
+
 type PathClick = { title: string; 'data-path': string } & ReturnType<typeof pathClickHandlers>
 
 /** 改文件的一行（一个文件）：有 diff 时点行展开 / 收起，打开编辑器用单独的图标；没有 diff 时点文件名直接打开 */
@@ -775,6 +821,8 @@ function FileChangeLine({
   waitTag: ReactNode
   changedClick: (change: FileChange) => PathClick
 }) {
+  const processStyle = useProcessStyle()
+  const concise = processStyle !== 'default'
   const foldable = !!c.diff
   const { open, manual, toggle, expand, fold } = useFold(item.id, foldable, useRowMode().mode === 'detailed')
   const editing = item.status === 'running'
@@ -788,22 +836,33 @@ function FileChangeLine({
       {baseName(c.path)}
     </>
   )
+  const verbLabel = concise ? (c.kind === 'add' ? 'Created' : 'Edited') : fileVerb([c])
   const summary = (
     <>
-      <RunningIcon icon={c.kind === 'add' ? FilePlus : FilePen} status={item.status} />
+      {!concise && <RunningIcon icon={c.kind === 'add' ? FilePlus : FilePen} status={item.status} />}
       <span data-tool-verb className={cn('shrink-0', look.shimmer && 'step-shimmer')}>
-        {fileVerb([c])}
+        {verbLabel}
       </span>
-      <div className="flex min-w-0 flex-1 overflow-hidden">
+      {processStyle === 'antigravity' && <FileExtBadge path={c.path} />}
+      <div className={cn('flex min-w-0 overflow-hidden', !concise && 'flex-1')}>
         {foldable ? (
-          <span title={c.path} className="truncate font-mono text-meta text-code-path">
+          <span
+            title={c.path}
+            className={cn(
+              'truncate',
+              concise ? 'text-list text-fg' : 'font-mono text-meta text-code-path',
+            )}
+          >
             {name}
           </span>
         ) : (
           <button
             type="button"
             {...changedClick(c)}
-            className="truncate text-left font-mono text-meta text-code-path hover:underline"
+            className={cn(
+              'truncate text-left hover:underline',
+              concise ? 'text-list text-fg' : 'font-mono text-meta text-code-path',
+            )}
           >
             {name}
           </button>
@@ -811,7 +870,8 @@ function FileChangeLine({
       </div>
       {look.clock && <StepClock id={item.id} />}
       {(c.added > 0 || c.removed > 0) && <DiffStat added={c.added} removed={c.removed} className="text-meta" />}
-      <StatusMark status={item.status} review={item.review} />
+      {concise && <span className="flex-1" />}
+      {!concise && <StatusMark status={item.status} review={item.review} />}
       <SubagentTag name={item.subagent} />
     </>
   )
@@ -863,6 +923,8 @@ function FileChangeLine({
 
 /** 工具调用的一行：运行命令 / 编辑文件 / 读取 / 搜索 / 网页 / MCP / 子任务；点开看输出或 diff。条目没变就不重新渲染 */
 export const ToolItemRow = memo(function ToolItemRow({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'> }) {
+  const processStyle = useProcessStyle()
+  if (processStyle !== 'default' && connectorCall(item)?.provider === 'pixelsky_turn') return null
   return (
     <>
       <ToolRowBody item={item} />
@@ -873,6 +935,7 @@ export const ToolItemRow = memo(function ToolItemRow({ item }: { item: ItemOf<'c
 
 function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'> }) {
   useI18n()
+  const processStyle = useProcessStyle()
   const images = item.kind === 'tool' ? (item.images ?? []) : []
   const viewedImage = item.kind === 'tool' && item.name === 'imageView' && !images.length ? item.title : null
   // 已经显示成图片的，不再在文字框里重复一行「[图片]」；只剩占位时文字框整个不显示
@@ -883,7 +946,11 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
       : withoutShownImagePlaceholders(it.output, images.length)
   const output = textOf(item)
   const foldable =
-    item.kind === 'file_change' ? item.changes.some(c => c.diff) : !!output || images.length > 0 || !!viewedImage
+    item.kind === 'file_change'
+      ? item.changes.some(c => c.diff)
+      : item.kind === 'command' && processStyle !== 'default'
+        ? true
+        : !!output || images.length > 0 || !!viewedImage
   const { open, manual, toggle, expand, fold } = useFold(item.id, foldable, useRowMode().mode === 'detailed')
   // 快照里截过的长输出（cutChars）用户自己展开时才取完整的；详细模式自动打开的不取（一屏几十条就是几十次读取）
   const body = useItemBody(item, manual)
@@ -927,8 +994,28 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
   }
 
   if (item.kind === 'command') {
-    const verb =
-      item.review?.status === 'denied' || item.review?.status === 'timedOut'
+    const concise = processStyle !== 'default'
+    const summaryText = concise ? summarizeCommand(item.command, item.description) : null
+    const readMatch =
+      concise && !item.description && summaryText && !summaryText.includes(' and ')
+        ? /^read (.+)$/.exec(summaryText)
+        : null
+    const readTarget = readMatch && readMatch[1] !== 'files' ? readMatch[1]!.trim() : null
+    const verb = concise
+      ? item.review?.status === 'denied' || item.review?.status === 'timedOut'
+        ? 'Not run'
+        : readTarget
+          ? processStyle === 'antigravity'
+            ? item.status !== 'running'
+              ? 'Analyzed'
+              : 'Analyzing'
+            : item.status !== 'running'
+              ? 'Read'
+              : 'Reading'
+          : item.status !== 'running'
+            ? 'Ran'
+            : 'Running'
+      : item.review?.status === 'denied' || item.review?.status === 'timedOut'
         ? tr('codex.review.notRun')
         : item.status !== 'running'
           ? tr('session.live.ItemRows.ran')
@@ -942,7 +1029,7 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
           icon={SquareTerminal}
           verb={verb}
           status={item.status}
-          expandable={!!item.output || hasWrapperExtra(item.wrapper)}
+          expandable={concise || !!item.output || hasWrapperExtra(item.wrapper)}
           open={open}
           onToggle={toggle}
           action={
@@ -967,7 +1054,7 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
           }
           trailing={
             <>
-              <StatusMark status={item.status} review={item.review} />
+              {processStyle !== 'claude' && <StatusMark status={item.status} review={item.review} />}
               {hasWrapperExtra(item.wrapper) && (
                 <span className="shrink-0 rounded-sm bg-warn/12 px-1.5 py-px text-label text-warn">
                   {tr('approvals.wrapped')}
@@ -975,32 +1062,66 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
               )}
               {item.status !== 'running' && item.exitCode !== null && item.exitCode !== 0 && (
                 <span className="shrink-0 text-meta text-danger tabular-nums">
-                  {tr('session.live.exitCode', { n: item.exitCode })}
+                  {processStyle === 'claude'
+                    ? 'Failed'
+                    : concise
+                      ? `Exited with code ${item.exitCode}`
+                      : tr('session.live.exitCode', { n: item.exitCode })}
                 </span>
               )}
               <SubagentTag name={item.subagent} />
             </>
           }
         >
-          <code
-            data-tool-arg
-            className="truncate rounded-sm bg-subtle px-1.5 py-0.5 font-mono text-[length:calc(12.5px*var(--font-scale,1))] text-fg-secondary"
-            title={
-              item.description ??
-              (item.wrapper ? tr('approvals.fullCommandTip', { line: item.wrapper.line }) : item.command)
-            }
-          >
-            <CommandText command={item.command} />
-          </code>
+          {concise ? (
+            readTarget ? (
+              <span
+                data-tool-arg
+                className="flex min-w-0 items-center gap-1.5 text-fg"
+                title={item.wrapper ? tr('approvals.fullCommandTip', { line: item.wrapper.line }) : item.command}
+              >
+                {processStyle === 'antigravity' && <FileExtBadge path={readTarget} />}
+                <span className="truncate">{readTarget}</span>
+              </span>
+            ) : (
+              <span
+                data-tool-arg
+                className="truncate text-fg"
+                title={
+                  item.description ??
+                  (item.wrapper ? tr('approvals.fullCommandTip', { line: item.wrapper.line }) : item.command)
+                }
+              >
+                {summaryText}
+              </span>
+            )
+          ) : (
+            <code
+              data-tool-arg
+              className="truncate rounded-sm bg-subtle px-1.5 py-0.5 font-mono text-[length:calc(12.5px*var(--font-scale,1))] text-fg-secondary"
+              title={
+                item.description ??
+                (item.wrapper ? tr('approvals.fullCommandTip', { line: item.wrapper.line }) : item.command)
+              }
+            >
+              <CommandText command={item.command} />
+            </code>
+          )}
         </Row>
-        {open && (item.output || hasWrapperExtra(item.wrapper)) && (
+        {open && (concise || item.output || hasWrapperExtra(item.wrapper)) && (
           <pre
             className={cn(OUTPUT_BOX, 'p-3 font-mono text-meta leading-[1.6] whitespace-pre-wrap text-fg-secondary')}
           >
-            {item.wrapper && (
+            {item.wrapper ? (
               <span className="mb-1 block break-all select-text">
                 <span className="font-sans text-fg-muted">{tr('approvals.fullCommand')}</span> {item.wrapper.line}
               </span>
+            ) : (
+              concise && (
+                <span className="mb-1 block break-all select-text">
+                  <span className="font-sans text-fg-muted">$</span> {item.command}
+                </span>
+              )
             )}
             {shown && (
               <Clamp on={clamp} cut={cut} running={item.status === 'running'} onExpand={expand}>
@@ -1049,15 +1170,43 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
     item.status === 'running' || item.status === 'completed' || item.status === 'failed'
       ? tr(`session.connectorActivity.${item.status}`)
       : null
+  const concise = processStyle !== 'default'
+  const toolSearchQuery = useMemo(() => {
+    if (!concise || item.name !== 'ToolSearch') return null
+    try {
+      const parsed = JSON.parse(item.title) as { query?: unknown }
+      if (typeof parsed.query === 'string' && parsed.query.trim()) {
+        return parsed.query.replace(/^select:/i, '').trim()
+      }
+    } catch {
+      /* ignore non-json */
+    }
+    return item.title
+  }, [concise, item.name, item.title])
+  const isRead = concise && item.tool === 'read'
+  const readParts = useMemo(() => {
+    if (!isRead) return null
+    const raw = item.title.trim()
+    const lineMatch = /\s+(#?L?\d+(?:[–-]\d+)?|\(\d+[–-]\d+\))$/.exec(raw)
+    const filePath = lineMatch ? raw.slice(0, lineMatch.index).trim() : raw
+    const lineRef = lineMatch ? lineMatch[1]!.replace(/^\((.+)\)$/, '#L$1').replace(/^(\d)/, '#L$1') : ''
+    return { name: baseName(filePath), lineRef, fullPath: filePath }
+  }, [isRead, item.title])
   const verb = cloud
     ? tr(item.status === 'running' ? 'session.live.tool.cloudImaging' : 'session.live.tool.cloudImage')
     : generated
       ? tr(item.status === 'running' ? 'session.live.tool.imageGenerating' : 'session.live.tool.imageGeneration')
-      : item.name === 'Workflow'
-        ? tr('session.live.ItemRows.orchestration')
-        : named
-          ? tr(named)
-          : meta.verb || item.name
+      : isRead
+        ? processStyle === 'antigravity'
+          ? 'Analyzed'
+          : 'Read'
+        : concise && item.name === 'ToolSearch'
+          ? 'Searched tools'
+          : item.name === 'Workflow'
+            ? tr('session.live.ItemRows.orchestration')
+            : named
+              ? tr(named)
+              : meta.verb || item.name
   // 提交计划：展开看的是计划正文（Markdown），批准之后对话里还在
   const plan = item.name === 'ExitPlanMode'
   return (
@@ -1116,9 +1265,15 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
               <span className="truncate rounded-sm bg-hover px-1 text-meta text-fg-muted">{integration.provider}</span>
             )}
           </span>
+        ) : readParts ? (
+          <span data-tool-arg className="flex min-w-0 items-center gap-1.5" title={readParts.fullPath}>
+            {processStyle === 'antigravity' && <FileExtBadge path={readParts.fullPath} />}
+            <span className="truncate text-fg">{readParts.name}</span>
+            {readParts.lineRef && <span className="shrink-0 text-fg-faint">{readParts.lineRef}</span>}
+          </span>
         ) : (
           <span data-tool-arg className="truncate text-fg-muted" title={item.title}>
-            {item.title}
+            {toolSearchQuery ?? item.title}
           </span>
         )}
       </Row>
@@ -1182,10 +1337,14 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
 /** 待办清单（Claude 的 TodoWrite、Codex 的计划）：一行概要，点开看完整列表；当前计划常驻在进度卡片里（docs/ui/progress-card.md §5） */
 export function TodoCard({ item }: { item: ItemOf<'todo'> }) {
   useI18n()
+  const processStyle = useProcessStyle()
   const { open, toggle, fold } = useFold(item.id, item.steps.length > 0, useRowMode().mode === 'detailed')
   // 这份计划正显示在展开的进度卡片里：这一行不重复；卡片收起、关掉、这一轮结束后照旧
   const inCard = useProgressOpen(item.id)
   if (item.steps.length === 0 || inCard) return null
+  if (processStyle !== 'default') {
+    return <PlanStepsCard steps={item.steps} className="my-1" />
+  }
   const done = item.steps.filter(s => s.status === 'completed').length
   const current = item.steps.find(s => s.status === 'in_progress')
   const note = current

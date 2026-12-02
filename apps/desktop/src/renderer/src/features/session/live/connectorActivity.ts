@@ -20,7 +20,7 @@ export function connectorUsage(items: readonly Item[]): ConnectorUsage[] {
   const seen = new Set<string>()
   for (const item of items) {
     const provider = connectorCall(item)?.provider
-    if (!provider || seen.has(item.id)) continue
+    if (!provider || provider === 'pixelsky_turn' || seen.has(item.id)) continue
     seen.add(item.id)
     counts.set(provider, (counts.get(provider) ?? 0) + 1)
   }

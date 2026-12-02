@@ -141,3 +141,70 @@
     max-width: 85%;
   }
 }
+
+/* 过程块三种视觉风格切换（ViewModeButton -> data-process-style） */
+:root[data-process-style] [data-step-row] [data-tool-arg] {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  background: transparent;
+  padding: 0;
+}
+:root[data-process-style='claude'] [data-turn-process] [data-process-toggle] {
+  height: 26px;
+  padding-inline: 4px;
+  background: transparent;
+}
+:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] {
+  margin-top: 6px;
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+  gap: 0;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 1.5%, transparent);
+  overflow: hidden;
+}
+:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] [data-step-row] {
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
+}
+:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] > *:not(:has([data-step-row])):not([data-step-row]) {
+  padding: 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
+}
+:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] > *:last-child,
+:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] > *:last-child [data-step-row] {
+  border-bottom: none;
+}
+:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] [data-todo-inline-card] {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
+}
+:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] > *:last-child[data-todo-inline-card] {
+  border-bottom: none;
+}
+
+:root[data-process-style='antigravity'] [data-turn-process] [data-process-toggle] {
+  height: 28px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+:root[data-process-style='antigravity'] [data-turn-process] [data-process-toggle]:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+:root[data-process-style='antigravity'] [data-turn-process] > [data-process-rows] {
+  margin-top: 6px;
+  margin-left: 14px;
+  padding-left: 4px;
+  border-left: none;
+  gap: 2px;
+}

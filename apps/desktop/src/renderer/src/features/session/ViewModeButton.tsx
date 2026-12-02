@@ -5,7 +5,16 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr, type TranslationKey } from '../../i18n/core'
 import { Popover, cn } from '@/ui'
 import { CYCLE_VIEW_MODE } from '@/features/layout/shortcuts'
-import { VIEW_MODES, setViewMode, useStoredViewMode, type ViewMode } from './viewMode'
+import {
+  PROCESS_STYLES,
+  VIEW_MODES,
+  setProcessStyle,
+  setViewMode,
+  useProcessStyle,
+  useStoredViewMode,
+  type ProcessStyle,
+  type ViewMode,
+} from './viewMode'
 
 export const VIEW_MODE_META: Record<ViewMode, { icon: LucideIcon; label: TranslationKey; hint: TranslationKey }> = {
   normal: { icon: Eye, label: 'viewMode.normal', hint: 'viewMode.normalHint' },
@@ -13,9 +22,16 @@ export const VIEW_MODE_META: Record<ViewMode, { icon: LucideIcon; label: Transla
   detailed: { icon: ListTree, label: 'viewMode.detailed', hint: 'viewMode.detailedHint' },
 }
 
+const PROCESS_STYLE_LABELS: Record<ProcessStyle, TranslationKey> = {
+  default: 'viewMode.styleDefault',
+  claude: 'viewMode.styleClaude',
+  antigravity: 'viewMode.styleAntigravity',
+}
+
 export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void }) {
   useI18n()
   const mode = useStoredViewMode()
+  const style = useProcessStyle()
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const { icon: Icon, label } = VIEW_MODE_META[mode]
@@ -78,7 +94,29 @@ export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void })
             </button>
           )
         })}
-        <p className="mt-1 border-t border-line-subtle px-2 pt-2 pb-1 text-meta text-fg-faint">
+        <div className="mt-1 border-t border-line-subtle px-2 pt-2 pb-1.5">
+          <div className="mb-1.5 text-meta text-fg-faint">{tr('viewMode.styleTitle')}</div>
+          <div className="grid grid-cols-3 gap-1 rounded-md bg-bg-subtle p-0.5" role="group" aria-label={tr('viewMode.styleTitle')}>
+            {PROCESS_STYLES.map(s => {
+              const active = s === style
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setProcessStyle(s)}
+                  className={cn(
+                    'rounded px-1.5 py-1 text-center text-meta transition-colors',
+                    active ? 'bg-bg font-medium text-fg shadow-xs' : 'text-fg-muted hover:text-fg',
+                  )}
+                >
+                  {tr(PROCESS_STYLE_LABELS[s])}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <p className="mt-0.5 border-t border-line-subtle px-2 pt-2 pb-1 text-meta text-fg-faint">
           {tr('viewMode.footer', { key: CYCLE_VIEW_MODE.label })}
         </p>
       </Popover>

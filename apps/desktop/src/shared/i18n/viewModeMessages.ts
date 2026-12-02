@@ -28,4 +28,8 @@ export const viewModeMessages = {
   },
   'viewMode.enableThinking': { zh: '下一轮开启', en: 'Turn on from next turn' },
   'viewMode.showMore': { zh: '展开', en: 'Expand' },
+  'viewMode.styleTitle': { zh: '过程风格', en: 'Process style' },
+  'viewMode.styleDefault': { zh: '默认', en: 'Default' },
+  'viewMode.styleClaude': { zh: 'Claude Code', en: 'Claude Code' },
+  'viewMode.styleAntigravity': { zh: 'Antigravity', en: 'Antigravity' },
 } as const

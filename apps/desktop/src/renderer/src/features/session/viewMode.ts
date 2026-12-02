@@ -6,6 +6,72 @@ import { nextViewMode, parseViewMode, type ViewMode } from './viewModeModel'
 
 export * from './viewModeModel'
 export const VIEW_MODE_KEY = 'pixelsky.view-mode'
+export const PROCESS_STYLE_KEY = 'pixelsky.process-style'
+
+export type ProcessStyle = 'default' | 'claude' | 'antigravity'
+export const PROCESS_STYLES: readonly ProcessStyle[] = ['default', 'claude', 'antigravity']
+
+export const parseProcessStyle = (v: unknown): ProcessStyle =>
+  PROCESS_STYLES.includes(v as ProcessStyle) ? (v as ProcessStyle) : 'default'
+
+function readProcessStyle(): ProcessStyle {
+  try {
+    return parseProcessStyle(localStorage.getItem(PROCESS_STYLE_KEY))
+  } catch {
+    return 'default'
+  }
+}
+
+let processStyle: ProcessStyle = typeof window === 'undefined' ? 'default' : readProcessStyle()
+const styleListeners = new Set<() => void>()
+
+function syncStyleAttr(s: ProcessStyle): void {
+  if (typeof document !== 'undefined') {
+    if (s === 'default') delete document.documentElement.dataset.processStyle
+    else document.documentElement.dataset.processStyle = s
+  }
+}
+syncStyleAttr(processStyle)
+
+export function setProcessStyle(next: ProcessStyle): void {
+  if (next === processStyle) return
+  processStyle = next
+  try {
+    localStorage.setItem(PROCESS_STYLE_KEY, next)
+  } catch {
+    /* ignore */
+  }
+  syncStyleAttr(next)
+  styleListeners.forEach(l => l())
+}
+
+function onStyleStorage(e: StorageEvent): void {
+  if (e.storageArea === localStorage && (e.key === PROCESS_STYLE_KEY || e.key === null)) {
+    const next = readProcessStyle()
+    if (next !== processStyle) {
+      processStyle = next
+      syncStyleAttr(next)
+      styleListeners.forEach(fn => fn())
+    }
+  }
+}
+
+function subscribeStyle(l: () => void): () => void {
+  if (!styleListeners.size) window.addEventListener('storage', onStyleStorage)
+  styleListeners.add(l)
+  return () => {
+    styleListeners.delete(l)
+    if (!styleListeners.size) window.removeEventListener('storage', onStyleStorage)
+  }
+}
+
+export function useProcessStyle(): ProcessStyle {
+  return useSyncExternalStore(
+    subscribeStyle,
+    () => processStyle,
+    () => 'default',
+  )
+}
 
 function read(): ViewMode {
   try {
