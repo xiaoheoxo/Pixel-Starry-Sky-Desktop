@@ -3,6 +3,8 @@ import { tr } from '../../i18n/core'
 import { useSyncExternalStore } from 'react'
 
 export const REPLY_STAT_KEYS = [
+  // 这一轮结束的日期时间（docs/ui/message-time-mockup.html），默认不显示
+  'time',
   'elapsed',
   'tokens',
   'cost',
@@ -19,6 +21,9 @@ export const REPLY_STAT_KEYS = [
 ] as const
 export type ReplyStatKey = (typeof REPLY_STAT_KEYS)[number]
 export const REPLY_STAT_LABELS: Record<ReplyStatKey, string> = {
+  get time() {
+    return tr('messageTime.stat')
+  },
   get elapsed() {
     return tr('session.turnStatsData.totalDuration')
   },
@@ -67,7 +72,7 @@ export const REPLY_STAT_GROUPS: readonly { label: string; keys: readonly ReplySt
     get label() {
       return tr('settings.replyStats.basicInformation')
     },
-    keys: ['elapsed', 'tokens', 'cost', 'model'],
+    keys: ['time', 'elapsed', 'tokens', 'cost', 'model'],
   },
   {
     get label() {

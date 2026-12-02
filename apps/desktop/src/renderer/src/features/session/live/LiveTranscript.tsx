@@ -124,11 +124,14 @@ const placeholder = (px: number): CSSProperties => ({ containIntrinsicBlockSize:
 const ItemView = memo(function ItemView({
   item,
   reply,
+  endedAt,
   sessionId,
   reconnectFailed,
 }: {
   item: Item
   reply?: string
+  /** 这一轮结束的时间（统计行的「日期时间」） */
+  endedAt?: number
   sessionId?: string | null
   /** 断线自动重连的小字：重连后这一轮还是出错了（reconnectView.ts） */
   reconnectFailed?: boolean
@@ -174,6 +177,7 @@ const ItemView = memo(function ItemView({
         <>
           <TurnStats
             usage={item.usage}
+            endedAt={endedAt}
             className="conversation-message -mt-1 px-0.5"
             leading={reply ? <AssistantMessageActions text={reply} /> : undefined}
             trailing={reply || commentable ? <TurnCommentButton turnKey={item.id} /> : undefined}
@@ -422,6 +426,16 @@ export function LiveTranscript({
   const windowSize = useTranscriptWindowSize()
   const [win, setWin] = useState<{ sessionId: string | null; hidden: number } | null>(null)
   const starts = useMemo(() => turnStarts(snapshot?.items ?? []), [snapshot?.items])
+  // 每轮结束的时间（统计里的「日期时间」）：条目里没记，按这一轮用户消息的时间 + 总耗时算
+  const ends = useMemo(() => {
+    const map = new Map<string, number>()
+    let start: number | null = null
+    for (const it of snapshot?.items ?? []) {
+      if (it.kind === 'user' && it.mode !== 'guidance') start = it.createdAt
+      else if (it.kind === 'turn_stats' && start) map.set(it.id, start + (it.usage.durationMs || 0))
+    }
+    return map
+  }, [snapshot?.items])
   // 标签卸载过再挂载：沿用卸载前显示的轮数（transcriptPlaces.ts）；轻量模式下最多只显示设置的轮数
   const capped = useLightweight()
   const saved = placeOf(sessionId)
@@ -943,7 +957,8 @@ export function LiveTranscript({
         />
       )
     // 统计关闭时 TurnStats 不产生 DOM，避免外层空块在 flex 列表里留下间距。
-    if (b.item.kind === 'turn_stats') return <ItemView key={b.item.id} item={b.item} reply={replies.get(b.item.id)} />
+    if (b.item.kind === 'turn_stats')
+      return <ItemView key={b.item.id} item={b.item} reply={replies.get(b.item.id)} endedAt={ends.get(b.item.id)} />
     const isUser = b.item.kind === 'user' && !b.item.reconnect
     const item = b.item
     if (item.kind === 'notice' && item.level === 'error' && snapshot) {

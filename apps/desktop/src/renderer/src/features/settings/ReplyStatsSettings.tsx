@@ -29,7 +29,7 @@ export function ReplyStatsSettings() {
       >
         <div className="mb-2 text-label text-fg-muted">{tr('settings.ReplyStatsSettings.previewSampleData')}</div>
         {selected.length > 0 ? (
-          <TurnStats usage={replyStatsPreview} />
+          <TurnStats usage={replyStatsPreview} endedAt={Date.now()} />
         ) : (
           <div className="text-meta text-fg-muted">{tr('settings.ReplyStatsSettings.hideStatistics')}</div>
         )}

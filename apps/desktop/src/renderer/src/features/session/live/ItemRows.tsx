@@ -62,6 +62,7 @@ import { MarkdownImage } from '@/ui/markdown/MarkdownImage'
 import { useMessageActionsPosition } from '@/features/settings/messageActions'
 import { formatDuration } from './agentTrace'
 import { ImageSessionContext } from '../attachments/imageSource'
+import { fullDateTime, shortDateTime, useMessageTime } from '@/features/settings/messageTime'
 import { STEP_CLOCK_MS, baseName, clockText, noteReviewRetry, reviewRetryDone, reviewRetryMessage } from './currentStep'
 import { useSince } from './stepClock'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
@@ -87,6 +88,17 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
   useI18n()
   const position = useMessageActionsPosition()
   const minimal = useMinimal()
+  // 发送时间（设置 › 对话 › 消息时间，默认关）：和操作按钮一样悬停才显示
+  const time =
+    useMessageTime() && item.createdAt ? (
+      <span
+        data-message-time
+        title={fullDateTime(item.createdAt)}
+        className="px-1 text-meta whitespace-nowrap text-fg-muted tabular-nums opacity-0 transition-opacity duration-(--dur-fast) group-hover/message:opacity-100 group-focus-within/message:opacity-100"
+      >
+        {shortDateTime(item.createdAt)}
+      </span>
+    ) : null
   if (item.mode === 'guidance')
     return (
       <div className="min-w-0 border-l border-accent-line pl-3 text-list break-words whitespace-pre-wrap text-fg-muted">
@@ -135,8 +147,9 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
     return (
       <div className="relative flex" data-message-actions="overlay">
         {bubble}
-        {actions && (
-          <div data-overlay-actions className="absolute -top-3 right-2">
+        {(actions || time) && (
+          <div data-overlay-actions className="absolute -top-3 right-2 flex items-center">
+            {time}
             {actions}
           </div>
         )}
@@ -147,13 +160,20 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
     return (
       <div className="flex flex-col items-end" data-message-actions="below">
         {bubble}
-        <div className="mt-1 flex min-h-6 justify-end">{actions}</div>
+        <div className="mt-1 flex min-h-6 items-center justify-end">
+          {time}
+          {actions}
+        </div>
       </div>
     )
+  // 时间在气泡下面留一行（对话块有绘制裁剪，不能浮进消息之间的空隙）；没开就没有这一行
   return (
-    <div className="flex items-end justify-end gap-1">
-      {actions}
-      {bubble}
+    <div className="flex flex-col items-end">
+      <div className="flex items-end justify-end gap-1">
+        {actions}
+        {bubble}
+      </div>
+      {time && <div className="flex h-5 items-center">{time}</div>}
     </div>
   )
 }

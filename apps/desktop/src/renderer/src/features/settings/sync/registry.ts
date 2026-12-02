@@ -152,6 +152,7 @@ export const SYNC_ENTRIES: readonly SyncEntry[] = [
   storageEntry('desktop.subagentView', 'display', 'pixelsky.subagent-view'),
   storageEntry('desktop.stopBackgroundSubagents', 'display', 'pixelsky.stop-background-subagents'),
   storageEntry('desktop.messageActions', 'display', 'pixelsky.message-actions'),
+  storageEntry('desktop.messageTime', 'display', 'pixelsky.message-time'),
   storageEntry('desktop.cacheMissAlert', 'display', 'pixelsky.cache-miss-alert'),
   storageEntry('desktop.rewindConfirmSkip', 'display', 'pixelsky.rewind-confirm-skip'),
   storageEntry('desktop.editorWrap', 'display', 'pixelsky.editor.wrap'),

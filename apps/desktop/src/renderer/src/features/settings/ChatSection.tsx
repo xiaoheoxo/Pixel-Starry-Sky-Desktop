@@ -6,7 +6,7 @@ import { ComposerStyleSettings } from './ComposerStyleSettings'
 import { FeatureTipsSettings } from './FeatureTipsSettings'
 import { FullAccessStripSettings } from './FullAccessStripSettings'
 import { LongConversationSettings } from './LongConversationSettings'
-import { MessageActionsSettings } from './MessageActionsSettings'
+import { MessageActionsSettings, MessageTimeSettings } from './MessageActionsSettings'
 import { OlderFoldSettings } from './OlderFoldSettings'
 import { PortTipSettings } from './PortTipSettings'
 import { QuotaDisplaySettings } from './QuotaDisplaySettings'
@@ -30,6 +30,7 @@ export function ChatSection() {
 
       <SettingGroup title={tr('settingsChat.messages')}>
         <ReplyStatsSettings />
+        <MessageTimeSettings />
         <MessageActionsSettings />
         <TurnRailSettings />
         <SubagentViewSettings />
