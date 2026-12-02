@@ -32,6 +32,7 @@ import {
   sourceKey,
   platformUltrafastModel,
   platformUltrafastMultiplier,
+  longCacheOn,
   ultrafastEligible,
 } from '@pixelsky/protocol'
 import {
@@ -418,6 +419,12 @@ export interface ComposerController {
   thinkingSupported: boolean
   thinkingSummaries: boolean
   setThinkingSummaries(on: boolean): void
+  /** 缓存保留 1 小时（docs/ui/cache-1h.md）：只有 Claude 走平台线路 / 自定义接口时有这个开关 */
+  longCacheSupported: boolean
+  longCache: boolean
+  /** 这个引擎在这条线路上新会话的默认 */
+  longCacheDefault: boolean
+  setLongCache(on: boolean): void
   /** 这个引擎新会话的默认值（推理强度、Ultracode、Fast、思考摘要；GitHub #6） */
   effortDefaults: EffortPanelDefaults
   /** 把当前这几项设为这个引擎新会话的默认值 */
@@ -486,6 +493,7 @@ interface Draft {
   fast: boolean
   ultrafast?: boolean
   thinkingSummaries: boolean
+  longCache?: boolean
 }
 
 /**
@@ -555,6 +563,14 @@ export function useComposerController(
         : 'self'
     : platform.source
   const groupId = started ? (record?.platform?.groupId ?? null) : source === 'platform' ? platform.groupId : null
+  // 缓存保留 1 小时（docs/ui/cache-1h.md）：订阅账号自己就是 1 小时，不给开关；没选过的按引擎默认，再按线路默认
+  const longCacheSupported = engineId === 'claude' && source !== 'self'
+  const cacheLine = { platform: groupId ? { groupId } : null }
+  const longCacheDefault = longCacheOn({ longCache: config?.[engineId]?.defaults.longCache, ...cacheLine })
+  // 已有的会话和主进程用同一个判断（没选过只看线路，不看引擎默认：引擎默认只在建会话时写进记录）
+  const longCache = record
+    ? longCacheOn({ longCache: record.longCache, ...cacheLine })
+    : (base.longCache ?? longCacheDefault)
   // 自定义 API（docs/ui/custom-api.md §3.2）：只列和引擎协议相符的接口
   const endpoints = providersFor(providers.providers, engineId)
   const providerId =
@@ -994,6 +1010,10 @@ export function useComposerController(
     thinkingSupported: engine?.caps.thinkingSummaries ?? false,
     thinkingSummaries: record ? record.thinkingSummaries : base.thinkingSummaries,
     setThinkingSummaries: thinkingSummaries => patch({ thinkingSummaries }),
+    longCacheSupported,
+    longCache,
+    longCacheDefault,
+    setLongCache: on => patch({ longCache: on }),
     effortDefaults: panelDefaults(engineId),
     saveEffortDefaults: async () => {
       const current = record ?? base
@@ -1004,6 +1024,7 @@ export function useComposerController(
           ultracode: current.ultracode,
           fast: current.fast,
           thinkingSummaries: current.thinkingSummaries,
+          ...(longCacheSupported ? { longCache } : {}),
         },
       })
     },
@@ -1093,6 +1114,7 @@ export function useComposerController(
         ultracode: record ? record.ultracode : base.ultracode,
         fast: record ? record.fast : base.fast,
         thinkingSummaries: record ? record.thinkingSummaries : base.thinkingSummaries,
+        ...(base.longCache !== undefined ? { longCache: base.longCache } : {}),
       }
       if (source === 'platform') {
         if (!platform.email) throw new Error(tr('engine.hooks.signInToPixel2'))

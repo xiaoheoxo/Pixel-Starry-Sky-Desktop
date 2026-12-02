@@ -116,6 +116,7 @@ export class HostSessions {
       fast: opts.fast ?? d.fast,
       ...(opts.ultrafast ? { ultrafast: true } : {}),
       thinkingSummaries: opts.thinkingSummaries ?? d.thinkingSummaries,
+      ...((opts.longCache ?? d.longCache) !== undefined ? { longCache: opts.longCache ?? d.longCache } : {}),
       createdAt: now,
       updatedAt: now,
       lastOutcome: null,
@@ -396,6 +397,8 @@ export class HostSessions {
     // 关 Fast 就是连 Ultrafast 一起关（手机、频道、恢复默认只认 fast）
     if (patch.fast === false && current.ultrafast) next.ultrafast = false
     if (patch.thinkingSummaries !== undefined) next.thinkingSummaries = patch.thinkingSummaries
+    // 只改记录：环境变量在起进程时才读，下一条消息派发时 pump 比对 launch 换进程（turn.ts）
+    if (patch.longCache !== undefined) next.longCache = patch.longCache
     // 运行中且新来源（或新引擎）和正在用的不同（这次换的，或之前换了还没生效）：model / effort 属于新来源，
     // 不动执行设置，也不发给还在用旧来源的进程
     const inUse = rt.execution ? sourceKey(rt.execution) : rt.session ? rt.sessionSource : undefined

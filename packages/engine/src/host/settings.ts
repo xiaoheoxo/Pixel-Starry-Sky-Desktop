@@ -895,7 +895,7 @@ function checkDefaults(patch: Partial<SessionDefaults>): Partial<SessionDefaults
     if (!PERMISSION_MODES.includes(patch.permissionMode)) throw new Error('默认权限不对')
     out.permissionMode = patch.permissionMode
   }
-  for (const key of ['ultracode', 'fast', 'thinkingSummaries'] as const) {
+  for (const key of ['ultracode', 'fast', 'thinkingSummaries', 'longCache'] as const) {
     if (patch[key] === undefined) continue
     if (typeof patch[key] !== 'boolean') throw new Error(`默认设置 ${key} 的值不对`)
     out[key] = patch[key]

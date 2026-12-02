@@ -16,7 +16,7 @@ import type {
   PendingMerge,
   TaskOutput,
 } from '@pixelsky/protocol'
-import { GOAL_NO_ENGINE, GOAL_NO_PROCESS, codedError, sourceKey, viaGateway } from '@pixelsky/protocol'
+import { GOAL_NO_ENGINE, GOAL_NO_PROCESS, codedError, longCacheOn, sourceKey, viaGateway } from '@pixelsky/protocol'
 import { queueSettings } from '../queue'
 import type { EngineAdapter, EngineSession } from '../adapter'
 import type { HostContext } from './context'
@@ -101,6 +101,8 @@ export class HostTurn {
       const launch =
         m.settings.launchKey(record.engine, record.engine === 'dot' ? record.dot?.account : undefined) +
         m.settings.modelLaunchKey(record) +
+        // 缓存时长是起进程时的环境变量（platform.ts），改了要换进程
+        (record.engine === 'claude' && (record.platform || record.provider) ? `|lc${longCacheOn(record)}` : '') +
         (extensions?.key ?? '')
       // 额度来源、重试次数或引擎级设置（输出风格、允许提问、压缩触发点、路径、环境变量）变了，
       // 或者这个进程换不到这条消息的模型（像素星空经网关时只注册了启动时的模型）：换一个进程，--resume 接上原对话

@@ -121,7 +121,7 @@ export interface EngineDefaults extends SessionSettings {
 /** 每个引擎各自记的新会话默认值（设置 › 本机引擎 › 详情，docs/ui/engine-settings-redesign.md §3.2） */
 export type SessionDefaults = Pick<
   SessionSettings,
-  'model' | 'effort' | 'permissionMode' | 'ultracode' | 'fast' | 'thinkingSummaries'
+  'model' | 'effort' | 'permissionMode' | 'ultracode' | 'fast' | 'thinkingSummaries' | 'longCache'
 >
 
 /**

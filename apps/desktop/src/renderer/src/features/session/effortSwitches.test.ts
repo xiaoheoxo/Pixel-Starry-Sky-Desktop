@@ -21,6 +21,9 @@ const source = (patch: Partial<EffortSwitchSource>): EffortSwitchSource => ({
   thinkingSupported: true,
   thinkingSummaries: false,
   setThinkingSummaries: vi.fn(),
+  longCacheSupported: false,
+  longCache: false,
+  setLongCache: vi.fn(),
   ...patch,
 })
 const ids = (patch: Partial<EffortSwitchSource>, check = true): string[] =>
@@ -33,6 +36,18 @@ describe('推理强度菜单的图标条', () => {
     expect(ids({})).toEqual(['fast', 'thinking', 'check'])
     expect(ids({ fastSupported: false, thinkingSupported: false })).toEqual(['check'])
     expect(ids({ fastSupported: false, thinkingSupported: false }, false)).toEqual([])
+  })
+
+  it('缓存 1 小时：支持时排在检查前面；一轮跑着时改了标「下一轮生效」', () => {
+    expect(ids({ longCacheSupported: true })).toEqual(['fast', 'thinking', 'cache', 'check'])
+    const cell = (pending: boolean, on: boolean) =>
+      effortSwitches(source({ longCacheSupported: true, longCache: on }), null, pending).find(i => i.id === 'cache')!
+    expect(cell(false, true)).toMatchObject({ on: true, pending: false, help: { tag: 'cost' } })
+    expect(cell(true, true)).toMatchObject({
+      pending: true,
+      help: { tag: 'pending', text: expect.stringContaining('1 小时') },
+    })
+    expect(cell(true, false).help.text).toContain('改回 5 分钟')
   })
 
   it('开不了的写原因、不说更耗额度；已经开着的还能关', () => {

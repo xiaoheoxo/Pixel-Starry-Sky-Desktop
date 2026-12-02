@@ -2229,6 +2229,10 @@ svg[data-run='bot'] > :nth-last-child(-n + 2) {
 .switch-strip[data-count='4'] .switch-cell-name {
   font-size: min(var(--text-label), calc(((100cqw - 12px) / 4 - 4px) / 5.5));
 }
+/* 五格（Claude 走线路时多一格缓存）：同样的算法 */
+.switch-strip[data-count='5'] .switch-cell-name {
+  font-size: min(var(--text-label), calc(((100cqw - 16px) / 5 - 4px) / 5.5));
+}
 .switch-strip:is([data-count='1'], [data-count='2']) .switch-cell {
   flex-direction: row;
   gap: 7px;

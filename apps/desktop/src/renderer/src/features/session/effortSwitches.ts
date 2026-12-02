@@ -1,5 +1,5 @@
 // 推理强度菜单的图标条有哪几格、每格的说明（docs/ui/effort-menu-strip.md）
-import { Brain, ListChecks, Rocket, Sparkles, Zap, type LucideIcon } from 'lucide-react'
+import { Brain, ListChecks, Rocket, Sparkles, Timer, Zap, type LucideIcon } from 'lucide-react'
 import type { ComposerController } from '@/features/engine'
 import { tr } from '@/i18n/core'
 import type { Speed } from './speedHold'
@@ -12,7 +12,7 @@ export interface HelpText {
 }
 
 export interface EffortSwitch {
-  id: 'ultracode' | 'fast' | 'thinking' | 'check'
+  id: 'ultracode' | 'fast' | 'thinking' | 'cache' | 'check'
   icon: LucideIcon
   short: string
   tone: 'accent' | 'ultracode' | 'warn'
@@ -49,12 +49,17 @@ export type EffortSwitchSource = Pick<
   | 'thinkingSupported'
   | 'thinkingSummaries'
   | 'setThinkingSummaries'
+  | 'longCacheSupported'
+  | 'longCache'
+  | 'setLongCache'
 >
 
 /** check：做完自动检查，会话开出来以前没有 */
 export function effortSwitches(
   live: EffortSwitchSource,
   check: { on: boolean; set: (on: boolean) => void } | null,
+  /** 这一轮跑着时改了缓存时长：下一条消息才生效 */
+  cachePending = false,
 ): EffortSwitch[] {
   const list: EffortSwitch[] = []
   const omp = live.effortEngine === 'omp'
@@ -96,6 +101,23 @@ export function effortSwitches(
       spare: [],
       set: live.setThinkingSummaries,
     })
+  if (live.longCacheSupported) {
+    const title = tr('cache.longTitle')
+    const normal: HelpText = { title, tag: 'cost', text: tr('cache.longHint') }
+    const next: HelpText = { title, tag: 'pending', text: tr(live.longCache ? 'cache.nextOn' : 'cache.nextOff') }
+    list.push({
+      id: 'cache',
+      icon: Timer,
+      short: tr('cache.longShort'),
+      tone: 'accent',
+      on: live.longCache,
+      blocked: false,
+      pending: cachePending,
+      help: cachePending ? next : normal,
+      spare: [cachePending ? normal : next],
+      set: live.setLongCache,
+    })
+  }
   if (check)
     list.push({
       id: 'check',

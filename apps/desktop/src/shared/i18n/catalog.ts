@@ -642,6 +642,15 @@ export const catalog = {
   'session.ComposerMenus.sessionSwitches': { zh: '会话开关', en: 'Session switches' },
   'session.ComposerMenus.thinkingShort': { zh: '思考', en: 'Think' },
   'session.ComposerMenus.checkShort': { zh: '检查', en: 'Checks' },
+  // 缓存保留 1 小时（docs/ui/cache-1h.md）
+  'cache.longShort': { zh: '1h 缓存', en: '1h cache' },
+  'cache.longTitle': { zh: '缓存保留 1 小时', en: 'Keep cache for 1 hour' },
+  'cache.longHint': {
+    zh: '隔 5 分钟以上再发消息时省额度；一条接一条发时关着更省（写入缓存贵 60%）。以线路实际计费为准。',
+    en: 'Saves credits when messages are more than 5 minutes apart; costs more when sent back to back (cache writes cost 60% more). Actual billing depends on the route.',
+  },
+  'cache.nextOn': { zh: '这一轮还按 5 分钟算，下一条消息起改成 1 小时。', en: 'This turn still uses 5 minutes; 1 hour applies from the next message.' },
+  'cache.nextOff': { zh: '这一轮还按 1 小时算，下一条消息起改回 5 分钟。', en: 'This turn still uses 1 hour; 5 minutes applies from the next message.' },
   'session.ComposerMenus.usesMore': { zh: '更耗额度', en: 'Uses more' },
   'session.ComposerMenus.permissions': {
     zh: '权限：{p0}',

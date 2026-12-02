@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   ShieldOff,
   Sparkles,
+  Timer,
   Zap,
   type LucideIcon,
   ShieldEllipsis,
@@ -119,19 +120,29 @@ export function EffortMenu({
     fast: live.fastSupported,
     thinkingSummaries: live.thinkingSupported,
   })
-  const differs = diff.length > 0 || live.ultrafast
+  const cacheDiffers = live.longCacheSupported && live.longCache !== live.longCacheDefault
+  const differs = diff.length > 0 || live.ultrafast || cacheDiffers
   const resetToDefaults = (): void => {
     if (diff.includes('effort') && d.effort) live.setEffort(d.effort)
     if (diff.includes('ultracode')) live.setUltracode(d.ultracode)
     if (diff.includes('fast') || live.ultrafast) live.setFast(d.fast)
     if (diff.includes('thinkingSummaries')) live.setThinkingSummaries(d.thinkingSummaries)
+    if (cacheDiffers) live.setLongCache(live.longCacheDefault)
   }
   // 做完自动检查（docs/ui/channels-collab-v2.md §8）：会话开出来以后才有
   const [autoCheck, setAutoCheck, canCheck] = useSessionCheckSwitch(live.sessionId, {
     on: live.draftAutoCheck,
     set: live.setDraftAutoCheck,
   })
-  const switches = effortSwitches(live, canCheck ? { on: autoCheck, set: setAutoCheck } : null)
+  // 缓存时长在起进程时定：一轮跑着时改了，记下开跑时的值，图标变橙色，下一条消息才生效
+  // 按会话记：同一个菜单换到另一个会话时不拿上一个会话的值来比
+  const [cacheStart, setCacheStart] = useState({ id: live.sessionId, on: live.longCache })
+  if (cacheStart.id !== live.sessionId || (!live.running && cacheStart.on !== live.longCache))
+    setCacheStart({ id: live.sessionId, on: live.longCache })
+  const cacheOn = live.longCacheSupported && live.longCache
+  const cachePending =
+    live.longCacheSupported && live.running && cacheStart.id === live.sessionId && cacheStart.on !== live.longCache
+  const switches = effortSwitches(live, canCheck ? { on: autoCheck, set: setAutoCheck } : null, cachePending)
   // 开启的会话开关同步显示在按钮上，都用图标：Ultracode 紫色 ✦，Fast / 思考摘要 / 做完自动检查强调色；名字在悬停提示里。
   const fastOn = live.fastSupported && live.fast
   // 跑着的这一轮和开关不一致：图标变橙色，说明还没生效
@@ -142,6 +153,7 @@ export function EffortMenu({
     ultracode && 'Ultracode',
     fastOn && (live.ultrafast ? 'Ultrafast' : tr('session.ComposerMenus.fastMode')),
     thinkingOn && tr('session.ComposerMenus.showThinkingSummaries'),
+    cacheOn && tr('cache.longTitle'),
     checkOn && tr('checks.auto'),
   ]
     .filter(Boolean)
@@ -167,7 +179,7 @@ export function EffortMenu({
           {effortLabel(effort)}
         </span>
         {/* 档位后面的小图标和右边的 ▾ 一样大（14、描边 1.5），不然看着比旁边小一号、还往下偏 */}
-        {(ultracode || fastOn || fastPending || thinkingOn || checkOn) && (
+        {(ultracode || fastOn || fastPending || thinkingOn || cacheOn || cachePending || checkOn) && (
           <span className="flex items-center gap-0.5 text-accent" aria-hidden>
             {ultracode && <Sparkles size={14} strokeWidth={1.5} className="text-ultracode" />}
             {(fastOn || fastPending) &&
@@ -177,6 +189,9 @@ export function EffortMenu({
                 <Zap size={14} strokeWidth={1.5} className={cn(fastPending && 'text-warn')} />
               ))}
             {thinkingOn && <Brain size={14} strokeWidth={1.5} />}
+            {(cacheOn || cachePending) && (
+              <Timer size={14} strokeWidth={1.5} className={cn(cachePending && 'text-warn')} data-long-cache-on />
+            )}
             {checkOn && <ListChecks size={14} strokeWidth={1.5} data-auto-check-on />}
           </span>
         )}

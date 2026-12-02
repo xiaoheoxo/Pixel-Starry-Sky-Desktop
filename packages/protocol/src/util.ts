@@ -44,6 +44,17 @@ export const EFFORT_PANEL_FACTORY: EffortPanelDefaults = {
   thinkingSummaries: true,
 }
 
+/**
+ * 这些平台分组默认用 1 小时缓存：71 = Claude Kiro[正价]（×0.35，D247）。
+ * shortcut: 写死分组 id，要多条线路可配时改成云端分组目录里的字段
+ */
+export const LONG_CACHE_GROUPS: ReadonlySet<string> = new Set(['71'])
+
+/** 这个会话用不用 1 小时缓存：用户选过按选的，没选过按线路的默认（docs/ui/cache-1h.md） */
+export function longCacheOn(s: { longCache?: boolean; platform?: { groupId: string } | null }): boolean {
+  return s.longCache ?? (!!s.platform && LONG_CACHE_GROUPS.has(s.platform.groupId))
+}
+
 /** Ultrafast 只给官方登录（ChatGPT 账号 + openai），模型目录要列了这一档；走平台、自定义接口由调用方另外排除 */
 export function ultrafastEligible(catalog: EngineCatalog | null | undefined, model: string | null): boolean {
   if (catalog?.authType !== 'chatgpt' || (catalog.currentProvider ?? 'openai') !== 'openai') return false

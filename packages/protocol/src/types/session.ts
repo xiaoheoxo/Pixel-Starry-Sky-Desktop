@@ -53,6 +53,11 @@ export interface SessionSettings {
   ultrafast?: boolean
   /** 显示思考摘要 */
   thinkingSummaries: boolean
+  /**
+   * 缓存保留 1 小时（docs/ui/cache-1h.md）：只对 Claude 引擎走平台线路 / 自定义接口的会话有用。
+   * 没选过（缺省）按线路的默认（util.ts longCacheOn）
+   */
+  longCache?: boolean
 }
 
 /** 入队时固定成本相关设置；权限与会话开关在实际执行时读取。 */

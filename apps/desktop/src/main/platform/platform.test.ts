@@ -19,6 +19,19 @@ describe('1 小时缓存的分组', () => {
     const { LONG_CACHE_GROUPS } = await import('./platform')
     expect([...LONG_CACHE_GROUPS]).toEqual(['71'])
   })
+
+  it('会话选过按选的，没选过按线路的默认（docs/ui/cache-1h.md）', async () => {
+    const { longCacheOn } = await import('@pixelsky/protocol')
+    const kiro = { groupId: '71', account: 'a' }
+    const other = { groupId: '32', account: 'a' }
+    expect(longCacheOn({ platform: kiro })).toBe(true)
+    expect(longCacheOn({ platform: kiro, longCache: false })).toBe(false)
+    expect(longCacheOn({ platform: other })).toBe(false)
+    expect(longCacheOn({ platform: other, longCache: true })).toBe(true)
+    // 自定义接口、订阅账号没有线路默认
+    expect(longCacheOn({ platform: null, longCache: true })).toBe(true)
+    expect(longCacheOn({})).toBe(false)
+  })
 })
 
 describe('clearGatewaySettings', () => {

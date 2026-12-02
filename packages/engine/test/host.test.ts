@@ -713,6 +713,43 @@ describe('EngineHost + Claude（假引擎）', () => {
     expect(spawnArgs()).toHaveLength(0)
   })
 
+  it('缓存保留 1 小时：改了开关下一条消息换进程接上原对话，没改不换；订阅账号的会话改了也不换', async () => {
+    const settingsFile = join(root, 'gateway.json')
+    writeFileSync(settingsFile, '{}')
+    const seen: (boolean | undefined)[] = []
+    const host = makeHost(60_000, {}, r => {
+      seen.push(r.longCache)
+      return {
+        ANTHROPIC_AUTH_TOKEN: 't',
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:1234',
+        PIXELSKY_GATEWAY_SETTINGS: settingsFile,
+      }
+    })
+    const { record } = setup(host)
+    await host.update(record.id, { provider: { id: 'p1' }, model: 'm' })
+    await host.send(record.id, '一')
+    await waitFor(() => turnsDone(record.id) === 1)
+    await host.send(record.id, '二')
+    await waitFor(() => turnsDone(record.id) === 2)
+    expect(spawnArgs()).toHaveLength(1)
+    await host.update(record.id, { longCache: true })
+    expect(host.record(record.id)?.longCache).toBe(true)
+    await host.send(record.id, '三')
+    await waitFor(() => turnsDone(record.id) === 3)
+    expect(spawnArgs()).toHaveLength(2)
+    expect(spawnArgs()[1]).toEqual(expect.arrayContaining(['--resume', record.id]))
+    expect(seen.at(-1)).toBe(true)
+
+    const self = setup(host).record
+    await host.send(self.id, '一')
+    await waitFor(() => turnsDone(self.id) === 1)
+    const before = spawnArgs().length
+    await host.update(self.id, { longCache: true })
+    await host.send(self.id, '二')
+    await waitFor(() => turnsDone(self.id) === 2)
+    expect(spawnArgs()).toHaveLength(before)
+  })
+
   it('这一轮还在跑时可以切换额度来源：记录先改，当前这一轮仍用原来源，下一条消息换进程接上原对话', async () => {
     writeFileSync(join(root, 'gateway.json'), '{}')
     const modelLog = join(root, 'models.log')

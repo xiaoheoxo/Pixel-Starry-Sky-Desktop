@@ -16,7 +16,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { join } from 'node:path'
 import { app } from 'electron'
 import { localRoot } from '../app/data-dir'
-import { officialPrice, type EngineId, type SessionRecord } from '@pixelsky/protocol'
+import { LONG_CACHE_GROUPS, longCacheOn, officialPrice, type EngineId, type SessionRecord } from '@pixelsky/protocol'
 import {
   CLAUDE_COMPACT_MARKER,
   CODEX_ROUTE_MODELS_ENV,
@@ -148,10 +148,10 @@ export async function platformGroupModels(groupId: string): Promise<string[] | n
 }
 
 /**
- * 这些平台分组的请求用 1 小时缓存（Claude Code 的 ENABLE_PROMPT_CACHING_1H、像素星空引擎 Pi 的 PI_CACHE_RETENTION=long）：
- * 71 = Claude Kiro[正价]（×0.35）。shortcut: 写死分组 id，要多条线路可选时改成云端分组目录里的字段
+ * 1 小时缓存（Claude Code 的 ENABLE_PROMPT_CACHING_1H、像素星空引擎 Pi 的 PI_CACHE_RETENTION=long）：
+ * Claude 按会话的开关（longCacheOn，docs/ui/cache-1h.md），像素星空引擎只按分组
  */
-export const LONG_CACHE_GROUPS: ReadonlySet<string> = new Set(['71'])
+export { LONG_CACHE_GROUPS }
 
 /** 线路当前扣费的 Key（docs/ui/platform-key-mode.md）：旧云端没有、格式不对都当作没有 */
 export function groupKey(value: unknown): PlatformGroupKey | null {
@@ -641,7 +641,7 @@ export async function initPlatform(
       CLAUDE_CODE_USE_VERTEX: '0',
       CLAUDE_CODE_USE_FOUNDRY: '0',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      ...(record.platform && LONG_CACHE_GROUPS.has(record.platform.groupId) ? { ENABLE_PROMPT_CACHING_1H: '1' } : {}),
+      ...(longCacheOn(record) ? { ENABLE_PROMPT_CACHING_1H: '1' } : {}),
     }
     // 自定义 API：Claude Code 的默认模型、sonnet / opus 别名和后台小模型都指向这个接口里的模型，
     // 免得它去请求接口里没有的官方模型名（网关另有兜底，docs/ui/custom-api.md §4.1）

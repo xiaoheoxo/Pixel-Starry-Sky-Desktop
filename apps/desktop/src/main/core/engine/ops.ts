@@ -122,6 +122,7 @@ function nativeImportOptions(raw: unknown): {
   if (typeof s.ultracode === 'boolean') settings.ultracode = s.ultracode
   if (typeof s.fast === 'boolean') settings.fast = s.fast
   if (typeof s.thinkingSummaries === 'boolean') settings.thinkingSummaries = s.thinkingSummaries
+  if (typeof s.longCache === 'boolean') settings.longCache = s.longCache
   return {
     mode: o.mode === 'copy' ? 'copy' : 'inplace',
     settings,
