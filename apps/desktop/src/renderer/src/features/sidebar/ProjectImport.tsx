@@ -9,7 +9,7 @@ import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { cn, useToast } from '@/ui'
 import { IMPORT_PROJECTS_EVENT, PROJECTS_ADDED_EVENT, addProjectPaths, importCandidates } from '@/features/engine/store'
 import type { ImportCandidates } from '../../../../shared/types/workspace'
-import { addedSummary, defaultPicked, importRows } from './projectImportModel'
+import { addedSummary, defaultImportPicked, importRows, selectedImportPaths } from './projectImportModel'
 import { GROUP_NAME_LIMIT, getSidebarPrefs, setProjectGroups } from '@/features/appearance/sidebar'
 import { createGroup, newGroupId } from './projectGroups'
 import { folderLabel } from '@/features/files/extraFolderPaths'
@@ -33,7 +33,7 @@ export function ProjectImport() {
         next => {
           if (!next) return
           setData(next)
-          setPicked(new Set(defaultPicked(importRows(next), !next.candidates.length)))
+          setPicked(new Set(defaultImportPicked(next)))
           setError(null)
           setGrouped(false)
           setGroupName(folderLabel({ path: next.parent }))
@@ -64,12 +64,21 @@ export function ProjectImport() {
       else next.add(path)
       return next
     })
+  const toggleAll = (): void =>
+    setPicked(prev => {
+      const next = new Set(prev)
+      for (const c of choosable) {
+        if (allPicked) next.delete(c.path)
+        else next.add(c.path)
+      }
+      return next
+    })
   const confirm = async (): Promise<void> => {
     setBusy(true)
     setError(null)
     try {
       // 按列表里的顺序加
-      const result = await addProjectPaths(rows.filter(c => picked.has(c.path)).map(c => c.path))
+      const result = await addProjectPaths(selectedImportPaths(data, picked))
       const name = Array.from(groupName.trim()).slice(0, GROUP_NAME_LIMIT).join('')
       const ids = result ? [...result.added, ...result.existing].map(p => p.id) : []
       if (grouped && name && ids.length)
@@ -92,13 +101,30 @@ export function ProjectImport() {
           </p>
           <p className="mt-1">{tr('projectImport.intro')}</p>
           {data.candidates.length === 0 && <p className="mt-3 text-meta text-fg-muted">{tr('projectImport.empty')}</p>}
+          {data.candidates.length > 0 && (
+            <label
+              title={data.self.path}
+              className={cn(
+                'mt-3 flex items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-ui',
+                data.self.added ? 'text-fg-faint' : 'cursor-pointer text-fg hover:bg-hover',
+              )}
+            >
+              <input
+                type="checkbox"
+                data-import-self
+                checked={data.self.added || picked.has(data.self.path)}
+                disabled={data.self.added || busy}
+                onChange={() => toggle(data.self.path)}
+              />
+              <Folder size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
+              <span className="min-w-0 flex-1 truncate">{data.self.name}</span>
+              <span className="shrink-0 rounded border border-line px-1 text-label text-fg-muted">
+                {tr(data.self.added ? 'projectImport.alreadyAdded' : 'projectImport.selectedFolder')}
+              </span>
+            </label>
+          )}
           <label className="mt-3 flex items-center gap-2 px-2 text-meta text-fg-muted">
-            <input
-              type="checkbox"
-              checked={allPicked}
-              disabled={!choosable.length}
-              onChange={() => setPicked(allPicked ? new Set() : new Set(choosable.map(c => c.path)))}
-            />
+            <input type="checkbox" checked={allPicked} disabled={!choosable.length} onChange={toggleAll} />
             {tr('projectImport.selectAll')}
           </label>
           <ul className="mt-1 max-h-72 overflow-auto rounded-md border border-line p-1">

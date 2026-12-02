@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ProjectRecord } from '@pixelsky/protocol'
-import { addedSummary, defaultPicked, importRows, mergeImportCandidates } from './projectImportModel'
+import {
+  addedSummary,
+  defaultImportPicked,
+  defaultPicked,
+  importRows,
+  mergeImportCandidates,
+  selectedImportPaths,
+} from './projectImportModel'
 
 const project = (name: string): ProjectRecord => ({ id: name, name, path: `D:/${name}`, addedAt: 1 })
 
@@ -61,6 +68,36 @@ describe('importRows', () => {
   it('有子文件夹列子文件夹，没有就列文件夹本身', () => {
     expect(importRows({ parent: '/p', self, candidates: [sub], truncated: false })).toEqual([sub])
     expect(importRows({ parent: '/p', self, candidates: [], truncated: false })).toEqual([self])
+  })
+})
+
+describe('defaultImportPicked & selectedImportPaths', () => {
+  it('没有子文件夹时：即使没有 .git 也默认勾选所选文件夹本身', () => {
+    const self = { name: 'plain', path: '/plain', project: false, added: false }
+    expect(defaultImportPicked({ parent: '/plain', self, candidates: [], truncated: false })).toEqual(['/plain'])
+  })
+
+  it('有子文件夹时：默认只勾像项目的子文件夹；若子文件夹都不像项目但本身像项目，默认勾本身', () => {
+    const self = { name: 'app', path: '/app', project: true, added: false }
+    const subPlain = { name: 'src', path: '/app/src', project: false, added: false }
+    const subProj = { name: 'sub', path: '/app/sub', project: true, added: false }
+    expect(defaultImportPicked({ parent: '/app', self, candidates: [subPlain], truncated: false })).toEqual(['/app'])
+    expect(defaultImportPicked({ parent: '/app', self, candidates: [subPlain, subProj], truncated: false })).toEqual([
+      '/app/sub',
+    ])
+  })
+
+  it('selectedImportPaths：有子文件夹时也可把所选文件夹本身一并提交，且忽略已添加的', () => {
+    const data = {
+      parent: '/p',
+      self: { name: 'p', path: '/p', project: false, added: false },
+      candidates: [
+        { name: 'a', path: '/p/a', project: false, added: false },
+        { name: 'b', path: '/p/b', project: true, added: true },
+      ],
+      truncated: false,
+    }
+    expect(selectedImportPaths(data, new Set(['/p', '/p/a', '/p/b']))).toEqual(['/p', '/p/a'])
   })
 })
 

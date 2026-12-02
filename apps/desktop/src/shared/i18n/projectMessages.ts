@@ -212,9 +212,10 @@ export const projectMessages = {
   'projectImport.fromFolder': { zh: '从一个文件夹导入…', en: 'Import from a folder…' },
   'projectImport.title': { zh: '从一个文件夹导入', en: 'Import from a folder' },
   'projectImport.intro': {
-    zh: '勾选要作为项目添加的子文件夹。里面有 .git、package.json 等的已经勾上。',
-    en: 'Choose the subfolders to add as projects. Folders with .git, package.json and similar are already selected.',
+    zh: '勾选要作为项目添加的文件夹。里面有 .git、package.json 等的已自动勾上，其他文件夹也可手动勾选。',
+    en: 'Choose the folders to add as projects. Folders with .git, package.json and similar are preselected; other folders can also be selected manually.',
   },
+  'projectImport.selectedFolder': { zh: '所选文件夹', en: 'Selected folder' },
   'projectImport.selectAll': { zh: '全选', en: 'Select all' },
   'projectImport.looksLikeProject': { zh: '项目', en: 'Project' },
   'projectImport.alreadyAdded': { zh: '已添加', en: 'Added' },

@@ -40,6 +40,20 @@ export const defaultPicked = (
 export const importRows = (data: ImportCandidates): ImportCandidate[] =>
   data.candidates.length ? data.candidates : [data.self]
 
+/** 对话框打开时默认勾选的路径：有子文件夹时勾像项目的子文件夹（若只有所选文件夹本身像项目则勾它），没有子文件夹时勾所选文件夹本身 */
+export function defaultImportPicked(data: ImportCandidates): string[] {
+  if (!data.candidates.length) return defaultPicked([data.self], true)
+  const picked = defaultPicked(data.candidates)
+  if (!data.candidates.some(c => c.project) && data.self.project && !data.self.added) return [data.self.path]
+  return picked
+}
+
+/** 按展示顺序（所选文件夹在前，子文件夹按列表顺序在后）返回要添加的路径 */
+export function selectedImportPaths(data: ImportCandidates, picked: ReadonlySet<string>): string[] {
+  const candidates = data.candidates.length ? [data.self, ...data.candidates] : [data.self]
+  return candidates.filter(c => !c.added && picked.has(c.path)).map(c => c.path)
+}
+
 /** 候选路径已在主进程规范化；保留旧项顺序与用户勾选，重复来源合并。 */
 export function mergeImportCandidates(
   current: readonly ProjectImportCandidate[],
