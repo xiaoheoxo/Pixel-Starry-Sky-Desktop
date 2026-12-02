@@ -99,15 +99,17 @@ export function ProcessGroup({
   // 状态行显示着时，它正在写的那一步不在这里再露一遍（docs/ui/conversation-polish.md ①）
   const owned = useLiveOwned()
   const live = useMemo(() => (owned && running ? (currentStep(items)?.item ?? null) : null), [owned, running, items])
+  // 精简风格里不画的条目（过滤掉的思考、收尾调用）不算步数，也不露出
+  const visible = useMemo(() => shown.filter(i => bodyItems.includes(i)), [shown, bodyItems])
   const tail = useMemo(
-    () => (open || processStyle !== 'default' ? [] : processTail(bodyItems, shown, running, live)),
-    [open, processStyle, bodyItems, shown, running, live],
+    () => (open ? [] : processTail(bodyItems, visible, running, live)),
+    [open, bodyItems, visible, running, live],
   )
   const connectors = useMemo(() => connectorUsage(items), [items])
   const coveredMcp = useMemo(() => connectorCallCount(connectors), [connectors])
   const summaryLine = isClaude
-    ? claudeGroupSummary(summary, shown.length)
-    : summaryText(summary, shown.length, { coveredMcp })
+    ? claudeGroupSummary(summary, visible.length)
+    : summaryText(summary, visible.length, { coveredMcp })
   const title = useMemo(() => (running ? (stepTitle(items) ?? liveStatus(items).verb) : null), [running, items])
   const Icon = groupIcon(summary)
   const hidden = open ? [] : ids.filter(id => !tail.some(i => i.id === id))
@@ -133,6 +135,9 @@ export function ProcessGroup({
         </span>
       </button>
     ) : null
+  // 这一组里的条目在精简风格下都不画：不留一行点开是空的标题，有计划时只留计划
+  const empty = bodyItems.length === 0
+  if (empty && !showExternalTodo) return null
 
   return (
     <div data-fold={open ? 'open' : 'closed'} data-fold-items={hidden.join(' ') || undefined} data-turn-process>
@@ -140,63 +145,67 @@ export function ProcessGroup({
         <button
           type="button"
           data-process-toggle
+          hidden={empty}
           aria-expanded={open}
           title={tr(open ? 'session.process.collapse' : 'session.process.expand')}
           onClick={() => onToggle(!open)}
-          className="flex h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary"
+          className={cn(
+            'h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary',
+            !empty && 'flex',
+          )}
         >
-        {running ? (
-          <StatusDot status="running" still className="mr-0.5" />
-        ) : (
-          !isClaude && <Icon size={15} strokeWidth={1.5} className="mr-0.5 shrink-0" />
-        )}
-        {title && (
-          <>
-            <span className="min-w-0 shrink truncate text-fg">{title}</span>
-            {((!isClaude && connectors.length > 0) || summaryLine) && (
-              <span aria-hidden className="shrink-0 text-fg-faint">
-                ·
-              </span>
-            )}
-          </>
-        )}
-        {!isClaude && <ConnectorActivitySummary items={items} usage={connectors} />}
-        {!isClaude && connectors.length > 0 && summaryLine && (
-          <span aria-hidden className="shrink-0 text-fg-faint">
-            ·
-          </span>
-        )}
-        {summaryLine && <span className="min-w-0 truncate">{summaryLine}</span>}
-        {summary.failed > 0 && (
-          <span className="shrink-0 text-danger">
-            {isClaude ? (
-              <span aria-hidden className="mr-1 text-fg-muted">
-                ,
-              </span>
-            ) : (
+          {running ? (
+            <StatusDot status="running" still className="mr-0.5" />
+          ) : (
+            !isClaude && <Icon size={15} strokeWidth={1.5} className="mr-0.5 shrink-0" />
+          )}
+          {title && (
+            <>
+              <span className="min-w-0 shrink truncate text-fg">{title}</span>
+              {((!isClaude && connectors.length > 0) || summaryLine) && (
+                <span aria-hidden className="shrink-0 text-fg-faint">
+                  ·
+                </span>
+              )}
+            </>
+          )}
+          {!isClaude && <ConnectorActivitySummary items={items} usage={connectors} />}
+          {!isClaude && connectors.length > 0 && summaryLine && (
+            <span aria-hidden className="shrink-0 text-fg-faint">
+              ·
+            </span>
+          )}
+          {summaryLine && <span className="min-w-0 truncate">{summaryLine}</span>}
+          {summary.failed > 0 && (
+            <span className="shrink-0 text-danger">
+              {isClaude ? (
+                <span aria-hidden className="mr-1 text-fg-muted">
+                  ,
+                </span>
+              ) : (
+                <span aria-hidden className="mr-1.5 text-fg-faint">
+                  ·
+                </span>
+              )}
+              {isClaude ? `${summary.failed} failed` : tr('session.process.failed', { n: summary.failed })}
+            </span>
+          )}
+          {summary.blocked > 0 && (
+            <span className="shrink-0 text-danger">
               <span aria-hidden className="mr-1.5 text-fg-faint">
                 ·
               </span>
-            )}
-            {isClaude ? `${summary.failed} failed` : tr('session.process.failed', { n: summary.failed })}
-          </span>
-        )}
-        {summary.blocked > 0 && (
-          <span className="shrink-0 text-danger">
-            <span aria-hidden className="mr-1.5 text-fg-faint">
-              ·
+              {tr('codex.review.blockedCount', { n: summary.blocked })}
             </span>
-            {tr('codex.review.blockedCount', { n: summary.blocked })}
-          </span>
-        )}
-        {!running && durationMs !== null && (
-          <span className="shrink-0 text-fg-faint tabular-nums">
-            <span aria-hidden className="mr-1.5">
-              ·
+          )}
+          {!running && durationMs !== null && (
+            <span className="shrink-0 text-fg-faint tabular-nums">
+              <span aria-hidden className="mr-1.5">
+                ·
+              </span>
+              {formatDuration(durationMs)}
             </span>
-            {formatDuration(durationMs)}
-          </span>
-        )}
+          )}
           <ChevronRight
             size={15}
             strokeWidth={1.5}

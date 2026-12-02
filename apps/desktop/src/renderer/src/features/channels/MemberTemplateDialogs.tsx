@@ -40,6 +40,7 @@ import {
   MEMBER_TEMPLATE_MAX,
   MEMBER_TEMPLATE_PARTS,
   importMemberTemplatesJson,
+  mergeMemberTemplates,
   moveMemberTemplate,
   resolveMemberTemplate,
   restoreBuiltinTemplates,
@@ -328,7 +329,9 @@ export function SaveMemberTemplateDialog({
 }) {
   useI18n()
   const templates = useMemberTemplates()
-  const [label, setLabel] = useState(() => (form.name.trim() || tr('channels.agent.tpl.newDefaultName')).slice(0, MEMBER_TEMPLATE_LABEL_MAX))
+  const [label, setLabel] = useState(() =>
+    (form.name.trim() || tr('channels.agent.tpl.newDefaultName')).slice(0, MEMBER_TEMPLATE_LABEL_MAX),
+  )
   const [parts, setParts] = useState<readonly MemberTemplatePart[]>(MEMBER_TEMPLATE_PARTS)
   const [pinned, setPinned] = useState(true)
   const [overwrite, setOverwrite] = useState(true)
@@ -492,11 +495,13 @@ export function ManageMemberTemplatesDialog({
     initialId && resolved.some(t => t.id === initialId) ? initialId : (resolved[0]?.id ?? null),
   )
   const [draft, setDraft] = useState<MemberTemplate | null>(() => {
-    const first = resolved.find(t => t.id === (initialId ?? resolved[0]?.id))
+    const first = resolved.find(t => t.id === selectedId)
     return first ? structuredClone(first) : null
   })
   const [dirty, setDirty] = useState(false)
   const [asking, setAsking] = useState(false)
+  // 问「放弃修改吗」时在等的那件事：没有就是关闭弹窗
+  const pending = useRef<(() => void) | null>(null)
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [modelOpen, setModelOpen] = useState(false)
@@ -509,8 +514,23 @@ export function ManageMemberTemplatesDialog({
   stateRef.current = { dirty, asking, onClose }
 
   const requestClose = () => {
-    if (stateRef.current.dirty && !stateRef.current.asking) setAsking(true)
-    else stateRef.current.onClose()
+    if (stateRef.current.dirty && !stateRef.current.asking) {
+      pending.current = null
+      setAsking(true)
+    } else stateRef.current.onClose()
+  }
+  /** 会换掉正在编辑的内容的操作：有没保存的修改时先问 */
+  const guard = (run: () => void) => {
+    if (!dirty) return run()
+    pending.current = run
+    setAsking(true)
+  }
+  const discard = () => {
+    const run = pending.current
+    pending.current = null
+    setAsking(false)
+    if (run) run()
+    else onClose()
   }
 
   useEffect(() => {
@@ -533,7 +553,7 @@ export function ManageMemberTemplatesDialog({
 
   const selectTemplate = (id: string) => {
     const found = resolved.find(t => t.id === id)
-    if (!found) return
+    if (!found || id === selectedId) return
     setSelectedId(id)
     setDraft(structuredClone(found))
     setDirty(false)
@@ -649,7 +669,7 @@ export function ManageMemberTemplatesDialog({
   const confirmImport = () => {
     try {
       const list = importMemberTemplatesJson(importText)
-      if (!writeStore({ items: list })) return
+      if (!writeStore(mergeMemberTemplates(store, list))) return
       const first = resolveMemberTemplate(list[0])
       setSelectedId(first.id)
       setDraft(structuredClone(first))
@@ -671,7 +691,8 @@ export function ManageMemberTemplatesDialog({
   const targetEngine = (draft?.engine || ready[0]?.id || 'claude') as EngineId
   const catalog = useEngineCatalog(targetEngine)
   const caps = engines.find(e => e.id === targetEngine)?.caps
-  const efforts = (draft?.model && catalog?.models?.find(m => m.id === draft.model)?.efforts) || caps?.efforts || EFFORTS
+  const efforts =
+    (draft?.model && catalog?.models?.find(m => m.id === draft.model)?.efforts) || caps?.efforts || EFFORTS
   const permModes = PERMISSION_MODES.filter(m => caps?.permissionModes.includes(m) ?? true)
   const memberCtrl = memberSourceController({
     engine: targetEngine,
@@ -747,7 +768,7 @@ export function ManageMemberTemplatesDialog({
                       >
                         <button
                           type="button"
-                          onClick={() => selectTemplate(t.id)}
+                          onClick={() => guard(() => selectTemplate(t.id))}
                           className="flex min-w-0 flex-1 items-center gap-2 text-left"
                         >
                           <MemberAvatar member={previewMember(t)} size={26} />
@@ -785,18 +806,20 @@ export function ManageMemberTemplatesDialog({
               )}
             </div>
             <div className="flex flex-wrap gap-1.5 border-t border-line-subtle p-2.5">
-              <Button className="h-7 flex-1 justify-center gap-1 px-2 text-meta" onClick={createNew}>
+              <Button className="h-7 flex-1 justify-center gap-1 px-2 text-meta" onClick={() => guard(createNew)}>
                 <Plus size={12} />
                 {tr('channels.agent.tpl.newBtn')}
               </Button>
               <Button
                 className="h-7 gap-1 px-2 text-meta"
                 title={tr('channels.agent.tpl.import')}
-                onClick={() => {
-                  setImportText('')
-                  setImportError(null)
-                  setImporting(true)
-                }}
+                onClick={() =>
+                  guard(() => {
+                    setImportText('')
+                    setImportError(null)
+                    setImporting(true)
+                  })
+                }
               >
                 <Upload size={12} />
               </Button>
@@ -806,7 +829,7 @@ export function ManageMemberTemplatesDialog({
               <Button
                 className="h-7 gap-1 px-2 text-meta"
                 title={tr('channels.agent.tpl.restore')}
-                onClick={restoreBuiltins}
+                onClick={() => guard(restoreBuiltins)}
               >
                 <RotateCcw size={12} />
               </Button>
@@ -883,7 +906,9 @@ export function ManageMemberTemplatesDialog({
                           type="button"
                           onClick={() =>
                             patchDraft({
-                              instructions: `${draft.instructions}${tr(txt)}`.trimStart().slice(0, MEMBER_INSTRUCTIONS_MAX),
+                              instructions: `${draft.instructions}${tr(txt)}`
+                                .trimStart()
+                                .slice(0, MEMBER_INSTRUCTIONS_MAX),
                             })
                           }
                           className="rounded-full border border-line px-2 py-0.5 text-meta text-fg-muted hover:border-accent-line hover:text-accent-fg"
@@ -1051,7 +1076,7 @@ export function ManageMemberTemplatesDialog({
 
         {asking && (
           <div className="px-4 pb-3">
-            <DiscardBar onKeep={() => setAsking(false)} onDiscard={onClose} />
+            <DiscardBar onKeep={() => setAsking(false)} onDiscard={discard} />
           </div>
         )}
 

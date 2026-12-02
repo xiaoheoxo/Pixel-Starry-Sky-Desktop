@@ -229,9 +229,11 @@ export function TurnProcess({
   // 状态行显示着时，它正在写的那一步不在这里再露一遍
   const owned = useLiveOwned()
   const live = useMemo(() => (owned && running ? (currentStep(items)?.item ?? null) : null), [owned, running, items])
+  // 精简风格里不画的条目（过滤掉的思考、收尾调用）不算步数，也不露出
+  const visible = useMemo(() => shown.filter(i => bodyItems.includes(i)), [shown, bodyItems])
   const tail = useMemo(
-    () => (open || processStyle !== 'default' ? [] : processTail(items, shown, running, live)),
-    [open, processStyle, items, shown, running, live],
+    () => (open ? [] : processTail(bodyItems, visible, running, live)),
+    [open, bodyItems, visible, running, live],
   )
   if (sections && toggled === null && (running || latest))
     return (
@@ -257,7 +259,7 @@ export function TurnProcess({
         i.kind === 'tool' && !tail.includes(i) ? (i.images ?? []).map(image => ({ image, itemId: i.id })) : [],
       )
   const connectors = connectorUsage(items)
-  const summaryLine = summaryText(summary, shown.length, { coveredMcp: connectorCallCount(connectors) })
+  const summaryLine = summaryText(summary, visible.length, { coveredMcp: connectorCallCount(connectors) })
   const agyStepsBtn =
     isAgy && showExternalTodo && latestTodo ? (
       <button
@@ -280,6 +282,9 @@ export function TurnProcess({
         </span>
       </button>
     ) : null
+  // 条目在精简风格下都不画（不分步时）：不留一行点开是空的「执行」，有计划时只留计划
+  const empty = !sections && bodyItems.length === 0
+  if (empty && !showExternalTodo) return null
 
   return (
     <div data-fold={open ? 'open' : 'closed'} data-fold-items={hidden.join(' ') || undefined} data-turn-process>
@@ -287,63 +292,67 @@ export function TurnProcess({
         <button
           type="button"
           data-process-toggle
+          hidden={empty}
           aria-expanded={open}
           title={tr(open ? 'session.process.collapse' : 'session.process.expand')}
           onClick={() => {
             if (!open) expand.capture()
             onToggle(!open)
           }}
-          className="flex h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary"
+          className={cn(
+            'h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary',
+            !empty && 'flex',
+          )}
         >
-        {/* 运行中也只是安静的标题：在做什么写在底部的状态行上（LiveStatusLine），这里不再重复、不再闪 */}
-        <Layers size={15} strokeWidth={1.5} className="mr-0.5 shrink-0" />
-        <span className="shrink-0 text-fg-secondary">{tr('session.process.title')}</span>
-        {(connectors.length > 0 || summaryLine) && (
-          <span aria-hidden className="shrink-0 text-fg-faint">
-            ·
-          </span>
-        )}
-        <ConnectorActivitySummary items={items} usage={connectors} />
-        {connectors.length > 0 && summaryLine && (
-          <span aria-hidden className="shrink-0 text-fg-faint">
-            ·
-          </span>
-        )}
-        {summaryLine && <span className="min-w-0 truncate">{summaryLine}</span>}
-        {plan && (
-          <span className={cn('min-w-0 truncate', plan.stoppedAt ? 'text-warn' : 'text-success')}>
-            <span aria-hidden className="mr-1.5 text-fg-faint">
+          {/* 运行中也只是安静的标题：在做什么写在底部的状态行上（LiveStatusLine），这里不再重复、不再闪 */}
+          <Layers size={15} strokeWidth={1.5} className="mr-0.5 shrink-0" />
+          <span className="shrink-0 text-fg-secondary">{tr('session.process.title')}</span>
+          {(connectors.length > 0 || summaryLine) && (
+            <span aria-hidden className="shrink-0 text-fg-faint">
               ·
             </span>
-            {plan.stoppedAt
-              ? tr('session.process.planStopped', { total: plan.total, done: plan.done, step: plan.stoppedAt })
-              : tr('session.process.planDone', { total: plan.total })}
-          </span>
-        )}
-        {summary.failed > 0 && (
-          <span className="shrink-0 text-danger">
-            <span aria-hidden className="mr-1.5 text-fg-faint">
+          )}
+          <ConnectorActivitySummary items={items} usage={connectors} />
+          {connectors.length > 0 && summaryLine && (
+            <span aria-hidden className="shrink-0 text-fg-faint">
               ·
             </span>
-            {tr('session.process.failed', { n: summary.failed })}
-          </span>
-        )}
-        {summary.blocked > 0 && (
-          <span className="shrink-0 text-danger">
-            <span aria-hidden className="mr-1.5 text-fg-faint">
-              ·
+          )}
+          {summaryLine && <span className="min-w-0 truncate">{summaryLine}</span>}
+          {plan && (
+            <span className={cn('min-w-0 truncate', plan.stoppedAt ? 'text-warn' : 'text-success')}>
+              <span aria-hidden className="mr-1.5 text-fg-faint">
+                ·
+              </span>
+              {plan.stoppedAt
+                ? tr('session.process.planStopped', { total: plan.total, done: plan.done, step: plan.stoppedAt })
+                : tr('session.process.planDone', { total: plan.total })}
             </span>
-            {tr('codex.review.blockedCount', { n: summary.blocked })}
-          </span>
-        )}
-        {!running && durationMs !== null && (
-          <span className="shrink-0 text-fg-faint tabular-nums">
-            <span aria-hidden className="mr-1.5">
-              ·
+          )}
+          {summary.failed > 0 && (
+            <span className="shrink-0 text-danger">
+              <span aria-hidden className="mr-1.5 text-fg-faint">
+                ·
+              </span>
+              {tr('session.process.failed', { n: summary.failed })}
             </span>
-            {formatDuration(durationMs)}
-          </span>
-        )}
+          )}
+          {summary.blocked > 0 && (
+            <span className="shrink-0 text-danger">
+              <span aria-hidden className="mr-1.5 text-fg-faint">
+                ·
+              </span>
+              {tr('codex.review.blockedCount', { n: summary.blocked })}
+            </span>
+          )}
+          {!running && durationMs !== null && (
+            <span className="shrink-0 text-fg-faint tabular-nums">
+              <span aria-hidden className="mr-1.5">
+                ·
+              </span>
+              {formatDuration(durationMs)}
+            </span>
+          )}
           <ChevronRight
             size={15}
             strokeWidth={1.5}

@@ -295,11 +295,28 @@ export function importMemberTemplatesJson(text: string): MemberTemplate[] {
     .filter((t): t is MemberTemplate => t !== null)
     .slice(0, MEMBER_TEMPLATE_MAX)
   if (!parsed.length) throw new Error(tr('channels.agent.tpl.importBad'))
-  return parsed
+  // 粘贴的内容里 id 重复的：后面的换一个新 id，各算一个模板
+  const seen = new Set<string>()
+  return parsed.map((t, i) => {
+    const out = seen.has(t.id) ? { ...t, id: `tpl-${Date.now()}-dup${i}` } : t
+    seen.add(out.id)
+    return out
+  })
+}
+
+/** 导入并进现有的模板：id 相同的换成导入的，其余接在后面；原来的模板不动 */
+export function mergeMemberTemplates(state: MemberTemplateState, list: readonly MemberTemplate[]): MemberTemplateState {
+  const incoming = new Map(list.map(t => [t.id, t]))
+  const kept = new Set(state.items.map(t => t.id))
+  const items = [...state.items.map(t => incoming.get(t.id) ?? t), ...list.filter(t => !kept.has(t.id))]
+  if (items.length > MEMBER_TEMPLATE_MAX) throw new Error(tr('channels.agent.tpl.full', { n: MEMBER_TEMPLATE_MAX }))
+  return { items }
 }
 
 let state: MemberTemplateState =
-  typeof localStorage !== 'undefined' ? parseMemberTemplates(localStorage.getItem(KEY)) : { items: createBuiltinTemplates() }
+  typeof localStorage !== 'undefined'
+    ? parseMemberTemplates(localStorage.getItem(KEY))
+    : { items: createBuiltinTemplates() }
 const listeners = new Set<() => void>()
 
 export function setMemberTemplates(next: MemberTemplateState): void {

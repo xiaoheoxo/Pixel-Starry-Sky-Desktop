@@ -3,6 +3,7 @@ import {
   MEMBER_TEMPLATE_MAX,
   createBuiltinTemplates,
   importMemberTemplatesJson,
+  mergeMemberTemplates,
   moveMemberTemplate,
   parseMemberTemplates,
   resolveMemberTemplate,
@@ -34,7 +35,14 @@ describe('parseMemberTemplates', () => {
     const parsed = parseMemberTemplates(
       JSON.stringify({
         items: [
-          { id: 'ok', label: 'QA', instructions: '写测试', effort: 'bad', permission: 'bad', avatar: { style: 'icon', color: 'green', icon: 'bug' } },
+          {
+            id: 'ok',
+            label: 'QA',
+            instructions: '写测试',
+            effort: 'bad',
+            permission: 'bad',
+            avatar: { style: 'icon', color: 'green', icon: 'bug' },
+          },
           { id: 123, label: 'bad' },
         ],
       }),
@@ -66,10 +74,7 @@ describe('withMemberTemplate / withoutMemberTemplate / moveMemberTemplate', () =
 
   it('恢复预置会恢复 4 个内置模板并保留自建模板', () => {
     const modified = {
-      items: [
-        { ...createBuiltinTemplates()[0], modified: true, label: '自定义前端' },
-        sample('custom-1'),
-      ],
+      items: [{ ...createBuiltinTemplates()[0], modified: true, label: '自定义前端' }, sample('custom-1')],
     }
     const restored = restoreBuiltinTemplates(modified)
     expect(restored.items.filter(t => t.builtin)).toHaveLength(4)
@@ -117,5 +122,27 @@ describe('resolveMemberTemplate / templateFromAgentForm / importMemberTemplatesJ
     expect(imported).toHaveLength(1)
     expect(imported[0].label).toBe('架构师')
     expect(() => importMemberTemplatesJson('{}')).toThrow()
+  })
+})
+
+describe('mergeMemberTemplates', () => {
+  it('keeps existing templates, replaces by id and appends the rest', () => {
+    const state = { items: [sample('a'), sample('b')] }
+    const next = mergeMemberTemplates(state, [sample('b', { label: '新的 b' }), sample('c')])
+    expect(next.items.map(t => t.id)).toEqual(['a', 'b', 'c'])
+    expect(next.items[1].label).toBe('新的 b')
+  })
+
+  it('refuses to go over the limit instead of dropping templates', () => {
+    const state = { items: Array.from({ length: MEMBER_TEMPLATE_MAX }, (_, i) => sample(`t${i}`)) }
+    expect(() => mergeMemberTemplates(state, [sample('extra')])).toThrow()
+    expect(mergeMemberTemplates(state, [sample('t0', { label: '换掉' })]).items).toHaveLength(MEMBER_TEMPLATE_MAX)
+  })
+
+  it('gives repeated ids in one import their own id', () => {
+    const imported = importMemberTemplatesJson(JSON.stringify([sample('same'), sample('same', { label: '第二个' })]))
+    expect(imported).toHaveLength(2)
+    expect(new Set(imported.map(t => t.id)).size).toBe(2)
+    expect(imported[0].id).toBe('same')
   })
 })

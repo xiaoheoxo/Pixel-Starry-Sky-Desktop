@@ -848,6 +848,7 @@ export function AgentDialog({
   const [tools, setTools] = useState<AgentConfig['tools']>(seed?.tools ?? null)
   const [activeTplId, setActiveTplId] = useState<string | null>(null)
   const [lastTplName, setLastTplName] = useState('')
+  const [lastTplText, setLastTplText] = useState('')
   const [savingTpl, setSavingTpl] = useState(false)
   const [managingTpl, setManagingTpl] = useState<{ open: boolean; id?: string | null }>({ open: false })
   // 一句话建成员（docs/ui/channels-member-quickstart-memory.md §A）：AI 填过的字段 → 为什么；用户改了这个字段就去掉
@@ -1030,14 +1031,17 @@ export function AgentDialog({
       setLastTplName(nextName)
     }
     if (tpl.avatar !== undefined) setAvatar(tpl.avatar ?? null)
-    setInstructions(tpl.instructions)
+    // 模板没带说明（保存时没勾「名字、头像和职责」）：自己写的留着，只清掉上一个模板填的
+    if (tpl.instructions.trim() || (lastTplText && instructions === lastTplText)) {
+      setInstructions(tpl.instructions)
+      setLastTplText(tpl.instructions)
+    }
     const targetEngine = tpl.engine && ready.some(e => e.id === tpl.engine) ? tpl.engine : engine
     if (targetEngine !== engine) changeEngine(targetEngine)
     const targetCaps = engines.find(e => e.id === targetEngine)?.caps
     if (tpl.engine && targetEngine === tpl.engine) {
       const targetLoggedIn = loggedIn(targetEngine)
-      const nextSource =
-        usableSource(targetEngine, tpl.source || source, sourceCtx, targetLoggedIn) ?? source
+      const nextSource = usableSource(targetEngine, tpl.source || source, sourceCtx, targetLoggedIn) ?? source
       const own = targetEngine === engine ? ownModels : []
       const nextModel = modelForSource(targetEngine, nextSource, tpl.model ?? '', sourceCtx, own)
       setSource(nextSource)
@@ -1061,6 +1065,7 @@ export function AgentDialog({
   const resetBlank = () => {
     setActiveTplId(null)
     setLastTplName('')
+    setLastTplText('')
     setName(initial.name)
     setInstructions(initial.instructions)
     setAvatar(seed ? (seed.avatar ?? null) : null)

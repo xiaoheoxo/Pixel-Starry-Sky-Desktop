@@ -504,6 +504,12 @@ function StatusMark({ status, review }: { status: ItemStatus; review?: ItemRevie
     </>
   )
 }
+/** 精简风格的行尾平时不写状态，被拒绝、中断、审查没通过时照样要写（行首没有状态点） */
+const needsStatusMark = (status: ItemStatus, review?: ItemReview): boolean =>
+  status === 'declined' || status === 'interrupted' || (!!review && review.status !== 'approved')
+const notRun = (status: ItemStatus, review?: ItemReview): boolean =>
+  status === 'declined' || review?.status === 'denied' || review?.status === 'timedOut'
+
 function StatusText({ status }: { status: ItemStatus }) {
   switch (status) {
     case 'running':
@@ -836,7 +842,25 @@ function FileChangeLine({
       {baseName(c.path)}
     </>
   )
-  const verbLabel = concise ? (c.kind === 'add' ? 'Created' : 'Edited') : fileVerb([c])
+  const added = c.kind === 'add'
+  // 精简风格的动词跟着状态走：没改成的不写 Edited / Created
+  const verbLabel = !concise
+    ? fileVerb([c])
+    : notRun(item.status, item.review)
+      ? added
+        ? 'Not created'
+        : 'Not edited'
+      : editing
+        ? added
+          ? 'Creating'
+          : 'Editing'
+        : item.status === 'completed'
+          ? added
+            ? 'Created'
+            : 'Edited'
+          : added
+            ? 'Create'
+            : 'Edit'
   const summary = (
     <>
       {!concise && <RunningIcon icon={c.kind === 'add' ? FilePlus : FilePen} status={item.status} />}
@@ -848,10 +872,7 @@ function FileChangeLine({
         {foldable ? (
           <span
             title={c.path}
-            className={cn(
-              'truncate',
-              concise ? 'text-list text-fg' : 'font-mono text-meta text-code-path',
-            )}
+            className={cn('truncate', concise ? 'text-list text-fg' : 'font-mono text-meta text-code-path')}
           >
             {name}
           </span>
@@ -870,8 +891,13 @@ function FileChangeLine({
       </div>
       {look.clock && <StepClock id={item.id} />}
       {(c.added > 0 || c.removed > 0) && <DiffStat added={c.added} removed={c.removed} className="text-meta" />}
+      {concise && item.status === 'failed' && !notRun(item.status, item.review) && (
+        <span className="shrink-0 text-meta text-danger">Failed</span>
+      )}
+      {(!concise || needsStatusMark(item.status, item.review)) && (
+        <StatusMark status={item.status} review={item.review} />
+      )}
       {concise && <span className="flex-1" />}
-      {!concise && <StatusMark status={item.status} review={item.review} />}
       <SubagentTag name={item.subagent} />
     </>
   )
@@ -919,6 +945,28 @@ function FileChangeLine({
       )}
     </div>
   )
+}
+
+/** ToolSearch 的标题是一段 JSON：取里面的 query（去掉 select: 前缀），不是 JSON 就照原样 */
+function toolSearchQueryOf(title: string): string {
+  try {
+    const parsed = JSON.parse(title) as { query?: unknown }
+    if (typeof parsed.query === 'string' && parsed.query.trim()) {
+      return parsed.query.replace(/^select:/i, '').trim()
+    }
+  } catch {
+    /* ignore non-json */
+  }
+  return title
+}
+
+/** 读取行的标题拆成文件名和行号（「a/b.ts 10-20」→ b.ts、#L10-20） */
+function readPartsOf(title: string): { name: string; lineRef: string; fullPath: string } {
+  const raw = title.trim()
+  const lineMatch = /\s+(#?L?\d+(?:[–-]\d+)?|\(\d+[–-]\d+\))$/.exec(raw)
+  const filePath = lineMatch ? raw.slice(0, lineMatch.index).trim() : raw
+  const lineRef = lineMatch ? lineMatch[1]!.replace(/^\((.+)\)$/, '#L$1').replace(/^(\d)/, '#L$1') : ''
+  return { name: baseName(filePath), lineRef, fullPath: filePath }
 }
 
 /** 工具调用的一行：运行命令 / 编辑文件 / 读取 / 搜索 / 网页 / MCP / 子任务；点开看输出或 diff。条目没变就不重新渲染 */
@@ -1002,7 +1050,7 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
         : null
     const readTarget = readMatch && readMatch[1] !== 'files' ? readMatch[1]!.trim() : null
     const verb = concise
-      ? item.review?.status === 'denied' || item.review?.status === 'timedOut'
+      ? notRun(item.status, item.review)
         ? 'Not run'
         : readTarget
           ? processStyle === 'antigravity'
@@ -1054,13 +1102,15 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
           }
           trailing={
             <>
-              {processStyle !== 'claude' && <StatusMark status={item.status} review={item.review} />}
+              {(processStyle !== 'claude' || needsStatusMark(item.status, item.review)) && (
+                <StatusMark status={item.status} review={item.review} />
+              )}
               {hasWrapperExtra(item.wrapper) && (
                 <span className="shrink-0 rounded-sm bg-warn/12 px-1.5 py-px text-label text-warn">
                   {tr('approvals.wrapped')}
                 </span>
               )}
-              {item.status !== 'running' && item.exitCode !== null && item.exitCode !== 0 && (
+              {item.status !== 'running' && item.exitCode !== null && item.exitCode !== 0 ? (
                 <span className="shrink-0 text-meta text-danger tabular-nums">
                   {processStyle === 'claude'
                     ? 'Failed'
@@ -1068,6 +1118,11 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
                       ? `Exited with code ${item.exitCode}`
                       : tr('session.live.exitCode', { n: item.exitCode })}
                 </span>
+              ) : (
+                // Claude 风格行首没有状态点：没有退出码的失败（没跑起来、超时）也要写
+                processStyle === 'claude' &&
+                item.status === 'failed' &&
+                !notRun(item.status, item.review) && <span className="shrink-0 text-meta text-danger">Failed</span>
               )}
               <SubagentTag name={item.subagent} />
             </>
@@ -1171,27 +1226,10 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
       ? tr(`session.connectorActivity.${item.status}`)
       : null
   const concise = processStyle !== 'default'
-  const toolSearchQuery = useMemo(() => {
-    if (!concise || item.name !== 'ToolSearch') return null
-    try {
-      const parsed = JSON.parse(item.title) as { query?: unknown }
-      if (typeof parsed.query === 'string' && parsed.query.trim()) {
-        return parsed.query.replace(/^select:/i, '').trim()
-      }
-    } catch {
-      /* ignore non-json */
-    }
-    return item.title
-  }, [concise, item.name, item.title])
+  // 前面按条目种类提前返回了，这里不能用 hook；两样都只是切字符串，每次算就行
+  const toolSearchQuery = concise && item.name === 'ToolSearch' ? toolSearchQueryOf(item.title) : null
   const isRead = concise && item.tool === 'read'
-  const readParts = useMemo(() => {
-    if (!isRead) return null
-    const raw = item.title.trim()
-    const lineMatch = /\s+(#?L?\d+(?:[–-]\d+)?|\(\d+[–-]\d+\))$/.exec(raw)
-    const filePath = lineMatch ? raw.slice(0, lineMatch.index).trim() : raw
-    const lineRef = lineMatch ? lineMatch[1]!.replace(/^\((.+)\)$/, '#L$1').replace(/^(\d)/, '#L$1') : ''
-    return { name: baseName(filePath), lineRef, fullPath: filePath }
-  }, [isRead, item.title])
+  const readParts = isRead ? readPartsOf(item.title) : null
   const verb = cloud
     ? tr(item.status === 'running' ? 'session.live.tool.cloudImaging' : 'session.live.tool.cloudImage')
     : generated

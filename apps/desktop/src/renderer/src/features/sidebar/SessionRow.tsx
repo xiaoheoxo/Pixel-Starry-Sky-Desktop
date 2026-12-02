@@ -161,6 +161,8 @@ export function SessionRow({
   }, [channelSub, coords, channels.length])
   const localChannels = channels.filter(c => c.scope === 'local' && !c.archivedAt)
   const linkable = channelsLive && !target.archived && !remote && record?.engine !== 'dot'
+  // 作为成员加入不限本机（远程机器上的对话也能加入）；关联只支持本机对话
+  const joinable = channelsLive && !target.archived && !chat
   return (
     <div
       ref={row}
@@ -385,6 +387,13 @@ export function SessionRow({
                 <ChevronRight size={14} className="shrink-0 text-fg-faint" />
               </button>
             )}
+            {joinable && !linkable && (
+              <MenuItem
+                icon={Hash}
+                label={t('channels.join.menu')}
+                onClick={() => run(() => channelActions.openJoin(target.id, target.title))}
+              />
+            )}
             {bindings.map(b => (
               <MenuItem
                 key={b.channelId}
@@ -520,7 +529,7 @@ export function SessionRow({
                 )
               })
             )}
-            {!chat && (
+            {joinable && (
               <>
                 <MenuSeparator />
                 <MenuItem
