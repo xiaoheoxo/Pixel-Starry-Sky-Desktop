@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Server } from 'node:http'
 import type { SessionRecord } from '@pixelsky/protocol'
 import { CLAUDE_COMPACT_MARKER, setLogSink, type CompactionRequestReport } from '@pixelsky/engine'
-import { BODY_LIMIT, eventEnd, platformGateway, reservationConflict } from './gateway'
+import { BODY_LIMIT, eventEnd, normalizeGeminiSse, platformGateway, reservationConflict } from './gateway'
 import type { ResolvedProvider } from '../core/providers/store'
 import type { Fetch } from '../core/providers/upstream'
 let server: Server
@@ -976,7 +976,7 @@ describe('Antigravity 的 Gemini 请求（docs/antigravity-engine.md §13）', (
   it('会话密钥放在 x-goog-api-key：转到云端同名接口，带分组头和 alt=sse，原样回传', async () => {
     const upstream = vi.fn(
       async (_path: string, _init: RequestInit) =>
-        new Response('data: {"candidates":[]}\r\n\r\n', { headers: { 'Content-Type': 'text/event-stream' } }),
+        new Response('data: {"candidates":[]}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }),
     )
     const base = await start('antigravity', upstream)
     const res = await fetch(base + '/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', {
@@ -985,7 +985,7 @@ describe('Antigravity 的 Gemini 请求（docs/antigravity-engine.md §13）', (
       body: '{"contents":[]}',
     })
     expect(res.status).toBe(200)
-    expect(await res.text()).toBe('data: {"candidates":[]}\r\n\r\n')
+    expect(await res.text()).toBe('data: {"candidates":[]}\n\n')
     const [path, init] = upstream.mock.calls[0]!
     expect(path).toBe('/v1/platform/gemini/models/gemini-3.8-flash:streamGenerateContent?alt=sse')
     expect(new Headers(init.headers).get('X-PixelSky-Group')).toBe('32')
@@ -1011,7 +1011,44 @@ describe('Antigravity 的 Gemini 请求（docs/antigravity-engine.md §13）', (
     })
     const text = await res.text()
     expect(text).not.toContain('ping')
-    expect(text).toBe('data: {"a":1}\r\n\r\n\ndata: {"b":2}\r\n\r\n')
+    expect(text).toBe('data: {"a":1}\n\ndata: {"b":2}\n\n')
+  })
+
+  it('Gemini 流整理成只有 data 事件（开头多一个空行 agy 就报 invalid stream chunk）', () => {
+    const cases: [string, string][] = [
+      ['\ndata: {"a":1}\n\n', 'data: {"a":1}\n\n'],
+      ['\n\n\ndata: {"a":1}\n\n', 'data: {"a":1}\n\n'],
+      [': keepalive\n\ndata: {"a":1}\n\n', 'data: {"a":1}\n\n'],
+      ['data: {"a":1}\r\n\r\ndata: {"b":2}\r\n\r\n', 'data: {"a":1}\n\ndata: {"b":2}\n\n'],
+      ['data: {"a":1}', 'data: {"a":1}\n\n'],
+      ['data: {"a":1}\n\n\n\ndata: {"b":2}\n\n', 'data: {"a":1}\n\ndata: {"b":2}\n\n'],
+      ['event: x\nid: 1\ndata: {"a":1}\n\n', 'data: {"a":1}\n\n'],
+      ['data:{"a":\ndata: 1}\n\n', 'data: {"a":\n1}\n\n'],
+      ['\n\n', ''],
+    ]
+    for (const [input, output] of cases) expect(normalizeGeminiSse(input)).toBe(output)
+  })
+
+  it('Gemini 流开头多一个空行、分包到达：引擎收到的第一块就以 data: 开头', async () => {
+    const body = new ReadableStream({
+      start(c) {
+        const enc = new TextEncoder()
+        c.enqueue(enc.encode('\n'))
+        c.enqueue(enc.encode('data: {"candidates":[{"thoughtSignature":"x"}]}\n\nda'))
+        c.enqueue(enc.encode('ta: {"b":2}'))
+        c.close()
+      },
+    })
+    const base = await start(
+      'antigravity',
+      async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }),
+    )
+    const res = await fetch(base + '/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse', {
+      method: 'POST',
+      headers: { 'x-goog-api-key': 'local-secret' },
+      body: '{"contents":[]}',
+    })
+    expect(await res.text()).toBe('data: {"candidates":[{"thoughtSignature":"x"}]}\n\ndata: {"b":2}\n\n')
   })
 
   it('密钥不对 401、别的引擎 403、不认识的方法 404，都不转发', async () => {
@@ -1085,12 +1122,12 @@ describe('自定义 Gemini 接口给 Antigravity（docs/ui/custom-api.md §15）
   it('换上真实 Key（x-goog-api-key，不进 URL）发往接口地址，带 alt=sse、不跟随跳转，原样回传', async () => {
     const upstream = vi.fn(
       async (_url: string, _init: RequestInit) =>
-        new Response('data: {"candidates":[]}\r\n\r\n', { headers: { 'Content-Type': 'text/event-stream' } }),
+        new Response('data: {"candidates":[]}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }),
     )
     const gw = await start({ upstream })
     const res = await gw.post('/v1beta/models/gemini-3.1-pro:streamGenerateContent?alt=sse')
     expect(res.status).toBe(200)
-    expect(await res.text()).toBe('data: {"candidates":[]}\r\n\r\n')
+    expect(await res.text()).toBe('data: {"candidates":[]}\n\n')
     const [url, init] = upstream.mock.calls[0]!
     expect(url).toBe('https://gemini.example.com/v1beta/models/gemini-3.1-pro:streamGenerateContent?alt=sse')
     expect(new Headers(init.headers).get('x-goog-api-key')).toBe('AIza-real-key')
