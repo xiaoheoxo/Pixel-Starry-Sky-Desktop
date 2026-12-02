@@ -42,6 +42,7 @@ import {
   claudeTranscriptExists,
   copyTranscriptUntil,
   encodeCwd,
+  pinnedMemoryDir,
   findClaudeTranscript,
   seedTranscript,
 } from './transcript'
@@ -791,11 +792,14 @@ export class ClaudeSession implements EngineSession {
     if (viaGateway(rec) && !gateway) throw new Error('本机网关不可用，请重启应用')
     // 允许规则：扩展的 + 在添加的账号下点的「始终允许（所有项目）」（所有账号都算）
     const allow = [...new Set([...(this.deps.extensions?.allowTools ?? []), ...(this.deps.userRules?.list() ?? [])])]
+    const memoryDir = this.deps.account ? pinnedMemoryDir(this.deps.projectsDir, rec.cwd) : null
     const extra = {
       crossSessionInbound: this.deps.launch?.peerMessages ? 'accept' : 'refuse',
       ...(this.deps.launch?.outputStyle ? { outputStyle: this.deps.launch.outputStyle } : {}),
       ...(this.deps.launch?.modelSettings ? { modelSettings: this.deps.launch.modelSettings } : {}),
       ...(allow.length ? { permissions: { allow } } : {}),
+      // 添加的账号：记忆目录固定成原目录下的路径，换账号目录不让缓存整段重写
+      ...(memoryDir ? { autoMemoryDirectory: memoryDir } : {}),
     }
     const settingsArg = claudeSettingsArgument(gateway, this.deps.maxRetries ?? null, extra)
     // 合并网关配置时写了临时文件，进程换掉或退出时删掉

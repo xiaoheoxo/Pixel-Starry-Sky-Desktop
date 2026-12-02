@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { ImageAttachment } from '@pixelsky/protocol'
 import { isFile } from '../exec'
 import { anchorPositionIn, branchUuids, copyRowsTo, leafOf, rewindAnchorIn, transcriptIndex } from './transcript-index'
@@ -15,6 +15,29 @@ export function defaultProjectsDir(env: NodeJS.ProcessEnv): string {
 
 export function encodeCwd(cwd: string): string {
   return cwd.replace(/[^A-Za-z0-9]/g, '-')
+}
+
+/**
+ * 这个工作目录在原配置目录下的记忆文件夹（<projects>/<仓库根或工作目录>/memory），和 Claude Code 默认算出来的是同一个。
+ * 添加的账号的会话用它当 autoMemoryDirectory：记忆目录的路径写在对话开头，跟着账号目录变的话，
+ * 换账号目录（重新登录也换）一次，后面的缓存就整段重写一次（docs/ui/engine-accounts-claude.md）。
+ * 认不准的（工作树 / 子模块的 .git 是文件、文件夹名太长会被截断加哈希）返回 null，照 Claude Code 自己的
+ */
+export function pinnedMemoryDir(projectsDir: string, cwd: string): string | null {
+  let root = resolve(cwd)
+  for (let dir = root; ; ) {
+    const git = statSync(join(dir, '.git'), { throwIfNoEntry: false })
+    if (git) {
+      if (!git.isDirectory()) return null
+      root = dir
+      break
+    }
+    const up = dirname(dir)
+    if (up === dir) break
+    dir = up
+  }
+  const encoded = encodeCwd(root)
+  return encoded.length > 200 ? null : join(projectsDir, encoded, 'memory')
 }
 
 /** 找 Claude Code 的会话记录文件（<会话 id>.jsonl）；找不到返回 null */

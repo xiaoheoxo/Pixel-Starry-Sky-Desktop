@@ -9,6 +9,7 @@ import {
   copyTranscriptUntil,
   currentLeaf,
   findRewindAnchor,
+  pinnedMemoryDir,
   pointLastPrompt,
   seedTranscript,
 } from '../src/claude/transcript'
@@ -422,5 +423,31 @@ describe('跨引擎接力：把聊天写进 Claude Code 的记录', () => {
         '二',
       ])
     })
+  })
+})
+
+// 添加的账号的会话把记忆目录固定到原目录（docs/ui/engine-accounts-claude.md）
+describe('pinnedMemoryDir', () => {
+  const projects = join('P', 'projects')
+  const enc = (p: string): string => p.replace(/[^A-Za-z0-9]/g, '-')
+  it('仓库里按仓库根，不在仓库里按工作目录', () => {
+    const repo = join(dir, 'repo')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    mkdirSync(join(repo, 'a', 'b'), { recursive: true })
+    expect(pinnedMemoryDir(projects, join(repo, 'a', 'b'))).toBe(join(projects, enc(repo), 'memory'))
+    // 临时目录上面可能正好有仓库：只在没有时核对「按工作目录」
+    const plain = join(dir, 'plain')
+    mkdirSync(plain)
+    const got = pinnedMemoryDir(projects, plain)
+    if (got?.includes(enc(dir))) expect(got).toBe(join(projects, enc(plain), 'memory'))
+  })
+  it('工作树 / 子模块（.git 是文件）、文件夹名太长：不固定', () => {
+    const tree = join(dir, 'tree')
+    mkdirSync(tree)
+    writeFileSync(join(tree, '.git'), 'gitdir: elsewhere')
+    expect(pinnedMemoryDir(projects, tree)).toBeNull()
+    const long = join(dir, 'x'.repeat(220))
+    mkdirSync(join(long, '.git'), { recursive: true })
+    expect(pinnedMemoryDir(projects, long)).toBeNull()
   })
 })
