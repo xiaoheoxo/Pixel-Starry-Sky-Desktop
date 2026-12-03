@@ -4,6 +4,7 @@ import {
   AtSign,
   ChevronDown,
   CornerDownLeft,
+  FastForward,
   ImageIcon,
   Paperclip,
   Plus,
@@ -89,7 +90,8 @@ import { composerWorkspace, folderWorkspace } from './composerWorkspace'
 import { useResumeCommand } from '@/features/resume/useResumeCommand'
 import { parseResumeCommand } from '@/features/resume/model'
 import { openResumePicker } from '@/features/resume/store'
-import { escapeStops } from './escapeStop'
+import { enterKind, escapeStops } from './escapeStop'
+import { isMac } from '@/features/layout/keybindings'
 import { compactThenRetry } from './live/errorKind'
 import { tr } from '../../i18n/core'
 import { ImageAttachments } from '@/features/session/attachments/ImageAttachments'
@@ -784,7 +786,8 @@ export function Composer({
       ref.current?.focus()
     }
   }
-  const submit = async (): Promise<void> => {
+  /** jump：运行中发出后马上插队（docs/ui/queue-ctrl-enter.md）；空闲时和普通发送一样 */
+  const submit = async (jump = false): Promise<void> => {
     if (cloudImage && canCloudImage) return submitCloudImage(cloudImage)
     const side = onSideQuestion ? /^\/btw\s+([\s\S]+)$/.exec(text.trim()) : null
     if (side) {
@@ -851,10 +854,15 @@ export function Composer({
     const imageSignature = [...message.images, ...textFiles].map(attachment => attachment.id).join(',')
     if (submission.current?.text !== message.text || submission.current.images !== imageSignature)
       submission.current = { text: message.text, images: imageSignature, id: crypto.randomUUID() }
+    // 队列项的 id 就是这次发送的 id；在 await 之前定好要不要插队
+    const jumpId = jump && running ? submission.current.id : null
     setBusy(true)
     setError(null)
     try {
       await live.submit(message.text, submission.current.id, message.images, textFiles)
+      // 插队没成（正在停止等）：消息已经在队列里，输入框照常清空，原因显示出来
+      // shortcut: 入队后这一轮刚好结束、消息已自己发出时也会报「已经开始交付」，常见了再按回执区分
+      if (jumpId) void live.runQueuedNow(jumpId).catch((err: Error) => setError(err.message))
       if (message.sent) setAnnotationDraft(key, null)
       // 发出去的暂存副本归消息了：之后分叉、回退放回输入框再移除，不能删它
       releaseStaged(textFiles.flatMap(file => (file.staged && file.path ? [file.path] : [])))
@@ -940,10 +948,12 @@ export function Composer({
       return
     }
     // 输入法正在选字时的回车不是发送
-    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
+    const kind = enterKind(e, running)
+    if (!kind) return
     e.preventDefault()
-    void submit()
+    void submit(kind === 'jump')
   }
+  const mod = isMac ? '⌘' : 'Ctrl'
 
   // 停止 / 发送：Claude 风格在输入行右边；ChatGPT 风格放在整张卡片（composer-shell）的右下角，和工具行对齐，
   // 不能放进 composer-core（它也是 relative，按钮会落到输入区底边，比工具行高一截）。
@@ -972,6 +982,23 @@ export function Composer({
         </button>
       )}
       {/* 照 Claude 桌面版（docs/ui/voice-input.md §8）：发送和停止都不带底色，和麦克风一样是图标按钮；发送有内容才出现，两种模式都这样 */}
+      {hasContent && running && live && (
+        <button
+          key="jump"
+          type="button"
+          data-composer-jump
+          aria-label={tr('session.QueuedMessages.runNext')}
+          aria-disabled={!canSend}
+          title={tr('session.Composer.jumpEnter', { mod })}
+          onClick={() => void submit(true)}
+          className={cn(
+            'no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-md',
+            canSend ? 'press text-fg-muted hover:bg-hover hover:text-fg' : 'text-fg-muted opacity-40',
+          )}
+        >
+          <FastForward size={16} strokeWidth={1.5} />
+        </button>
+      )}
       {hasContent && (
         <button
           key="send"
@@ -1375,7 +1402,7 @@ export function Composer({
                   : live?.awaitingApproval
                     ? tr('approvals.composerHint')
                     : running
-                      ? translate('继续补充要求，Enter 加入队列…')
+                      ? tr('session.Composer.addMoreInstructionsEnter', { mod })
                       : suggestion
                         ? `${suggestion}（${translate('按 Tab 填入')}）`
                         : live?.planning

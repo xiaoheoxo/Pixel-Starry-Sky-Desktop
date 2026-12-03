@@ -65,8 +65,8 @@ export const tipsMessages = {
   'tips.queue.title': { zh: '回答中也能继续发：排队或引导', en: 'Keep sending while it replies: queue or steer' },
   'tips.queue.body': { zh: '不用等它说完。', en: 'No need to wait for the reply to finish.' },
   'tips.queue.points': {
-    zh: 'Enter：加入队列，这一轮结束后按顺序发。\n引导：把这条交给正在跑的这一轮，它会马上看到并调整。\n插队：中断当前任务，先做这条；队列里的也能撤回、调序。',
-    en: 'Enter adds to the queue; queued messages go out in order after this turn.\nSteer hands the message to the running turn so it adjusts right away.\nJump the queue interrupts the current task; queued messages can also be withdrawn or reordered.',
+    zh: 'Enter：加入队列，这一轮结束后按顺序发。\n引导：把这条交给正在跑的这一轮，它会马上看到并调整。\n插队（Ctrl+Enter）：中断当前任务，先做这条；队列里的也能撤回、调序。',
+    en: 'Enter adds to the queue; queued messages go out in order after this turn.\nSteer hands the message to the running turn so it adjusts right away.\nJump the queue (Ctrl+Enter) interrupts the current task; queued messages can also be withdrawn or reordered.',
   },
   'tips.queue.eg': {
     zh: '改主意了用「引导」，追加新任务用排队',

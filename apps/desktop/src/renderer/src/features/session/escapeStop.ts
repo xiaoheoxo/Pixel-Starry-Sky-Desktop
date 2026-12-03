@@ -11,3 +11,13 @@ export interface EscapeKey {
 /** 斜杠菜单开着时调用方先处理（Esc 关菜单），这里只看其余条件 */
 export const escapeStops = (e: EscapeKey, running: boolean): boolean =>
   e.key === 'Escape' && running && !e.isComposing && !e.defaultPrevented
+
+/**
+ * 输入框里的回车（docs/ui/queue-ctrl-enter.md）：send 发送（运行中是加入队列）；jump 运行中按 Ctrl / ⌘+Enter，
+ * 中断当前这一轮先做这条；null 不是发送（Shift+Enter 换行、输入法选字）
+ */
+export const enterKind = (
+  e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'isComposing'>,
+  running: boolean,
+): 'send' | 'jump' | null =>
+  e.key !== 'Enter' || e.shiftKey || e.isComposing ? null : running && (e.ctrlKey || e.metaKey) ? 'jump' : 'send'

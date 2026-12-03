@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { escapeStops } from './escapeStop'
+import { enterKind, escapeStops } from './escapeStop'
+
+describe('enterKind', () => {
+  const enter = { key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, isComposing: false }
+  it('运行中 Enter 排队，Ctrl / ⌘+Enter 插队；空闲时都是发送', () => {
+    expect(enterKind(enter, true)).toBe('send')
+    expect(enterKind({ ...enter, ctrlKey: true }, true)).toBe('jump')
+    expect(enterKind({ ...enter, metaKey: true }, true)).toBe('jump')
+    expect(enterKind({ ...enter, ctrlKey: true }, false)).toBe('send')
+  })
+  it('Shift+Enter、输入法选字、别的键不发', () => {
+    expect(enterKind({ ...enter, shiftKey: true, ctrlKey: true }, true)).toBeNull()
+    expect(enterKind({ ...enter, isComposing: true }, true)).toBeNull()
+    expect(enterKind({ ...enter, key: 'a', ctrlKey: true }, true)).toBeNull()
+  })
+})
 
 const esc = { key: 'Escape', isComposing: false, defaultPrevented: false }
 

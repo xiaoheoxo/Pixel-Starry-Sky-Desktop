@@ -548,8 +548,12 @@ export const catalog = {
     en: 'Resize composer height',
   },
   'session.Composer.addMoreInstructionsEnter': {
-    zh: '继续补充要求，Enter 加入队列…',
-    en: 'Add more instructions. Enter to queue…',
+    zh: '继续补充要求，Enter 加入队列，{mod}+Enter 插队…',
+    en: 'Add more instructions. Enter to queue, {mod}+Enter to run next…',
+  },
+  'session.Composer.jumpEnter': {
+    zh: '插队：中断当前任务，先做这条（{mod}+Enter）',
+    en: 'Run next: interrupt the current task and run this first ({mod}+Enter)',
   },
   'session.Composer.tabToInsert': {
     zh: '按 Tab 填入',
