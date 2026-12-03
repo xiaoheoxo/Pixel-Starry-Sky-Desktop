@@ -595,6 +595,7 @@ export class ClaudeTranslator {
           const task: NoticeTask | undefined = taskKind
             ? {
                 ...(call ? { toolUseId: call } : {}),
+                ...(info?.kind === 'local_agent' && id ? { agentId: id } : {}),
                 kind: taskKind,
                 status: status === 'completed' || status === 'failed' ? status : 'stopped',
                 label: info?.description ?? '',

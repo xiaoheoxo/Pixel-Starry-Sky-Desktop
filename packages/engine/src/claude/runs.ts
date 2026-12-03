@@ -119,6 +119,8 @@ export class Runs {
       return true
     }
     if (kind === 'local_agent') {
+      // 接着跑同一个子智能体（SendMessage）时这一帧可能不带工具调用：留着原来派出它的那次
+      const before = this.agents.find(a => a.id === id)?.toolUseId ?? null
       this.agents = this.agents.filter(a => a.id !== id)
       this.agents.push({
         ...emptyAgent(),
@@ -128,7 +130,7 @@ export class Runs {
         state: 'running',
         startedAt: Date.now(),
         prompt: str(frame.prompt),
-        toolUseId,
+        toolUseId: toolUseId ?? before,
       })
       return true
     }
@@ -222,12 +224,46 @@ export class Runs {
 }
 
 /**
- * loadSavedRuns 只用到两类行：带 toolUseResult 的（启动编排的结果、Agent 工具的结果和总数），
- * 以及含 Agent / Task 工具调用的 assistant 行（取说明和任务）。其余行（普通对话、图片）不用解析。
- * 这里按子串粗筛，宁可多放进来：改动 loadSavedRuns 读的字段时要同步这里
+ * loadSavedRuns 只用到三类行：带 toolUseResult 的（启动编排的结果、Agent 工具的结果和总数），
+ * 含 Agent / Task 工具调用的 assistant 行（取说明和任务），以及后台任务结束的通知（后台子智能体的状态和总数）。
+ * 其余行（普通对话、图片）不用解析。这里按子串粗筛，宁可多放进来：改动 loadSavedRuns 读的字段时要同步这里
  */
+const TASK_NOTE = '<task-notification>'
+
 const savedRunsRow = (line: string): boolean =>
-  line.includes('toolUseResult') || line.includes('"Agent"') || line.includes('"Task"')
+  line.includes('toolUseResult') ||
+  line.includes('"Agent"') ||
+  line.includes('"Task"') ||
+  (line.includes('queue-operation') && line.includes(TASK_NOTE))
+
+/** 通知里的一个字段（<name>值</name>） */
+const noteField = (text: string, name: string): string => new RegExp(`<${name}>([^<]*)</${name}>`).exec(text)?.[1] ?? ''
+
+/**
+ * 后台任务结束的通知（按任务 id，同一个任务通知过几次的取最后一次）：后台子智能体的 Agent 工具结果只说「已在后台启动」，
+ * 状态和总数在这里。通知进队列时记一行 queue-operation，内容是 <task-notification>…</task-notification>
+ */
+function taskNotes(rows: readonly Msg[]): Map<string, { status: string; tokens: number; tools: number; ms: number }> {
+  const out = new Map<string, { status: string; tokens: number; tools: number; ms: number }>()
+  for (const row of rows) {
+    if (row.type !== 'queue-operation' || row.operation !== 'enqueue') continue
+    const text = str(row.content)
+    if (!text.startsWith(TASK_NOTE)) continue
+    // 开头几个字段在结果正文前面，用量在正文后面：分开取，正文里写了同名标签也不会取错
+    const body = text.indexOf('<result>')
+    const head = body < 0 ? text : text.slice(0, body)
+    const id = noteField(head, 'task-id')
+    if (!id) continue
+    const usage = text.slice(Math.max(0, text.lastIndexOf('<usage>')))
+    out.set(id, {
+      status: noteField(head, 'status') || 'completed',
+      tokens: Number(noteField(usage, 'subagent_tokens')) || 0,
+      tools: Number(noteField(usage, 'tool_uses')) || 0,
+      ms: Number(noteField(usage, 'duration_ms')) || 0,
+    })
+  }
+  return out
+}
 
 /** 从 Claude Code 保存的文件读出以前的编排和子智能体（sessionDir 是 <会话 id> 目录，旁边是 <会话 id>.jsonl） */
 export function loadSavedRuns(sessionDir: string): AgentRuns {
@@ -274,6 +310,7 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
   // Agent 工具调用，以及带总数的结果
   const labels = new Map<string, { label: string; type: string; prompt: string }>()
   const agents: AgentRun[] = []
+  const notes = taskNotes(rows)
   for (const row of rows) {
     const result = obj(row.toolUseResult)
     for (const block of arr(obj(row.message).content)) {
@@ -285,11 +322,32 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
           prompt: str(input.prompt),
         })
       }
-      if (block.type !== 'tool_result' || typeof result.totalTokens !== 'number') continue
+      if (block.type !== 'tool_result') continue
+      // 后台子智能体：结果只说「已在后台启动」，没有总数；状态和总数看它结束的通知，没通知过的是没跑完就停了
+      const launched = result.isAsync === true || result.status === 'async_launched'
+      if (!launched && typeof result.totalTokens !== 'number') continue
       const id = str(result.agentId)
       if (!id || agents.some(a => a.id === id)) continue
       const call = str(block.tool_use_id)
       const meta = labels.get(call) ?? { label: '', type: '', prompt: '' }
+      if (launched) {
+        const note = notes.get(id)
+        agents.push({
+          ...emptyAgent(),
+          id,
+          label: meta.label || str(result.description),
+          type: meta.type,
+          prompt: (meta.prompt || str(result.prompt)).slice(0, 400),
+          model: str(result.resolvedModel),
+          state: note?.status ?? 'stopped',
+          startedAt: Date.parse(str(row.timestamp)) || 0,
+          durationMs: note?.ms ?? 0,
+          tokens: note?.tokens ?? 0,
+          toolCalls: note?.tools ?? 0,
+          toolUseId: call || null,
+        })
+        continue
+      }
       const duration = num(result.totalDurationMs)
       const ended = Date.parse(str(row.timestamp)) || 0
       agents.push({
@@ -302,7 +360,7 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
         state: str(result.status) || 'completed',
         startedAt: ended ? Math.max(0, ended - duration) : 0,
         durationMs: duration,
-        tokens: result.totalTokens,
+        tokens: num(result.totalTokens),
         toolCalls: num(result.totalToolUseCount),
         toolUseId: call || null,
       })

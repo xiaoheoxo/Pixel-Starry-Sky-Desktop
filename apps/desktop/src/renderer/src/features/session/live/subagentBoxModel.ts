@@ -130,9 +130,17 @@ const TASK_ICON: Record<NoticeTask['kind'], BoxIcon> = {
 export function completionBox(task: NoticeTask, runs: AgentRuns = NONE): BoxModel {
   const id = task.toolUseId
   const workflow = id && task.kind === 'workflow' ? runs.workflows.find(w => w.toolUseId === id) : undefined
-  const agent = id && !workflow ? runs.agents.find(a => a.toolUseId === id) : undefined
+  // 找它自己的运行记录：提示带的智能体 id → 派出它的工具调用 → 同名的只有一个时按名字
+  // （接着跑同一个子智能体时提示里的工具调用不是当初派出它的那次，老提示又没带智能体 id）
+  const named = task.kind === 'agent' && task.label ? runs.agents.filter(a => a.label === task.label) : []
+  const agent = workflow
+    ? undefined
+    : ((task.agentId ? runs.agents.find(a => a.id === task.agentId) : undefined) ??
+      (id ? runs.agents.find(a => a.toolUseId === id) : undefined) ??
+      (named.length === 1 ? named[0] : undefined))
   const run = workflow ?? agent
-  const traceable = !!id && (task.kind === 'agent' || task.kind === 'workflow' || task.kind === 'remote_agent')
+  const traceable =
+    (!!id || !!agent) && (task.kind === 'agent' || task.kind === 'workflow' || task.kind === 'remote_agent')
   return {
     icon: TASK_ICON[task.kind],
     label: task.label || agent?.label || workflow?.name || '',
@@ -145,7 +153,8 @@ export function completionBox(task: NoticeTask, runs: AgentRuns = NONE): BoxMode
     // 结束了：只用报告的时长，不再往前走
     durationMs: run?.durationMs ?? 0,
     agents: workflow ? workflow.agents.length : null,
-    target: traceable ? { toolUseId: id } : null,
+    // 卡片说的就是这一个子智能体：带上它的 id，点了直接进它的对话
+    target: traceable ? { ...(agent?.id ? { agentId: agent.id } : {}), ...(id ? { toolUseId: id } : {}) } : null,
     summary: task.summary ?? '',
   }
 }

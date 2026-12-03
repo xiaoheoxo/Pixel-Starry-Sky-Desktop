@@ -46,6 +46,8 @@ export interface NoticeError {
 /** 后台任务结束提示的结构化信息；label 是任务说明（可能为空），summary 是结束时的摘要 */
 export interface NoticeTask {
   toolUseId?: string
+  /** 子智能体自己的 id（追踪里的 AgentRun.id）；点完成小框直接打开它的对话。老记录、其他类型没有 */
+  agentId?: string
   kind: 'agent' | 'workflow' | 'bash' | 'monitor' | 'remote_agent'
   status: 'completed' | 'failed' | 'stopped'
   label: string

@@ -320,6 +320,14 @@ function LiveSessionView({
   const openTrace = useCallback(
     (target?: TraceTarget) => {
       let focus = target?.agentId ?? null
+      // 给了智能体 id 但追踪里没有它（记录没读到）：改按工具调用找
+      if (
+        focus &&
+        target?.toolUseId &&
+        runs &&
+        ![...runs.agents, ...runs.workflows.flatMap(w => w.agents)].some(a => a.id === focus)
+      )
+        focus = null
       if (!focus && target?.toolUseId && runs) {
         // Agent 工具调用 → 它派出的子智能体；Workflow 工具调用、一次派了几个的（oh-my-pi）→ 总览
         const sent = runs.agents.filter(a => a.toolUseId === target.toolUseId)
