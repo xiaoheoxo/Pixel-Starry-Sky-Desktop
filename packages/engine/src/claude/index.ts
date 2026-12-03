@@ -50,6 +50,7 @@ import { claudePlanFor } from './tier'
 import { oneShotOnce, rewindFilesOnce, sideQuestionOnce, type HelperTarget, type RewindFilesReply } from './helper'
 import { OneShotError, type OneShotReply, type OneShotRequest } from '../oneshot'
 import { ClaudeProcess, ownClaudePids, type ClaudeProcessPurpose } from './process'
+import { procTable } from '../proc-table'
 import { claudeLoginTimes, describeLoginTimes } from './credentials'
 import { LoginGate, RESUME_GATE_MIN_MS } from './login-gate'
 import { logger } from '../log'
@@ -441,7 +442,7 @@ export class ClaudeAdapter implements EngineAdapter {
 
   /** pid 登记在 Claude Code 配置目录（projects 的上一级）的 sessions 下 */
   nativeLive(rows: readonly { id: string; mtimeMs: number }[]): Map<string, LiveState> {
-    return liveClaudeSessions(dirname(this.projectsDir()), rows, ownClaudePids)
+    return liveClaudeSessions(dirname(this.projectsDir()), rows, ownClaudePids, procTable)
   }
 
   subagentTranscript(record: SessionRecord, agentId: string): Item[] {

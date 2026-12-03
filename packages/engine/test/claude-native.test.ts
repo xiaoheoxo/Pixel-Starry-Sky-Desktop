@@ -505,6 +505,41 @@ describe('正开着吗', () => {
     expect(liveClaudeSession(config, id(2), new Set([1]))).toBe('other')
   })
 
+  it('pid 被别的进程重用了（启动时间和登记的 procStart 对不上）不算', () => {
+    const start = 134407469090589347
+    register('reused.json', { pid: process.pid, sessionId: id(1), entrypoint: 'sdk-cli', procStart: String(start) })
+    const table =
+      (start: number, at = Date.now()) =>
+      () => ({ at, procs: new Map([[process.pid, { ppid: 1, start }]]) })
+    // 同一个进程：进程表的时间只精确到微秒，差一点照样算
+    expect(liveClaudeSession(config, id(1), [], undefined, table(start - 7))).toBe('other')
+    expect(liveClaudeSession(config, id(1), [], undefined, table(start + 3_600 * 10_000_000))).toBeNull()
+    // 进程表还没读到、里面没有这个 pid：不下结论，照旧算开着
+    expect(liveClaudeSession(config, id(1), [], undefined, () => null)).toBe('other')
+    expect(liveClaudeSession(config, id(1), [], undefined, () => ({ at: Date.now(), procs: new Map() }))).toBe('other')
+    // 登记比快照还新：快照里这个 pid 可能还是上一个进程，也不下结论
+    register('reused.json', { pid: process.pid, sessionId: id(1), procStart: String(start), startedAt: 5_000 })
+    expect(liveClaudeSession(config, id(1), [], undefined, table(1, 4_000))).toBe('other')
+    expect(liveClaudeSession(config, id(1), [], undefined, table(1, 6_000))).toBeNull()
+  })
+
+  it('自己进程的后代（包装程序再起的 Claude Code）不算；父进程 pid 是后来重用的不往上认', () => {
+    register('child.json', { pid: process.pid, sessionId: id(1), entrypoint: 'sdk-cli' })
+    const table = () => ({
+      at: Date.now(),
+      procs: new Map([
+        [process.pid, { ppid: 50, start: 200 }],
+        [50, { ppid: 40, start: 100 }],
+        [40, { ppid: 1, start: 300 }],
+      ]),
+    })
+    expect(liveClaudeSession(config, id(1), [50], undefined, table)).toBeNull()
+    expect(liveClaudeSession(config, id(1), [40], undefined, table)).toBeNull()
+    // 50 的父进程 40 比 50 还晚启动：不是真的父子，1 不算它的祖先
+    expect(liveClaudeSession(config, id(1), [1], undefined, table)).toBe('other')
+    expect(liveClaudeSession(config, id(1), [999], undefined, table)).toBe('other')
+  })
+
   it('只读 *.json：.key 文件里写什么都不算', () => {
     register(`${process.pid}.abcdef.key`, { pid: process.pid, sessionId: id(1), entrypoint: 'cli' })
     expect(liveClaudeSession(config, id(1))).toBeNull()

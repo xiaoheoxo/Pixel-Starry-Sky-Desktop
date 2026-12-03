@@ -27,6 +27,7 @@ import { countUsers, fit } from '../native/items'
 import { matchCwd } from '../native/paths'
 import { splitPrompt } from '../native/prompt'
 import { NATIVE_TEXT } from '../native/text'
+import type { ProcTable } from '../proc-table'
 import type {
   ListOptions,
   LiveState,
@@ -549,9 +550,42 @@ function readRegistry(configDir: string): Registry {
   return reg
 }
 
-function liveIn(reg: Registry, sessionId: string, own: ReadonlySet<number>, transcriptMtimeMs?: number): LiveState {
+/** 登记的启动时间和进程表里的差这么多（FILETIME，1 秒）以上，就不是同一个进程 */
+const START_SLACK = 10_000_000
+
+/**
+ * 登记的 pid 活着、也不在 own 里，但其实不是外面开的：
+ * - pid 被别的进程重用了（Claude Code 被强制结束时登记文件删不掉，Windows 上 pid 很快会分给别的进程）：启动时间和登记的 procStart 对不上；
+ * - 是自己进程的后代（启动命令是个包装程序，真正登记的是它再起的 Claude Code）。
+ * 进程表里没有这个 pid、登记比快照还新（快照里这个 pid 可能还是上一个进程）时不下结论，照旧当外面开的
+ */
+function notForeign(r: Row, pid: number, own: ReadonlySet<number>, table: ProcTable): boolean {
+  const procs = table.procs
+  let cur = procs.get(pid)
+  if (!cur || (typeof r.startedAt === 'number' && r.startedAt >= table.at)) return false
+  if (typeof r.procStart === 'string' && cur.start !== null && Math.abs(Number(r.procStart) - cur.start) > START_SLACK)
+    return true
+  for (let i = 0; i < 16; i++) {
+    if (own.has(cur.ppid)) return true
+    const parent = procs.get(cur.ppid)
+    // 父进程比自己还晚启动：父进程早退出了，这个 pid 是后来重用的，链到此为止
+    if (!parent || (parent.start !== null && cur.start !== null && parent.start > cur.start)) return false
+    cur = parent
+  }
+  return false
+}
+
+function liveIn(
+  reg: Registry,
+  sessionId: string,
+  own: ReadonlySet<number>,
+  transcriptMtimeMs?: number,
+  procs?: () => ProcTable | null,
+): LiveState {
   for (const r of reg.regs) {
     if (r.sessionId !== sessionId || typeof r.pid !== 'number' || own.has(r.pid) || !pidAlive(r.pid)) continue
+    const table = procs?.()
+    if (table && notForeign(r, r.pid, own, table)) continue
     return r.entrypoint === 'cli' ? 'terminal' : 'other'
   }
   if (reg.unreadable && transcriptMtimeMs !== undefined && Date.now() - transcriptMtimeMs < MAYBE_LIVE_MS)
@@ -562,15 +596,17 @@ function liveIn(reg: Registry, sessionId: string, own: ReadonlySet<number>, tran
 /**
  * 这个会话现在有没有进程开着：读 <configDir>/sessions/*.json（Claude Code 的 pid 登记，没有公开的格式），
  * sessionId 对得上、进程还在、不是像素星空自己的进程（ownPids）就算开着；entrypoint 是 cli 的是终端，其余是别的程序。
- * 目录不存在或登记解析不了、又没找到时退回看记录的修改时间（transcriptMtimeMs）：2 分钟内写过的是 'maybe'
+ * 目录不存在或登记解析不了、又没找到时退回看记录的修改时间（transcriptMtimeMs）：2 分钟内写过的是 'maybe'。
+ * procs：进程表快照（proc-table.ts），给了就再排除 pid 被重用、自己进程的后代这两种（见 notForeign）
  */
 export function liveClaudeSession(
   configDir: string,
   sessionId: string,
   ownPids: Iterable<number> = [],
   transcriptMtimeMs?: number,
+  procs?: () => ProcTable | null,
 ): LiveState {
-  return liveIn(readRegistry(configDir), sessionId, new Set(ownPids), transcriptMtimeMs)
+  return liveIn(readRegistry(configDir), sessionId, new Set(ownPids), transcriptMtimeMs, procs)
 }
 
 /** 一批会话的开着状态，登记只读一遍（列表里有上百个会话） */
@@ -578,10 +614,11 @@ export function liveClaudeSessions(
   configDir: string,
   rows: readonly { id: string; mtimeMs: number }[],
   ownPids: Iterable<number> = [],
+  procs?: () => ProcTable | null,
 ): Map<string, LiveState> {
   const reg = readRegistry(configDir)
   const own = new Set(ownPids)
-  return new Map(rows.map(r => [r.id, liveIn(reg, r.id, own, r.mtimeMs)]))
+  return new Map(rows.map(r => [r.id, liveIn(reg, r.id, own, r.mtimeMs, procs)]))
 }
 
 // ---------- 导入 ----------

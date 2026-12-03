@@ -30,6 +30,7 @@ import type { QuotaReading } from '../quota'
 import { claudeMcpServers, McpReporter } from '../mcp'
 import { allowRuleStrings, writeAccountMcpFile, type ClaudeUserRules } from './accounts'
 import { ClaudeProcess, ownClaudePids, type ControlRequestFromCli } from './process'
+import { procTable } from '../proc-table'
 import { parseClaudeRateLimitEvent, parseClaudeUsage, unknownControl } from './quota'
 import { claudePlanFor } from './tier'
 import { liveClaudeSession } from './native'
@@ -651,7 +652,7 @@ export class ClaudeSession implements EngineSession {
     const sid = rec.engineSessionId ?? rec.id
     // 原地接着终端里的会话：那边正开着就不能往同一个文件里写（docs/ui/claude-resume.md §4.6），要放在接力写入之前
     if (rec.imported && !rec.imported.forked && rec.imported.engine === 'claude' && rec.imported.sessionId === sid) {
-      const live = liveClaudeSession(dirname(this.deps.projectsDir), sid, ownClaudePids)
+      const live = liveClaudeSession(dirname(this.deps.projectsDir), sid, ownClaudePids, undefined, procTable)
       if (live === 'terminal' || live === 'other') throw codedError('resume.live', { source: live })
     }
     const seeded = await this.injectSeed(rec.cwd, sid, rec.pendingRewind ?? null, rec.pendingFork ?? null)
