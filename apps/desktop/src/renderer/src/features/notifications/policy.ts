@@ -3,14 +3,31 @@ import type { HostEvent } from '@pixelsky/protocol'
 
 export type NotificationKind = 'completed' | 'failed' | 'waiting'
 
+/** 应用自己合成的声音（features/notifications/sounds.ts） */
+export const BUILTIN_SOUNDS = ['crisp', 'soft', 'dingdong', 'triple', 'drop', 'wood'] as const
+export type BuiltinSound = (typeof BUILTIN_SOUNDS)[number]
+/** 跟系统通知走：弹通知时响系统的声音 */
+export const SYSTEM_SOUND = 'system'
+/** 用户导入的音频：文件在 IndexedDB 里，这里只记 id 和名字 */
+export interface CustomSound {
+  id: string
+  name: string
+}
+export const MAX_CUSTOM_SOUNDS = 10
+
 export interface NotificationPrefs {
   completed: boolean
   failed: boolean
   waiting: boolean
   /** 只在窗口不在前台时通知 */
   unfocusedOnly: boolean
-  /** 使用系统默认提示音 */
+  /** 提示音总开关 */
   sound: boolean
+  /** 每种提醒响哪个：内置声音的名字、SYSTEM_SOUND 或导入的 id */
+  sounds: Record<NotificationKind, string>
+  /** 应用自己播放的音量，0.1–1 */
+  volume: number
+  customSounds: CustomSound[]
   /** 手动勿扰到这个时间（毫秒时间戳）；null 表示没有 */
   dndUntil: number | null
   /** 每天定时勿扰，HH:mm；可以跨午夜，起止相同等于关闭 */
@@ -23,6 +40,9 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   waiting: true,
   unfocusedOnly: true,
   sound: true,
+  sounds: { completed: 'crisp', failed: 'dingdong', waiting: 'triple' },
+  volume: 0.8,
+  customSounds: [],
   dndUntil: null,
   schedule: { enabled: false, from: '22:00', to: '08:00' },
 }
@@ -36,19 +56,34 @@ const minutesOf = (clock: string): number | null => {
 /** 本机保存的偏好可能损坏或来自旧版本：逐项校验，不合法的用默认值 */
 export function sanitizeNotificationPrefs(raw: unknown): NotificationPrefs {
   const d = DEFAULT_NOTIFICATION_PREFS
-  if (!raw || typeof raw !== 'object') return { ...d, schedule: { ...d.schedule } }
+  if (!raw || typeof raw !== 'object') return { ...d, sounds: { ...d.sounds }, schedule: { ...d.schedule } }
   const v = raw as Record<string, unknown>
   const bool = (key: keyof NotificationPrefs, fallback: boolean) =>
     typeof v[key] === 'boolean' ? (v[key] as boolean) : fallback
   const s = v.schedule && typeof v.schedule === 'object' ? (v.schedule as Record<string, unknown>) : {}
   const clock = (value: unknown, fallback: string) =>
     typeof value === 'string' && CLOCK.test(value) ? value : fallback
+  const customSounds = (Array.isArray(v.customSounds) ? v.customSounds : [])
+    .filter(
+      (c): c is CustomSound =>
+        !!c && typeof c.id === 'string' && c.id.startsWith('own-') && typeof c.name === 'string' && !!c.name,
+    )
+    .slice(0, MAX_CUSTOM_SOUNDS)
+    .map(c => ({ id: c.id, name: c.name.slice(0, 60) }))
+  const picked = v.sounds && typeof v.sounds === 'object' ? (v.sounds as Record<string, unknown>) : {}
+  // 选的声音不在了（导入的被删掉）用默认的
+  const known = (id: unknown): id is string =>
+    id === SYSTEM_SOUND || BUILTIN_SOUNDS.includes(id as BuiltinSound) || customSounds.some(c => c.id === id)
+  const soundOf = (kind: NotificationKind) => (known(picked[kind]) ? picked[kind] : d.sounds[kind])
   return {
     completed: bool('completed', d.completed),
     failed: bool('failed', d.failed),
     waiting: bool('waiting', d.waiting),
     unfocusedOnly: bool('unfocusedOnly', d.unfocusedOnly),
     sound: bool('sound', d.sound),
+    sounds: { completed: soundOf('completed'), failed: soundOf('failed'), waiting: soundOf('waiting') },
+    volume: typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.min(1, Math.max(0.1, v.volume)) : d.volume,
+    customSounds,
     dndUntil: typeof v.dndUntil === 'number' && Number.isFinite(v.dndUntil) ? v.dndUntil : null,
     schedule: {
       enabled: typeof s.enabled === 'boolean' ? s.enabled : d.schedule.enabled,
@@ -168,6 +203,10 @@ export const BURST_LIMIT = 4
 export type Decision =
   | { show: false; reason: 'disabled' | 'quiet' | 'focused' | 'viewing' | 'duplicate' | 'throttled' }
   | { show: true; summary: boolean }
+
+/** 不弹通知但要响一声：窗口在前台才没弹的（你正看着）。关了开关、勿扰、重复、限流的不响 */
+export const chimes = (decision: Decision, prefs: NotificationPrefs): boolean =>
+  prefs.sound && !decision.show && (decision.reason === 'focused' || decision.reason === 'viewing')
 
 /**
  * 决定是否弹出。依次检查：开关 → 去重 → 勿扰 → 前台规则 → 同会话 3 秒限流 → 10 秒内超过 4 条合并成一条摘要。

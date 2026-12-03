@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import type { FeedbackSummary } from '../../../../shared/types/feedback'
 import { tr } from '../../i18n/core'
 import { getNotificationPrefs } from '@/features/settings/notifications'
+import { ring } from '@/features/notifications/sounds'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { FeedbackToast, showFeedbackToast, type FeedbackToastData } from './FeedbackToast'
 import { requestFeedback } from './focus'
@@ -53,7 +54,7 @@ export function FeedbackNotifier() {
               notice.count > 1 ? tr('feedback.notify.titleMany', { p0: notice.count }) : tr('feedback.notify.title'),
             body: notice.body,
             sessionId: null,
-            sound: prefs.sound,
+            sound: ring(prefs, 'completed', true),
             attention: false,
           })
           .catch(() => {})

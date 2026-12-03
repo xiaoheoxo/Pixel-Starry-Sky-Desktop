@@ -6,6 +6,8 @@ import { codexPlainText } from '@pixelsky/protocol'
 import { tr } from '../../i18n/core'
 import { getPage, setPage } from '@/features/layout/page'
 import { getNotificationPrefs } from '@/features/settings/notifications'
+import { ring } from '@/features/notifications/sounds'
+import { isQuiet } from '@/features/notifications/policy'
 import { shouldNotify } from '@/features/feedback/logic'
 import { channelActions, channelsBridge, getChannels, selectedChannel, selfIdIn, subscribeChannels } from './store'
 import { channelOfNotice, teamNotice, teamNoticeId } from './teamModel'
@@ -24,9 +26,12 @@ export function TeamNotifier() {
     /** 不弹：正在看这个频道，或通知设置不让 */
     const quiet = (channelId: string, now: number): ReturnType<typeof getNotificationPrefs> | null => {
       const focused = document.hasFocus()
-      if (focused && getPage() === 'channels' && selectedChannel(getChannels())?.id === channelId) return null
       const prefs = getNotificationPrefs()
-      return shouldNotify(prefs, focused, now) ? prefs : null
+      const viewing = focused && getPage() === 'channels' && selectedChannel(getChannels())?.id === channelId
+      if (!viewing && shouldNotify(prefs, focused, now)) return prefs
+      // 窗口在前台才没弹的：照样响一声（D409）；勿扰时不响
+      if (focused && !isQuiet(prefs, new Date(now))) ring(prefs, 'completed', false)
+      return null
     }
     // 收件箱：和上次看到的比，变新的才弹（第一次拿到只记下）
     let inboxSeen: Map<string, number> | null = null
@@ -49,7 +54,7 @@ export function TeamNotifier() {
             title: clip(tr(INBOX_KIND[it.kind], { name }) + (channel ? ` · # ${channel.name}` : ''), 120),
             body: clip(it.text, 300),
             sessionId: null,
-            sound: prefs.sound,
+            sound: ring(prefs, 'completed', true),
             attention: false,
           })
           .catch(() => {})
@@ -90,7 +95,7 @@ export function TeamNotifier() {
           title: clip(content.title, 120),
           body: clip(content.body, 300),
           sessionId: null,
-          sound: prefs.sound,
+          sound: ring(prefs, 'completed', true),
           attention: false,
         })
         .catch(() => {})

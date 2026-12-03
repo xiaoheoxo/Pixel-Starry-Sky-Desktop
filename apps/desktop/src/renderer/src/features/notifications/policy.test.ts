@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { HostEvent } from '@pixelsky/protocol'
 import {
   backgroundChange,
+  chimes,
   createDeliveryState,
   decide,
   DEFAULT_NOTIFICATION_PREFS,
@@ -99,6 +100,46 @@ describe('引擎事件 → 提醒', () => {
     ).toMatchObject({ kind: 'waiting', dedupeKey: 'w:s1:r1', detail: 'npm test' })
     expect(notificationFor(session({ type: 'status', state: 'idle' }))).toBeNull()
     expect(notificationFor({ kind: 'usage_recorded' })).toBeNull()
+  })
+})
+
+describe('提示音的偏好', () => {
+  it('旧数据没有这些字段：用默认的；选的声音不认识、导入的被删掉：退回默认', () => {
+    expect(sanitizeNotificationPrefs({ sound: true })).toMatchObject({
+      sounds: DEFAULT_NOTIFICATION_PREFS.sounds,
+      volume: 0.8,
+      customSounds: [],
+    })
+    const own = { id: 'own-1', name: '铃声' }
+    expect(
+      sanitizeNotificationPrefs({
+        sounds: { completed: 'own-1', failed: 'system', waiting: 'nope' },
+        customSounds: [own, { id: 'bad', name: 'x' }, null],
+        volume: 5,
+      }),
+    ).toMatchObject({
+      sounds: { completed: 'own-1', failed: 'system', waiting: DEFAULT_NOTIFICATION_PREFS.sounds.waiting },
+      customSounds: [own],
+      volume: 1,
+    })
+    expect(sanitizeNotificationPrefs({ sounds: { completed: 'own-1' }, customSounds: [] }).sounds.completed).toBe(
+      DEFAULT_NOTIFICATION_PREFS.sounds.completed,
+    )
+    expect(
+      sanitizeNotificationPrefs({ customSounds: Array.from({ length: 12 }, (_, i) => ({ id: `own-${i}`, name: 'a' })) })
+        .customSounds,
+    ).toHaveLength(10)
+  })
+})
+
+describe('不弹通知时响一声', () => {
+  it('只有窗口在前台才没弹的响；关了提示音、勿扰、重复、弹出来的都不响', () => {
+    expect(chimes({ show: false, reason: 'viewing' }, prefs())).toBe(true)
+    expect(chimes({ show: false, reason: 'focused' }, prefs())).toBe(true)
+    expect(chimes({ show: false, reason: 'viewing' }, prefs({ sound: false }))).toBe(false)
+    for (const reason of ['disabled', 'quiet', 'duplicate', 'throttled'] as const)
+      expect(chimes({ show: false, reason }, prefs())).toBe(false)
+    expect(chimes({ show: true, summary: false }, prefs())).toBe(false)
   })
 })
 

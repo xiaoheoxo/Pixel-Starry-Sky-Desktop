@@ -15,6 +15,7 @@ import { channelNotice, taskOfNotice } from '@/features/channels/channelNotice'
 import {
   BACKGROUND_SETTLE_MS,
   backgroundChange,
+  chimes,
   createDeliveryState,
   decide,
   notificationFor,
@@ -22,6 +23,7 @@ import {
   settledIntent,
   type NotificationIntent,
 } from './policy'
+import { ring } from './sounds'
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
@@ -82,7 +84,10 @@ export function NotificationDispatcher() {
         },
         state,
       )
-      if (!decision.show) return
+      if (!decision.show) {
+        if (chimes(decision, prefs)) ring(prefs, intent.kind, false)
+        return
+      }
       const content =
         channel && !decision.summary
           ? { title: channel.title, body: channel.body, sessionId: intent.sessionId }
@@ -91,7 +96,7 @@ export function NotificationDispatcher() {
         .show({
           id: decision.summary ? `summary-${Date.now()}` : (channel?.id ?? intent.dedupeKey),
           ...content,
-          sound: prefs.sound,
+          sound: ring(prefs, intent.kind, true),
           attention: intent.kind === 'waiting',
         })
         .catch(() => {})
@@ -120,6 +125,7 @@ export function NotificationDispatcher() {
     // Dot 在两轮之间发来的新消息（docs/ui/dot-optimize.md §7 #3）：走「任务完成」的开关、勿扰、前台规则，点开回到那个对话
     const offDot = bridge.dotChat?.onChange?.(({ notice }) => {
       if (!notice) return
+      const prefs = getNotificationPrefs()
       const decision = decide(
         {
           kind: 'completed',
@@ -128,14 +134,17 @@ export function NotificationDispatcher() {
           detail: null,
         },
         {
-          prefs: getNotificationPrefs(),
+          prefs,
           focused: document.hasFocus(),
           viewing: isViewingSession(notice.sessionId),
           now: Date.now(),
         },
         state,
       )
-      if (!decision.show) return
+      if (!decision.show) {
+        if (chimes(decision, prefs)) ring(prefs, 'completed', false)
+        return
+      }
       const preview = notice.preview.replace(/\s+/g, ' ').trim()
       void bridge.notifications
         .show({
@@ -143,7 +152,7 @@ export function NotificationDispatcher() {
           title: clip(notice.name, 120),
           body: clip(preview || tr('dot.newMessage'), 300),
           sessionId: notice.sessionId,
-          sound: getNotificationPrefs().sound,
+          sound: ring(prefs, 'completed', true),
           attention: false,
         })
         .catch(() => {})

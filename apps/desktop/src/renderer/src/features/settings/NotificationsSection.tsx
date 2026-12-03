@@ -5,6 +5,8 @@ import { Button, cn } from '@/ui'
 import { SectionTitle, SettingGroup, SettingRow, Toggle } from './SettingRow'
 import { setNotificationPrefs, useNotificationPrefs } from './notifications'
 import { inSchedule, nextMorning, type NotificationPrefs } from '../notifications/policy'
+import { playSound, ring } from '../notifications/sounds'
+import { NotificationSounds } from './NotificationSounds'
 
 const TIME =
   'h-8 rounded-md border border-line bg-surface px-2 text-list text-fg tabular-nums outline-none focus-visible:border-accent'
@@ -52,7 +54,7 @@ export function NotificationsSection() {
       title: t('notifications.title'),
       body: t('notifications.test.body'),
       sessionId: null,
-      sound: prefs.sound,
+      sound: ring(prefs, 'completed', true),
       attention: false,
     })
     setSent(true)
@@ -91,10 +93,16 @@ export function NotificationsSection() {
             <Toggle
               label={tr('notifications.sound.title')}
               checked={prefs.sound}
-              onChange={value => setNotificationPrefs({ sound: value })}
+              onChange={value => {
+                setNotificationPrefs({ sound: value })
+                // 打开时响一声：当场听得出有没有声音
+                if (value) playSound(prefs.sounds.completed, prefs.volume)
+              }}
             />
           }
-        />
+        >
+          {prefs.sound && <NotificationSounds prefs={prefs} />}
+        </SettingRow>
         <SettingRow
           title={tr('notifications.dnd.title')}
           description={tr('notifications.dnd.desc')}
