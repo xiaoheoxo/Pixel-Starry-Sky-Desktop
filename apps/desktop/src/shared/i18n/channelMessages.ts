@@ -1221,6 +1221,11 @@ export const channelMessages = {
     zh: '它会派给合适的人，活大就拆成流程；只是问题就直接答',
     en: 'It assigns the right member, splits bigger work into a flow, or just answers a question',
   },
+  'channels.route.leadFollowHint': {
+    zh: '接着「{title}」，在它的对话里直接做，不先出计划',
+    en: 'Continues “{title}” in its conversation, without drafting a plan first',
+  },
+  'channels.route.pickPlan': { zh: '新的一件，先出计划', en: 'A new task, plan first' },
   'channels.route.member': { zh: '{name}（频道默认）', en: '{name} (channel default)' },
   'channels.route.none': { zh: '没人接', en: 'Nobody' },
   'channels.route.why.short': {

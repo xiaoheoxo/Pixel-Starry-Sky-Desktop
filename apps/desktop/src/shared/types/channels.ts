@@ -1430,14 +1430,18 @@ export type ChannelRoute =
   | { kind: 'follow'; memberId: string; title: string; answer: boolean }
   | { kind: 'members'; memberIds: string[]; plan: boolean; picked?: boolean }
   | { kind: 'refine'; memberId: string; title: string }
-  | { kind: 'lead'; memberId: string }
+  /** follow：接着牵头刚做完的那件，直接做不先拟计划；fresh：这一条选了「新的一件」，先出计划 */
+  | { kind: 'lead'; memberId: string; follow?: { title: string }; fresh?: boolean }
   | { kind: 'member'; memberId: string; plan: boolean }
   | { kind: 'none'; why: ChannelRouteNone }
 
 export type ChannelRouteNone = 'short' | 'slash' | 'thread' | 'reply' | 'mention' | 'noLead' | 'note' | 'locked'
 
-/** 只改这一条交给谁：note 只记一笔（不交给牵头、不补充提案），其余是成员 id（等于这条 @ 了它） */
-export type ChannelRoutePick = 'note' | string
+/**
+ * 只改这一条交给谁：note 只记一笔（不交给牵头、不补充提案）；plan 当新的一件事（不补充提案、不接着牵头上一件，先出计划）；
+ * 其余是成员 id（等于这条 @ 了它）
+ */
+export type ChannelRoutePick = 'note' | 'plan' | string
 
 export interface PostInput {
   text: string

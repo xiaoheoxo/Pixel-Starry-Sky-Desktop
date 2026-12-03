@@ -987,7 +987,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
         .map(x => (x.args[1] as { permissionMode?: string }).permissionMode)
     const created = calls.filter(x => x.channel === 'engine:createSession').length
 
-    await c.post(ch, { text: '帮我把登录页改成两步验证', clientId: 'q1' })
+    await c.post(ch, { text: '帮我把登录页改成两步验证', clientId: 'q1', route: 'plan' })
     await c.post(ch, { text: '顺便把注册页也改了吧谢谢', clientId: 'q2' })
     await settle()
     const plan = tasks(c, ch).at(-1)!
@@ -1013,7 +1013,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
 
     // 共用会话正在跑（你自己在里面聊）：照旧新开计划会话，共用会话的权限不动
     sessions.find(s => s.record.id === shared)!.state = 'running'
-    await c.post(ch, { text: '做一个新的设置页并且审查一遍', clientId: 'q3' })
+    await c.post(ch, { text: '做一个新的设置页并且审查一遍', clientId: 'q3', route: 'plan' })
     await settle()
     const fresh = tasks(c, ch).at(-1)!
     expect(fresh.sessionId).not.toBe(shared)
@@ -1068,7 +1068,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     await endTurn(c, shared, '看完了')
     expect(answers()).toEqual([])
 
-    await c.post(ch, { text: '帮我把登录页改成两步验证', clientId: 'u1' })
+    await c.post(ch, { text: '帮我把登录页改成两步验证', clientId: 'u1', route: 'plan' })
     await settle()
     expect(tasks(c, ch).at(-1)?.sessionId).toBe(shared)
     begin(shared)
@@ -1119,7 +1119,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     const rec = sessions.find(s => s.record.id === own)!
     rec.record = { ...rec.record, permissionMode: 'full' }
     rec.state = 'running'
-    await c.post(ch, { text: '把注册页也改成两步验证吧', clientId: 'u4' })
+    await c.post(ch, { text: '把注册页也改成两步验证吧', clientId: 'u4', route: 'plan' })
     await settle()
     const side = tasks(c, ch).at(-1)!.sessionId!
     expect(side).not.toBe(own)
@@ -1127,6 +1127,66 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     ask(side, 'r6', { kind: 'command', command: 'git log' })
     await settle()
     expect(answers().at(-1)).toEqual(['r6', 'allow'])
+  })
+
+  it('牵头刚做完上一件：不带 @ 的话接着在它的对话里做，不再拟计划、不切计划模式；选「新的一件」、隔太久照常拟计划', async () => {
+    const { c, ch } = await setup()
+    const lead = await c.saveMember(null, { ...agent('牵头'), mode: 'shared', settings: { permissionMode: 'edits' } })
+    await c.addMember(ch, lead)
+    await c.update(ch, { lead })
+    const flows = () => c.messages(ch).messages.filter((m): m is ChannelTextMessage => m.kind === 'message' && !!m.flow)
+    // 头一回：照常拟计划，它直接回答了（流程停下、没有步骤）
+    await c.post(ch, { text: '帮我看看登录页为什么这么慢', clientId: 'f1' })
+    await settle()
+    expect(flows()).toHaveLength(1)
+    const shared = tasks(c, ch).at(-1)!.sessionId!
+    await endTurn(c, shared, '是图片太大了，已经说明原因。')
+    expect(flows()[0].flow?.status).toBe('stopped')
+    const modes = () =>
+      calls
+        .filter(x => x.channel === 'engine:updateSession' && x.args[0] === shared)
+        .map(x => (x.args[1] as { permissionMode?: string }).permissionMode)
+    const before = modes().length
+
+    // 接着说：预演写明接着上一件；发出去是普通任务卡，在同一个对话里做，不切计划模式
+    expect(c.route(ch, { text: '那就把图片压缩一下吧' })).toMatchObject({
+      kind: 'lead',
+      follow: { title: expect.any(String) },
+    })
+    await c.post(ch, { text: '那就把图片压缩一下吧', clientId: 'f2' })
+    await settle()
+    expect(flows()).toHaveLength(1)
+    const next = tasks(c, ch).at(-1)!
+    expect(next.flow ?? null).toBeNull()
+    expect(next.assigneeId).toBe(lead)
+    expect(next.sessionId).toBe(shared)
+    expect(lastTo(shared).text).toContain('那就把图片压缩一下吧')
+    expect(modes()).toHaveLength(before)
+    await endTurn(c, shared, '压缩好了')
+
+    // 做完的普通卡之后再说：还是接着做
+    await c.post(ch, { text: '顺便把首页的图也压一下', clientId: 'f3' })
+    await settle()
+    expect(flows()).toHaveLength(1)
+    expect(tasks(c, ch).at(-1)?.sessionId).toBe(shared)
+    await endTurn(c, shared, '也压好了')
+
+    // 选了「新的一件」：照常拟计划
+    expect(c.route(ch, { text: '做一个新的设置页并且审查一遍', route: 'plan' })).toMatchObject({
+      kind: 'lead',
+      fresh: true,
+    })
+    await c.post(ch, { text: '做一个新的设置页并且审查一遍', clientId: 'f4', route: 'plan' })
+    await settle()
+    expect(flows()).toHaveLength(2)
+    expect(flows()[1].flow).toMatchObject({ status: 'planning', planner: { auto: true } })
+    await endTurn(c, shared, '只是个问题')
+
+    // 隔太久（超过 30 分钟）：照常拟计划
+    now += 31 * 60_000
+    await c.post(ch, { text: '再把注册页也改成两步验证', clientId: 'f5' })
+    await settle()
+    expect(flows()).toHaveLength(3)
   })
 
   it('牵头在共用会话里的上一项活刚结束（宿主还没标成空闲）：排着的拆流程照样发进共用会话（D368）', async () => {

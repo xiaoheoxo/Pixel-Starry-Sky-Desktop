@@ -105,6 +105,10 @@ export function RouteLine({
     // 没改时这一项就是按钮上的字（「改这一条」），改过后是「按频道默认」（撤销）
     { value: '', label: tr(pick ? 'channels.route.pickDefault' : 'channels.route.pick') },
     { value: 'note', label: tr('channels.route.pickNote') },
+    // 牵头正接着上一件、或这条会补充到提案时：可以改成新的一件，先出计划
+    ...((route.kind === 'lead' && route.follow) || route.kind === 'refine' || pick === 'plan'
+      ? [{ value: 'plan', label: tr('channels.route.pickPlan') }]
+      : []),
     ...agents.map(m => ({ value: m.id, label: tr('channels.route.pickMember', { name: m.name }) })),
   ]
   return (

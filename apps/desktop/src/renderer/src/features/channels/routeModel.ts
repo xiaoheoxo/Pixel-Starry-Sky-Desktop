@@ -43,7 +43,11 @@ export function routeText(
     case 'lead':
       return {
         chip: tr('channels.route.lead', { name: nameOf(route.memberId) }),
-        hint: tr('channels.route.leadHint'),
+        hint: route.follow
+          ? tr('channels.route.leadFollowHint', { title: route.follow.title })
+          : route.fresh
+            ? tr('channels.route.planHint')
+            : tr('channels.route.leadHint'),
         tone: 'lead',
       }
     case 'member':
