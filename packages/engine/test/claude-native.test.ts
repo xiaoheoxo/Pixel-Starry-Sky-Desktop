@@ -506,7 +506,7 @@ describe('正开着吗', () => {
   })
 
   it('pid 被别的进程重用了（启动时间和登记的 procStart 对不上）不算', () => {
-    const start = 134407469090589347
+    const start = 134407469090589344
     register('reused.json', { pid: process.pid, sessionId: id(1), entrypoint: 'sdk-cli', procStart: String(start) })
     const table =
       (start: number, at = Date.now()) =>
