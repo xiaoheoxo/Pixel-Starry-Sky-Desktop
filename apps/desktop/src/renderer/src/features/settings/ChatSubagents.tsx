@@ -106,7 +106,7 @@ export function ChatSubagents() {
   }
   const name = ENGINES[engine].name
   return (
-    <div className="mt-6 max-w-2xl">
+    <div className="mt-6">
       <div className="mb-3 flex items-center justify-between gap-4">
         <h4 title={tr('subagentChat.set.hint')} className="min-w-0 text-ui font-semibold text-fg">
           {tr('subagentChat.set.title', { engine: name })}

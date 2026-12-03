@@ -42,6 +42,8 @@ interface PopoverProps {
   'aria-label'?: string
   /** 弹窗（z-80）里打开的菜单要盖过弹窗：传 dialog */
   layer?: 'page' | 'dialog'
+  /** 出现方式：pop = 淡入并上移（默认），fade = 只淡入、不位移（贴近系统菜单） */
+  motion?: 'pop' | 'fade'
   children: ReactNode
 }
 
@@ -66,6 +68,7 @@ export function Popover({
   role,
   'aria-label': ariaLabel,
   layer = 'page',
+  motion = 'pop',
   children,
 }: PopoverProps) {
   useI18n()
@@ -187,7 +190,8 @@ export function Popover({
                 inside.current = true
               }}
               className={cn(
-                'pop-in no-drag fixed rounded-lg border border-line-card bg-popover shadow-menu',
+                motion === 'fade' ? 'fade-in' : 'pop-in',
+                'no-drag fixed rounded-lg border border-line-card bg-popover shadow-menu',
                 layer === 'dialog' ? 'z-[90]' : 'z-[60]',
                 !bare && 'min-w-44 p-1',
                 className,

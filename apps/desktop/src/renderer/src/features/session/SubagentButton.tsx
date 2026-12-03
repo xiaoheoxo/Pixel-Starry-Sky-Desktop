@@ -2,7 +2,7 @@
 // 派不派、派给谁是命令行自己的事，这里只定这三项；没单独改过时跟着设置 › 子智能体 › 对话里的子代理的默认值。
 // 菜单两级，第二级只往右展开：整块右边对齐按钮，左半是主菜单，右半是模型 / 强度
 import { useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronRight, Network, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronRight, Info, Network, SlidersHorizontal } from 'lucide-react'
 import {
   SUBAGENT_EFFORTS,
   effectiveSubagent,
@@ -64,7 +64,56 @@ function Row({
   )
 }
 
-const Divider = () => <div className="mx-1 my-1 h-px bg-line-subtle" />
+/** 强度列表的一行：左边信号格，选中的一行带浅强调底 */
+function EffortRow({
+  selected,
+  bars,
+  hint,
+  onClick,
+  children,
+}: {
+  selected: boolean
+  bars?: ReactNode
+  hint?: ReactNode
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      data-menu-item
+      role="menuitemradio"
+      aria-checked={selected}
+      onClick={onClick}
+      className={cn(
+        'flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-list',
+        selected ? 'bg-selected font-medium text-accent-fg' : 'text-fg-secondary hover:bg-hover hover:text-fg',
+      )}
+    >
+      <span className={cn('flex w-[22px] shrink-0', selected ? 'text-accent-fg' : 'text-fg-faint')}>{bars}</span>
+      <span className="min-w-0 truncate">{children}</span>
+      {hint && <span className="ml-auto min-w-0 truncate pl-2 text-meta font-normal text-fg-faint">{hint}</span>}
+      {selected && <Check size={14} strokeWidth={2.2} className={cn('shrink-0', !hint && 'ml-auto')} />}
+    </button>
+  )
+}
+
+/** 强度信号格：亮几格 = 第几档；跟随时半透明，表示是继承来的 */
+function EffortBars({ level, total, inherited }: { level: number; total: number; inherited?: boolean }) {
+  return (
+    <span aria-hidden className="inline-flex h-3 shrink-0 items-end gap-0.5">
+      {Array.from({ length: total }, (_, i) => (
+        <i
+          key={i}
+          className={cn('w-[3px] rounded-[1px] bg-current', i >= level ? 'opacity-25' : inherited && 'opacity-60')}
+          style={{ height: `${Math.round(((i + 1) / total) * 12)}px` }}
+        />
+      ))}
+    </span>
+  )
+}
+
+const Divider = () => <div className="mx-2 my-1 h-px bg-line-subtle" />
 
 export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
   useI18n()
@@ -103,6 +152,9 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
   const main = source.model ?? tr('subagentChat.mainDefault')
   const known = catalog?.models?.find(m => m.id === (value.model ?? source.model))?.efforts
   const efforts = (known ?? FALLBACK_EFFORTS).filter(e => SUBAGENT_EFFORTS.includes(e))
+  const levelOf = (e: Effort): number => efforts.indexOf(e) + 1
+  // 关掉子代理时思考强度那行收起了，右栏回到模型列表
+  const panel = value.off ? 'model' : sub
 
   const save = (next: SessionSubagent | null): void => {
     void bridge?.updateSession(record.id, { subagent: next }).catch((e: Error) => toast(e.message))
@@ -150,101 +202,167 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
         bare
         role="menu"
         aria-label={tr('subagentChat.menu')}
-        className="flex w-[30rem] max-w-[calc(100vw-1rem)] items-stretch rounded-xl"
+        motion="fade"
+        className="flex w-[32rem] max-w-[calc(100vw-1rem)] items-stretch rounded-xl"
       >
-        <div className="w-1/2 min-w-0 p-1.5">
+        <div className="w-[55%] min-w-0 p-1.5">
           <div className={cn(value.off && 'pointer-events-none opacity-40')}>
-            <Row selected={!value.model} hint={main} onClick={() => set({ model: null })}>
-              {tr('subagentChat.followMain')}
-            </Row>
+            <button
+              type="button"
+              data-menu-item
+              onClick={() => set({ model: null })}
+              onMouseEnter={() => setSub('model')}
+              className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-1 text-left hover:bg-hover"
+            >
+              <span className="min-w-0 flex-1">
+                <span
+                  className={cn(
+                    'block truncate text-list',
+                    value.model ? 'text-fg-secondary' : 'font-medium text-accent-fg',
+                  )}
+                >
+                  {tr('subagentChat.followMain')}
+                </span>
+                <span className="block truncate font-mono text-meta text-fg-faint">{main}</span>
+              </span>
+              {!value.model && <Check size={14} strokeWidth={2.2} className="shrink-0 text-accent-fg" />}
+            </button>
             <Divider />
             <Row
-              hot={sub === 'model'}
+              hot={panel === 'model'}
               selected={!!value.model}
-              hint={value.model ?? String(models.length)}
+              hint={
+                value.model ?? (
+                  <span className="rounded-full border border-line-subtle bg-subtle px-1.5 tabular-nums">
+                    {models.length}
+                  </span>
+                )
+              }
               onClick={() => setSub('model')}
               onHover={() => setSub('model')}
               end={<ChevronRight size={13} className="-mr-1 shrink-0 text-fg-faint" />}
             >
               {sourceName}
             </Row>
-            <Row
-              hot={sub === 'effort'}
-              hint={value.effort ? effortLabel(value.effort) : tr('subagentChat.follow')}
-              onClick={() => setSub('effort')}
-              onHover={() => setSub('effort')}
-              end={<ChevronRight size={13} className="-mr-1 shrink-0 text-fg-faint" />}
-            >
-              {tr('subagentChat.effort')}
-            </Row>
             <Divider />
+          </div>
+          {/* 开关和思考强度是一组：强度挂在开关下面，关掉子代理时这一行收起 */}
+          <div className={cn('rounded-lg', !value.off && 'bg-subtle')}>
+            <div className="flex items-center gap-0.5">
+              <label className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2.5 text-list text-fg-secondary hover:bg-hover">
+                <span className="min-w-0 flex-1 truncate">
+                  {tr(value.off ? 'subagentChat.off' : 'subagentChat.allow')}
+                </span>
+                <Switch
+                  size="sm"
+                  label={tr('subagentChat.allow')}
+                  checked={!value.off}
+                  onChange={on => set({ off: !on })}
+                />
+              </label>
+              <button
+                type="button"
+                aria-label={tr('subagentChat.openSettings')}
+                title={tr('subagentChat.openSettings')}
+                onClick={() => {
+                  setOpen(false)
+                  requestChatSubagentsTab()
+                  settings.openSettings('subagents')
+                }}
+                className="press grid size-8 shrink-0 place-items-center rounded-md text-fg-faint hover:bg-hover hover:text-fg"
+              >
+                <SlidersHorizontal size={14} strokeWidth={1.6} />
+              </button>
+            </div>
+            {!value.off && (
+              <button
+                type="button"
+                data-menu-item
+                onClick={() => setSub('effort')}
+                onMouseEnter={() => setSub('effort')}
+                onFocus={() => setSub('effort')}
+                className={cn(
+                  'relative flex h-8 w-full min-w-0 items-center gap-2 rounded-md pr-2.5 pl-8 text-left text-list text-fg-secondary hover:bg-hover hover:text-fg',
+                  panel === 'effort' && 'bg-hover text-fg',
+                )}
+              >
+                <span
+                  aria-hidden
+                  className="absolute top-0 bottom-1/2 left-[1.1rem] w-2 rounded-bl-md border-b border-l border-line-subtle"
+                />
+                <span className="min-w-0 truncate">{tr('subagentChat.effort')}</span>
+                <span className="ml-auto flex min-w-0 items-center gap-1.5 pl-2 text-meta text-fg-faint">
+                  {value.effort ? (
+                    <EffortBars level={levelOf(value.effort)} total={efforts.length} />
+                  ) : (
+                    source.effort && <EffortBars level={levelOf(source.effort)} total={efforts.length} inherited />
+                  )}
+                  <span className="truncate">
+                    {value.effort
+                      ? effortLabel(value.effort)
+                      : [tr('subagentChat.follow'), source.effort && effortLabel(source.effort)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                  </span>
+                </span>
+                <ChevronRight size={13} className="-mr-1 shrink-0 text-fg-faint" />
+              </button>
+            )}
           </div>
           {own && (
             <Row hint={tr('subagentChat.resetHint')} onClick={() => save(null)}>
               {tr('subagentChat.reset')}
             </Row>
           )}
-          <div className="flex items-center gap-0.5">
-            <label className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2.5 text-list text-fg-secondary hover:bg-hover">
-              <span className="min-w-0 flex-1 truncate">
-                {tr(value.off ? 'subagentChat.off' : 'subagentChat.allow')}
-              </span>
-              <Switch
-                size="sm"
-                label={tr('subagentChat.allow')}
-                checked={!value.off}
-                onChange={on => set({ off: !on })}
-              />
-            </label>
-            <button
-              type="button"
-              aria-label={tr('subagentChat.openSettings')}
-              title={tr('subagentChat.openSettings')}
-              onClick={() => {
-                setOpen(false)
-                requestChatSubagentsTab()
-                settings.openSettings('subagents')
-              }}
-              className="press grid size-8 shrink-0 place-items-center rounded-md text-fg-faint hover:bg-hover hover:text-fg"
-            >
-              <SlidersHorizontal size={14} strokeWidth={1.6} />
-            </button>
-          </div>
         </div>
+        {/* 右栏定高：弹层朝上开、底边钉在按钮上，两栏高度不同会让左栏整体上下挪，
+            鼠标随之滑到另一行触发切换，来回闪 */}
         <div
           className={cn(
-            'max-h-80 w-1/2 min-w-0 overflow-y-auto border-l border-line-subtle p-1.5 [scrollbar-width:thin]',
+            'flex h-80 w-[45%] min-w-0 flex-col border-l border-line-subtle p-1.5',
             value.off && 'pointer-events-none opacity-40',
           )}
         >
-          {sub === 'model' ? (
-            <>
-              <div className="px-2.5 pt-1.5 pb-1 text-label text-fg-faint">{tr('subagentChat.modelsOf')}</div>
-              {listed.map(m => (
-                <Row key={m} selected={value.model === m} onClick={() => set({ model: m })}>
-                  {m}
-                </Row>
-              ))}
-              {!listed.length && <p className="px-2.5 py-2 text-meta text-fg-faint">{tr('subagentChat.noModels')}</p>}
-            </>
-          ) : (
-            <>
-              <div className="px-2.5 pt-1.5 pb-1 text-label text-fg-faint">{tr('subagentChat.effortTitle')}</div>
-              <Row
-                selected={!value.effort}
-                hint={source.effort ? effortLabel(source.effort) : undefined}
-                onClick={() => set({ effort: null })}
-              >
-                {tr('subagentChat.followMain')}
-              </Row>
-              {efforts.map(e => (
-                <Row key={e} selected={value.effort === e} onClick={() => set({ effort: e })}>
-                  {effortLabel(e)}
-                </Row>
-              ))}
-            </>
-          )}
-          <p className="px-2.5 pt-2 pb-1 text-label text-fg-faint">{tr('subagentChat.applyHint')}</p>
+          <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+            {panel === 'model' ? (
+              <>
+                <div className="px-2.5 pt-1.5 pb-1 text-label text-fg-faint">{tr('subagentChat.modelsOf')}</div>
+                {listed.map(m => (
+                  <Row key={m} selected={value.model === m} onClick={() => set({ model: m })}>
+                    {m}
+                  </Row>
+                ))}
+                {!listed.length && <p className="px-2.5 py-2 text-meta text-fg-faint">{tr('subagentChat.noModels')}</p>}
+              </>
+            ) : (
+              <>
+                <div className="px-2.5 pt-1.5 pb-1 text-label text-fg-faint">{tr('subagentChat.effortTitle')}</div>
+                <EffortRow
+                  selected={!value.effort}
+                  bars={source.effort && <EffortBars level={levelOf(source.effort)} total={efforts.length} inherited />}
+                  hint={source.effort ? effortLabel(source.effort) : undefined}
+                  onClick={() => set({ effort: null })}
+                >
+                  {tr('subagentChat.followMain')}
+                </EffortRow>
+                {efforts.map(e => (
+                  <EffortRow
+                    key={e}
+                    selected={value.effort === e}
+                    bars={<EffortBars level={levelOf(e)} total={efforts.length} />}
+                    onClick={() => set({ effort: e })}
+                  >
+                    {effortLabel(e)}
+                  </EffortRow>
+                ))}
+              </>
+            )}
+          </div>
+          <div className="mx-2 my-1 h-px shrink-0 bg-line-subtle" />
+          <p className="flex shrink-0 gap-1.5 px-2.5 pt-1 pb-1 text-label text-fg-faint">
+            <Info size={12} strokeWidth={1.6} className="mt-[3px] shrink-0" />
+            <span>{tr('subagentChat.applyHint')}</span>
+          </p>
         </div>
       </Popover>
     </>
