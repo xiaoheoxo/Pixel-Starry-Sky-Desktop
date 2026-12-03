@@ -308,14 +308,16 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
               ),
               Section(
                 children: [
+                  // Dot 不在项目里干活，电脑不让手机新建它的会话
                   for (final e in engines.values)
-                    ListRow(
-                      title: e.name,
-                      trailing: e.id == _engine
-                          ? Icon(Icons.check, color: c.accentText)
-                          : const SizedBox(),
-                      onTap: () => Navigator.pop(context, e.id),
-                    ),
+                    if (e.id != 'dot')
+                      ListRow(
+                        title: e.name,
+                        trailing: e.id == _engine
+                            ? Icon(Icons.check, color: c.accentText)
+                            : const SizedBox(),
+                        onTap: () => Navigator.pop(context, e.id),
+                      ),
                 ],
               ),
               if (_defaultEngine != null && _picked == null)

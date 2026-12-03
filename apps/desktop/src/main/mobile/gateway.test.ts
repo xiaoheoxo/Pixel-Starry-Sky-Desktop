@@ -1902,6 +1902,16 @@ describe('MobileGateway session settings', () => {
     expect(mutations()).toHaveLength(1)
   })
 
+  it('手机能新建 Antigravity 的会话；不认的引擎拒绝，不换成默认引擎', async () => {
+    const { t, mutations } = settingsSetup()
+    const p = await paired(t)
+    await p.call('engine:createSession', { projectId: 'proj', engine: 'antigravity' })
+    expect(mutations()).toEqual([['engine:createSession', [{ projectId: 'proj', engine: 'antigravity' }]]])
+    for (const engine of ['dot', 'nope'])
+      await expect(p.call('engine:createSession', { projectId: 'proj', engine })).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    expect(mutations()).toHaveLength(1)
+  })
+
   it('checks rename, pin and archive arguments', async () => {
     const { t, mutations } = settingsSetup()
     const p = await paired(t)

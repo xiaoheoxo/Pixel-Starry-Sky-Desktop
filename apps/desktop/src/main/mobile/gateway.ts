@@ -982,7 +982,8 @@ const asAnyEngine = (v: unknown): EngineId => {
 }
 
 /** 手机上能新建、读模型目录的引擎 */
-const PHONE_ENGINES: readonly unknown[] = ['claude', 'codex', 'pixel', 'omp'] satisfies EngineId[]
+// Dot 不是在项目里干活的引擎，手机不新建它的会话
+const PHONE_ENGINES: readonly unknown[] = ['claude', 'codex', 'pixel', 'antigravity', 'omp'] satisfies EngineId[]
 
 const asEngine = (v: unknown): EngineId => {
   if (!PHONE_ENGINES.includes(v)) throw new Error('MOBILE_BAD_ARGUMENT')
@@ -1040,7 +1041,8 @@ export function sanitize(method: string, args: unknown[], allowFull = false): un
   switch (method) {
     case 'engine:createSession': {
       const o = (args[0] ?? {}) as Record<string, unknown>
-      const engine = PHONE_ENGINES.includes(o.engine) ? { engine: o.engine } : {}
+      // 手机选了这里不认的引擎：拒绝，不悄悄换成电脑上的默认引擎
+      const engine = o.engine === undefined || o.engine === null ? {} : { engine: asEngine(o.engine) }
       return [{ projectId: asString(o.projectId), ...engine, ...phoneSettings(o, allowFull) }]
     }
     case 'engine:updateSession': {
