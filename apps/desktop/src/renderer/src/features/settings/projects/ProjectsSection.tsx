@@ -21,7 +21,7 @@ import type {
 } from '../../../../../shared/types/project-import'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '@/i18n/core'
-import { Button, EngineIcon, Segmented, Select, Spinner, cn, useToast } from '@/ui'
+import { Button, Segmented, Select, Spinner, cn, useToast } from '@/ui'
 import { useMachines } from '@/features/machines/store'
 import { addProjectPaths, pickProjectImports, previewProjectPaths, scanProjectImports } from '@/features/engine/store'
 import { GROUP_NAME_LIMIT, getSidebarPrefs, setProjectGroups, useSidebarPrefs } from '@/features/appearance/sidebar'
@@ -34,6 +34,7 @@ import { useSettings } from '../SettingsProvider'
 import { ResumeScanCard } from './ResumeScanCard'
 import { CodexImportCard } from './CodexImportCard'
 import { ProjectChecksCard } from './ProjectChecksCard'
+import { ToolCard } from './ToolCard'
 import {
   IMPORT_TOOLS,
   bucketOf,
@@ -64,18 +65,6 @@ const sourceLabel = (source: string): string =>
       : isToolSource(source)
         ? source
         : folderName(source)
-
-/** 没有图标的工具用首字母方块 */
-const TOOL_LETTER: Record<string, string> = { zcode: 'Z', kimi: 'K', cursor: 'C', dsh: 'D' }
-
-function ToolMark({ id }: { id: string }) {
-  if (id === 'claude' || id === 'codex' || id === 'antigravity') return <EngineIcon engine={id} size={18} />
-  return (
-    <span className="grid size-[18px] shrink-0 place-items-center rounded bg-fg-secondary text-[10px] font-bold text-surface">
-      {TOOL_LETTER[id] ?? id[0].toUpperCase()}
-    </span>
-  )
-}
 
 export function ProjectsSection() {
   useI18n()
@@ -278,76 +267,42 @@ export function ProjectsSection() {
           )
           if (scanning || !total)
             return (
-              <div
-                key={tool.id}
-                className={cn(
-                  'flex min-w-0 flex-col gap-0.5 rounded-lg border px-3 py-2.5',
-                  scanning ? 'border-line' : 'border-dashed border-line-strong bg-subtle',
+              <ToolCard key={tool.id} id={tool.id} name={tool.name} reading={scanning}>
+                {scanning ? (
+                  tr('projectImport.reading')
+                ) : (
+                  <>
+                    {tr('projectImport.toolNone')}
+                    {chooseList && <> · {chooseList}</>}
+                  </>
                 )}
-              >
-                <span className={cn('flex items-center gap-2 text-ui font-medium', !scanning && 'text-fg-muted')}>
-                  <span className={cn(!scanning && 'opacity-50')}>
-                    <ToolMark id={tool.id} />
-                  </span>
-                  {tool.name}
-                </span>
-                <span className="truncate pl-[26px] text-label text-fg-muted">
-                  {scanning ? (
-                    tr('projectImport.reading')
-                  ) : (
-                    <>
-                      {tr('projectImport.toolNone')}
-                      {chooseList && <> · {chooseList}</>}
-                    </>
-                  )}
-                </span>
-              </div>
+              </ToolCard>
             )
           const on = !hidden.has(tool.name)
           return (
-            <div
+            <ToolCard
               key={tool.id}
-              className={cn(
-                'relative flex min-w-0 flex-col gap-0.5 rounded-lg border px-3 py-2.5 transition-colors',
-                on ? 'border-accent-line bg-accent-soft/45' : 'border-line hover:border-line-strong',
-              )}
+              id={tool.id}
+              name={tool.name}
+              on={on}
+              label={tr('projectImport.toggleTool', { tool: tool.name })}
+              disabled={disabled}
+              onPress={() =>
+                setHidden(previous => {
+                  const next = new Set(previous)
+                  if (on) next.add(tool.name)
+                  else next.delete(tool.name)
+                  return next
+                })
+              }
             >
-              <button
-                type="button"
-                aria-pressed={on}
-                aria-label={tr('projectImport.toggleTool', { tool: tool.name })}
-                disabled={disabled}
-                onClick={() =>
-                  setHidden(previous => {
-                    const next = new Set(previous)
-                    if (on) next.add(tool.name)
-                    else next.delete(tool.name)
-                    return next
-                  })
-                }
-                className="absolute inset-0 rounded-lg"
-              />
-              <span className="pointer-events-none flex items-center gap-2 text-ui font-medium">
-                <ToolMark id={tool.id} />
-                <span className="min-w-0 flex-1 truncate">{tool.name}</span>
-                <span
-                  className={cn(
-                    'grid size-4 shrink-0 place-items-center rounded border-[1.5px]',
-                    on ? 'border-accent bg-accent text-accent-on' : 'border-line-strong',
-                  )}
-                >
-                  {on && <Check size={11} strokeWidth={3.2} />}
-                </span>
-              </span>
-              <span className="pointer-events-none truncate pl-[26px] text-label text-fg-muted">
-                {tr('projectImport.toolFound', { n: total })} ·{' '}
-                {addable ? (
-                  <span className="text-accent-fg">{tr('projectImport.toolAddable', { n: addable })}</span>
-                ) : (
-                  tr('projectImport.toolAllAdded')
-                )}
-              </span>
-            </div>
+              {tr('projectImport.toolFound', { n: total })} ·{' '}
+              {addable ? (
+                <span className="text-accent-fg">{tr('projectImport.toolAddable', { n: addable })}</span>
+              ) : (
+                tr('projectImport.toolAllAdded')
+              )}
+            </ToolCard>
           )
         })}
       </div>

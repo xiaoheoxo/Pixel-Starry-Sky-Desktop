@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Archive,
+  ChevronRight,
   Ellipsis,
+  Import,
   Folder,
   FolderOpen,
   Folders,
@@ -27,6 +29,10 @@ import type { Project } from '@/data'
 import { ProjectFoldersDialog } from './ProjectFoldersDialog'
 import { planArchive, DEFAULT_DAYS } from './archiveOld'
 import { collectArchiveItems, openArchiveOld } from './archiveOldData'
+import { ImportSessionsDialog } from './ImportSessionsDialog'
+import { SESSION_TOOLS, readProjectSessions, sessionCounts, type ToolSessions } from './sessionImport'
+import { ToolMark } from '@/features/settings/projects/ToolCard'
+import type { ResumeEngine } from '@/features/resume/store'
 
 /**
  * 侧栏项目行：文件夹图标（展开时是打开的文件夹）+ 名字（docs/ui/sidebar-styles.md「大文件夹」版）。点击展开 / 收起；右键、⋯ 按钮、ContextMenu 键或 Shift+F10 打开项目菜单。
@@ -67,10 +73,21 @@ export function ProjectRow({
     [coords, setCoords] = useState<{ x: number; y: number } | null>(null)
   const [dialog, setDialog] = useState<'rename' | 'remove' | 'folders' | null>(null)
   const remote = machineOf(project.id) !== 'local'
+  // 「导入对话 ›」：二级菜单开着没有、各工具的对话（菜单打开时读一次，选择框接着用）、选择框开的是哪个工具
+  const [sub, setSub] = useState(false),
+    [subCoords, setSubCoords] = useState<{ x: number; y: number } | null>(null),
+    [sessions, setSessions] = useState<Record<ResumeEngine, ToolSessions> | null>(null),
+    [importing, setImporting] = useState<ResumeEngine | null>(null)
+  const subTrigger = useRef<HTMLButtonElement>(null),
+    subMenu = useRef<HTMLDivElement>(null)
+  const canImport = isLive && !remote
+  const menuOpen = !!position
 
   const close = (restore = true): void => {
     setPosition(null)
     setCoords(null)
+    setSub(false)
+    setSubCoords(null)
     if (restore) button.current?.focus({ preventScroll: true })
   }
   const show = (x?: number, y?: number): void => {
@@ -86,10 +103,15 @@ export function ProjectRow({
       y: Math.max(8, Math.min(position.y, window.innerHeight - rect.height - 8)),
     })
     const down = (e: PointerEvent): void => {
-      if (!menu.current?.contains(e.target as Node) && !row.current?.contains(e.target as Node)) close(false)
+      if (
+        !menu.current?.contains(e.target as Node) &&
+        !subMenu.current?.contains(e.target as Node) &&
+        !row.current?.contains(e.target as Node)
+      )
+        close(false)
     }
     const scroll = (e: Event): void => {
-      if (!menu.current?.contains(e.target as Node)) close(false)
+      if (!menu.current?.contains(e.target as Node) && !subMenu.current?.contains(e.target as Node)) close(false)
     }
     const resize = (): void => close(false)
     document.addEventListener('pointerdown', down)
@@ -101,6 +123,49 @@ export function ProjectRow({
       window.removeEventListener('resize', resize)
     }
   }, [position])
+  // 菜单一打开就读这个项目里各工具的对话，二级菜单写数目
+  useEffect(() => {
+    if (!menuOpen || !canImport) return
+    let dead = false
+    void readProjectSessions(project.id).then(next => !dead && setSessions(next))
+    return () => {
+      dead = true
+    }
+  }, [menuOpen, canImport, project.id])
+  // 二级菜单贴着「导入对话」右边；右边放不下翻到左边
+  useLayoutEffect(() => {
+    if (!sub || !subTrigger.current || !subMenu.current) return
+    const at = subTrigger.current.getBoundingClientRect(),
+      size = subMenu.current.getBoundingClientRect()
+    const right = at.right + 4
+    setSubCoords({
+      x: right + size.width + 8 > window.innerWidth ? Math.max(8, at.left - size.width - 4) : right,
+      y: Math.max(8, Math.min(at.top - 5, window.innerHeight - size.height - 8)),
+    })
+  }, [sub, sessions])
+  const openSub = (focus: boolean): void => {
+    setSub(true)
+    if (focus)
+      requestAnimationFrame(() =>
+        subMenu.current
+          ?.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')
+          ?.focus({ preventScroll: true }),
+      )
+  }
+  const closeSub = (focus: boolean): void => {
+    setSub(false)
+    setSubCoords(null)
+    if (focus) subTrigger.current?.focus({ preventScroll: true })
+  }
+  const openImport = (engine: ResumeEngine): void => run(() => setImporting(engine))
+  // 「全部工具…」：先开有可导入对话的，再开有对话的，都没有开第一个
+  const firstTool = (): ResumeEngine =>
+    (
+      SESSION_TOOLS.find(t => sessionCounts(sessions?.[t.id]?.rows ?? []).fresh) ??
+      SESSION_TOOLS.find(t => sessionCounts(sessions?.[t.id]?.rows ?? []).total) ??
+      SESSION_TOOLS[0]
+    ).id
+
   useLayoutEffect(() => {
     if (coords)
       menu.current?.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus({ preventScroll: true })
@@ -231,7 +296,11 @@ export function ProjectRow({
               visibility: coords ? 'visible' : 'hidden',
             }}
             onKeyDown={event => {
-              const items = [...menu.current!.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)')],
+              // 二级菜单自己处理按键
+              if (subMenu.current?.contains(event.target as Node)) return
+              const items = [
+                  ...menu.current!.querySelectorAll<HTMLButtonElement>(':scope > [role=menuitem]:not(:disabled)'),
+                ],
                 i = items.indexOf(document.activeElement as HTMLButtonElement)
               if (event.key === 'Escape') {
                 event.preventDefault()
@@ -252,6 +321,15 @@ export function ProjectRow({
                 event.preventDefault()
                 close()
               }
+              if (event.key === 'ArrowRight' && document.activeElement === subTrigger.current) {
+                event.preventDefault()
+                openSub(true)
+              }
+            }}
+            onMouseOver={event => {
+              // 鼠标移到别的菜单项上收起二级菜单
+              const target = (event.target as HTMLElement).closest('[role=menuitem]')
+              if (sub && target && target !== subTrigger.current && !subMenu.current?.contains(target)) closeSub(false)
             }}
           >
             <button role="menuitem" onClick={newSession} className={item}>
@@ -321,6 +399,97 @@ export function ProjectRow({
               {t('project.openEditor')}
             </button>
             <button
+              ref={subTrigger}
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={sub}
+              disabled={remote}
+              title={remote ? t('project.remoteUnavailable') : undefined}
+              data-project-import-sessions
+              onMouseEnter={() => openSub(false)}
+              onClick={() => (sub ? closeSub(true) : openSub(true))}
+              className={cn(item, sub && 'bg-hover')}
+            >
+              <Import size={15} strokeWidth={1.5} />
+              {t('sessionImport.menu')}
+              <ChevronRight size={14} strokeWidth={1.5} className="ml-auto text-fg-muted" />
+            </button>
+            {sub &&
+              createPortal(
+                <div
+                  ref={subMenu}
+                  role="menu"
+                  aria-label={t('sessionImport.menu')}
+                  data-project-import-menu
+                  className="fixed z-[71] min-w-60 rounded-lg border border-line-card bg-popover p-1 text-fg shadow-menu"
+                  style={{
+                    left: subCoords?.x ?? 0,
+                    top: subCoords?.y ?? 0,
+                    visibility: subCoords ? 'visible' : 'hidden',
+                  }}
+                  onKeyDown={event => {
+                    const items = [
+                        ...subMenu.current!.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)'),
+                      ],
+                      i = items.indexOf(document.activeElement as HTMLButtonElement)
+                    if (event.key === 'Escape' || event.key === 'ArrowLeft') {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      closeSub(true)
+                    }
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      items[(i + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length]?.focus({
+                        preventScroll: true,
+                      })
+                    }
+                    if (event.key === 'Tab') {
+                      event.preventDefault()
+                      close()
+                    }
+                  }}
+                >
+                  <div className="px-3 pt-1.5 pb-1 text-label text-fg-faint">{t('sessionImport.menuHead')}</div>
+                  {SESSION_TOOLS.map(tool => {
+                    const got = sessions?.[tool.id]
+                    const { total, fresh } = sessionCounts(got?.rows ?? [])
+                    // 还没读完（或者演示模式不读）先能点，选择框里接着读
+                    const known = canImport && !!got
+                    return (
+                      <button
+                        key={tool.id}
+                        role="menuitem"
+                        disabled={known && !total}
+                        title={got?.error ? translateMessage(got.error) : undefined}
+                        onClick={() => openImport(tool.id)}
+                        className={item}
+                      >
+                        <ToolMark id={tool.id} />
+                        <span className="min-w-0 truncate">{tool.name}</span>
+                        <span className={cn('ml-auto pl-3 text-meta', fresh ? 'text-accent-fg' : 'text-fg-faint')}>
+                          {!canImport
+                            ? null
+                            : !got
+                              ? t('projectImport.reading')
+                              : !total
+                                ? t(got.error ? 'sessionImport.unreadable' : 'sessionImport.none')
+                                : fresh
+                                  ? t('sessionImport.fresh', { n: fresh })
+                                  : t('sessionImport.allDone')}
+                        </span>
+                      </button>
+                    )
+                  })}
+                  <div role="separator" className="my-1 border-t border-line-subtle" />
+                  <button role="menuitem" onClick={() => openImport(firstTool())} className={item}>
+                    <span className="size-[18px] shrink-0" />
+                    {t('sessionImport.allTools')}
+                  </button>
+                </div>,
+                document.body,
+              )}
+            <button
               role="menuitem"
               onClick={() => {
                 close(false)
@@ -355,6 +524,15 @@ export function ProjectRow({
         <ProjectFoldersDialog
           project={{ id: project.id, name: project.name, path: project.path, folders: project.folders }}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {importing && (
+        <ImportSessionsDialog
+          project={project}
+          engine={importing}
+          sessions={sessions}
+          onSessions={setSessions}
+          onClose={() => setImporting(null)}
         />
       )}
       {dialog === 'remove' && (
