@@ -47,6 +47,7 @@ import {
 } from '@/features/search/ConversationFind'
 import { CYCLE_VIEW_MODE, TOGGLE_SIDE_CHAT } from '@/features/layout/shortcuts'
 import { ViewModeButton, VIEW_MODE_META } from './ViewModeButton'
+import { SessionUsageButton } from './SessionUsage'
 import { cycleViewMode, useViewMode, type ViewMode } from './viewMode'
 import { expandItems } from '@/features/search/expand'
 import { countFull, foldedMatches } from './live/foldedText'
@@ -892,6 +893,7 @@ function LiveSessionView({
                               />
                             )}
                             {snapshot && <SubagentButton snapshot={snapshot} />}
+                            {snapshot && <SessionUsageButton sessionId={sessionId} />}
                             {checkpoints && snapshot && (
                               <button
                                 ref={checkpointAnchor}

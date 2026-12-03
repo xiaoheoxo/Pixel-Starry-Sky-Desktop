@@ -38,7 +38,7 @@ export function UsageSection({ sessionId, active }: SectionProps) {
   return active ? <UsageBody sessionId={sessionId} /> : null
 }
 
-function useSessionUsage(sessionId: string): SessionUsage | null {
+export function useSessionUsage(sessionId: string): SessionUsage | null {
   const kept = useRef<readonly Item[]>([])
   // 流式输出时 items 每来一个字都变，要算的这几条不变：引用都没变就不重算、不重新渲染
   const items = useEngineState(s => {

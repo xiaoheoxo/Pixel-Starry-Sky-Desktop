@@ -4,7 +4,7 @@ import { averageFirstToken, emptyTotals, heatmapDays, outputSpeed, successRate, 
 import { metricValue } from './chartGeometry'
 import { parseChartPrefs } from './chartStyle'
 import { formatCount, formatFirstToken, formatRecordCost, formatShortCost } from './format'
-import { heatLevels, monthLabels } from './heatmap'
+import { COMPACT_WEEKS, compactStart, heatLevels, heatStats, monthLabels } from './heatmap'
 import { callSpeed, callTiming, remoteDays, withCallTiming } from './remoteSummary'
 import type { UsageBucket, UsageRecord } from './types'
 
@@ -145,6 +145,28 @@ describe('热力图', () => {
     expect(labels.filter(Boolean).length).toBeGreaterThanOrEqual(12)
     expect(labels).toContain('11')
     expect(labels[0]).toBeTruthy()
+  })
+
+  it('最早的记录在最近 18 周里只画这 18 周，还是周一开头；更早有记录或一条都没有时画全部', () => {
+    const now = new Date(2026, 10, 6, 15).getTime()
+    const days = heatmapDays([], now)
+    expect(compactStart(days)).toBe(0)
+    const from = (53 - COMPACT_WEEKS) * 7
+    const recent = days.map((d, i) => (i === days.length - 3 ? { ...d, records: 1 } : d))
+    expect(compactStart(recent)).toBe(from)
+    expect(new Date(recent[from].start).getDay()).toBe(1)
+    // 正好落在第一格也算
+    expect(compactStart(days.map((d, i) => (i === from ? { ...d, records: 1 } : d)))).toBe(from)
+    expect(compactStart(recent.map((d, i) => (i === from - 1 ? { ...d, records: 1 } : d)))).toBe(0)
+  })
+
+  it('活跃天数、最长连续、最高的一天；没有记录时最高的一天是 -1', () => {
+    const day = (records: number, output = 0) => bucket({ records, output })
+    const days = [day(1, 5), day(0), day(2, 9), day(1, 3), day(1, 9), day(0)]
+    expect(heatStats(days, d => d.output)).toEqual({ active: 4, streak: 3, best: 2 })
+    expect(heatStats([day(0), day(0)], d => d.output)).toEqual({ active: 0, streak: 0, best: -1 })
+    // 这一天没有这个数（费用不知道）不参与比较
+    expect(heatStats([day(1, 5), day(1, 9)], d => (d.output === 9 ? null : d.output)).best).toBe(0)
   })
 
   it('周一开头、连续不断；跨夏令时也不错位', () => {

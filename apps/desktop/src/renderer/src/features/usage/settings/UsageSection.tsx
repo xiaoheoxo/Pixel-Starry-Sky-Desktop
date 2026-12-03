@@ -1,9 +1,10 @@
 import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
-import { useState } from 'react'
-import { ChartColumn, Download, Trash2, X } from 'lucide-react'
-import { Button, Segmented, type SegmentedOption } from '@/ui'
+import { useRef, useState } from 'react'
+import { ChartColumn, Download, Ellipsis, Trash2, X } from 'lucide-react'
+import { Button, IconButton, Popover, PopoverItem, Segmented, type SegmentedOption } from '@/ui'
+import { SessionUsagePopover } from '@/features/session/SessionUsage'
 import { useAccount } from '@/features/account'
 import { PAGE_SIZE, useUsage, useUsageActions, useUsageDaily } from '@/features/usage/source'
 import {
@@ -72,6 +73,8 @@ const RANGE_OPTIONS: Array<SegmentedOption<UsageRangeId>> = [
 /**
  * 设置 › 用量（docs/ui/usage.md §3 + §9）：
  * 「本机记录」是引擎在本机每轮记账；「账号调用」是账号服务端的每一次模型请求（框架，§9，接口未上线时显示占位）。
+ * 最上面一行：左边是所有筛选（记录来源、时间范围、筛选条件），右边是导出和「更多操作」（清空在里面，不和导出并排）。
+ * 「图表看什么」只管热力图和趋势图，放在这两张图的上面（MetricRow），不和筛选混在一起。
  */
 export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: string) => void }) {
   useI18n()
@@ -82,6 +85,11 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const [mode, setMode] = useState<'local' | 'account'>('local')
   const [accountOffset, setAccountOffset] = useState(0)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreAnchor = useRef<HTMLButtonElement>(null)
+  /** 分布表里点开的那个对话；弹层挂在那一行上 */
+  const [usageFor, setUsageFor] = useState<{ id: string; title?: string } | null>(null)
+  const usageAnchor = useRef<HTMLElement | null>(null)
   const [busy, setBusy] = useState(false)
   /** 导出 / 清空没做成的原因（清空失败时记录还在，不能看起来像清掉了） */
   const [actionError, setActionError] = useState<string | null>(null)
@@ -102,6 +110,12 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const metricOptions: Array<SegmentedOption<UsageMetric>> = USAGE_METRICS.filter(
     m => mode === 'local' || m !== 'speed',
   ).map(m => ({ value: m, label: metricLabel(m, mode === 'account') }))
+
+  const metricRow = (
+    <div className="-mb-1 flex justify-end">
+      <Segmented label={tr('usageColumns.metric')} options={metricOptions} value={metric} onChange={setChartMetric} />
+    </div>
+  )
 
   const changeRange = (r: UsageRangeId) => {
     setRange(r)
@@ -130,7 +144,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   return (
     <section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 [&_h3]:mb-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 [&_h3]:mr-1 [&_h3]:mb-0">
           <SectionTitle>{tr('nav.TopNav.usage')}</SectionTitle>
           <Segmented
             label={tr('settings.usage.UsageSection.recordSource')}
@@ -138,8 +152,36 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
             value={mode}
             onChange={changeMode}
           />
+          <Segmented
+            label={tr('settings.usage.UsageSection.timeRange')}
+            options={RANGE_OPTIONS}
+            value={range}
+            onChange={changeRange}
+          />
+          {chips.map(([d, v]) => (
+            <span
+              key={d}
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-accent-line bg-accent-soft pr-1 pl-2.5 text-meta text-accent-fg"
+            >
+              {DIMENSION_LABEL[d]}：
+              {(d === 'session' && summary?.groups.session?.find(r => r.key === v)?.title) || dimLabel(d, v)}
+              <button
+                type="button"
+                aria-label={tr('settings.usage.UsageSection.removeFilter', { p0: DIMENSION_LABEL[d] })}
+                onClick={() => changeFilter({ ...filter, [d]: undefined })}
+                className="inline-flex size-5 items-center justify-center rounded-full hover:bg-hover"
+              >
+                <X size={12} strokeWidth={2} />
+              </button>
+            </span>
+          ))}
+          {chips.length > 1 && (
+            <button type="button" onClick={() => changeFilter({})} className="text-meta text-fg-muted hover:text-fg">
+              {tr('settings.usage.UsageSection.clearFilters')}{' '}
+            </button>
+          )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             icon={Download}
             disabled={busy || empty || mode !== 'local'}
@@ -178,54 +220,37 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
               </Button>
             </span>
           ) : (
-            <Button
-              variant="ghost"
-              icon={Trash2}
-              disabled={(empty && chips.length === 0) || mode !== 'local'}
-              onClick={() => setConfirmClear(true)}
-            >
-              {tr('files.FileTree.clear')}{' '}
-            </Button>
+            <>
+              <IconButton
+                ref={moreAnchor}
+                icon={Ellipsis}
+                label={tr('usageColumns.moreActions')}
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                active={moreOpen}
+                onClick={() => setMoreOpen(v => !v)}
+              />
+              <Popover
+                open={moreOpen}
+                onClose={() => setMoreOpen(false)}
+                anchor={moreAnchor}
+                align="end"
+                layer="dialog"
+                role="menu"
+              >
+                <PopoverItem
+                  icon={<Trash2 size={15} strokeWidth={1.5} className="text-fg-muted" />}
+                  disabled={(empty && chips.length === 0) || mode !== 'local'}
+                  onClick={() => {
+                    setMoreOpen(false)
+                    setConfirmClear(true)
+                  }}
+                >
+                  {tr('usageColumns.clearRecords')}
+                </PopoverItem>
+              </Popover>
+            </>
           )}
-        </div>
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Segmented
-          label={tr('settings.usage.UsageSection.timeRange')}
-          options={RANGE_OPTIONS}
-          value={range}
-          onChange={changeRange}
-        />
-        {chips.map(([d, v]) => (
-          <span
-            key={d}
-            className="inline-flex h-7 items-center gap-1 rounded-full border border-accent-line bg-accent-soft pr-1 pl-2.5 text-meta text-accent-fg"
-          >
-            {DIMENSION_LABEL[d]}：
-            {(d === 'session' && summary?.groups.session?.find(r => r.key === v)?.title) || dimLabel(d, v)}
-            <button
-              type="button"
-              aria-label={tr('settings.usage.UsageSection.removeFilter', { p0: DIMENSION_LABEL[d] })}
-              onClick={() => changeFilter({ ...filter, [d]: undefined })}
-              className="inline-flex size-5 items-center justify-center rounded-full hover:bg-hover"
-            >
-              <X size={12} strokeWidth={2} />
-            </button>
-          </span>
-        ))}
-        {chips.length > 1 && (
-          <button type="button" onClick={() => changeFilter({})} className="text-meta text-fg-muted hover:text-fg">
-            {tr('settings.usage.UsageSection.clearFilters')}{' '}
-          </button>
-        )}
-        <div className="ml-auto">
-          <Segmented
-            label={tr('usageColumns.metric')}
-            options={metricOptions}
-            value={metric}
-            onChange={setChartMetric}
-          />
         </div>
       </div>
 
@@ -239,6 +264,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
           rm={rm}
           rs={rs}
           metric={metric}
+          metricRow={metricRow}
           days={accountDays}
           timing={timing}
           model={filter.model}
@@ -260,6 +286,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
             <KpiCards
               totals={summary.totals}
               prev={summary.prevTotals}
+              buckets={summary.buckets}
               routes={summary.groups.route}
               // 没有费用的记录：只看这些，分布表按原因分开（GitHub #22）；旧版远端电脑没有这个维度，不能点
               onShowMissing={
@@ -271,6 +298,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
                   : undefined
               }
             />
+            {metricRow}
             {localDays && (
               <Panel>
                 <UsageHeatmap days={localDays} metric={metric} />
@@ -286,7 +314,23 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
                 rows={summary.groups[dim] ?? []}
                 activeKey={filter[dim]}
                 onPick={key => changeFilter({ ...filter, [dim]: key })}
+                onSessionUsage={(row, anchor) => {
+                  usageAnchor.current = anchor
+                  setUsageFor({ id: row.sessionId ?? row.key, title: row.title ?? undefined })
+                }}
               />
+              {usageFor && (
+                <SessionUsagePopover
+                  sessionId={usageFor.id}
+                  title={usageFor.title}
+                  open
+                  onClose={() => setUsageFor(null)}
+                  anchor={usageAnchor}
+                  side="bottom"
+                  layer="dialog"
+                  onFilter={() => changeFilter({ ...filter, session: usageFor.id })}
+                />
+              )}
             </Panel>
             <Panel>
               <RecordsTable page={page} pageSize={PAGE_SIZE} onPage={setOffset} onOpenSession={onOpenSession} />
@@ -303,6 +347,7 @@ function AccountModeBody({
   rm,
   rs,
   metric,
+  metricRow,
   days,
   timing,
   model,
@@ -317,6 +362,8 @@ function AccountModeBody({
   rm: ReturnType<typeof useRemoteCalls>
   rs: ReturnType<typeof useRemoteSummary>
   metric: UsageMetric
+  /** 「图表看什么」那一行，放在热力图上面 */
+  metricRow: React.ReactNode
   days: UsageBucket[] | null
   timing: ReturnType<typeof useRemoteCallTiming>
   model: string | undefined
@@ -352,8 +399,10 @@ function AccountModeBody({
           <KpiCards
             totals={summary.totals}
             prev={summary.prevTotals}
+            buckets={summary.buckets}
             account={{ models: summary.groups.model.length }}
           />
+          {metricRow}
           {days && (
             <Panel>
               <UsageHeatmap days={days} metric={metric} account />

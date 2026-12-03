@@ -99,6 +99,8 @@
   /* 用量图表三个系列（已用 dataviz 校验脚本验证色盲区分度、对比度，docs/ui/usage.md） */
   --chart-input: #c26f12;
   --chart-cache: #3a6fd0;
+  /* 缓存写：只在四类 Token 分开画的地方用（构成条、分项图、对话用量），顺序固定为缓存读、新增输入、缓存写、输出（features/usage/tokenKinds.ts） */
+  --chart-write: #7c3aed;
   /* 提交历史分支线（docs/ui/git-graph-colors.md）：当前分支按同步状态上色；别的分支按车道轮换（lane-1..5，避开这三种） */
   --graph-local: var(--accent);
   --graph-synced: #6b7f99;
@@ -265,6 +267,7 @@
   --wall-tint: #1f1f1e;
   --chart-input: #c77a22;
   --chart-cache: #4f83e0;
+  --chart-write: #9d7fe8;
   /* 提交历史分支线（docs/ui/git-graph-colors.md）：当前分支按同步状态上色；别的分支按车道轮换（lane-1..5，避开这三种） */
   --graph-local: var(--accent);
   --graph-synced: #8a9bb4;

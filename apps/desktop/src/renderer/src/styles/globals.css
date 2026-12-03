@@ -73,6 +73,7 @@
   --color-wall-tint: var(--wall-tint);
   --color-chart-input: var(--chart-input);
   --color-chart-cache: var(--chart-cache);
+  --color-chart-write: var(--chart-write);
   --color-chart-output: var(--chart-output);
   --color-terminal: var(--terminal-bg);
   /* 概况的胶囊卡片（D274）：值在 [data-overview] 上算，见文件末尾 */

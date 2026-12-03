@@ -14,6 +14,8 @@ import {
   formatTotalCost,
   shortId,
 } from '@/features/usage/format'
+import { TokenMix } from '@/features/usage/TokenMix'
+import { tokenMixText } from '@/features/usage/tokenKinds'
 import { COST_CELL_CLASS, CostCell, SpeedCell, UsageGrid, type UsageColumn } from './UsageTable'
 import { isLive } from '@/features/engine/hooks'
 import { sessionExists } from '@/features/engine/openRequests'
@@ -33,6 +35,8 @@ const DIM_OPTIONS: Array<SegmentedOption<UsageDimension>> = (
  * 分布表：按模型 / 项目 / 引擎 / 线路 / 费用情况切换；点一行把它加为筛选条件。
  * 按费用情况时每行是一种原因，悬停看说明；别的维度里有没有费用的记录时，费用格悬停提示去哪看原因（GitHub #22）。
  * 按会话（docs/ui/usage.md §13）：名称格显示会话标题 + 项目，会话已删除时显示「已删除的会话」和短 ID；最后一行可能是「其余 N 个会话」，不能点。
+ * 会话还在时点一行先看「本次对话用量」（onSessionUsage，弹层由用量页画），弹层里再选「只看这个对话」；已删除的会话没有可看的，直接筛选。
+ * 「构成」一列是四类 Token 的分段条（和 Token 构成卡、对话用量弹层同一套颜色），数值在悬停提示里。
  * 账号调用（account）只有按模型一个维度，不显示切换；轮次换成请求数，没有成功率（账本基本只记成功的）。
  * 列和明细表一样（docs/ui/usage-learn.md §1.2）：Token 合计放到悬停占比，平均费用放到悬停费用。
  */
@@ -42,6 +46,7 @@ export function Distribution({
   rows,
   activeKey,
   onPick,
+  onSessionUsage,
   account = false,
 }: {
   dim: UsageDimension
@@ -51,6 +56,8 @@ export function Distribution({
   /** 这个维度当前的筛选值（有筛选时只剩这一行） */
   activeKey: string | undefined
   onPick: (key: string) => void
+  /** 点会话那一行：打开这个对话的用量，anchor 是那一行 */
+  onSessionUsage?: (row: UsageGroupRow, anchor: HTMLElement) => void
 }) {
   useI18n()
   const sessions = useEngineState(s => s.sessions) // 会话增删时重新判断「已删除」
@@ -67,6 +74,8 @@ export function Distribution({
           ? tr('settings.usage.Distribution.deletedSession')
           : r.title || tr('settings.usage.RecordsTable.untitledConversation')
         : dimLabel(dim, r.key)
+  const opensUsage = (r: UsageGroupRow) =>
+    session && isLive && !!onSessionUsage && !r.others && r.sessionId !== undefined && sessionExists(r.sessionId)
   const subOf = (r: UsageGroupRow) =>
     session && !r.others ? [r.project, shortId(r.sessionId ?? r.key)].filter(Boolean).join(' · ') : ''
   const tokens = tr('usageColumns.groupTokens')
@@ -103,6 +112,13 @@ export function Distribution({
           </div>
         )
       },
+    },
+    {
+      key: 'mix',
+      label: tr('usageColumns.mix'),
+      hideBelow: 50,
+      title: r => tokenMixText(r, formatTokens, '\n'),
+      render: r => <TokenMix counts={r} className="h-1.5 w-[5em]" />,
     },
     {
       key: 'input',
@@ -230,12 +246,17 @@ export function Distribution({
             const pickable = !(dim === 'session' && r.others)
             const active = activeKey === r.key
             return {
-              onClick: () => pickable && !active && onPick(r.key),
+              onClick: e => {
+                if (opensUsage(r)) onSessionUsage?.(r, e.currentTarget)
+                else if (pickable && !active) onPick(r.key)
+              },
               title: !pickable
                 ? undefined
-                : active
-                  ? tr('settings.usage.Distribution.filteredByThisItem')
-                  : tr('settings.usage.Distribution.clickToFilterBy'),
+                : opensUsage(r)
+                  ? tr('usageColumns.openSessionUsage')
+                  : active
+                    ? tr('settings.usage.Distribution.filteredByThisItem')
+                    : tr('settings.usage.Distribution.clickToFilterBy'),
               className: pickable ? 'hover:bg-selected' : undefined,
             }
           }}

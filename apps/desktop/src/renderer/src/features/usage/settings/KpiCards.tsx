@@ -1,8 +1,7 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
-import { useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
-import { cacheHitRate, outputSpeed, totalTokens } from '@/features/usage/aggregate'
+import { cacheHitRate, outputSpeed, successRate, totalTokens } from '@/features/usage/aggregate'
+import { metricValue, type UsageMetric } from '@/features/usage/chartGeometry'
 import {
   costSubtitle,
   formatCardCost,
@@ -11,22 +10,28 @@ import {
   formatTokens,
   formatTotalCost,
 } from '@/features/usage/format'
-import type { UsageGroupRow, UsageTotals } from '@/features/usage/types'
+import { TokenMix } from '@/features/usage/TokenMix'
+import { TOKEN_KINDS } from '@/features/usage/tokenKinds'
+import type { UsageBucket, UsageGroupRow, UsageTotals } from '@/features/usage/types'
 
 /**
- * 4 个统计卡：调用轮次、Token、缓存命中、费用；都和上一个同样长度的时间段比较。
+ * 4 个统计卡：调用轮次、Token、缓存命中、费用；都和上一个同样长度的时间段比较，大数字右边一条这段时间的走势线。
+ * 下面一张「Token 构成」：四类 Token 的分段条和数值（和「本次对话用量」弹层同一套），加上速度、成功率。
  * 账号调用（account）没有轮次，第一张卡改成调用次数，副标题是用到的模型数。
  * 有没有费用的记录时，费用卡副标题「N 条没有费用 ›」可以点：只看这些记录、分布表按原因分开（docs/ui/usage.md §12）。
  */
 export function KpiCards({
   totals,
   prev,
+  buckets,
   account,
   routes,
   onShowMissing,
 }: {
   totals: UsageTotals
   prev: UsageTotals
+  /** 这段时间按小时 / 按天的每一格：画走势线 */
+  buckets: UsageBucket[]
   account?: { models: number }
   /** 按线路的分组：有费用的全是自定义 API 时，副标题写「按官方模型定价估算」而不是「引擎报告的估算值」 */
   routes?: UsageGroupRow[]
@@ -38,9 +43,10 @@ export function KpiCards({
   const hitDelta = hit !== null && prevHit !== null ? Math.round((hit - prevHit) * 100) : null
   const missingCost = totals.records - totals.costKnown
   const costSub = costSubtitle(totals, routes)
-  const [more, setMore] = useState(false)
   const speed = outputSpeed(totals)
-  const MoreIcon = more ? ChevronUp : ChevronDown
+  const success = account ? null : successRate(totals)
+  const all = totalTokens(totals)
+  const trend = (metric: UsageMetric) => buckets.map(b => metricValue(metric, b))
 
   return (
     <div>
@@ -52,6 +58,7 @@ export function KpiCards({
             unit={tr('settings.usage.KpiCards.callsUnit')}
             sub={tr('settings.usage.KpiCards.models', { p0: account.models })}
             delta={formatDelta(totals.requests, prev.requests)}
+            trend={buckets.map(b => b.requests)}
           />
         ) : (
           <Card
@@ -60,6 +67,7 @@ export function KpiCards({
             unit={tr('settings.usage.KpiCards.turns')}
             sub={tr('settings.usage.KpiCards.requests', { p0: totals.requests })}
             delta={formatDelta(totals.turns, prev.turns)}
+            trend={trend('turns')}
           />
         )}
         <Card
@@ -70,6 +78,7 @@ export function KpiCards({
             p1: formatTokens(totals.output),
           })}
           delta={formatDelta(totalTokens(totals), totalTokens(prev))}
+          trend={trend('tokens')}
         />
         <Card
           label={tr('settings.usage.KpiCards.cacheHit')}
@@ -86,6 +95,7 @@ export function KpiCards({
                   up: hitDelta >= 0,
                 }
           }
+          trend={trend('hit')}
         />
         <Card
           label={tr('settings.replyStats.cost')}
@@ -103,36 +113,77 @@ export function KpiCards({
           onSub={costSub === 'missing' ? onShowMissing : undefined}
           subTitle={tr('usageCost.kpiMissingTitle')}
           delta={totals.costKnown > 0 && prev.costKnown > 0 ? formatDelta(totals.costUsd, prev.costUsd) : null}
+          trend={trend('cost')}
         />
       </div>
-      <div className="mt-1.5 flex justify-end">
-        <button
-          type="button"
-          aria-expanded={more}
-          onClick={() => setMore(v => !v)}
-          className="inline-flex items-center gap-0.5 text-meta text-fg-muted hover:text-fg"
-        >
-          {tr(more ? 'usageColumns.less' : 'usageColumns.more')}
-          <MoreIcon size={12} strokeWidth={1.5} aria-hidden />
-        </button>
-      </div>
-      {more && (
-        <div className="mt-1.5 grid grid-cols-5 gap-3 rounded-xl bg-surface px-4 py-3 shadow-sm @max-[700px]:grid-cols-3">
-          {[
-            [tr('usageColumns.freshInput'), formatTokens(totals.input)],
-            [tr('session.live.SessionStrips.output'), formatTokens(totals.output)],
-            [tr('session.turnStatsData.cacheWrite'), formatTokens(totals.cacheWrite)],
-            [tr('session.turnStatsData.cacheRead'), formatTokens(totals.cacheRead)],
-            [tr('usageColumns.tokenSpeed'), speed === null ? '—' : `${Math.round(speed)} tok/s`],
-          ].map(([name, value]) => (
-            <div key={name} className="min-w-0 text-meta text-fg-muted">
-              <div className="truncate">{name}</div>
-              <div className="mt-0.5 truncate text-ui font-medium text-fg tabular-nums">{value}</div>
-            </div>
+      <div className="mt-4 rounded-xl bg-surface px-5 py-4 shadow-sm">
+        <h4 className="mb-3 text-ui font-medium text-fg">{tr('usageColumns.mixTitle')}</h4>
+        <TokenMix counts={totals} className="h-2" />
+        <div className="mt-3 grid grid-cols-6 gap-x-4 gap-y-3 @max-[700px]:grid-cols-3">
+          {TOKEN_KINDS.map(k => (
+            <Mix
+              key={k.key}
+              color={k.color}
+              name={k.label()}
+              value={formatTokens(totals[k.key])}
+              note={all > 0 ? share(totals[k.key] / all) : undefined}
+            />
           ))}
+          <Mix
+            name={tr('usageColumns.tokenSpeed')}
+            value={speed === null ? '—' : `${Math.round(speed)}`}
+            note={speed === null ? undefined : 'tok/s'}
+          />
+          {!account && (
+            <Mix name={tr('usageColumns.success')} value={success === null ? '—' : `${(success * 100).toFixed(1)}%`} />
+          )}
         </div>
-      )}
+      </div>
     </div>
+  )
+}
+
+/** 占比：不到 10% 的留一位小数，免得几项都写成 0% */
+const share = (x: number): string => `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`
+
+function Mix({ color, name, value, note }: { color?: string; name: string; value: string; note?: string }) {
+  return (
+    <div className="min-w-0 text-meta text-fg-muted">
+      <div className="flex items-center gap-1.5">
+        {color && <i className="size-2 shrink-0 rounded-[2px]" style={{ background: color }} />}
+        <span className="truncate">{name}</span>
+      </div>
+      <div className="mt-0.5 truncate text-ui font-medium text-fg tabular-nums">
+        {value}
+        {note && <span className="ml-1.5 text-meta font-normal text-fg-muted">{note}</span>}
+      </div>
+    </div>
+  )
+}
+
+const SPARK = { width: 64, height: 20, pad: 3 }
+
+/** 走势线：只看形状，不带刻度；这一格没有这个数（null）就跳过。最后一格标一个点 */
+function Sparkline({ values }: { values: Array<number | null> }) {
+  const points = values.flatMap((v, i) => (v === null ? [] : [{ i, v }]))
+  const max = Math.max(0, ...points.map(p => p.v))
+  if (points.length < 2 || !(max > 0)) return null
+  const { width, height, pad } = SPARK
+  const x = (i: number) => pad + (i / (values.length - 1)) * (width - pad * 2)
+  const y = (v: number) => height - pad - (v / max) * (height - pad * 2)
+  const last = points[points.length - 1]
+  return (
+    <svg aria-hidden width={width} height={height} className="shrink-0">
+      <polyline
+        points={points.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}
+        fill="none"
+        stroke="var(--text-faint)"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <circle cx={x(last.i)} cy={y(last.v)} r={2.5} fill="var(--text-secondary)" />
+    </svg>
   )
 }
 
@@ -143,6 +194,7 @@ function Card({
   unit,
   sub,
   delta,
+  trend,
   onSub,
   subTitle,
 }: {
@@ -153,6 +205,7 @@ function Card({
   unit?: string
   sub: string
   delta: { text: string; up: boolean } | null
+  trend: Array<number | null>
   /** 副标题可以点（没有费用的记录 → 只看这些） */
   onSub?: () => void
   subTitle?: string
@@ -168,12 +221,17 @@ function Card({
           </span>
         )}
       </div>
-      <div
-        className="mt-1 truncate text-[calc(22px*var(--font-scale,1))] leading-tight font-semibold text-fg tabular-nums"
-        title={valueTitle !== value ? valueTitle : undefined}
-      >
-        {value}
-        {unit && <span className="ml-1 text-meta font-normal text-fg-muted">{unit}</span>}
+      <div className="mt-1 flex items-end justify-between gap-2">
+        <div
+          className="min-w-0 truncate text-[calc(22px*var(--font-scale,1))] leading-tight font-semibold text-fg tabular-nums"
+          title={valueTitle !== value ? valueTitle : undefined}
+        >
+          {value}
+          {unit && <span className="ml-1 text-meta font-normal text-fg-muted">{unit}</span>}
+        </div>
+        <span title={tr('usageColumns.trend')} className="mb-0.5 shrink-0">
+          <Sparkline values={trend} />
+        </span>
       </div>
       {onSub ? (
         <button

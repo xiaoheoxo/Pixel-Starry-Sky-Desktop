@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   ArrowDownToLine,
   ArrowUpFromLine,
+  ChartNoAxesColumn,
   Check,
   ChevronRight,
   Circle,
@@ -43,6 +44,7 @@ import {
   sessionBusy,
   sessionRecord,
 } from '@/features/session/branch/store'
+import { SessionUsagePopover } from '@/features/session/SessionUsage'
 export function SessionRow({
   target,
   selected,
@@ -74,7 +76,8 @@ export function SessionRow({
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null),
     [coords, setCoords] = useState<{ x: number; y: number } | null>(null),
     [channelSub, setChannelSub] = useState(false),
-    [subCoords, setSubCoords] = useState<{ x: number; y: number } | null>(null)
+    [subCoords, setSubCoords] = useState<{ x: number; y: number } | null>(null),
+    [usageOpen, setUsageOpen] = useState(false)
   const close = (restore = true): void => {
     setPosition(null)
     setCoords(null)
@@ -434,6 +437,12 @@ export function SessionRow({
                 }
               />
             )}
+            <MenuItem
+              icon={ChartNoAxesColumn}
+              label={t('session.usage.menu')}
+              data="usage"
+              onClick={() => run(() => setUsageOpen(true))}
+            />
             <MenuItem icon={Copy} label={t('session.copyId')} onClick={() => run(() => actions.copyId(target))} />
             <MenuItem
               icon={Trash2}
@@ -542,6 +551,14 @@ export function SessionRow({
           </div>,
           document.body,
         )}
+      <SessionUsagePopover
+        sessionId={target.id}
+        title={target.title}
+        open={usageOpen}
+        onClose={() => setUsageOpen(false)}
+        anchor={row}
+        side="right"
+      />
     </div>
   )
 }

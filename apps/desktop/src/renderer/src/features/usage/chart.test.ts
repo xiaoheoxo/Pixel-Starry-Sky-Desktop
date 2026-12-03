@@ -32,7 +32,7 @@ const bucket = (input: number, cacheRead: number, output: number, cacheWrite = 0
 
 describe('用量图表样式的设置', () => {
   it('默认折线、全部显示；损坏的值回到默认', () => {
-    expect(DEFAULT_CHART).toEqual({ style: 'line', hidden: [], metric: 'tokens' })
+    expect(DEFAULT_CHART).toEqual({ style: 'line', view: 'split', hidden: [], metric: 'tokens' })
     for (const value of [undefined, null, 'line', 1, [], { style: 'pie' }])
       expect(parseChartPrefs(value)).toEqual(DEFAULT_CHART)
     expect(parseChartPrefs({ style: 'bar', hidden: ['cache', 'nope', 3] })).toMatchObject({
@@ -59,6 +59,8 @@ describe('用量图表样式的设置', () => {
     expect(JSON.parse(store.get(CHART_KEY)!)).toMatchObject({ style: 'line', hidden: ['input', 'cache'] })
     m.setChartStyle('bar')
     expect(JSON.parse(store.get(CHART_KEY)!).style).toBe('bar')
+    m.setChartView('stack')
+    expect(JSON.parse(store.get(CHART_KEY)!).view).toBe('stack')
     m.toggleSeries('cache')
     expect(JSON.parse(store.get(CHART_KEY)!).hidden).toEqual(['input'])
   })
