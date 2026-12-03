@@ -27,12 +27,23 @@ function measure(root: HTMLElement): Map<string, number> {
   return tops
 }
 
+/** 只是少了几行、剩下的先后没变（归档 / 删除）：下面的行直接补上不滑，连续点同一个位置不用等动画 */
+export function removalOnly(before: string, after: string): boolean {
+  const prev = before ? before.split('|') : []
+  const next = after ? after.split('|') : []
+  if (next.length >= prev.length) return false
+  let i = 0
+  for (const key of prev) if (key === next[i]) i++
+  return i === next.length
+}
+
 /**
  * 列表换顺序时，行从旧位置滑到新位置（FLIP）：translateY(dy) → none，不留 fill，动画结束后没有残留 transform。
  * - 行用 data-flip-key 标记（同一个容器里不能重复，同一个会话出现在两个列表里要用不同的前缀）
  * - order 是「顺序签名」（行的 key 按顺序拼起来）：只有它变了才动，展开 / 收起、窗口缩放这类布局变化不会滑
  * - enabled 为 false（动画关了）时直接换，不做动画
  * - 新出现的行、不见的行没有「旧位置」/「新位置」，不动；正在播的动画先取消，从眼下的位置接着滑
+ * - 只是少了行（removalOnly）时不滑：正在播的取消，所有行直接到位
  * 旧位置在渲染阶段量（这时 DOM 还没改），新位置在 useLayoutEffect 里量，同一次提交内完成，不会闪
  */
 export function useFlip(root: RefObject<HTMLElement | null>, order: string, enabled: boolean): void {
@@ -42,7 +53,7 @@ export function useFlip(root: RefObject<HTMLElement | null>, order: string, enab
 
   // 渲染阶段：顺序要变了，趁 DOM 还是旧的，量一遍旧位置
   if (enabled && committed.current !== null && order !== committed.current && root.current) {
-    first.current = measure(root.current)
+    first.current = removalOnly(committed.current, order) ? new Map() : measure(root.current)
   }
 
   useLayoutEffect(() => {
@@ -55,6 +66,7 @@ export function useFlip(root: RefObject<HTMLElement | null>, order: string, enab
     // 上一轮没播完的取消掉，才能量到干净的新位置（旧位置已经包含了它们的偏移）
     for (const a of animations.values()) a.cancel()
     animations.clear()
+    if (before.size === 0) return
     const after = measure(el)
     const duration = moveDuration()
     const easing = cssVar('--ease-move') || MOVE_EASE
