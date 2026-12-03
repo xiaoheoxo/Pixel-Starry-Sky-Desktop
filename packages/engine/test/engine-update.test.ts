@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ENGINES, isNewerVersion, type EngineInfo, type HostEvent } from '@pixelsky/protocol'
@@ -143,5 +144,20 @@ describe('Codex 的 npm 安装位置', () => {
   it('不是 npm 装的返回 null', () => {
     expect(npmPrefixOf('C:\\Users\\me\\.local\\bin\\codex.exe', true)).toBeNull()
     expect(npmPrefixOf('/usr/bin/codex', false)).toBeNull()
+  })
+})
+
+describe.runIf(process.platform === 'win32')('Codex 的 npm 安装缺了原生程序（Windows）', () => {
+  it('不把没扩展名的 sh 脚本当成 Codex；报安装不完整，可以点安装重装', async () => {
+    const { codexExecutable, discoverCodex } = await import('../src/codex/discover')
+    const dir = makeTmp('codex-broken-')
+    roots.push(dir)
+    for (const name of ['codex', 'codex.cmd', 'codex.ps1']) writeFileSync(join(dir, name), 'shim')
+    expect(codexExecutable(join(dir, 'codex'))).toBeNull()
+    expect(codexExecutable(join(dir, 'codex.cmd'))).toBeNull()
+    const r = await discoverCodex(null, { PATH: dir, APPDATA: dir })
+    expect(r.launcher).toBeNull()
+    expect(r.info.status).toBe('missing')
+    expect(r.info.message).toContain(join(dir, 'codex.cmd'))
   })
 })

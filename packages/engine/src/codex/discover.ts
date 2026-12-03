@@ -30,7 +30,9 @@ export function codexExecutable(path: string): string | null {
     } catch {
       return null
     }
-  if (isFile(path) && !/\.(?:cmd|ps1|js)$/i.test(path)) return path
+  // Windows 上只有 .exe 能直接启动：npm 目录里没扩展名的 codex 是给 Git Bash 用的 sh 脚本，不能当程序
+  if (isFile(path) && (process.platform === 'win32' ? /\.exe$/i.test(path) : !/\.(?:cmd|ps1|js)$/i.test(path)))
+    return path
   const bases = [dirname(path), join(dirname(path), '..'), path]
   const triplet =
     process.platform === 'win32'
@@ -113,6 +115,13 @@ export async function discoverCodex(
         // 垫片可能解析到 /mnt 下的原生程序，解析后要再检查一次
         .find(p => !!p && keep(p)))
   const note = windowsOnlyNote(skipped)
+  // npm 的启动脚本在、原生程序不在（可选依赖没装上、更新到一半）：说清楚，点「安装」会重装一遍
+  const broken =
+    !path && !custom && !explicit && !note && process.platform === 'win32'
+      ? [...pathDirs(env.PATH ?? env.Path ?? ''), join(env.APPDATA ?? join(homedir(), 'AppData/Roaming'), 'npm')]
+          .map(dir => join(dir, 'codex.cmd'))
+          .find(isFile)
+      : undefined
   if (!path)
     return {
       info: {
@@ -121,9 +130,10 @@ export async function discoverCodex(
         version: null,
         path: null,
         installable: !override && globalNpm(env) !== null,
-        message:
-          '没找到 Codex。安装：在终端运行 npm i -g @openai/codex@latest（需要先装 Node.js），或在下面指定 Codex 的位置' +
-          (note ? `（${note}）` : ''),
+        message: broken
+          ? `Codex 没装完整：有 ${broken}，但缺少它的程序文件 codex.exe，点「安装」重新装一遍`
+          : '没找到 Codex。安装：在终端运行 npm i -g @openai/codex@latest（需要先装 Node.js），或在下面指定 Codex 的位置' +
+            (note ? `（${note}）` : ''),
       },
       launcher: null,
     }
