@@ -435,10 +435,11 @@ export function ModelSourceMenu({
    * 没选中的平台模型有多条线路：线路数是按钮，点开直接挑线路（已选中的下面有线路那一行；成员对话框里的菜单不记线路）。
    * 返回这一行交给谁执行，不给按钮时是 null
    */
-  const routePicker = (c: ChannelId, row: ChannelRow): EngineId | null =>
-    c === 'platform' && !embedded && row.disabled === null && !row.selected ? row.pick.engine : null
+  // 已选的模型平时在下面一行选线路（PlatformRoute）；搜索时那一行不显示，按钮也给它
+  const routePicker = (c: ChannelId, row: ChannelRow, inSearch: boolean): EngineId | null =>
+    c === 'platform' && !embedded && row.disabled === null && (!row.selected || inSearch) ? row.pick.engine : null
   /** 平台模型右边：最低倍率，多条线路时写条数（条数是按钮时由 routeButton 写） */
-  const rowMeta = (c: ChannelId, row: ChannelRow): ReactNode => {
+  const rowMeta = (c: ChannelId, row: ChannelRow, inSearch: boolean): ReactNode => {
     if (c !== 'platform') return null
     const gs = groupsForModel(catalog.groups, row.target.model)
     const min = gs[0]?.rate_multiplier ?? null
@@ -447,21 +448,23 @@ export function ModelSourceMenu({
     return (
       <>
         <span>{gs.some(g => g.rate_multiplier !== min) ? tr('modelChannels.menu.rateFrom', { p0: rate }) : rate}</span>
-        {gs.length > 1 && !routePicker(c, row) && (
+        {gs.length > 1 && !routePicker(c, row, inSearch) && (
           <span className="text-fg-faint">· {tr('modelChannels.menu.routeCount', { p0: gs.length })}</span>
         )}
       </>
     )
   }
   /** 放在执行者后面（行的最右边）：鼠标移上来执行者会展开，放它前面按钮会被挤走 */
-  const routeButton = (c: ChannelId, row: ChannelRow): ReactNode => {
-    const engine = routePicker(c, row)
+  const routeButton = (c: ChannelId, row: ChannelRow, inSearch: boolean): ReactNode => {
+    const engine = routePicker(c, row, inSearch)
     const count = engine ? groupsForModel(catalog.groups, row.target.model).length : 0
     if (!engine || count < 2) return null
     return (
       <button
         type="button"
-        onClick={() => setPage({ kind: 'routes', pick: { target: row.target, engine } })}
+        onClick={() =>
+          setPage(row.selected ? { kind: 'routes' } : { kind: 'routes', pick: { target: row.target, engine } })
+        }
         aria-label={tr('modelChannels.menu.routesOf', { p0: row.target.model ?? '' })}
         className="flex items-center rounded-md border border-line py-px pr-0.5 pl-1.5 text-fg-secondary hover:bg-subtle hover:text-fg"
       >
@@ -536,7 +539,7 @@ export function ModelSourceMenu({
           position={info?.position}
           price={info?.price}
           customEdited={!!info?.detail}
-          meta={rowMeta(c, row)}
+          meta={rowMeta(c, row, inSearch)}
           query={query}
           selected={row.selected && !expand}
           active={idx >= 0 && idx === active}
@@ -559,7 +562,7 @@ export function ModelSourceMenu({
                     choose(row.target, e)
                   }}
                 />
-                {routeButton(c, row)}
+                {routeButton(c, row, inSearch)}
               </>
             )
           }
