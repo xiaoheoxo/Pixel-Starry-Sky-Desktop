@@ -311,6 +311,8 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
   const labels = new Map<string, { label: string; type: string; prompt: string }>()
   const agents: AgentRun[] = []
   const notes = taskNotes(rows)
+  // 后台子智能体：先记下，磁盘上有它自己的记录时按记录补（更全），没有记录才用结束的通知
+  const async: AgentRun[] = []
   for (const row of rows) {
     const result = obj(row.toolUseResult)
     for (const block of arr(obj(row.message).content)) {
@@ -327,12 +329,12 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
       const launched = result.isAsync === true || result.status === 'async_launched'
       if (!launched && typeof result.totalTokens !== 'number') continue
       const id = str(result.agentId)
-      if (!id || agents.some(a => a.id === id)) continue
+      if (!id || agents.some(a => a.id === id) || async.some(a => a.id === id)) continue
       const call = str(block.tool_use_id)
       const meta = labels.get(call) ?? { label: '', type: '', prompt: '' }
       if (launched) {
         const note = notes.get(id)
-        agents.push({
+        async.push({
           ...emptyAgent(),
           id,
           label: meta.label || str(result.description),
@@ -397,6 +399,7 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
       toolUseId: from?.call || null,
     })
   }
+  for (const a of async) if (!agents.some(x => x.id === a.id)) agents.push(a)
   agents.sort((a, b) => a.startedAt - b.startedAt)
   return { workflows, agents }
 }
