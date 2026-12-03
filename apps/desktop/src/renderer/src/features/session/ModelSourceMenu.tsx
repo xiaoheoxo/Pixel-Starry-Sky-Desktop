@@ -50,6 +50,7 @@ import {
   buildChannelMenu,
   isAuthChannel,
   sameTarget,
+  menuModelOf,
   splitUnavailable,
   type AuthChannel,
   type ChannelChoice,
@@ -195,7 +196,7 @@ export function ModelSourceMenu({
   const accountAnchor = useRef<HTMLButtonElement>(null)
   // 菜单向上弹出，最高只到裁剪它的容器（窗格）顶部，不能按窗口顶部算：
   // 窗格在顶栏下面（分屏时可能更低），按窗口算时长菜单的上半截会被窗格裁掉。
-  // 两栏也按窗格算：窗格放不下 540px（两边各留 8px）时按标签页显示；菜单横向挪进窗格里（Popover within）。
+  // 两栏也按窗格算：窗格放不下 640px（两边各留 8px）时按标签页显示；菜单横向挪进窗格里（Popover within）。
   useLayoutEffect(() => {
     if (!open) return
     const measure = (): void => {
@@ -235,7 +236,10 @@ export function ModelSourceMenu({
   // Gemini 接口只列 agy 认得的模型（docs/ui/custom-api.md §15）
   const agyIds = (agyCatalog?.models ?? []).map(m => m.id)
   const menuProviders = providers.providers.map(p => menuProvider(p, agyIds))
-  const selection: ModelTarget = { channel: live.channel, model: live.model, providerId: live.providerId }
+  // 上下文超过 200K 的模型，会话里记的是「模型名[1m]」（docs/ui/custom-api.md §10），菜单里的行不带：比对时去掉，行上标 1M
+  const bareModel = menuModelOf(live.channel, live.model)
+  const longContext = bareModel !== live.model
+  const selection: ModelTarget = { channel: live.channel, model: bareModel, providerId: live.providerId }
   const selfModels = {
     claude: selfModelOptions('claude', claudeCatalog?.models),
     chatgpt: selfModelOptions('codex', codexCatalog?.models),
@@ -283,7 +287,7 @@ export function ModelSourceMenu({
   }, [open, cloudModelCatalog, displayKey, displayRefresh])
 
   const channels = splitChannels(groups, { current: live.channel, started: live.started })
-  // 弹窗里一律单栏：两栏 540px 比弹窗还宽
+  // 弹窗里一律单栏：两栏 640px 比弹窗还宽
   const layout: MenuLayout = !embedded && prefs.menuLayout === 'cols' && fit.cols ? 'cols' : 'tabs'
   const narrow = prefs.menuLayout === 'cols' && !fit.cols
   const at = resolveView(view, channels, live.channel)
@@ -539,6 +543,7 @@ export function ModelSourceMenu({
           position={info?.position}
           price={info?.price}
           customEdited={!!info?.detail}
+          badge={row.selected && longContext ? '1M' : undefined}
           meta={rowMeta(c, row, inSearch)}
           query={query}
           selected={row.selected && !expand}
@@ -588,7 +593,8 @@ export function ModelSourceMenu({
                 position={mInfo?.position}
                 price={mInfo?.price}
                 customEdited={!!mInfo?.detail}
-                selected={m.id === live.model}
+                badge={m.id === bareModel && longContext ? '1M' : undefined}
+                selected={m.id === bareModel}
                 active={i === active}
                 onPick={pickModel}
                 onHover={() => setActive(i)}
@@ -1309,16 +1315,16 @@ export function ModelSourceMenu({
         bare
         layer={embedded ? 'dialog' : 'page'}
         within={embedded ? undefined : () => clipRect(trigger.current)}
-        className={layout === 'cols' ? 'w-[540px] p-1.5' : 'w-96 p-1.5'}
+        className={layout === 'cols' ? 'w-[640px] p-1.5' : 'w-96 p-1.5'}
       >
         {page.kind === 'routes' ? (
           <RoutesPage
             live={live}
-            model={page.pick ? page.pick.target.model : live.model}
+            model={page.pick ? page.pick.target.model : bareModel}
             routes={
               page.pick
                 ? groupsForModel(getPlatformState(page.pick.engine).groups, page.pick.target.model)
-                : groupsForModel(platform.groups, live.model)
+                : groupsForModel(platform.groups, bareModel)
             }
             balance={account.account?.balance ?? null}
             onBack={() => setPage({ kind: 'main' })}

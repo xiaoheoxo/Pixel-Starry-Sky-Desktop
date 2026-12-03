@@ -82,6 +82,10 @@ export interface ChannelChoice extends ModelTarget {
   groupId?: string
 }
 
+/** 菜单里比对用的模型名：平台、自定义接口的会话记的是「模型名[1m]」（上下文超过 200K），菜单里的行不带；授权通道的别名不动 */
+export const menuModelOf = (channel: ChannelId, model: string | null): string | null =>
+  model && (channel === 'platform' || channel === 'custom') ? model.replace(/\[1m\]$/i, '') : model
+
 export const sameTarget = (a: ModelTarget | null, b: ModelTarget | null): boolean =>
   !!a && !!b && a.channel === b.channel && a.model === b.model && (a.providerId ?? null) === (b.providerId ?? null)
 

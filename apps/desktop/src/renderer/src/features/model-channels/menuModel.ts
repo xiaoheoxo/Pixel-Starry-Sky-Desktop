@@ -5,7 +5,7 @@ import type { ChannelGroupView, ChannelId, ChannelRow, ChannelState } from './ch
 export type MenuLayout = 'tabs' | 'cols'
 export const MENU_LAYOUT_KEY = 'pixelsky.channels.menuLayout.v1'
 /** 两栏的宽度；放不下时按标签页显示 */
-export const COLS_MENU_WIDTH = 540
+export const COLS_MENU_WIDTH = 640
 /** 一行模型的高度（px） */
 export const MENU_ROW = 30
 export const MENU_MIN_ROWS = 4

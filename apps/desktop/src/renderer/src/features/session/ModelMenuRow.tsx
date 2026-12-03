@@ -38,6 +38,7 @@ export function ModelRow({
   position,
   price,
   customEdited,
+  badge,
   meta,
   chip,
   query = '',
@@ -59,6 +60,8 @@ export function ModelRow({
   position?: string
   price?: MenuModelPrice
   customEdited?: boolean
+  /** 名字后面的小标（已选的 1M 上下文模型写「1M」） */
+  badge?: string
   meta?: ReactNode
   chip?: ReactNode
   query?: string
@@ -136,6 +139,11 @@ export function ModelRow({
             {customEdited && (
               <span className="shrink-0 rounded bg-subtle px-1 py-px text-label text-fg-muted">
                 {tr('modelDetails.editedBadge')}
+              </span>
+            )}
+            {badge && (
+              <span className="shrink-0 rounded border border-line px-1 text-label leading-4 text-fg-muted">
+                {badge}
               </span>
             )}
             {desc && (

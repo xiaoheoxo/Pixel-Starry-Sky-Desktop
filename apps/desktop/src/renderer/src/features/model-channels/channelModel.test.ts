@@ -15,6 +15,7 @@ import {
   selfSourceReady,
   sourceOfChannel,
   type MenuInput,
+  menuModelOf,
 } from './channelModel'
 
 function group(id: string, platform: string, models: string[], extra: Partial<PlatformGroup> = {}): PlatformGroup {
@@ -340,5 +341,15 @@ describe('执行者都用不了的行收到最后（docs/ui/upstream-429.md §3�
     expect(split.off.map((r: { key: string }) => r.key)).toEqual(['gemini-3-pro-image', 'gemini-3.1-flash-image'])
     expect(split.missing).toEqual(['antigravity'])
     expect(splitUnavailable([]).off).toEqual([])
+  })
+})
+
+describe('menuModelOf：1M 上下文的会话也能在菜单里认出已选', () => {
+  it('平台、自定义接口去掉 [1m]；授权通道和空值不动', () => {
+    expect(menuModelOf('platform', 'claude-opus-5-5[1m]')).toBe('claude-opus-5-5')
+    expect(menuModelOf('custom', 'glm-5[1M]')).toBe('glm-5')
+    expect(menuModelOf('platform', 'claude-opus-5-5')).toBe('claude-opus-5-5')
+    expect(menuModelOf('claude', 'opus[1m]')).toBe('opus[1m]')
+    expect(menuModelOf('platform', null)).toBeNull()
   })
 })
