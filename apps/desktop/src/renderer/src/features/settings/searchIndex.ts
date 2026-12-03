@@ -8,6 +8,7 @@ import { getActiveExtTheme } from '@/features/appearance/customTheme'
 import { getPackState } from '@/features/extpacks/store'
 import { iconThemesAvailable } from '@/features/files/icons/store'
 import { editorThemesAvailable } from '@/features/editor/code/colorTheme/store'
+import type { SubagentsPlace } from '@/features/session/subagentButtonPrefs'
 
 export interface SearchEntry {
   section: SectionId
@@ -16,6 +17,8 @@ export interface SearchEntry {
   keywords: string
   /** 在本机引擎的哪个引擎详情页里（点结果时先打开详情） */
   engine?: EngineId
+  /** 在设置 › 子智能体的哪张入口卡里（点结果时先切过去） */
+  subagentsPlace?: SubagentsPlace
   /** 在设置 › 扩展的哪个页签里（点结果时先切到那个页签） */
   extTab?: 'discover' | 'installed' | 'publish'
   /** 这一行现在显不显示（随扩展启停的设置）；不显示时搜不到 */
@@ -231,6 +234,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   { section: 'models', title: '平台', keywords: '线路 分组 倍率 余额计费 订阅额度 刷新' },
   {
     section: 'subagents',
+    subagentsPlace: 'pixel',
     get title() {
       return tr('subagentRoute.types')
     },
@@ -240,6 +244,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'subagents',
+    subagentsPlace: 'pixel',
     get title() {
       return tr('subagentRoute.fallback')
     },
@@ -249,6 +254,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'subagents',
+    subagentsPlace: 'pixel',
     get title() {
       return tr('subagentRoute.concurrency')
     },
@@ -545,6 +551,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'subagents',
+    subagentsPlace: 'pixel',
     title: allMessages['subagentRoute.templates'].zh,
     keywords: allMessages['settingsSearch.k13'].zh,
   },

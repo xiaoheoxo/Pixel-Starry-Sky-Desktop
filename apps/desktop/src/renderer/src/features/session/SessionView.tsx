@@ -34,6 +34,7 @@ import { keptAgents } from './live/subagentStop'
 import { stopAgents } from './live/stopAgents'
 import { ProgressCard, useProgress } from './live/ProgressCard'
 import { SubagentSettingsDialog } from './SubagentSettingsDialog'
+import { SubagentButton } from './SubagentButton'
 import { InlinePlan } from './live/InlinePlan'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { TraceContext, type TraceTarget } from './live/trace'
@@ -890,6 +891,7 @@ function LiveSessionView({
                                 browserRef={pillRef}
                               />
                             )}
+                            {snapshot && <SubagentButton snapshot={snapshot} />}
                             {checkpoints && snapshot && (
                               <button
                                 ref={checkpointAnchor}

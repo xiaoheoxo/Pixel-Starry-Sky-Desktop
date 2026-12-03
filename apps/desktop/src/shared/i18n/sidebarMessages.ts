@@ -17,6 +17,16 @@ export const sidebarMessages = {
   'sidebar.layout.header': { zh: '右上角顶栏', en: 'Top bar' },
   'sidebar.layout.bottom': { zh: '侧栏底部', en: 'Sidebar bottom' },
   'sidebar.layout.hidden': { zh: '不显示', en: 'Hidden' },
+  'sidebar.layout.composer': { zh: '输入框上方', en: 'Above the composer' },
+  'sidebar.layout.composerToggle': { zh: '子代理：点一下显示 / 不显示', en: 'Subagents: click to show or hide' },
+  'sidebar.layout.composerOn': {
+    zh: '子代理按钮显示在输入框上方',
+    en: 'The subagent button is shown above the composer',
+  },
+  'sidebar.layout.composerOff': {
+    zh: '子代理按钮不显示；选好的模型照旧生效',
+    en: 'The subagent button is hidden; the chosen model still applies',
+  },
   'sidebar.layout.hiddenEmpty': { zh: '拖到这里不显示', en: 'Drop here to hide' },
   'sidebar.layout.settingsRequired': { zh: '设置不能隐藏', en: "Settings can't be hidden" },
   'sidebar.layout.machine': { zh: '本机 | 云端', en: 'Local | Cloud' },

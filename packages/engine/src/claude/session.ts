@@ -151,6 +151,8 @@ export interface ClaudeLaunchOptions {
   peerMessages?: boolean
   /** 自动列计划的说明文件（--append-system-prompt-file，docs/ui/progress-card.md §10）；null / 没有时不加 */
   planPromptFile?: string | null
+  /** 不让这个会话派子代理：禁用 Agent 工具（旧版叫 Task，两个名字都带上） */
+  subagentOff?: boolean
 }
 
 export function claudeArgs(
@@ -164,7 +166,11 @@ export function claudeArgs(
   const args = [...BASE_ARGS, '--permission-mode', TO_CLAUDE_MODE[settings.permissionMode]]
   if (settings.model) args.push('--model', settings.model)
   if (settings.effort) args.push('--effort', settings.effort)
-  if (launch && !launch.askQuestions) args.push('--disallowedTools', 'AskUserQuestion')
+  const disallowed = [
+    ...(launch && !launch.askQuestions ? ['AskUserQuestion'] : []),
+    ...(launch?.subagentOff ? ['Agent', 'Task'] : []),
+  ]
+  if (disallowed.length) args.push('--disallowedTools', ...disallowed)
   if (launch?.planPromptFile) args.push('--append-system-prompt-file', launch.planPromptFile)
   // 分叉：从原会话的截断点复制出一份，用新的 id 保存（docs/ui/rewind-fork-sidechat.md §2）
   if (!resume && fork)

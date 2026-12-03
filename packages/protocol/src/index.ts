@@ -1,4 +1,12 @@
-export { SUBAGENT_EFFORTS, subagentEffort, parseSubagentOverrides, type SubagentOverride } from './subagents'
+export {
+  SUBAGENT_EFFORTS,
+  subagentEffort,
+  parseSubagentOverrides,
+  parseSessionSubagent,
+  effectiveSubagent,
+  type SubagentOverride,
+  type SessionSubagent,
+} from './subagents'
 export {
   ADVISOR_DIFFICULTIES,
   MAX_ADVISOR_EXTRA_MODELS,

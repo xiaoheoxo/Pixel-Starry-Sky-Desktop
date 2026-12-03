@@ -79,6 +79,7 @@ import { ProjectsSection } from './projects/ProjectsSection'
 import { StorageSection } from '../storage/StorageSection'
 import { DataLocationRow } from '../storage/DataLocationRow'
 import { SubagentsSection } from './SubagentsSection'
+import { requestSubagentsPlace } from '@/features/session/subagentButtonPrefs'
 import { AgentsSection } from './AgentsSection'
 import { leaveSettings, UnsavedLeaveDialog } from './unsavedEdits'
 import type { SectionId } from './sectionId'
@@ -402,6 +403,7 @@ export function SettingsContent({
     const go = (): void => {
       if (hit.section === 'engines') openEngineDetail(hit.engine ?? null)
       if (hit.extTab) openExtTab(hit.extTab)
+      if (hit.subagentsPlace) requestSubagentsPlace(hit.subagentsPlace)
       setQuery('')
       onSectionChange(hit.section)
       setJump(j => ({ title: hit.title, n: (j?.n ?? 0) + 1 }))

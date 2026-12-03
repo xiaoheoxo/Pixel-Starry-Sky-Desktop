@@ -149,6 +149,9 @@ export type SessionDefaults = Pick<
  *   （打开本机地址、截图、读页面、读报错），act 还能点击和输入（照会话的权限模式问）。只能用于本机地址
  * - subagentModel / subagentEffort：Codex 派出的子智能体用的模型和推理强度（docs/ui/codex-subagent-model.md）；
  *   null 跟随主会话。只对 Codex 生效，经 `agents.default_subagent_model` 传给它，角色自带模型的（explorer）不受影响
+ *   Claude Code 也用这两项：经 CLAUDE_CODE_SUBAGENT_MODEL / CLAUDE_CODE_SUBAGENT_EFFORT 传给它
+ * - subagentOff：不让派子代理（Claude Code 禁用 Agent 工具，Codex 关 multi_agent）。这三项是会话的默认值，
+ *   会话可以在输入框上方的按钮里单独改；改这里时所有会话都回到这里的值
  * - inputPrediction：Codex 每轮结束后预测用户下一句，显示成灰字按 Tab 填入（docs/ui/codex-input-prediction.md）。只对 Codex 生效
  * - autoReviewModel：Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）；null 跟随对话模型。只对平台、自定义接口的
  *   Codex 对话生效（自己的账号照 Codex 自己的默认）；模型不在平台分组里、或调不通时退回对话模型
@@ -174,6 +177,7 @@ export interface EngineLocalConfig {
   browserTools: BrowserToolsLevel
   subagentModel: string | null
   subagentEffort: Effort | null
+  subagentOff?: boolean
   subagentFollowAdvisor?: boolean
   subagentAdvisor?: import('../subagentAdvisor').SubagentAdvisor | null
   inputPrediction: InputPrediction

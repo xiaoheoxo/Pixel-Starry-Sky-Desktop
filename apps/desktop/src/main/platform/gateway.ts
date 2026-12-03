@@ -856,11 +856,11 @@ export function platformGateway(options: {
       if (responses && (!parsed.model || (record.model && parsed.model !== record.model))) {
         const groupModels = () =>
           (options.routeModels?.(platform.groupId) ?? Promise.resolve([])).catch(() => [] as string[])
-        // Codex 子智能体用设置里指定的模型、Agnes 候选：分组里有就照发（docs/ui/codex-subagent-model.md §10）
+        // Codex 子智能体用设置里指定的模型、Agnes 候选、这个会话自己选的：分组里有就照发（docs/ui/codex-subagent-model.md §10）
         const subagent =
           record.engine === 'codex' &&
           typeof parsed.model === 'string' &&
-          (options.subagentModels?.() ?? []).includes(parsed.model) &&
+          ((options.subagentModels?.() ?? []).includes(parsed.model) || record.subagent?.model === parsed.model) &&
           (await groupModels()).includes(parsed.model)
         const back = subagent ? null : reviewRetryModel(record, parsed.model)
         if (!subagent && !back) {

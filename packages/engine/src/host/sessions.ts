@@ -8,6 +8,7 @@ import {
   EFFORT_PANEL_KEYS,
   emptySnapshot,
   normalizeSessionTitle,
+  parseSessionSubagent,
   parseSubagentOverrides,
   PROVIDER_ID,
   sourceKey,
@@ -388,6 +389,7 @@ export class HostSessions {
       next.platformFallback = null
     if (patch.effort !== undefined) next.effort = patch.effort
     if (patch.subagentOverrides !== undefined) next.subagentOverrides = parseSubagentOverrides(patch.subagentOverrides)
+    if (patch.subagent !== undefined) next.subagent = parseSessionSubagent(patch.subagent)
     if (patch.permissionMode !== undefined) next.permissionMode = patch.permissionMode
     const planReturn = nextPlanReturn(
       current,

@@ -4,6 +4,7 @@ import { basename, delimiter, dirname, join } from 'node:path'
 import {
   EFFORTS,
   codedError,
+  effectiveSubagent,
   type AgentRuns,
   type SubagentUsage,
   type ContextWindows,
@@ -102,6 +103,9 @@ export interface ClaudeAdapterOptions {
   /** 设置 › 本机引擎里的引擎级选项（输出风格、允许提问、自动压缩触发点、追加参数、接收其他会话的消息），每次启动进程时读 */
   launchOptions?: () => ClaudeLaunchOptions & {
     autoCompactPct: number | null
+    /** 子代理的默认模型 / 强度 / 让不让派（设置 › 子智能体 › 对话里的子代理）；会话自己设过的优先 */
+    subagentModel?: string | null
+    subagentEffort?: Effort | null
     contextWindows?: ContextWindows
     /** 多步任务自动列计划（docs/ui/progress-card.md §10）；没给时开 */
     autoPlan?: boolean
@@ -521,6 +525,17 @@ export class ClaudeAdapter implements EngineAdapter {
     const maxRetries = ctx.maxRetries ?? (ctx.record().platform ? PLATFORM_MAX_RETRIES : null)
     const env = this.launchEnv(ctx.record(), maxRetries, ctx.extensions?.pathDirs)
     const launch = this.opts.launchOptions?.()
+    // 子代理的模型和强度（2.1.331 实测有这三个变量）：主模型派活时不用写 model，Claude Code 自己换上；
+    // FORCE 让角色文件里写了 model 的也用它。进程启动时读，改了以后宿主换进程接上原对话（turn.ts 的 launch）
+    // 没选（跟随主模型）时不动这几个变量：用户自己在引擎的环境变量里设的照旧算数
+    const subagent = effectiveSubagent(ctx.record().subagent, launch)
+    if (!subagent.off) {
+      if (subagent.model) {
+        env.CLAUDE_CODE_SUBAGENT_MODEL = claudeModelName(subagent.model, env)
+        env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1'
+      }
+      if (subagent.effort) env.CLAUDE_CODE_SUBAGENT_EFFORT = subagent.effort
+    }
     // 添加的订阅账号（走网关的会话不用账号目录）：原文件里的 MCP 服务器每次启动现读，「所有项目」的规则像素星空自己记
     const accountDir = viaGateway(ctx.record()) ? null : (this.opts.account?.() ?? null)
     const base = this.baseEnv()
@@ -538,6 +553,7 @@ export class ClaudeAdapter implements EngineAdapter {
             askQuestions: launch.askQuestions,
             args: launch.args,
             peerMessages: launch.peerMessages,
+            subagentOff: subagent.off,
             modelSettings: this.windows(ctx.record())?.modelSettings ?? null,
             // 终端模式不加：Claude Code 自己的界面本来就显示任务清单，进度卡片只在界面模式里
             planPromptFile: autoPlanFile(launch.autoPlan !== false, env, this.opts.dataDir),

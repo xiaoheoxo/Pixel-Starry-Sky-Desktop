@@ -56,6 +56,7 @@ import {
   autoImageInput,
   codexSubagentModels,
   codexUltrafastAllowed,
+  effectiveSubagent,
   platformUltrafastModel,
   viaGateway,
 } from '@pixelsky/protocol'
@@ -98,6 +99,8 @@ export interface CodexLaunchOptions {
   /** 自有登录时 Codex 报的模型目录（宿主检测时取到的）；指定的子智能体模型不在里面时不带（docs/ui/codex-subagent-model.md §10） */
   ownModels?: () => readonly string[] | null
   subagentEffort?: Effort | null
+  /** 不让派子代理：关 multi_agent（0.165 的 features list 里是 stable） */
+  subagentOff?: boolean
   subagentAdvisor?: import('@pixelsky/protocol').SubagentAdvisor | null
   advisorPublicMetadata?: Pick<import('../host/cloud-model-metadata').CloudModelMetadata, 'get' | 'refresh'>
   modelDetails?: () => Readonly<Record<string, import('@pixelsky/protocol').ModelDetail>>
@@ -382,6 +385,7 @@ export async function codexLaunchConfig(
       | 'modelCatalog'
       | 'subagentModel'
       | 'subagentEffort'
+      | 'subagentOff'
       | 'subagentFollowAdvisor'
       | 'subagentAdvisor'
       | 'ownModels'
@@ -489,15 +493,18 @@ export async function codexLaunchConfig(
   // 子智能体的默认模型 / 强度：Codex 0.166 的 agents.default_subagent_*（自带模型的角色如 explorer 不受影响）。
   // 经平台线路 / 自定义接口时按线路的模型表核对（docs/ui/codex-subagent-model.md §10）：线路里没有就不带，跟着主会话
   let subagentSkipped: string | null = null
-  if (!options.subagentFollowAdvisor) {
-    const sub = options.subagentModel
+  // 会话自己设过子代理（输入框上方的按钮）时用它的，也不再跟 Agnes
+  const subagent = effectiveSubagent(record.subagent, options)
+  if (subagent.off) config('features.multi_agent', false)
+  else if (record.subagent || !options.subagentFollowAdvisor) {
+    const sub = subagent.model
     // 自有登录：目录读到了才核对（设置页的下拉合并了平台、自定义接口的模型，可能选到自有目录里没有的）
     const own = gatewayProvider ? null : options.ownModels?.()
     if (sub && ((routeModels && !routeModels.includes(sub)) || (own?.length && !own.includes(sub))))
       subagentSkipped = sub
     else {
       if (sub) config('agents.default_subagent_model', sub)
-      if (options.subagentEffort) config('agents.default_subagent_reasoning_effort', options.subagentEffort)
+      if (subagent.effort) config('agents.default_subagent_reasoning_effort', subagent.effort)
     }
   }
   return {
@@ -2493,7 +2500,7 @@ export class CodexSession implements EngineSession {
     if (!counts.input && !counts.cacheRead && !counts.cacheWrite && !counts.output) return
     const model =
       this.agents.get(threadId)?.model ||
-      (this.subagentSkipped ? null : this.options.subagentModel) ||
+      (this.subagentSkipped ? null : effectiveSubagent(this.ctx.record().subagent, this.options).model) ||
       this.active?.model ||
       'Codex'
     addModelUsage(this.childModels, model, counts, null)

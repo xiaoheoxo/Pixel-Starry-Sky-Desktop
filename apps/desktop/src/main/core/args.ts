@@ -165,6 +165,7 @@ export function engineConfigPatch(patch: unknown): EngineConfigPatch {
   if (p.autoReviewModel === null || typeof p.autoReviewModel === 'string') out.autoReviewModel = p.autoReviewModel
   if (p.subagentEffort === null || typeof p.subagentEffort === 'string')
     out.subagentEffort = p.subagentEffort as EngineConfigPatch['subagentEffort']
+  if (typeof p.subagentOff === 'boolean') out.subagentOff = p.subagentOff
   if (typeof p.inputPrediction === 'string')
     out.inputPrediction = p.inputPrediction as EngineConfigPatch['inputPrediction']
   if (p.resetCreditAuto === null || (p.resetCreditAuto && typeof p.resetCreditAuto === 'object'))

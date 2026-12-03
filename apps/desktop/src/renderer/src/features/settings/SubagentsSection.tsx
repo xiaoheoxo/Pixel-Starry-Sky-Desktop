@@ -1,19 +1,22 @@
 // 设置 › 子智能体（docs/ui/subagent-routing.md，样式稿 docs/ui/subagent-types-mockup.html、subagent-settings-v2-mockup.html）：
-// 像素星空引擎的子智能体分类型，每个类型单独选站点和模型、工具权限。宽时两栏：左边类型和「从模板新建」，
-// 右边所有类型通用的设置和主会话看到的类型说明；窄时叠成一栏。oh-my-pi 的另一栏在 OmpSubagents.tsx
-import { useCallback, useRef, useState } from 'react'
+// 顶上三张入口卡先选「哪种会话里的子智能体」：Claude Code / Codex（ChatSubagents.tsx）、oh-my-pi（OmpSubagents.tsx）、
+// 像素星空。像素星空先用三步讲清楚类型怎么被用上，再分两栏：左边类型和「从模板新建」，
+// 右边一张卡放所有类型通用的设置和主会话看到的类型说明；窄时叠成一栏
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Info, Network, Plus } from 'lucide-react'
-import { ENGINES } from '@pixelsky/protocol'
+import { ENGINES, type EngineId } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
-import { Button, Segmented, Switch } from '@/ui'
+import { Button, EngineIcon, Segmented, Switch, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { usePlatform } from '@/features/account/platform'
 import { providersFor, useProviders } from '@/features/account/providers'
 import { savedTypes, setSubagentSettings, useSubagentSettings } from './subagents'
 import { SubagentTypeCard, TYPE_ICONS, minutesLabel, typeName, type SiteContext } from './SubagentTypeCard'
-import { AgnesAdvisorCard } from './AgnesAdvisorCard'
 import { OmpSubagents } from './OmpSubagents'
+import { ChatSubagents } from './ChatSubagents'
+import { useEngineState } from '@/features/engine'
+import { SUBAGENTS_PLACE_EVENT, takeSubagentsPlace, type SubagentsPlace } from '@/features/session/subagentButtonPrefs'
 import { useUnsavedCheck } from './unsavedEdits'
 import {
   SUBAGENT_TEMPLATES,
@@ -26,6 +29,7 @@ import {
 import {
   MAX_SUBAGENT_TYPES,
   SUBAGENT_CONCURRENCY,
+  ompPresetOf,
   type SubagentConcurrency,
   type SubagentSettings,
   type SubagentType,
@@ -51,7 +55,48 @@ export function SubagentsSection({ openChannels }: { openChannels: () => void })
     groups: platform.email ? platform.groups.filter(g => g.models.length) : [],
     platform,
   }
-  const [engine, setEngine] = useState<'pixel' | 'omp'>('pixel')
+  // 默认停在「Claude Code / Codex」；从子代理按钮、设置搜索跳过来时停在要的那一栏
+  const [engine, setEngine] = useState<SubagentsPlace>(() => takeSubagentsPlace() ?? 'chat')
+  useEffect(() => {
+    // 已经停在这一页时：本窗口（设置搜索）或另一个窗口（子代理按钮）要求切过去
+    const onAsk = (): void => {
+      const place = takeSubagentsPlace()
+      if (place) setEngine(place)
+    }
+    window.addEventListener('storage', onAsk)
+    window.addEventListener(SUBAGENTS_PLACE_EVENT, onAsk)
+    return () => {
+      window.removeEventListener('storage', onAsk)
+      window.removeEventListener(SUBAGENTS_PLACE_EVENT, onAsk)
+    }
+  }, [])
+  const chatOff = useEngineState(s => s.config?.claude?.subagentOff === true && s.config?.codex?.subagentOff === true)
+  const ompPreset = ompPresetOf(settings.omp)
+  const enabledTypes = settings.types.filter(t => t.enabled).length
+  // 入口卡：先选子智能体跑在哪种会话里，每张写清楚这里能管什么，带上现在的状态
+  const places: Array<{ value: SubagentsPlace; icons: EngineId[]; title: string; hint: string; status: string }> = [
+    {
+      value: 'chat',
+      icons: ['claude', 'codex'],
+      title: `${ENGINES.claude.name} / ${ENGINES.codex.name}`,
+      hint: tr('subagentRoute.place.chatHint'),
+      status: tr(chatOff ? 'subagentRoute.place.chatOff' : 'subagentRoute.place.chatOn'),
+    },
+    {
+      value: 'omp',
+      icons: ['omp'],
+      title: tr('subagentRoute.place.session', { engine: ENGINES.omp.name }),
+      hint: tr('subagentRoute.place.ompHint'),
+      status: ompPreset ? tr(`ompSubagents.preset.${ompPreset}`) : tr('subagentRoute.place.custom'),
+    },
+    {
+      value: 'pixel',
+      icons: ['pixel'],
+      title: tr('subagentRoute.place.session', { engine: ENGINES.pixel.name }),
+      hint: tr('subagentRoute.place.pixelHint'),
+      status: tr('subagentRoute.place.pixelOn', { n: enabledTypes }),
+    },
+  ]
   const [open, setOpen] = useState<string | null>(null)
   /** 新建 / 复制出来、还没保存的类型 */
   const [draft, setDraft] = useState<SubagentType | null>(null)
@@ -124,36 +169,88 @@ export function SubagentsSection({ openChannels }: { openChannels: () => void })
           <h3 className="text-section font-semibold text-fg">{tr('subagentRoute.title')}</h3>
           <p className="text-meta text-fg-muted">{tr('subagentRoute.intro')}</p>
         </div>
-        <Segmented<'pixel' | 'omp'>
-          label={tr('ompSubagents.engine')}
-          value={engine}
-          onChange={next =>
-            guard(() => {
-              setDraft(null)
-              setOpen(null)
-              setEngine(next)
-            })
-          }
-          options={[
-            { value: 'pixel', label: ENGINES.pixel.name },
-            { value: 'omp', label: ENGINES.omp.name },
-          ]}
-        />
       </div>
-      {engine === 'omp' ? (
+
+      <h4 className="mt-5 mb-2 flex items-baseline gap-2 text-meta font-semibold text-fg">
+        {tr('subagentRoute.place')}
+        <span className="text-label font-normal text-fg-faint">{tr('subagentRoute.placeHint')}</span>
+      </h4>
+      <div role="radiogroup" aria-label={tr('subagentRoute.place')} className="grid gap-2 @3xl:grid-cols-3">
+        {places.map(p => {
+          const selected = engine === p.value
+          return (
+            <button
+              key={p.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              data-subagent-place={p.value}
+              onClick={() =>
+                selected ||
+                guard(() => {
+                  setDraft(null)
+                  setOpen(null)
+                  setEngine(p.value)
+                })
+              }
+              className={cn(
+                'press flex items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-[border-color,box-shadow]',
+                selected
+                  ? 'border-accent-line bg-accent-soft/40 shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_10%,transparent)]'
+                  : 'border-line-card hover:bg-surface',
+              )}
+            >
+              <span className="flex shrink-0">
+                {p.icons.map((icon, i) => (
+                  <span
+                    key={icon}
+                    className={cn(
+                      'grid size-7 place-items-center rounded-lg bg-surface text-fg shadow-xs',
+                      i > 0 && '-ml-1.5',
+                    )}
+                  >
+                    <EngineIcon engine={icon} size={15} />
+                  </span>
+                ))}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta font-semibold text-fg">
+                  {p.title}
+                  <span className="rounded-full bg-subtle px-1.5 text-label font-normal text-fg-muted">{p.status}</span>
+                </span>
+                <span className="mt-0.5 block text-label text-fg-muted">{p.hint}</span>
+              </span>
+              <span
+                aria-hidden
+                className={cn(
+                  'mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border',
+                  selected ? 'border-accent bg-accent' : 'border-line',
+                )}
+              >
+                {selected && <span className="size-1.5 rounded-full bg-surface" />}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {engine === 'chat' ? (
+        <ChatSubagents />
+      ) : engine === 'omp' ? (
         <OmpSubagents settings={settings.omp} sites={sites} onChange={omp => void save({ omp })} />
       ) : (
         <>
-          <div className="mt-2 flex">
-            <span
-              title={tr('subagentRoute.scope')}
-              className="hidden shrink-0 items-center gap-1.5 rounded-full bg-subtle py-0.5 pr-2.5 pl-2 text-meta whitespace-nowrap text-fg-secondary @3xl:inline-flex"
-            >
-              <Info size={13} strokeWidth={1.75} className="shrink-0 text-fg-muted" />
-              {tr('subagentRoute.scopeShort')}
-            </span>
-          </div>
-          <p className="text-meta text-fg-faint @3xl:hidden">{tr('subagentRoute.scope')}</p>
+          {/* 先用三步讲清楚类型是怎么被用上的，再给设置 */}
+          <ol className="mt-6 grid gap-x-4 gap-y-2 rounded-xl bg-subtle px-4 py-3 @3xl:grid-cols-3">
+            {(['how1', 'how2', 'how3'] as const).map((k, i) => (
+              <li key={k} className="flex items-start gap-2 text-meta text-fg-secondary">
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-surface text-label font-semibold text-accent-fg tabular-nums shadow-xs">
+                  {i + 1}
+                </span>
+                <span className="min-w-0">{tr(`subagentRoute.${k}`)}</span>
+              </li>
+            ))}
+          </ol>
 
           <div className="mt-6 grid items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
             <section className="min-w-0">
@@ -169,7 +266,6 @@ export function SubagentsSection({ openChannels }: { openChannels: () => void })
                     </span>
                   </h4>
                   <p className="mt-0.5 text-meta text-fg-muted">{tr('subagentRoute.typesHint')}</p>
-                  <p className="mt-0.5 text-meta text-fg-faint">{tr('subagentRoute.applyHint')}</p>
                 </div>
                 <Button icon={Plus} variant="primary" disabled={!!draft} onClick={() => guard(() => startNew())}>
                   {tr('subagentRoute.addType')}
@@ -227,8 +323,12 @@ export function SubagentsSection({ openChannels }: { openChannels: () => void })
                   )
                 })}
               </div>
+              <p className="mt-2 flex items-start gap-1.5 text-label text-fg-faint">
+                <Info size={13} strokeWidth={1.75} className="mt-px shrink-0" />
+                {tr('subagentRoute.applyHint')}
+              </p>
 
-              <div className="mt-5 mb-2 flex items-baseline gap-2">
+              <div className="mt-6 mb-2 flex items-baseline gap-2">
                 <h4 data-setting-title={tr('subagentRoute.templates')} className="text-ui font-semibold text-fg">
                   {tr('subagentRoute.templates')}
                 </h4>
@@ -266,70 +366,69 @@ export function SubagentsSection({ openChannels }: { openChannels: () => void })
               </div>
             </section>
 
-            <aside className="flex min-w-0 flex-col gap-4 @4xl:sticky @4xl:top-0">
-              <AgnesAdvisorCard />
-
-              <div className="rounded-xl bg-surface shadow-sm">
-                <h4 data-setting-title={tr('subagentRoute.shared')} className="px-4 pt-3 text-ui font-semibold text-fg">
+            {/* 所有类型通用的设置和主会话看到的类型说明合成一张 */}
+            <aside className="min-w-0 rounded-xl bg-surface shadow-sm @4xl:sticky @4xl:top-0">
+              <div className="px-4 pt-3">
+                <h4 data-setting-title={tr('subagentRoute.shared')} className="text-ui font-semibold text-fg">
                   {tr('subagentRoute.shared')}
                 </h4>
-                <div className="divide-y divide-line-subtle">
-                  <div
-                    data-setting-title={tr('subagentRoute.fallback')}
-                    className="flex items-start justify-between gap-4 px-4 py-3"
-                  >
-                    <div>
-                      <div className="text-meta font-medium text-fg">{tr('subagentRoute.fallback')}</div>
-                      <p className="mt-0.5 text-label text-fg-muted">{tr('subagentRoute.fallbackHint')}</p>
-                    </div>
-                    <Switch
-                      label={tr('subagentRoute.fallback')}
-                      checked={settings.fallback}
-                      onChange={fallback => void save({ fallback })}
-                    />
-                  </div>
-                  <div
-                    data-setting-title={tr('subagentRoute.concurrency')}
-                    className="flex items-start justify-between gap-4 px-4 py-3"
-                  >
-                    <div>
-                      <div className="text-meta font-medium text-fg">{tr('subagentRoute.concurrency')}</div>
-                      <p className="mt-0.5 text-label text-fg-muted">{tr('subagentRoute.concurrencyHint')}</p>
-                    </div>
-                    <Segmented<`${SubagentConcurrency}`>
-                      label={tr('subagentRoute.concurrency')}
-                      value={`${settings.maxConcurrent}`}
-                      onChange={v => void save({ maxConcurrent: Number(v) as SubagentConcurrency })}
-                      options={SUBAGENT_CONCURRENCY.map(n => ({ value: `${n}` as const, label: String(n) }))}
-                    />
-                  </div>
-                </div>
+                <p className="text-label text-fg-faint">{tr('subagentRoute.sharedHint')}</p>
               </div>
-
-              <div className="rounded-xl bg-surface shadow-sm">
-                <div className="flex items-baseline justify-between gap-3 px-4 pt-3">
-                  <h4 className="text-ui font-semibold text-fg">{tr('subagentRoute.preview')}</h4>
-                  <span className="text-label text-fg-faint">{tr('subagentRoute.previewTool')}</span>
+              <div className="divide-y divide-line-subtle">
+                <div
+                  data-setting-title={tr('subagentRoute.concurrency')}
+                  className="flex items-start justify-between gap-4 px-4 py-3"
+                >
+                  <div>
+                    <div className="text-meta font-medium text-fg">{tr('subagentRoute.concurrency')}</div>
+                    <p className="mt-0.5 text-label text-fg-muted">{tr('subagentRoute.concurrencyHint')}</p>
+                  </div>
+                  <Segmented<`${SubagentConcurrency}`>
+                    label={tr('subagentRoute.concurrency')}
+                    value={`${settings.maxConcurrent}`}
+                    onChange={v => void save({ maxConcurrent: Number(v) as SubagentConcurrency })}
+                    options={SUBAGENT_CONCURRENCY.map(n => ({ value: `${n}` as const, label: String(n) }))}
+                  />
                 </div>
                 <div
-                  data-subagent-preview=""
-                  className="mx-4 mt-2.5 max-h-72 overflow-auto rounded-lg border border-line-subtle bg-app px-3 py-2.5 font-mono text-label leading-relaxed break-words whitespace-pre-wrap text-fg-secondary"
+                  data-setting-title={tr('subagentRoute.fallback')}
+                  className="flex items-start justify-between gap-4 px-4 py-3"
                 >
-                  {lines.length ? (
-                    <>
-                      <span className="text-fg-faint">{TASK_TYPES_HEADER}</span>
-                      {lines.map(line => (
-                        <span key={line} className="mt-1.5 block">
-                          <span className="text-accent-fg">{line.slice(0, line.indexOf(' ('))}</span>
-                          {line.slice(line.indexOf(' ('))}
-                        </span>
-                      ))}
-                    </>
-                  ) : (
-                    <span className="font-sans text-fg-muted">{tr('subagentRoute.previewSingle')}</span>
-                  )}
+                  <div>
+                    <div className="text-meta font-medium text-fg">{tr('subagentRoute.fallback')}</div>
+                    <p className="mt-0.5 text-label text-fg-muted">{tr('subagentRoute.fallbackHint')}</p>
+                  </div>
+                  <Switch
+                    label={tr('subagentRoute.fallback')}
+                    checked={settings.fallback}
+                    onChange={fallback => void save({ fallback })}
+                  />
                 </div>
-                <p className="px-4 pt-2 pb-3 text-label text-fg-muted">{tr('subagentRoute.previewHint')}</p>
+                <div data-setting-title={tr('subagentRoute.preview')} className="pt-3">
+                  <div className="flex items-baseline justify-between gap-3 px-4">
+                    <h5 className="text-meta font-medium text-fg">{tr('subagentRoute.preview')}</h5>
+                    <span className="text-label text-fg-faint">{tr('subagentRoute.previewTool')}</span>
+                  </div>
+                  <div
+                    data-subagent-preview=""
+                    className="mx-4 mt-2 max-h-72 overflow-auto rounded-lg border border-line-subtle bg-app px-3 py-2.5 font-mono text-label leading-relaxed break-words whitespace-pre-wrap text-fg-secondary"
+                  >
+                    {lines.length ? (
+                      <>
+                        <span className="text-fg-faint">{TASK_TYPES_HEADER}</span>
+                        {lines.map(line => (
+                          <span key={line} className="mt-1.5 block">
+                            <span className="text-accent-fg">{line.slice(0, line.indexOf(' ('))}</span>
+                            {line.slice(line.indexOf(' ('))}
+                          </span>
+                        ))}
+                      </>
+                    ) : (
+                      <span className="font-sans text-fg-muted">{tr('subagentRoute.previewSingle')}</span>
+                    )}
+                  </div>
+                  <p className="px-4 pt-2 pb-3 text-label text-fg-muted">{tr('subagentRoute.previewHint')}</p>
+                </div>
               </div>
             </aside>
           </div>

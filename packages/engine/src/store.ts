@@ -41,7 +41,7 @@ import type {
   SessionDefaults,
   SessionRecord,
 } from '@pixelsky/protocol'
-import { contextCount, cutItem, isQuietWarning, parseSubagentOverrides, withBodies } from '@pixelsky/protocol'
+import { contextCount, cutItem, isQuietWarning, parseSessionSubagent, parseSubagentOverrides, withBodies } from '@pixelsky/protocol'
 import { messageInput, type QueueFile } from './queue'
 import { retryLimit } from './retry'
 import { removeTree } from './exec'
@@ -105,6 +105,7 @@ export interface EngineOptions {
   browserTools?: 'read' | 'act'
   /** Codex 子智能体的模型和推理强度（docs/ui/codex-subagent-model.md）；只存指定了的 */
   subagentModel?: string
+  subagentOff?: boolean
   subagentEffort?: Effort
   subagentFollowAdvisor?: true
   subagentAdvisor?: import('@pixelsky/protocol').SubagentAdvisor
@@ -312,6 +313,7 @@ export class Store {
         out.push({
           ...rec,
           ...(rec.subagentOverrides ? { subagentOverrides: parseSubagentOverrides(rec.subagentOverrides) } : {}),
+          ...(rec.subagent ? { subagent: parseSessionSubagent(rec.subagent) } : {}),
           bottomedAt:
             typeof rec.bottomedAt === 'number' && Number.isFinite(rec.bottomedAt) && rec.bottomedAt > 0
               ? rec.bottomedAt

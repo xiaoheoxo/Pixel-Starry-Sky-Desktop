@@ -173,6 +173,7 @@ export class EngineHost {
             contextWindows: o.contextWindows,
             subagentModel: o.subagentModel,
             subagentEffort: o.subagentEffort,
+            subagentOff: o.subagentOff,
             subagentFollowAdvisor: o.subagentFollowAdvisor,
             subagentAdvisor: o.subagentAdvisor,
             modelDetails: () => settings.modelDetails(),

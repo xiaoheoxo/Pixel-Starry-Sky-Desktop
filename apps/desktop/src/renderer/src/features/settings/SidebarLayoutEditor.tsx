@@ -10,8 +10,10 @@ import {
   PanelRight,
   RotateCcw,
   UserRound,
+  Network,
 } from 'lucide-react'
 import { Button, IconButton, Popover, PopoverItem, cn } from '@/ui'
+import { setSubagentButtonShown, useSubagentButtonShown } from '@/features/session/subagentButtonPrefs'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import {
@@ -227,6 +229,7 @@ export function SidebarLayoutEditor() {
       commit(action, target, Math.min(at, prefs.layout[target].length))
   }
 
+  const subagentShown = useSubagentButtonShown()
   const DragIcon = drag ? getLayoutIcon(drag.action, prefs.icons) : null
   return (
     <div ref={root} data-sidebar-layout-editor>
@@ -342,6 +345,28 @@ export function SidebarLayoutEditor() {
             </div>
           </div>
         ))}
+        <div>
+          <div className="px-1 text-meta text-fg-muted">{tr('sidebar.layout.composer')}</div>
+          <div className="flex min-h-12 items-center gap-2 px-1">
+            <button
+              type="button"
+              data-layout-subagent
+              aria-pressed={subagentShown}
+              aria-label={tr('subagentChat.set.button')}
+              title={tr('sidebar.layout.composerToggle')}
+              onClick={() => setSubagentButtonShown(!subagentShown)}
+              className={cn(
+                'no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-transparent text-fg-muted hover:bg-hover',
+                subagentShown ? 'border-accent-line bg-accent-soft text-accent-fg' : 'opacity-50',
+              )}
+            >
+              <Network size={16} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+            <span className="min-w-0 text-meta text-fg-faint">
+              {tr(subagentShown ? 'sidebar.layout.composerOn' : 'sidebar.layout.composerOff')}
+            </span>
+          </div>
+        </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-1" role="group" aria-label={tr('sidebar.layout.controls')}>
         <span className="mr-2 text-ui text-fg-secondary">{tr(`sidebar.action.${selected}`)}</span>

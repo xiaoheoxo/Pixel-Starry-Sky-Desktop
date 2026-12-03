@@ -47,51 +47,14 @@ function siteLabel(t: SubagentTarget, sites: SiteContext): string {
   )
 }
 
-function EffortStrip({
-  label,
-  value,
-  max,
-  onChange,
-}: {
-  label: string
-  value: OmpSubagentEffort
-  /** 按任务时最高能选到的档 */
-  max: Effort
-  onChange: (value: OmpSubagentEffort) => void
-}) {
-  const item = (v: OmpSubagentEffort, text: string, title: string, className: string, soft = false) => (
-    <button
-      key={v}
-      type="button"
-      role="radio"
-      aria-checked={v === value}
-      title={title}
-      onClick={() => onChange(v)}
-      className={cn(
-        'press h-7 min-w-0 px-1.5 text-meta whitespace-nowrap',
-        className,
-        v === value
-          ? 'bg-accent font-medium text-accent-on'
-          : soft
-            ? 'bg-accent-soft text-accent-fg'
-            : 'bg-subtle text-fg-secondary hover:bg-selected hover:text-fg',
-      )}
-    >
-      {text}
-    </button>
-  )
-  return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
-      {item('follow', tr('ompSubagents.follow'), tr('ompSubagents.followTip'), 'rounded-md')}
-      {item('pick', tr('ompSubagents.pick'), tr('ompSubagents.pickTip'), 'rounded-md')}
-      <span className="flex min-w-60 flex-1 gap-px overflow-hidden rounded-md">
-        {SUBAGENT_EFFORTS.map((e, i) =>
-          item(e, effortLabel(e), effortLabel(e), 'flex-1', value === 'pick' && i <= SUBAGENT_EFFORTS.indexOf(max)),
-        )}
-      </span>
-      {item('omp', tr('ompSubagents.omp'), tr('ompSubagents.ompTip'), 'rounded-md')}
-    </div>
-  )
+/** 每种类型的思考深度：跟随 / 按任务 / 固定档位 / omp 自己的，一个下拉选完 */
+function effortOptions(max: Effort): Array<{ value: OmpSubagentEffort; label: string; hint?: string }> {
+  return [
+    { value: 'follow', label: tr('ompSubagents.followModel') },
+    { value: 'pick', label: tr('ompSubagents.pick'), hint: tr('ompSubagents.pickUpTo', { max: effortLabel(max) }) },
+    ...SUBAGENT_EFFORTS.map(e => ({ value: e, label: effortLabel(e) })),
+    { value: 'omp', label: tr('ompSubagents.preset.omp') },
+  ]
 }
 
 export function OmpSubagents({
@@ -109,33 +72,37 @@ export function OmpSubagents({
     onChange({ ...settings, types: { ...settings.types, [type]: { ...settings.types[type], ...patch } } })
   return (
     <div data-omp-subagents="" className="mt-6">
-      <h4 data-setting-title={tr('ompSubagents.title')} className="text-ui font-semibold text-fg">
-        {tr('ompSubagents.title')}
-      </h4>
-      <p className="mt-0.5 text-meta text-fg-muted">{tr('ompSubagents.hint')}</p>
-
-      <div
-        role="radiogroup"
-        aria-label={tr('ompSubagents.presets')}
-        className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2"
-      >
-        {PRESETS.map(p => (
-          <button
-            key={p}
-            type="button"
-            role="radio"
-            aria-checked={p === preset}
-            data-omp-preset={p}
-            onClick={() => onChange(withOmpPreset(settings, p))}
-            className={cn(
-              'rounded-lg border px-3 py-2 text-left',
-              p === preset ? 'border-accent bg-accent-soft' : 'border-line bg-surface hover:bg-hover',
-            )}
-          >
-            <span className="block font-medium text-fg">{tr(`ompSubagents.preset.${p}`)}</span>
-            <span className="block text-meta text-fg-muted">{tr(`ompSubagents.preset.${p}Hint`)}</span>
-          </button>
-        ))}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h4 data-setting-title={tr('ompSubagents.title')} className="text-ui font-semibold text-fg">
+            {tr('ompSubagents.title')}
+          </h4>
+          <p className="mt-0.5 text-meta text-fg-muted">{tr('ompSubagents.hint')}</p>
+        </div>
+        {/* 一键设置：自定义过时一个都不选中 */}
+        <div
+          role="radiogroup"
+          aria-label={tr('ompSubagents.presets')}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-subtle p-0.5"
+        >
+          {PRESETS.map(p => (
+            <button
+              key={p}
+              type="button"
+              role="radio"
+              aria-checked={p === preset}
+              data-omp-preset={p}
+              title={tr(`ompSubagents.preset.${p}Hint`)}
+              onClick={() => onChange(withOmpPreset(settings, p))}
+              className={cn(
+                'press h-7 rounded-md px-2.5 text-meta whitespace-nowrap',
+                p === preset ? 'bg-surface font-medium text-fg shadow-xs' : 'text-fg-muted hover:text-fg',
+              )}
+            >
+              {tr(`ompSubagents.preset.${p}`)}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="mt-3 divide-y divide-line-subtle rounded-xl bg-surface shadow-sm">
@@ -148,7 +115,7 @@ export function OmpSubagents({
             <div
               key={type}
               data-omp-subagent={type}
-              className="grid items-center gap-x-4 gap-y-2 px-4 py-3 @3xl:grid-cols-[minmax(7rem,1fr)_9rem_26rem]"
+              className="grid items-center gap-x-3 gap-y-2 px-4 py-3 @2xl:grid-cols-[minmax(0,1fr)_12rem_9rem]"
             >
               <div className="min-w-0">
                 <span className="font-semibold text-fg">{name}</span>
@@ -166,11 +133,12 @@ export function OmpSubagents({
                   ...[...targets].map(([value, t]) => ({ value, label: t.model, hint: siteLabel(t, sites) })),
                 ]}
               />
-              <EffortStrip
+              <Select<OmpSubagentEffort>
                 label={tr('ompSubagents.effortOf', { name })}
+                className="w-full"
                 value={rule.effort}
-                max={settings.maxEffort}
                 onChange={effort => setRule(type, { effort })}
+                options={effortOptions(settings.maxEffort)}
               />
               {problem && (
                 <p className="col-span-full text-meta text-danger">
@@ -193,8 +161,9 @@ export function OmpSubagents({
           />
         </div>
       )}
-      <p className="mt-3 text-meta text-fg-muted">{tr('ompSubagents.applyHint')}</p>
-      <p className="mt-1 text-meta text-fg-faint">{tr('ompSubagents.modelHint')}</p>
+      <p className="mt-3 text-label text-fg-faint" title={tr('ompSubagents.modelHint')}>
+        {tr('ompSubagents.applyHint')}
+      </p>
     </div>
   )
 }

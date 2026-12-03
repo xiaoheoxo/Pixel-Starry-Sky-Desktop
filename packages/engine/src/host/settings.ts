@@ -252,6 +252,7 @@ export class HostSettings {
     browserTools: BrowserToolsLevel
     subagentModel: string | null
     subagentEffort: Effort | null
+    subagentOff: boolean
     subagentFollowAdvisor: boolean
     subagentAdvisor: SubagentAdvisor | null
     inputPrediction: InputPrediction
@@ -272,6 +273,7 @@ export class HostSettings {
       browserTools: o.browserTools === 'read' || o.browserTools === 'act' ? o.browserTools : 'off',
       subagentModel: typeof o.subagentModel === 'string' && o.subagentModel ? o.subagentModel : null,
       subagentEffort: EFFORTS.includes(o.subagentEffort as Effort) ? (o.subagentEffort as Effort) : null,
+      subagentOff: o.subagentOff === true,
       subagentFollowAdvisor: engine === 'codex' && o.subagentFollowAdvisor === true,
       subagentAdvisor: engine === 'codex' ? parseSubagentAdvisor(o.subagentAdvisor) : null,
       inputPrediction: o.inputPrediction === 'cheap' || o.inputPrediction === 'same' ? o.inputPrediction : 'off',
@@ -495,10 +497,19 @@ export class HostSettings {
       if (e) options.subagentEffort = e
       else delete options.subagentEffort
     }
+    if (patch.subagentOff !== undefined) {
+      if (typeof patch.subagentOff !== 'boolean') throw new Error('「允许派出子代理」的值不对')
+      if (patch.subagentOff) options.subagentOff = true
+      else delete options.subagentOff
+    }
     if (Object.keys(options).length > 0) next.options[engine] = options
     else delete next.options[engine]
     this.ctx.store.saveSettings(next)
     this.file = next
+    // 改了子代理的默认值：这个引擎的会话都回到默认值，单独改过的也一样（2026-12-03 用户定）
+    if (patch.subagentModel !== undefined || patch.subagentEffort !== undefined || patch.subagentOff !== undefined)
+      for (const [id, record] of [...this.ctx.records])
+        if (record.engine === engine && record.subagent) this.ctx.m.events.patchRecord(id, { subagent: null })
     if (redetect) await this.engines(true)
     const config = this.engineConfig()
     this.ctx.opts.emit({ kind: 'engine_config', config })
