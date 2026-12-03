@@ -684,13 +684,20 @@ export function platformGateway(options: {
           fail(413, 'Request exceeds size limit')
           return
         }
-        const [, model, method] = gemini
+        const [, requested, method] = gemini
         const stream = new URLSearchParams(req.url?.split('?')[1] ?? '').get('alt') === 'sse'
         if (provider) {
-          await forwardGemini(provider, record, model, method, stream, Buffer.concat(chunks))
+          await forwardGemini(provider, record, requested, method, stream, Buffer.concat(chunks))
           return
         }
         const platform = record.platform!
+        // agy 只认自己目录里的模型名：菜单选的它不认（如 gemini-4-neon）就不换，请求里还是它原来的（默认 3.1-pro，或上次换成功的）；
+        // 分组里有会话选的模型就一律用它，后台小模型请求也跟着走（和自定义接口同一条，docs/ui/custom-api.md §15.6）
+        let model = requested
+        if (record.model && record.model !== requested && options.routeModels) {
+          const ids = await options.routeModels(platform.groupId).catch(() => [] as string[])
+          if (ids.includes(record.model)) model = record.model
+        }
         requestId = `pixelsky-${randomUUID()}`
         const trackRequest = options.requestContext?.(record)
         // 先记下再发：记不上（SSH 断了）就不发，免得扣了费却对不上这一轮

@@ -961,13 +961,18 @@ describe('平台的在途预留冲突：刚断开过请求就被拒的，等一�
 })
 
 describe('Antigravity 的 Gemini 请求（docs/antigravity-engine.md §13）', () => {
-  const start = (engine: string, upstream: (path: string, init: RequestInit) => Promise<Response>) => {
+  const start = (
+    engine: string,
+    upstream: (path: string, init: RequestInit) => Promise<Response>,
+    routeModels?: (groupId: string) => Promise<string[]>,
+  ) => {
     server = platformGateway({
       sessions: new Map([['s', { recordId: 's', secret: 'local-secret' }]]),
       record: () =>
         ({ id: 's', engine, model: 'gemini-3.8-flash', platform: { groupId: '32', account: 'user' } }) as SessionRecord,
       account: () => 'user',
       fetch: upstream,
+      routeModels,
     })
     server.listen(0, '127.0.0.1')
     return once(server, 'listening').then(() => 'http://127.0.0.1:' + (server.address() as { port: number }).port)
@@ -989,6 +994,31 @@ describe('Antigravity 的 Gemini 请求（docs/antigravity-engine.md §13）', (
     const [path, init] = upstream.mock.calls[0]!
     expect(path).toBe('/v1/platform/gemini/models/gemini-3.8-flash:streamGenerateContent?alt=sse')
     expect(new Headers(init.headers).get('X-PixelSky-Group')).toBe('32')
+  })
+
+  it('agy 请求它自己的模型（菜单选的它不认、没换过去）：分组里有会话选的就换成它，没有照原样发', async () => {
+    const upstream = vi.fn(async (_path: string, _init: RequestInit) => new Response('{}'))
+    const base = await start('antigravity', upstream, async () => ['gemini-3.8-flash'])
+    const send = (model: string) =>
+      fetch(base + `/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'x-goog-api-key': 'local-secret' },
+        body: '{}',
+      })
+    await send('gemini-3.1-pro-preview')
+    await send('gemini-3.1-flash-lite-preview')
+    expect(upstream.mock.calls.map(c => c[0])).toEqual([
+      '/v1/platform/gemini/models/gemini-3.8-flash:generateContent',
+      '/v1/platform/gemini/models/gemini-3.8-flash:generateContent',
+    ])
+    server.close()
+    const other = await start('antigravity', upstream, async () => ['gemini-4-carbon'])
+    await fetch(other + '/v1beta/models/gemini-4-carbon:generateContent', {
+      method: 'POST',
+      headers: { 'x-goog-api-key': 'local-secret' },
+      body: '{}',
+    })
+    expect(upstream.mock.calls.at(-1)![0]).toBe('/v1/platform/gemini/models/gemini-4-carbon:generateContent')
   })
 
   it('去掉上游的 `: ping` 注释行（agy 见到就报 invalid stream chunk、断开重发），事件被拆在两块里也照样拼好', async () => {
