@@ -2,7 +2,7 @@
 // 演示模式没有主进程，按同样的规则粗算一份
 import { tr } from '../../i18n/core'
 import type { Channel, ChannelMember } from '@/data/types'
-import type { ChannelRoute, ChannelRoutePick } from '../../../../shared/types/channels'
+import type { ChannelRoute, ChannelRoutePick, RoutePlan } from '../../../../shared/types/channels'
 import { parseMentions } from '../../../../shared/channels/mentions'
 
 /** 不带 @ 的话至少这么长才交给牵头 / 默认成员（和主进程 LEAD_MIN_CHARS 一致） */
@@ -10,10 +10,32 @@ const MIN_CHARS = 8
 
 export type RouteTone = 'lead' | 'member' | 'none'
 
-/** 一行要写的：交给谁（chip）、补一句（hint，可空）、颜色 */
+/** 这条的「拟计划」开关：交给一个本机 AI 时有；pick 是你点过的值，没点按默认 */
+export function routePlan(route: ChannelRoute | null): RoutePlan | null {
+  return route && (route.kind === 'lead' || route.kind === 'member' || route.kind === 'members')
+    ? (route.plan ?? null)
+    : null
+}
+
+/**
+ * 开关开着写「先出计划」，关着写接着哪一件：在做时不 @ 是追加进那一轮，@ 它（mention）是排在后面另开一张；没有上一件时不写
+ */
+function planHint(plan: RoutePlan, on: boolean, mention = false): string {
+  if (on) return tr('channels.route.planHint')
+  if (!plan.last) return ''
+  const key = !plan.last.running
+    ? 'channels.route.continueHint'
+    : mention
+      ? 'channels.route.queueHint'
+      : 'channels.route.appendHint'
+  return tr(key, { title: plan.last.title })
+}
+
+/** 一行要写的：交给谁（chip）、补一句（hint，可空）、颜色。planOn：「拟计划」开关现在开没开（你点过的或默认） */
 export function routeText(
   route: ChannelRoute,
   nameOf: (id: string) => string,
+  planOn?: boolean,
 ): {
   chip: string
   hint: string
@@ -31,7 +53,7 @@ export function routeText(
     case 'members':
       return {
         chip: route.memberIds.map(nameOf).join(tr('channels.composer.nameSep')),
-        hint: route.plan ? tr('channels.route.planHint') : '',
+        hint: route.plan ? planHint(route.plan, planOn ?? route.plan.on, true) : '',
         tone: 'member',
       }
     case 'refine':
@@ -43,17 +65,13 @@ export function routeText(
     case 'lead':
       return {
         chip: tr('channels.route.lead', { name: nameOf(route.memberId) }),
-        hint: route.follow
-          ? tr('channels.route.leadFollowHint', { title: route.follow.title })
-          : route.fresh
-            ? tr('channels.route.planHint')
-            : tr('channels.route.leadHint'),
+        hint: (route.plan && planHint(route.plan, planOn ?? route.plan.on)) || tr('channels.route.leadHint'),
         tone: 'lead',
       }
     case 'member':
       return {
         chip: tr('channels.route.member', { name: nameOf(route.memberId) }),
-        hint: route.plan ? tr('channels.route.planHint') : '',
+        hint: route.plan ? planHint(route.plan, planOn ?? route.plan.on) : '',
         tone: 'member',
       }
     default:
@@ -88,7 +106,7 @@ export function demoRoute(
   const parsed = parseMentions(t, members).filter(isAgent)
   const picked = !!pick && pick !== 'note' && !parsed.length
   const agents = picked ? [pick!].filter(isAgent) : parsed
-  if (agents.length) return { kind: 'members', memberIds: agents, plan: false, ...(picked ? { picked: true } : {}) }
+  if (agents.length) return { kind: 'members', memberIds: agents, ...(picked ? { picked: true } : {}) }
   if (pick === 'note') return { kind: 'none', why: 'note' }
   if (inThread) return { kind: 'none', why: 'thread' }
   if (t.startsWith('/')) return { kind: 'none', why: 'slash' }
@@ -97,5 +115,5 @@ export function demoRoute(
   const target = to?.kind === 'member' ? to.memberId : channel.lead
   if (!target) return { kind: 'none', why: 'noLead' }
   if (t.length < MIN_CHARS) return { kind: 'none', why: 'short' }
-  return to?.kind === 'member' ? { kind: 'member', memberId: target, plan: false } : { kind: 'lead', memberId: target }
+  return to?.kind === 'member' ? { kind: 'member', memberId: target } : { kind: 'lead', memberId: target }
 }

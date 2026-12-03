@@ -26,6 +26,8 @@ export function RouteLine({
   threadId,
   pick,
   onPick,
+  planOn,
+  onRoute,
 }: {
   channel: Channel
   members: readonly ChannelMember[]
@@ -35,6 +37,10 @@ export function RouteLine({
   /** 只改这一条（发出后清掉） */
   pick: ChannelRoutePick | null
   onPick: (pick: ChannelRoutePick | null) => void
+  /** 「拟计划」开关现在开没开（输入框底栏的按钮）：hint 跟着它写 */
+  planOn?: boolean
+  /** 预演出来的交给谁（输入框据此决定显不显示「拟计划」开关） */
+  onRoute?: (route: ChannelRoute | null) => void
 }) {
   useI18n()
   const toast = useToast()
@@ -42,6 +48,8 @@ export function RouteLine({
   const nameOf = (id: string) => members.find(m => m.id === id)?.name ?? '?'
   const body = text.trim()
   const [route, setRoute] = useState<ChannelRoute | null>(null)
+  // 预演结果交给输入框（底栏的「拟计划」开关看它）
+  useEffect(() => onRoute?.(route), [route, onRoute])
   // 快照一推就是新数组、新对象（有活在跑时很频繁）：按内容比，不然防抖一直被重置、预演出不来
   const membersKey = members.map(m => m.id).join(',')
   const replyToKey = JSON.stringify(channel.replyTo ?? null)
@@ -100,15 +108,11 @@ export function RouteLine({
     )
   }
   if (!route) return <div className="h-7 pb-1" aria-hidden />
-  const { chip, hint, tone } = routeText(route, nameOf)
+  const { chip, hint, tone } = routeText(route, nameOf, planOn)
   const pickOptions = [
     // 没改时这一项就是按钮上的字（「改这一条」），改过后是「按频道默认」（撤销）
     { value: '', label: tr(pick ? 'channels.route.pickDefault' : 'channels.route.pick') },
     { value: 'note', label: tr('channels.route.pickNote') },
-    // 牵头正接着上一件、或这条会补充到提案时：可以改成新的一件，先出计划
-    ...((route.kind === 'lead' && route.follow) || route.kind === 'refine' || pick === 'plan'
-      ? [{ value: 'plan', label: tr('channels.route.pickPlan') }]
-      : []),
     ...agents.map(m => ({ value: m.id, label: tr('channels.route.pickMember', { name: m.name }) })),
   ]
   return (

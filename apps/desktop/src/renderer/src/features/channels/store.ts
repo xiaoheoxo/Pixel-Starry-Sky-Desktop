@@ -494,7 +494,7 @@ export const channelActions = {
   async send(
     channelId: string,
     text: string,
-    extra: ChannelAttachments & { route?: ChannelRoutePick | null } = { images: [], files: [] },
+    extra: ChannelAttachments & { route?: ChannelRoutePick | null; plan?: boolean | null } = { images: [], files: [] },
     threadId: string | null = null,
   ): Promise<void> {
     const body = text.trim()
@@ -508,6 +508,7 @@ export const channelActions = {
         replyToId,
         ...(threadId ? { threadId } : {}),
         ...(extra.route ? { route: extra.route } : {}),
+        ...(typeof extra.plan === 'boolean' ? { plan: extra.plan } : {}),
         clientId: crypto.randomUUID(),
         ...(extra.images.length ? { attachments: extra.images } : {}),
         ...(extra.files.length ? { files: extra.files } : {}),

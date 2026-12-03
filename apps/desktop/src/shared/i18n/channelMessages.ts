@@ -1221,11 +1221,26 @@ export const channelMessages = {
     zh: '它会派给合适的人，活大就拆成流程；只是问题就直接答',
     en: 'It assigns the right member, splits bigger work into a flow, or just answers a question',
   },
-  'channels.route.leadFollowHint': {
-    zh: '接着「{title}」，在它的对话里直接做，不先出计划',
-    en: 'Continues “{title}” in its conversation, without drafting a plan first',
+  'channels.route.continueHint': {
+    zh: '接着「{title}」，在它的对话里直接做',
+    en: 'Continues “{title}” in its conversation',
   },
-  'channels.route.pickPlan': { zh: '新的一件，先出计划', en: 'A new task, plan first' },
+  'channels.route.appendHint': { zh: '追加到正在做的「{title}」', en: 'Adds to “{title}”, which is in progress' },
+  'channels.route.queueHint': { zh: '排在正在做的「{title}」后面', en: 'Queued after “{title}”, which is in progress' },
+  'channels.route.planToggle': { zh: '拟计划', en: 'Plan' },
+  'channels.route.planToggleFirst': { zh: '· 第一次', en: '· first time' },
+  'channels.route.planToggleOn': {
+    zh: '先出计划（计划模式 · 只读），你点开工才动手',
+    en: 'Drafts a plan first (plan mode, read-only); work starts when you approve',
+  },
+  'channels.route.planToggleOff': {
+    zh: '直接交给它做，按它自己的权限',
+    en: 'Hands it over directly, with its own permissions',
+  },
+  'channels.route.planToggleRefine': {
+    zh: '这条会补充到还没开工的提案，不另拟计划',
+    en: 'This adds to a proposal that has not started, so no separate plan',
+  },
   'channels.route.member': { zh: '{name}（频道默认）', en: '{name} (channel default)' },
   'channels.route.none': { zh: '没人接', en: 'Nobody' },
   'channels.route.why.short': {

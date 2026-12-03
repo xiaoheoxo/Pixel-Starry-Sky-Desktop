@@ -87,25 +87,28 @@ describe('交给谁的预演', () => {
     const long = '登录页加一个记住我的选项'
     expect(c.route(ch, { text: long })).toEqual({ kind: 'none', why: 'noLead' })
     await c.update(ch, { lead })
-    expect(c.route(ch, { text: long })).toEqual({ kind: 'lead', memberId: lead })
+    // 牵头第一次接活：「拟计划」默认开
+    expect(c.route(ch, { text: long })).toEqual({ kind: 'lead', memberId: lead, plan: { on: true, last: null } })
     expect(c.route(ch, { text: '好的' })).toEqual({ kind: 'none', why: 'short' })
     expect(c.route(ch, { text: '/compact 现在压缩一下' })).toEqual({ kind: 'none', why: 'slash' })
-    expect(c.route(ch, { text: '@前端 把按钮改成主题色' })).toEqual({ kind: 'members', memberIds: [fe], plan: false })
+    // 测试关了 @ 先出计划（deps.planFirst）：开关默认关
+    const off = { on: false, last: null }
+    expect(c.route(ch, { text: '@前端 把按钮改成主题色' })).toEqual({ kind: 'members', memberIds: [fe], plan: off })
     expect(c.route(ch, { text: long, route: 'note' })).toEqual({ kind: 'none', why: 'note' })
     expect(c.route(ch, { text: '好的', route: fe })).toEqual({
       kind: 'members',
       memberIds: [fe],
-      plan: false,
+      plan: off,
       picked: true,
     })
     // 正文里 @ 了别人：按正文的，「改」选的不算
     expect(c.route(ch, { text: '@前端 把按钮改成主题色', route: lead })).toEqual({
       kind: 'members',
       memberIds: [fe],
-      plan: false,
+      plan: off,
     })
     // 改给不在频道里的：当没改
-    expect(c.route(ch, { text: long, route: 'nobody' })).toEqual({ kind: 'lead', memberId: lead })
+    expect(c.route(ch, { text: long, route: 'nobody' })).toMatchObject({ kind: 'lead', memberId: lead })
   })
 
   it('默认谁接：只接 @、交给某个成员；成员移出频道时清掉；不是本频道的 AI 成员不让设', async () => {
@@ -117,12 +120,12 @@ describe('交给谁的预演', () => {
     expect(c.state().channels[0].replyTo).toEqual({ kind: 'mention' })
     expect(c.route(ch, { text: long })).toEqual({ kind: 'none', why: 'mention' })
     await c.update(ch, { replyTo: { kind: 'member', memberId: fe } })
-    expect(c.route(ch, { text: long })).toEqual({ kind: 'member', memberId: fe, plan: false })
+    expect(c.route(ch, { text: long })).toEqual({ kind: 'member', memberId: fe, plan: { on: false, last: null } })
     expect(c.route(ch, { text: '好的' })).toEqual({ kind: 'none', why: 'short' })
     await expect(c.update(ch, { replyTo: { kind: 'member', memberId: 'ghost' } })).rejects.toThrow('AI 成员')
     await c.removeMember(ch, fe)
     expect(c.state().channels[0].replyTo).toBeNull()
-    expect(c.route(ch, { text: long })).toEqual({ kind: 'lead', memberId: lead })
+    expect(c.route(ch, { text: long })).toMatchObject({ kind: 'lead', memberId: lead })
     await c.update(ch, { replyTo: null })
     expect(c.state().channels[0].replyTo).toBeNull()
   })
@@ -153,15 +156,16 @@ describe('交给谁的预演', () => {
     await c.post(ch, { text: '@前端 再看一下按钮', clientId: 'd2', route: lead })
     await settle()
     expect(assignees()).toEqual([lead, fe, fe])
-    // 频道默认交给前端：不 @ 的话直接派给它
+    // 频道默认交给前端：不 @ 的话交给它；它手上的活还没做完，追加进那一轮（不另开卡），消息下面标「已交给」
     await c.update(ch, { replyTo: { kind: 'member', memberId: fe } })
-    await c.post(ch, { text: '把按钮颜色改成主题色', clientId: 'e' })
+    const { message: handed } = await c.post(ch, { text: '把按钮颜色改成主题色', clientId: 'e' })
     await settle()
-    expect(assignees()).toEqual([lead, fe, fe, fe])
+    expect(assignees()).toEqual([lead, fe, fe])
+    expect(handed.handed?.memberId).toBe(fe)
     // 只接 @：不 @ 的话没人接
     await c.update(ch, { replyTo: { kind: 'mention' } })
     await c.post(ch, { text: '把按钮颜色再改一下吧', clientId: 'f' })
     await settle()
-    expect(assignees()).toEqual([lead, fe, fe, fe])
+    expect(assignees()).toEqual([lead, fe, fe])
   })
 })

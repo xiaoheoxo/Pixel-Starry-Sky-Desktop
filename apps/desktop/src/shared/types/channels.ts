@@ -1428,25 +1428,33 @@ export type ChannelReplyTo = { kind: 'mention' } | { kind: 'member'; memberId: s
  */
 export type ChannelRoute =
   | { kind: 'follow'; memberId: string; title: string; answer: boolean }
-  | { kind: 'members'; memberIds: string[]; plan: boolean; picked?: boolean }
+  /** plan：只 @ 了一个本机 AI 时有，输入框的「拟计划」开关 */
+  | { kind: 'members'; memberIds: string[]; plan?: RoutePlan; picked?: boolean }
   | { kind: 'refine'; memberId: string; title: string }
-  /** follow：接着牵头刚做完的那件，直接做不先拟计划；fresh：这一条选了「新的一件」，先出计划 */
-  | { kind: 'lead'; memberId: string; follow?: { title: string }; fresh?: boolean }
-  | { kind: 'member'; memberId: string; plan: boolean }
+  | { kind: 'lead'; memberId: string; plan?: RoutePlan }
+  | { kind: 'member'; memberId: string; plan?: RoutePlan }
   | { kind: 'none'; why: ChannelRouteNone }
+
+/**
+ * 输入框的「拟计划」开关（交给一个本机 AI 时）：on 是默认（它在这个频道里第一次接活时开，之后关）。
+ * last：关着发出去接着它的哪一件；running 时追加进正在做的这一轮，否则新开一张卡、接着用那件的对话
+ */
+export interface RoutePlan {
+  on: boolean
+  last?: { title: string; running: boolean } | null
+}
 
 export type ChannelRouteNone = 'short' | 'slash' | 'thread' | 'reply' | 'mention' | 'noLead' | 'note' | 'locked'
 
-/**
- * 只改这一条交给谁：note 只记一笔（不交给牵头、不补充提案）；plan 当新的一件事（不补充提案、不接着牵头上一件，先出计划）；
- * 其余是成员 id（等于这条 @ 了它）
- */
-export type ChannelRoutePick = 'note' | 'plan' | string
+/** 只改这一条交给谁：note 只记一笔（不交给牵头、不补充提案），其余是成员 id（等于这条 @ 了它） */
+export type ChannelRoutePick = 'note' | string
 
 export interface PostInput {
   text: string
   /** 只改这一条交给谁（docs/ui/channels-simplify.md §5.1） */
   route?: ChannelRoutePick | null
+  /** 输入框的「拟计划」开关（你点过才传）：不传按默认，交给的 AI 在这个频道里第一次接活时拟计划，之后不拟 */
+  plan?: boolean | null
   replyToId?: string | null
   /** 发在这张任务卡 / 这条消息的讨论串里：串里 @ 同一个成员 = 追加要求，不 @ 只是留言 */
   threadId?: string | null

@@ -60,6 +60,7 @@ import type {
   ChannelTextMessage,
   ChannelReplyTo,
   ChannelRoute,
+  RoutePlan,
   ChannelRouteNone,
   HumanMember,
   JoinSessionInput,
@@ -514,9 +515,6 @@ const USAGE_PAGES = 10
 
 /** 不带 @ 的消息至少这么长才交给牵头成员（docs/ui/channels-pipeline.md §8.3） */
 const LEAD_MIN_CHARS = 8
-
-/** 牵头上一件做完这么久以内，不带 @ 的话算接着上一件：直接交给牵头做，不再先拟计划 */
-const LEAD_FOLLOW_MS = 30 * 60_000
 
 /** 频道默认交给的成员（docs/ui/channels-simplify.md §5.2）；不是交给某个成员时 null */
 const replyToOf = (c: { replyTo?: ChannelReplyTo | null }): string | null =>
@@ -1733,10 +1731,10 @@ export class Channels {
     // 只改这一条交给谁（docs/ui/channels-simplify.md §5.1）：note 只记一笔；选了成员等于这条 @ 了它
     const pick = typeof input.route === 'string' && input.route ? input.route : null
     const note = pick === 'note'
-    // 这一条当新的一件事：不补充提案、不接着牵头上一件，照常先出计划
-    const fresh = pick === 'plan'
-    const picked = pick && !note && !fresh ? pick : null
+    const picked = pick && !note ? pick : null
     if (picked && !this.channelAgent(c, picked)) throw new Error('选的成员不在这个频道里')
+    // 输入框的「拟计划」开关：你点过才有，没点按默认（planSlot）
+    const planPick = typeof input.plan === 'boolean' ? input.plan : null
     // 正文里明写了 @ 哪个 AI 成员：按正文的，不按「改」选的
     const parsed = parseMentions(text, members).filter(id => id !== SELF_ID)
     const toPicked = !!picked && !parsed.some(id => this.member(id))
@@ -1768,7 +1766,7 @@ export class Channels {
     const followReply =
       !!replied && (!threadId || agents.length > 0 || answering) && agents.every(id => id === replied.assigneeId)
     // 聊天里不 @ 谁、不是回卡片、不是补充提案：接着这条聊天上一次派的活（docs/ui/im-channel-ease.md §2 A）
-    const refining = !note && !fresh && !followReply && !agents.length ? this.refineTarget(c, message) : null
+    const refining = !note && !followReply && !agents.length ? this.refineTarget(c, message) : null
     const chatLast =
       via && !replied && !refining && !agents.length && !text.startsWith('/') ? this.chatLastTask(c, via) : null
     const target = replied ?? chatLast
@@ -1804,10 +1802,11 @@ export class Channels {
     if (target && following) {
       this.followUp(c, target, message)
       tasks.push(target.id)
-    } else if (!only && this.planTakes(c, message, agents)) {
-      // @ 一个 AI 派新活：先让它出计划，商量好、点开工才动手
-      planning = true
-      void this.mentionPlan(c, message, agents[0], toPicked)
+    } else if (!only && this.soloable(c, message, agents)) {
+      // @ 一个 AI 派新活：开着「拟计划」先出计划，关着接着它上一件做
+      const sent = this.soloDispatch(c, message, agents[0], planPick, toPicked ? 'whole' : 'mention')
+      if (sent) tasks.push(sent)
+      else planning = true
     } else for (const id of agents) tasks.push(this.newTask(c, message, id, replyToId ?? threadId))
     // 没派给任何人的需求：交给牵头成员（docs/ui/channels-pipeline.md §8.3）
     // 有份提案在商量：不带 @ 的话（或回复提案卡）交给拆它的成员接着改，不另开、不派活
@@ -1827,16 +1826,13 @@ export class Channels {
       // 不是补充：交给频道的「默认谁接」（牵头 / 某个成员 / 没人接，docs/ui/channels-simplify.md §5.2），和预演同一个判断
       const fallback = refined ? null : this.defaultRoute(c, message, note)
       if (refined) root = refined.chat?.root ?? null
-      else if (fallback?.kind === 'lead') {
+      else if (fallback?.kind === 'lead' || fallback?.kind === 'member') {
         root = id
-        // 牵头刚做完上一件：接着在它的对话里做，不再先拟计划（计划模式）；选了「新的一件」照常拟计划
-        const follow = fresh ? null : this.leadFollow(c, message)
-        if (follow) tasks.push(this.leadContinue(c, message, follow))
-        else void this.leadPlan(c, message)
-      } else if (fallback?.kind === 'member') {
-        root = id
-        if (fallback.plan) void this.mentionPlan(c, message, fallback.memberId, true)
-        else tasks.push(this.newTask(c, message, fallback.memberId, null))
+        // 开着「拟计划」先出计划；关着接着它上一件（还在做就追加进那一轮）
+        const sent = fallback.plan
+          ? this.soloDispatch(c, message, fallback.memberId, planPick, fallback.kind === 'lead' ? 'lead' : 'whole')
+          : this.newTask(c, message, fallback.memberId, null)
+        if (sent) tasks.push(sent)
       }
     }
     this.changed()
@@ -5740,11 +5736,71 @@ export class Channels {
     return en ? `Plan the flow: ${title}` : `拆流程：${title}`
   }
 
-  /** @ 了一个 AI 的新需求要不要先出计划：频道开着、本机有频道工具、不在讨论串 / 回复里（带的图片和文件跟着交给它） */
-  private planTakes(c: StoredChannel, m: ChannelTextMessage, agents: string[]): boolean {
+  /** 交给一个 AI 的新活能不能拟计划（有「拟计划」开关）：只一个、本机成员、不在讨论串 / 回复里、不是斜杠命令 */
+  private soloable(c: StoredChannel, m: ChannelTextMessage, agents: string[]): boolean {
     if (agents.length !== 1 || m.threadId || m.replyToId || m.text.trim().startsWith('/')) return false
-    if (!(c.planFirst ?? this.deps.planFirst ?? true)) return false
     return !!this.flowMemberCheck(c)(agents[0])?.local
+  }
+
+  /**
+   * 「拟计划」开关的默认和关着时接着哪一件：它在这个频道里第一次接活时开（频道「第一次先出计划」关掉时一律关），
+   * 之后关。不按时间算，你点开关改这一条
+   */
+  private planSlot(c: StoredChannel, memberId: string, lead = false): RoutePlan {
+    const last = this.lastWork(c, memberId)
+    const first = !(this.store.messages.get(c.id) ?? []).some(x => x.kind === 'task' && x.assigneeId === memberId)
+    // deps.planFirst 只管 @ 派活的默认（测试里关掉沿用直接派活）；不 @ 交给牵头只看频道设置
+    const on = first && (c.planFirst ?? (lead ? true : (this.deps.planFirst ?? true)))
+    return { on, last: last ? { title: last.task.title, running: last.running } : null }
+  }
+
+  /**
+   * 它在这个频道里最近的一件活（不算流程里的步骤）：running 时可以追加进那一轮（还在排队、在做、等你确认，没合并、副本还在）。
+   * 拟计划的那张卡不算在做（还在拟的提案由 refineTarget 接话）
+   */
+  private lastWork(c: StoredChannel, memberId: string): { task: ChannelTask; running: boolean } | null {
+    const list = this.store.messages.get(c.id) ?? []
+    for (let i = list.length - 1; i >= 0; i--) {
+      const t = list[i]
+      if (t.kind !== 'task' || t.assigneeId !== memberId || t.flow?.stepId) continue
+      const busy = t.status === 'queued' || t.status === 'running' || t.status === 'approval' || t.status === 'waiting'
+      return { task: t, running: busy && !t.flow && !t.copyRemoved && !this.landLocked(t) }
+    }
+    return null
+  }
+
+  /**
+   * 交给一个 AI 的新活（不 @ 交给牵头 / 频道默认成员、@ 一个成员）：开着「拟计划」先出计划，点开工才动手；
+   * 关着接着它上一件——不 @ 的话它还在做就追加进那一轮（消息下面标「已交给」）；@ 它是明说派一件活，排在后面另开一张卡。
+   * 做完了新开一张卡、接着用那件的对话。
+   * pick：输入框开关点过的值，没点按默认。返回派出 / 追加的卡 id，拟计划时 null
+   */
+  private soloDispatch(
+    c: StoredChannel,
+    m: ChannelTextMessage,
+    memberId: string,
+    pick: boolean | null,
+    how: 'lead' | 'whole' | 'mention',
+  ): string | null {
+    if (pick ?? this.planSlot(c, memberId, how === 'lead').on) {
+      if (how === 'lead') void this.leadPlan(c, m)
+      else void this.mentionPlan(c, m, memberId, how === 'whole')
+      return null
+    }
+    const last = this.lastWork(c, memberId)
+    if (last?.running && how !== 'mention') {
+      const run = this.store.runs.get(last.task.id)
+      m.handed = { memberId, round: run && run.phase !== 'ended' ? run.round : (last.task.round ?? 1) + 1 }
+      void this.store.append(m).catch(e => this.deps.log?.('保存频道消息失败', e))
+      this.pushMessage(m)
+      this.followUp(c, last.task, m)
+      return last.task.id
+    }
+    const member = this.member(memberId)!
+    // 一直用同一个会话的成员本来就接着共用会话；每项活新开的接着用上一件的对话（还在、不在计划模式、没被占着、不在副本里）
+    const sid = member.mode === 'shared' || last?.task.copy ? null : this.followSession(last?.task.sessionId)
+    const extra = sid ? { sessionId: sid, prompt: this.freshPrompt(c, m, member, null, true) } : undefined
+    return this.newTask(c, m, memberId, null, undefined, [], undefined, extra)
   }
 
   /** 检查界面传来的「默认谁接」：null 是牵头；成员要是这个频道里的 AI 成员 */
@@ -5780,11 +5836,12 @@ export class Channels {
     if (to?.kind === 'mention') return none('mention')
     if (to?.kind === 'member' && this.channelAgent(c, to.memberId)) {
       if (short) return none('short')
-      return { kind: 'member', memberId: to.memberId, plan: this.planTakes(c, m, [to.memberId]) }
+      const plan = this.soloable(c, m, [to.memberId]) ? this.planSlot(c, to.memberId) : undefined
+      return { kind: 'member', memberId: to.memberId, ...(plan ? { plan } : {}) }
     }
     if (!c.lead || !this.flowMemberCheck(c)(c.lead)?.local) return none('noLead')
     if (short) return none('short')
-    return { kind: 'lead', memberId: c.lead }
+    return { kind: 'lead', memberId: c.lead, plan: this.planSlot(c, c.lead, true) }
   }
 
   /**
@@ -5800,8 +5857,7 @@ export class Channels {
     const list = this.store.messages.get(channelId) ?? []
     const pick = typeof input?.route === 'string' && input.route ? input.route : null
     const note = pick === 'note'
-    const fresh = pick === 'plan'
-    const picked = pick && !note && !fresh && this.channelAgent(c, pick) ? pick : null
+    const picked = pick && !note && this.channelAgent(c, pick) ? pick : null
     const threadId = this.threadRoot(channelId, input?.threadId)
     const replyToId =
       typeof input?.replyToId === 'string' && list.some(m => m.id === input.replyToId) ? input.replyToId : null
@@ -5835,62 +5891,12 @@ export class Channels {
       return {
         kind: 'members',
         memberIds: agents,
-        plan: this.planTakes(c, m, agents),
+        ...(this.soloable(c, m, agents) ? { plan: this.planSlot(c, agents[0]) } : {}),
         ...(toPicked ? { picked: true } : {}),
       }
-    const draft = note || fresh ? null : this.refineTarget(c, m)
+    const draft = note ? null : this.refineTarget(c, m)
     if (draft) return { kind: 'refine', memberId: draft.flow.planner!.memberId, title: draft.flow.title.slice(0, 80) }
-    const route = this.defaultRoute(c, m, note)
-    if (route.kind !== 'lead') return route
-    const prev = fresh ? null : this.leadFollow(c, m)
-    return prev ? { ...route, follow: { title: prev.title } } : fresh ? { ...route, fresh: true } : route
-  }
-
-  /**
-   * 不带 @、交给牵头的话是不是接着牵头上一件（docs/ui/channels-pipeline.md §8.3）：主时间线上最近的一件活
-   * （任务卡，或一份提案 / 流程连同它的步骤卡和回复）是牵头的、做完了（流程跑完、卡做完、拟计划时它直接回答了），
-   * 结束不到 LEAD_FOLLOW_MS。是就返回那件的标题和接着用的会话（计划模式的会话不接着用，开工的活另开）
-   */
-  private leadFollow(c: StoredChannel, m: ChannelTextMessage): { title: string; sessionId: string | null } | null {
-    const lead = c.lead
-    if (!lead || !this.flowMemberCheck(c)(lead)?.local) return null
-    const list = this.store.messages.get(c.id) ?? []
-    const flowOf = (id: string | undefined) => {
-      const x = id ? list.find(y => y.id === id) : undefined
-      return x?.kind === 'message' && x.flow ? (x as ChannelTextMessage & { flow: ChannelFlow }) : null
-    }
-    let unit: ChannelTask | (ChannelTextMessage & { flow: ChannelFlow }) | null = null
-    for (let i = list.length - 1; i >= 0 && !unit; i--) {
-      const x = list[i]
-      if (x.id === m.id || x.kind === 'event' || (x.kind === 'message' && x.threadId)) continue
-      if (x.kind === 'task') unit = x.flow ? flowOf(x.flow.messageId) : x
-      else if (x.kind === 'message' && x.flow) unit = x as ChannelTextMessage & { flow: ChannelFlow }
-      else if (x.kind === 'message' && x.taskId) {
-        const t = this.store.task(x.taskId)
-        unit = t?.flow ? flowOf(t.flow.messageId) : (t ?? null)
-      }
-      // 你自己、别人不派活的话：接着往前找
-    }
-    if (!unit) return null
-    const now = this.now()
-    if (unit.kind === 'task') {
-      if (unit.assigneeId !== lead || unit.status !== 'done' || !unit.endedAt || now - unit.endedAt > LEAD_FOLLOW_MS)
-        return null
-      return { title: unit.title, sessionId: this.followSession(unit.sessionId) }
-    }
-    const f = unit.flow
-    if (f.planner?.memberId !== lead) return null
-    const planner = f.planner.taskId ? this.store.task(f.planner.taskId) : null
-    // 拟计划时它直接回答了：流程停下、没有步骤，拟计划那张卡做完了（丢弃的草稿那张卡是停下的）
-    const answered =
-      f.status === 'stopped' && !f.steps.length && !f.planFailed && !f.questions?.length && planner?.status === 'done'
-    if (f.status !== 'done' && !answered) return null
-    const tasks = [f.planner.taskId, ...f.steps.map(s => s.taskId)].flatMap(id =>
-      id ? [this.store.task(id)].filter(t => !!t) : [],
-    )
-    const ended = Math.max(0, ...tasks.map(t => t.endedAt ?? 0))
-    if (!ended || now - ended > LEAD_FOLLOW_MS) return null
-    return { title: f.title, sessionId: this.followSession(planner?.sessionId) }
+    return this.defaultRoute(c, m, note)
   }
 
   /** 接着用的会话：还在、不在计划模式（每项活新开的拟计划会话一直是计划模式）、不是别的活正在用 */
@@ -5900,16 +5906,6 @@ export class Channels {
     if (mode === 'plan') return null
     const taken = [...this.store.runs.values()].some(r => r.sessionId === id && r.phase !== 'ended')
     return taken ? null : id
-  }
-
-  /** 牵头接着上一件做：普通任务卡，在它上一件的会话里接着发（共用会话的成员本来就在共用会话里） */
-  private leadContinue(c: StoredChannel, m: ChannelTextMessage, follow: { sessionId: string | null }): string {
-    const member = this.member(c.lead!)!
-    const extra: Partial<TaskRun> | undefined =
-      follow.sessionId && member.mode !== 'shared'
-        ? { sessionId: follow.sessionId, prompt: this.freshPrompt(c, m, member, null, true) }
-        : undefined
-    return this.newTask(c, m, member.id, null, undefined, [], undefined, extra)
   }
 
   /** 计划标题：去掉开头的 @成员（「@GPT 帮我做个数据中心」→「帮我做个数据中心」） */
