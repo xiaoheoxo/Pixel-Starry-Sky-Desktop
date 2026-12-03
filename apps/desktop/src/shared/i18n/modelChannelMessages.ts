@@ -260,6 +260,7 @@ export const modelChannelMessages = {
   },
   'modelChannels.menu.brokenHintOnly': { zh: '{p0}后才能接着用', en: '{p0} to keep using it' },
   'modelChannels.menu.routeCount': { zh: '{p0} 条线路', en: '{p0} routes' },
+  'modelChannels.menu.routesOf': { zh: '选 {p0} 的线路', en: 'Choose a route for {p0}' },
   'modelChannels.menu.rateFrom': { zh: '{p0} 起', en: 'from {p0}' },
   'modelChannels.menu.keyPick': { zh: '选', en: 'pick' },
   'modelChannels.menu.keyChannel': { zh: '换通道', en: 'channel' },

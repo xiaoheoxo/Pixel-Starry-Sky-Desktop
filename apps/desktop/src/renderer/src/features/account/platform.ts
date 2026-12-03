@@ -542,9 +542,10 @@ export function setDefaultSource(source: CreditSource, engine: EngineId = 'claud
 }
 
 /** 平台：换模型，分组按「先保模型」对齐 */
-export function setDefaultModel(model: string, engine: EngineId = 'claude'): void {
+export function setDefaultModel(model: string, engine: EngineId = 'claude', groupId?: string): void {
   const current = getPlatformState(engine),
-    patch = { source: 'platform' as const, ...resolvePlatform(current.groups, current.groupId, model) }
+    // 指定的线路没有这个模型时 resolvePlatform 会换到有它的线路
+    patch = { source: 'platform' as const, ...resolvePlatform(current.groups, groupId ?? current.groupId, model) }
   if (engine !== 'claude') saveEnginePreference(engine, patch)
   else set(patch, true)
 }

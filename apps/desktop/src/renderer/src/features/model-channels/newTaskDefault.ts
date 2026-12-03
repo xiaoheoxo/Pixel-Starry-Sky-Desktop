@@ -8,7 +8,7 @@ import { setNewTaskDefault } from './channelPrefs'
 
 /** 把一个选择写进这个引擎的默认来源和模型（不改默认引擎） */
 export function writeChoiceDefault(c: ChannelChoice): void {
-  if (c.channel === 'platform' && c.model) setDefaultModel(c.model, c.engine)
+  if (c.channel === 'platform' && c.model) setDefaultModel(c.model, c.engine, c.groupId)
   else if (c.channel === 'custom' && c.providerId) setDefaultCustom(c.providerId, c.model, c.engine)
   else setDefaultSelfModel(c.model, c.engine)
 }

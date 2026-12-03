@@ -810,8 +810,12 @@ export function useComposerController(
       if (!c.model) return null
       const groups = getPlatformState(c.engine).groups
       // 先保模型：当前线路有这个模型就不换线路，否则换到包含它、倍率最低的线路
-      const keep = record.platform && groups.find(g => g.id === record.platform?.groupId)?.models.includes(c.model)
-      const route = keep ? record.platform!.groupId : groupsForModel(groups, c.model)[0]?.id
+      const has = (id?: string | null): boolean => !!groups.find(g => g.id === id)?.models.includes(c.model!)
+      const route = has(c.groupId)
+        ? c.groupId
+        : has(record.platform?.groupId)
+          ? record.platform!.groupId
+          : groupsForModel(groups, c.model)[0]?.id
       if (!route) throw new Error(tr('engine.hooks.noRouteSupportsThis'))
       return {
         platform: { groupId: route, account: record.platform?.account ?? platform.email },

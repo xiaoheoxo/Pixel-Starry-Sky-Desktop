@@ -33,6 +33,7 @@ import { menuProvider, useProviders } from '@/features/account/providers'
 import {
   billingLabel,
   formatMultiplier,
+  getPlatformState,
   groupsForModel,
   noRouteReason,
   refreshPlatform,
@@ -131,7 +132,8 @@ const TAB_BAR = 34
 /** 两栏左边一个通道的高度（px） */
 const SIDE_ITEM = 44
 
-type Page = { kind: 'main' } | { kind: 'routes' }
+/** routes 带 pick：给还没选中的那个模型挑线路，选了就连模型一起换 */
+type Page = { kind: 'main' } | { kind: 'routes'; pick?: { target: ModelTarget; engine: EngineId } }
 type View = ChannelId | 'add'
 
 export function ModelSourceMenu({
@@ -285,6 +287,15 @@ export function ModelSourceMenu({
   const layout: MenuLayout = !embedded && prefs.menuLayout === 'cols' && fit.cols ? 'cols' : 'tabs'
   const narrow = prefs.menuLayout === 'cols' && !fit.cols
   const at = resolveView(view, channels, live.channel)
+  // 打开菜单、换通道、从线路页回来：已选的模型滚到看得见的地方
+  useEffect(() => {
+    if (open && page.kind === 'main')
+      scrollInPane(list.current?.querySelector('[data-model-row][data-selected]'), 'center')
+  }, [open, at, page.kind, layout])
+  // 菜单开着时换了模型（挑完线路回到列表，会话记录晚一步才更新）：新选中的那行不在视野里才滚
+  useEffect(() => {
+    if (open) scrollInPane(list.current?.querySelector('[data-model-row][data-selected]'), 'nearest')
+  }, [open, live.model])
   const searching = query.trim() !== ''
   /** 标签页只有一个设置好的通道：不要标签栏，信息行写通道名，「添加通道」放底栏 */
   const single = layout === 'tabs' && channels.shown.length === 1
@@ -313,7 +324,7 @@ export function ModelSourceMenu({
   }
 
   /** 选了一个模型；keepOpen：自定义接口那一行（下面还要选模型） */
-  const choose = (target: ModelTarget, engine: EngineId | null, keepOpen = false): void => {
+  const choose = (target: ModelTarget & { groupId?: string }, engine: EngineId | null, keepOpen = false): void => {
     if (!engine) return
     setPicked(true)
     const choice: ChannelChoice = { ...target, engine }
@@ -420,7 +431,13 @@ export function ModelSourceMenu({
     }
     return selfOption(c, row)?.hint
   }
-  /** 平台模型右边：最低倍率，多条线路时写条数 */
+  /**
+   * 没选中的平台模型有多条线路：线路数是按钮，点开直接挑线路（已选中的下面有线路那一行；成员对话框里的菜单不记线路）。
+   * 返回这一行交给谁执行，不给按钮时是 null
+   */
+  const routePicker = (c: ChannelId, row: ChannelRow): EngineId | null =>
+    c === 'platform' && !embedded && row.disabled === null && !row.selected ? row.pick.engine : null
+  /** 平台模型右边：最低倍率，多条线路时写条数（条数是按钮时由 routeButton 写） */
   const rowMeta = (c: ChannelId, row: ChannelRow): ReactNode => {
     if (c !== 'platform') return null
     const gs = groupsForModel(catalog.groups, row.target.model)
@@ -430,10 +447,27 @@ export function ModelSourceMenu({
     return (
       <>
         <span>{gs.some(g => g.rate_multiplier !== min) ? tr('modelChannels.menu.rateFrom', { p0: rate }) : rate}</span>
-        {gs.length > 1 && (
+        {gs.length > 1 && !routePicker(c, row) && (
           <span className="text-fg-faint">· {tr('modelChannels.menu.routeCount', { p0: gs.length })}</span>
         )}
       </>
+    )
+  }
+  /** 放在执行者后面（行的最右边）：鼠标移上来执行者会展开，放它前面按钮会被挤走 */
+  const routeButton = (c: ChannelId, row: ChannelRow): ReactNode => {
+    const engine = routePicker(c, row)
+    const count = engine ? groupsForModel(catalog.groups, row.target.model).length : 0
+    if (!engine || count < 2) return null
+    return (
+      <button
+        type="button"
+        onClick={() => setPage({ kind: 'routes', pick: { target: row.target, engine } })}
+        aria-label={tr('modelChannels.menu.routesOf', { p0: row.target.model ?? '' })}
+        className="flex items-center rounded-md border border-line py-px pr-0.5 pl-1.5 text-fg-secondary hover:bg-subtle hover:text-fg"
+      >
+        {tr('modelChannels.menu.routeCount', { p0: count })}
+        <ChevronRight size={12} className="text-fg-muted" />
+      </button>
     )
   }
 
@@ -512,18 +546,21 @@ export function ModelSourceMenu({
           chip={
             // 授权通道只交给官方工具，不用每行写
             !isAuthChannel(c) && (
-              <ExecutorChip
-                row={row}
-                expanded={row.selected || idx === active}
-                open={exMenu === row.key}
-                onOpenChange={o => setExMenu(o ? row.key : null)}
-                onPick={e => {
-                  setExMenu(null)
-                  // 已开始的对话换引擎要先确认，不提前记
-                  if (!live.started) rememberExecutor(row.target, e)
-                  choose(row.target, e)
-                }}
-              />
+              <>
+                <ExecutorChip
+                  row={row}
+                  expanded={row.selected || idx === active}
+                  open={exMenu === row.key}
+                  onOpenChange={o => setExMenu(o ? row.key : null)}
+                  onPick={e => {
+                    setExMenu(null)
+                    // 已开始的对话换引擎要先确认，不提前记
+                    if (!live.started) rememberExecutor(row.target, e)
+                    choose(row.target, e)
+                  }}
+                />
+                {routeButton(c, row)}
+              </>
             )
           }
         />
@@ -1274,9 +1311,21 @@ export function ModelSourceMenu({
         {page.kind === 'routes' ? (
           <RoutesPage
             live={live}
-            routes={groupsForModel(platform.groups, live.model)}
+            model={page.pick ? page.pick.target.model : live.model}
+            routes={
+              page.pick
+                ? groupsForModel(getPlatformState(page.pick.engine).groups, page.pick.target.model)
+                : groupsForModel(platform.groups, live.model)
+            }
             balance={account.account?.balance ?? null}
             onBack={() => setPage({ kind: 'main' })}
+            onPick={
+              page.pick &&
+              (id => {
+                const { target, engine } = page.pick!
+                choose({ ...target, groupId: id }, engine, true)
+              })
+            }
             run={run}
           />
         ) : (
@@ -1491,15 +1540,21 @@ function PlatformRoute({ live, onOpenRoutes }: { live: SourceMenuController; onO
 /** 线路子页：只列包含当前模型的分组，按倍率从低到高 */
 function RoutesPage({
   live,
+  model,
   routes,
   balance,
   onBack,
+  onPick,
   run,
 }: {
   live: SourceMenuController
+  /** 给哪个模型挑线路 */
+  model: string | null
   routes: ReturnType<typeof groupsForModel>
   balance: number | null
   onBack: () => void
+  /** 给还没选中的模型挑线路：选一条就用它换到这个模型；不传是给当前模型换线路 */
+  onPick?: (groupId: string) => void
   run: (fn: () => Promise<void>) => void
 }) {
   useI18n()
@@ -1513,9 +1568,9 @@ function RoutesPage({
         <ChevronLeft size={14} />
         <span className="truncate">
           {tr('session.ModelSourceMenu.route')}
-          {live.model ? (
+          {model ? (
             <span className="font-mono">
-              （{live.model}
+              （{model}
               {tr('session.ModelSourceMenu.available')}{' '}
             </span>
           ) : null}
@@ -1526,9 +1581,10 @@ function RoutesPage({
         return (
           <MenuRow
             key={g.id}
-            selected={g.id === live.groupId}
+            selected={!onPick && g.id === live.groupId}
             onClick={() => {
-              run(() => live.setGroup(g.id))
+              if (onPick) onPick(g.id)
+              else run(() => live.setGroup(g.id))
               onBack()
             }}
             title={
