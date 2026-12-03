@@ -80,6 +80,7 @@ export class MobileStore {
       enabled: typeof p.enabled === 'boolean' ? p.enabled : defaults.enabled,
       relay: typeof p.relay === 'string' && p.relay ? p.relay : defaults.relay,
       keepAwake: typeof p.keepAwake === 'boolean' ? p.keepAwake : defaults.keepAwake,
+      allowFull: typeof p.allowFull === 'boolean' ? p.allowFull : defaults.allowFull,
     }
     this.devices = readDevices(saved.devices)
     if (!saved.desktopId) this.save()
@@ -137,6 +138,7 @@ export class MobileStore {
     const next = { ...this.prefs }
     if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled
     if (typeof patch.keepAwake === 'boolean') next.keepAwake = patch.keepAwake
+    if (typeof patch.allowFull === 'boolean') next.allowFull = patch.allowFull
     if (typeof patch.relay === 'string') {
       const relay = patch.relay.trim()
       // 不收 # 片段：WebSocket 地址带片段时 new WebSocket 直接抛错

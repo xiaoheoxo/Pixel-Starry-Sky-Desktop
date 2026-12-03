@@ -37,6 +37,7 @@ import 'review_card.dart';
 import '../pr/pr_screen.dart';
 import '../../protocol/constants.dart' show engines;
 import 'composer.dart';
+import 'image_gen_sheet.dart';
 import 'items.dart';
 import 'message_images.dart';
 import '../../ui/markdown_image.dart';
@@ -367,7 +368,18 @@ class _SessionScreenState extends State<SessionScreen> {
             pending == null &&
             !_seenPending;
         final items = session.view.items;
-        final entries = foldTurns(items, running);
+        // 内容不满一屏时列表滑不动，滑动触发不了「加载更早的」：自己接着取，直到填满或没有更早的
+        if (session.view.before != null &&
+            !session.loadingOlder &&
+            !session.olderFailed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_scroll.hasClients) return;
+            final p = _scroll.position;
+            if (p.pixels > p.maxScrollExtent - 400) session.loadOlder();
+          });
+        }
+        // 子智能体的活不算主对话的步骤（同电脑端）：不然它夹在回复后面，回复会被当成过渡话收起
+        final entries = foldTurns(items, running, const FoldOptions(box: true));
         final queued = snapshot == null ? 0 : queueOf(snapshot).length;
         final retryId = canAct && snapshot != null
             ? retryNoticeId(items, running, queued)
@@ -624,6 +636,17 @@ class _SessionScreenState extends State<SessionScreen> {
                                             ),
                                           ),
                                         ),
+                                      if (session.olderFailed &&
+                                          session.view.before != null &&
+                                          !session.loadingOlder)
+                                        Center(
+                                          child: TextButton(
+                                            onPressed: session.loadOlder,
+                                            child: Text(
+                                              L('加载更早的', 'Load earlier'),
+                                            ),
+                                          ),
+                                        ),
                                       if (snapshot == null &&
                                           session.error == null &&
                                           state == LinkState.ready)
@@ -730,6 +753,20 @@ class _SessionScreenState extends State<SessionScreen> {
                           if (mounted) _toBottom();
                         },
                         onStop: _actions.interrupt,
+                        // 输入框里已经写的字拿去当描述，开始生成了就清掉
+                        onGenerate: () async {
+                          final text = _draft.text;
+                          if (await showImageGen(
+                                context,
+                                _desktop,
+                                widget.sessionId,
+                                text,
+                              ) &&
+                              mounted &&
+                              _draft.text == text) {
+                            _draft.clear();
+                          }
+                        },
                       ),
                     ],
                   ],
@@ -770,6 +807,15 @@ List<Widget> _modelChip(Json record, AppColors c) {
   final plan = [
     if (inPlan(record)) ...[
       Icon(Icons.checklist, size: 14, color: c.accentText),
+      const SizedBox(width: 4),
+    ] else if (isWide(str(record['permissionMode']))) ...[
+      // 完全放行 / 自动审核开着：橙色提醒
+      Icon(
+        Icons.warning_amber_rounded,
+        size: 14,
+        color: c.warn,
+        semanticLabel: modeChip(record).permission,
+      ),
       const SizedBox(width: 4),
     ],
   ];

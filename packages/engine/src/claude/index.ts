@@ -526,6 +526,10 @@ export class ClaudeAdapter implements EngineAdapter {
     return new ClaudeSession(ctx, {
       account: accountDir ? { dir: accountDir, mcpServers: cwd => nativeMcpServers(base, cwd) } : undefined,
       userRules: this.userRules ?? undefined,
+      // shortcut: 删会话时这个小文件不删，多了再跟着会话目录一起清
+      sessionRules: this.opts.dataDir
+        ? new ClaudeUserRules(join(this.opts.dataDir, 'claude-session-rules', `${ctx.record().id}.json`))
+        : undefined,
       maxRetries,
       launch: launch
         ? {

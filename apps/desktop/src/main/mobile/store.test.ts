@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Cipher } from '../core/secure-store'
 import { MAX_DEVICES, MobileStore } from './store'
 
-const defaults = { enabled: false, relay: '', keepAwake: false }
+const defaults = { enabled: false, relay: '', keepAwake: false, allowFull: false }
 const cipher = (available = true): Cipher => ({
   available: () => available,
   encrypt: text => Buffer.from(text).toString('base64'),
@@ -30,7 +30,7 @@ describe('MobileStore', () => {
     const b = new MobileStore(dir, cipher(), defaults)
     expect(b.desktopId).toBe(a.desktopId)
     expect(b.keypair()!.publicKey).toEqual(key.publicKey)
-    expect(b.prefs).toEqual({ enabled: true, relay: 'ws://127.0.0.1:47812', keepAwake: false })
+    expect(b.prefs).toEqual({ enabled: true, relay: 'ws://127.0.0.1:47812', keepAwake: false, allowFull: false })
     expect(b.devices).toEqual([{ ...device('p1'), lastSeenAt: 42 }])
     // 私钥不在明文文件里
     expect(await readFile(join(dir, 'devices.json'), 'utf8')).not.toContain('privateKey')

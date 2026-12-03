@@ -762,9 +762,37 @@ class DemoDesktop {
       case 'channelImage':
         throw const LinkException('MOBILE_NOT_FOUND');
       case 'defaults':
-        return {'engine': 'claude'};
+        return {'engine': 'claude', 'allowFull': true};
       case 'sources':
         return _sources(args.first == 'codex');
+      case 'imageRoutes':
+        return {
+          'routes': [
+            {
+              'id': '7',
+              'name': 'GPT Image',
+              'rate': 1,
+              'prices': {'1k': 0.04, '2k': 0.08, '4k': 0.16},
+            },
+          ],
+          'error': null,
+        };
+      case 'imageGenerate':
+        // 演示里没有真图：只放一张完成的卡片
+        final input = obj(args[1]);
+        _push('${args.first}', {
+          'type': 'item_completed',
+          'item': {
+            'kind': 'tool',
+            'id': _id('img'),
+            'tool': 'other',
+            'name': 'cloudImage',
+            'title': input['prompt'],
+            'output': 'GPT Image · ${input['size']} · ${input['n']} 张',
+            'status': 'completed',
+          },
+        });
+        return {'itemId': 'demo'};
       case 'engine:catalog':
         return {
           'models': args.first == 'codex'
@@ -1173,6 +1201,10 @@ class DemoDesktop {
       'createdAt': _now,
       'updatedAt': _now,
     };
+    final source = objOrNull(o['source']);
+    if (source != null) {
+      record.addAll(_switchSource(source, record, o['model']));
+    }
     _snaps[id] = emptySnapshot(record);
     _pushList();
     return record;

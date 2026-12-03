@@ -28,6 +28,7 @@ function makeHost(
     steeringValidated,
     launcher: { command: process.execPath, args: [FAKE] },
     projectsDir,
+    dataDir: join(root, 'data'),
     env: { ...process.env, FAKE_CLAUDE_PROJECTS: projectsDir, FAKE_CLAUDE_LOG: join(root, 'argv.log'), ...extraEnv },
   })
   const host = new EngineHost({
@@ -860,6 +861,14 @@ describe('EngineHost + Claude（假引擎）', () => {
     await host.send(record.id, '再写文件')
     await waitFor(() => turnsDone(record.id) === 2)
     expect(sessionEvents(record.id).filter(e => e.type === 'approval_request')).toHaveLength(1)
+
+    // 审批卡上写明会记住哪条规则；「本会话」的规则只在引擎进程里，进程重开时经 --settings 带回去
+    expect(req.alwaysRule).toBe('Write')
+    const again = makeHost()
+    await again.send(record.id, '重开后再写')
+    await waitFor(() => spawnArgs().length === 2)
+    const relaunch = spawnArgs()[1]
+    expect(JSON.parse(relaunch[relaunch.indexOf('--settings') + 1]).permissions.allow).toEqual(['Write'])
   })
 
   it('审批：始终允许（本项目 / 所有项目）保存到对应的设置文件', async () => {

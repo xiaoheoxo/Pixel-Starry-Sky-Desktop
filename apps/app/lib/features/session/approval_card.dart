@@ -27,6 +27,9 @@ extension type Approval(Json json) implements Json {
   List<String> get alwaysScopes => [
     for (final s in (json['alwaysScopes'] as List?) ?? const []) s as String,
   ];
+
+  /// 点「总是允许」会记住的规则（电脑给的，Claude 才有）
+  String? get alwaysRule => str(json['alwaysRule']);
   bool get canAllow => json['canAllow'] != false;
   bool get canDeny => json['canDeny'] != false;
   bool get form => json.containsKey('formSchema');
@@ -47,6 +50,13 @@ String _alwaysQuestion(String scope) => switch (scope) {
     'Stop asking about this kind of action in all projects?',
   ),
   _ => L('以后同类操作都不再问？', 'Stop asking about this kind of action?'),
+};
+
+String _scopeLabel(String scope) => switch (scope) {
+  'session' => L('这个任务', 'This task'),
+  'project' => L('这个项目', 'This project'),
+  'user' => L('所有项目', 'All projects'),
+  _ => scope,
 };
 
 class ApprovalCard extends StatefulWidget {
@@ -79,6 +89,9 @@ class ApprovalCard extends StatefulWidget {
 class _ApprovalCardState extends State<ApprovalCard> {
   bool _busy = false;
   bool _confirmAlways = false;
+
+  /// 「总是允许」选的范围；没选过用电脑给的第一个（最小的）
+  String? _scope;
   String? _error;
   final Map<String, QuestionDraft> _drafts = {};
 
@@ -111,7 +124,11 @@ class _ApprovalCardState extends State<ApprovalCard> {
     final questions = r.questions;
     final recommended = recommendedAnswers(questions);
     final answers = collectAnswers(questions, _drafts);
-    final scope = r.alwaysScopes.isEmpty ? null : r.alwaysScopes.first;
+    final scope = r.alwaysScopes.isEmpty
+        ? null
+        : r.alwaysScopes.contains(_scope)
+        ? _scope
+        : r.alwaysScopes.first;
     final icon = switch (r.kind) {
       'command' => Icons.terminal,
       'file_change' => Icons.edit_note,
@@ -194,6 +211,39 @@ class _ApprovalCardState extends State<ApprovalCard> {
                 _alwaysQuestion(scope),
                 style: TextStyle(fontSize: Fs.ui, color: c.text),
               ),
+              // 写明会记住哪条规则：「同类」是按命令开头算的，拼起来的命令常常比想的窄
+              if (r.alwaysRule != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  L('会记住：${r.alwaysRule}', 'Will remember: ${r.alwaysRule}'),
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: Fs.meta,
+                    color: c.textMuted,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ],
+              if (r.alwaysScopes.length > 1) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final s in r.alwaysScopes) ...[
+                      if (s != r.alwaysScopes.first) const SizedBox(width: 8),
+                      Expanded(
+                        child: _Pill(
+                          label: _scopeLabel(s),
+                          primary: s == scope,
+                          onTap: _busy
+                              ? null
+                              : () => setState(() => _scope = s),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [

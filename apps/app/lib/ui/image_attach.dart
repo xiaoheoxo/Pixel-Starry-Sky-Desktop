@@ -12,8 +12,9 @@ final _picker = ImagePicker();
 /// 先问相册还是拍照，选了就压缩后加进 images；出错时返回说明
 Future<String?> pickImagesInto(
   BuildContext context,
-  PendingImages images,
-) async {
+  PendingImages images, {
+  VoidCallback? onGenerate,
+}) async {
   final source = await showPanel<ImageSource>(
     context,
     (context) => SafeArea(
@@ -32,6 +33,16 @@ Future<String?> pickImagesInto(
               title: L('拍照', 'Take a photo'),
               onTap: () => Navigator.pop(context, ImageSource.camera),
             ),
+            // 云端生图（docs/mobile-app.md §24.7）：不是选图，关掉这层再开生成面板
+            if (onGenerate != null)
+              ListRow(
+                leading: const Icon(Icons.brush_outlined),
+                title: L('生成图片', 'Generate images'),
+                onTap: () {
+                  Navigator.pop(context);
+                  onGenerate();
+                },
+              ),
           ],
         ),
       ),

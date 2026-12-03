@@ -70,11 +70,15 @@ class ModePanel extends StatelessWidget {
     this.busy = false,
     this.readOnly = false,
     this.header,
+    this.footer,
   });
   final String title;
 
   /// 标题下面的一行（会话的额度简写，§17）
   final Widget? header;
+
+  /// 最下面的一块（生成图片面板的按钮）
+  final Widget? footer;
   final List<ModeGroup> groups;
   final List<ModeToggle> toggles;
   final String? note;
@@ -252,6 +256,7 @@ class ModePanel extends StatelessWidget {
                 style: TextStyle(fontSize: Fs.meta, color: c.textMuted),
               ),
             ),
+          ?footer,
         ],
       ),
     );
@@ -419,6 +424,17 @@ class _SessionModeSheetState extends State<SessionModeSheet> {
     }, onError: (Object _) {});
   }
 
+  /// 电脑允不允许手机开完全放行；旧电脑为 null
+  bool? _allowFull;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.desktop.defaults().then((d) {
+      if (mounted) setState(() => _allowFull = d['allowFull'] as bool?);
+    });
+  }
+
   Json get _record => obj(widget.session.view.snapshot?['record']);
 
   void _loadCatalog(String engine) {
@@ -557,11 +573,16 @@ class _SessionModeSheetState extends State<SessionModeSheet> {
               ),
             ModeGroup(
               title: L('权限', 'Permissions'),
-              options: permissionOptions(engine, level),
+              // 计划中选的是「批准后回到哪档」，那里不收完全放行
+              options: permissionOptions(
+                engine,
+                level,
+                allowFull: planning ? null : _allowFull,
+              ),
               value: level ?? '',
               onPick: (v) async {
-                if (widens(level, v) &&
-                    !await confirm(context, widenConfirm())) {
+                if ((widens(level, v) || (isWide(v) && v != level)) &&
+                    !await confirm(context, widenConfirm(v))) {
                   return;
                 }
                 await _apply(

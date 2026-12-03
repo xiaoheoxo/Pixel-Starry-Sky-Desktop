@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../i18n/i18n.dart';
+import '../protocol/json.dart';
 
 /// 外观：跟随系统 / 浅色 / 深色
 enum Appearance { system, light, dark }
@@ -40,6 +41,7 @@ class AppSettings extends ChangeNotifier {
   static const _languageKey = 'pixelsky.language';
   static const _projectKey = 'pixelsky.project.';
   static const _draftKey = 'pixelsky.feedbackDraft.';
+  static const _draftImagesKey = 'pixelsky.feedbackDraftImages.';
   static const _skipUpdateKey = 'pixelsky.update.skip';
 
   /// App 内更新「这版不再提醒」的版本号数字（§16.1）
@@ -141,11 +143,34 @@ class AppSettings extends ChangeNotifier {
 
   Map<String, Object?>? feedbackDraft(String deviceId) => _drafts[deviceId];
 
-  /// 存草稿；null 或全空时删掉
+  /// 草稿里的截图（压缩好的，同待发图片）：单独一个键，打字存草稿时不用每次重写
+  /// shortcut: 整份放在偏好里（最多约 850 KB），启动时会读进内存；嫌慢了再改成存文件
+  Future<List<Json>> feedbackDraftImages(String deviceId) async {
+    try {
+      final raw = await _prefs?.getString('$_draftImagesKey$deviceId');
+      return objList(jsonDecode(raw ?? '[]'));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> setFeedbackDraftImages(
+    String deviceId,
+    List<Json> images,
+  ) async {
+    if (images.isEmpty) {
+      await _prefs?.remove('$_draftImagesKey$deviceId');
+    } else {
+      await _prefs?.setString('$_draftImagesKey$deviceId', jsonEncode(images));
+    }
+  }
+
+  /// 存草稿；null 或全空时删掉（null 是提交成功：截图一起删）
   Future<void> setFeedbackDraft(
     String deviceId,
     Map<String, Object?>? draft,
   ) async {
+    if (draft == null) await _prefs?.remove('$_draftImagesKey$deviceId');
     final empty =
         draft == null ||
         [
@@ -168,5 +193,6 @@ class AppSettings extends ChangeNotifier {
     _drafts.remove(deviceId);
     await _prefs?.remove('$_projectKey$deviceId');
     await _prefs?.remove('$_draftKey$deviceId');
+    await _prefs?.remove('$_draftImagesKey$deviceId');
   }
 }

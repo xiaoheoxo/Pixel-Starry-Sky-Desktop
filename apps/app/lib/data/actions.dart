@@ -4,6 +4,7 @@ import '../connection/connections.dart';
 import '../connection/desktop_link.dart';
 import '../i18n/i18n.dart';
 import '../protocol/json.dart';
+import 'image_gen.dart';
 import 'mode.dart';
 import 'queue.dart';
 import 'retry.dart';
@@ -212,14 +213,29 @@ class DesktopActions {
   Future<PhoneSources> sources(String engine) async =>
       PhoneSources(obj(await _call('sources', [engine])));
 
-  /// 电脑上设的默认引擎；旧电脑、取不到为 null
-  Future<String?> defaultEngine() async {
+  /// 电脑上的默认引擎（engine）、允不允许手机开完全放行（allowFull，旧电脑没有）；取不到为空
+  Future<Json> defaults() async {
     try {
-      return str(obj(await _call('defaults'))['engine']);
+      return obj(await _call('defaults'));
     } catch (_) {
-      return null;
+      return const {};
     }
   }
+
+  /// 能生图的平台线路（docs/mobile-app.md §24.7）；电脑没登录、没线路时 routes 为 null、原因在 error。旧电脑抛 MOBILE_UNSUPPORTED
+  Future<({List<ImageRoute>? routes, String? error})> imageRoutes() async {
+    final j = obj(await _call('imageRoutes'));
+    return (
+      routes: j['routes'] is List
+          ? [for (final r in objList(j['routes'])) ImageRoute(r)]
+          : null,
+      error: str(j['error']),
+    );
+  }
+
+  /// 在这个对话里生成图片：电脑上跑，图作为一张卡片出现在对话里
+  Future<void> generateImage(String sessionId, Json input) =>
+      _call('imageGenerate', [sessionId, input]);
 
   /// 新建会话，返回会话 id
   Future<String> createSession(Json settings) async {

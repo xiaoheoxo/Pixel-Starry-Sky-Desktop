@@ -130,7 +130,13 @@ function nativeImportOptions(raw: unknown): {
   }
 }
 
-const MODE_LABEL: Record<string, string> = { ask: '每步问我', edits: '自动改文件', plan: '只规划', full: '完全放行' }
+const MODE_LABEL: Record<string, string> = {
+  ask: '每步问我',
+  edits: '自动改文件',
+  plan: '只规划',
+  auto: '自动审核',
+  full: '完全放行',
+}
 
 /** 手机改了会话设置时留在会话里的那句话（只写真的变了的项）；都没变时返回 null */
 /** source：手机换了额度来源时网关给的说法（「平台 · 线路名」），docs/mobile-app.md §14.4 */

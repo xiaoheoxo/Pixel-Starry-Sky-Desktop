@@ -10,6 +10,7 @@ import '../../data/actions.dart';
 import '../../data/images.dart';
 import '../../data/share.dart';
 import '../../data/mode.dart';
+import '../../data/sources.dart';
 import '../../i18n/i18n.dart';
 import '../../protocol/constants.dart';
 import '../../protocol/json.dart';
@@ -94,6 +95,13 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
   String? _projectId;
   String? _picked;
   String? _defaultEngine;
+  bool? _allowFull;
+
+  /// 选的额度来源（sourceKey 的写法）和它属于哪个引擎；null 是用电脑上的设置
+  String? _source;
+  String _sourceEngine = '';
+  String? _sourcesFor;
+  Future<PhoneSources?>? _sourcesFuture;
   _Mode _mode = const _Mode();
   String _modeEngine = '';
   late final _draft = TextEditingController(text: widget.draft);
@@ -117,8 +125,12 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
     if (widget.images.isNotEmpty) {
       _images.addPaths(widget.images);
     }
-    _desktop.defaultEngine().then((e) {
-      if (mounted) setState(() => _defaultEngine = e);
+    _desktop.defaults().then((d) {
+      if (!mounted) return;
+      setState(() {
+        _defaultEngine = str(d['engine']);
+        _allowFull = d['allowFull'] as bool?;
+      });
     });
   }
 
@@ -132,6 +144,20 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
   String get _engine =>
       _picked ??
       (engines.containsKey(_defaultEngine) ? _defaultEngine! : 'claude');
+
+  /// 换了引擎来源就不算数（线路是按引擎分的）
+  String? get _sourceNow => _sourceEngine == _engine ? _source : null;
+
+  /// 这个引擎在电脑上配好的来源；旧电脑、读不到时为 null（不显示来源那组）
+  Future<PhoneSources?> _loadSources() {
+    if (_sourcesFor != _engine) {
+      _sourcesFor = _engine;
+      _sourcesFuture = _desktop
+          .sources(_engine)
+          .then<PhoneSources?>((s) => s, onError: (Object _) => null);
+    }
+    return _sourcesFuture!;
+  }
 
   /// 换了引擎：模型和强度回到电脑上的设置，权限新引擎也支持就留着
   _Mode get _modeNow {
@@ -156,6 +182,12 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
       'effort': m.effort,
     });
     final parts = [
+      if (_sourceNow != null)
+        _sourceNow == 'self'
+            ? L('自己的账号', 'My own account')
+            : _sourceNow!.startsWith('platform:')
+            ? L('平台线路', 'Platform route')
+            : L('自定义接口', 'Custom API'),
       if (m.plan) L('先出计划', 'Plan first'),
       if (m.permissionMode != null) chip.permission,
       ?chip.model,
@@ -177,6 +209,7 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
       'projectId': projectId,
       'engine': _engine,
       ...mode.toJson(),
+      if (_sourceNow != null) ...sourcePatch(_sourceNow!),
     };
     final key = settings.toString();
     final connections = AppScope.read(context).connections;
@@ -326,122 +359,176 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
               setSheet(() {});
             }
 
-            return ModePanel(
-              title: L('新会话的模式', 'Mode for the new conversation'),
-              readOnly: unsupported,
-              error: unsupported
-                  ? L(
-                      '电脑上的像素星空版本较旧，新会话用电脑上的设置。',
-                      "The computer's PixelSky is out of date. The new conversation uses the computer's settings.",
-                    )
-                  : null,
-              note: L(
-                '没选的项用电脑上的设置。',
-                "Anything not selected uses the computer's settings.",
-              ),
-              groups: [
-                ModeGroup(
-                  title: L('权限', 'Permissions'),
-                  options: permissionOptions(_engine, null),
-                  toggle:
-                      (engines[_engine]?.permissionModes.contains('plan') ??
-                          false)
-                      ? ModeToggle(
-                          label: L('先出计划', 'Plan first'),
-                          hint: L(
-                            '只读代码、写计划，你批准后按上面选的档位去做',
-                            'Reads code and writes a plan; after you approve it continues with the level above',
-                          ),
-                          value: m.plan,
-                          onChanged: (v) => set(
-                            _Mode(
-                              permissionMode: m.permissionMode,
-                              model: m.model,
-                              effort: m.effort,
-                              fast: m.fast,
-                              plan: v,
-                            ),
-                          ),
+            return FutureBuilder<PhoneSources?>(
+              future: _loadSources(),
+              builder: (context, src) {
+                final sources = src.data;
+                final source = _sourceNow;
+                // 选了平台线路 / 自定义接口：模型来自那条线路 / 那个接口，没选用它的第一个
+                final viaSource = source != null && source != 'self';
+                final sourceList = !viaSource
+                    ? null
+                    : sourceModels(sources, {
+                        if (source.startsWith('platform:'))
+                          'platform': {'groupId': source.substring(9)}
+                        else
+                          'provider': {'id': source.substring(9)},
+                      });
+                return ModePanel(
+                  title: L('新会话的模式', 'Mode for the new conversation'),
+                  readOnly: unsupported,
+                  error: unsupported
+                      ? L(
+                          '电脑上的像素星空版本较旧，新会话用电脑上的设置。',
+                          "The computer's PixelSky is out of date. The new conversation uses the computer's settings.",
                         )
                       : null,
-                  value: m.permissionMode ?? '',
-                  onPick: (v) async {
-                    if (v.isNotEmpty &&
-                        widens(null, v) &&
-                        !await confirm(context, widenConfirm())) {
-                      return;
-                    }
-                    set(
-                      _Mode(
-                        permissionMode: v.isEmpty ? null : v,
-                        plan: m.plan,
-                        model: m.model,
-                        effort: m.effort,
-                        fast: m.fast,
-                      ),
-                    );
-                  },
-                ),
-                ModeGroup(
-                  title: models == null
-                      ? L('模型（正在取）', 'Model (loading)')
-                      : L('模型', 'Model'),
-                  options: modelOptions(models, m.model),
-                  value: m.model ?? '',
-                  // 换了模型：强度可能不在新模型的范围里，回到默认
-                  onPick: (v) => set(
-                    _Mode(
-                      permissionMode: m.permissionMode,
-                      plan: m.plan,
-                      model: v.isEmpty ? null : v,
-                      fast: m.fast,
-                    ),
+                  note: L(
+                    '没选的项用电脑上的设置。',
+                    "Anything not selected uses the computer's settings.",
                   ),
-                ),
-                ModeGroup(
-                  title: L('推理强度', 'Reasoning effort'),
-                  options: effortOptions(_engine, current, m.effort),
-                  value: m.effort ?? '',
-                  segmented: true,
-                  onPick: (v) => set(
-                    _Mode(
-                      permissionMode: m.permissionMode,
-                      plan: m.plan,
-                      model: m.model,
-                      effort: v.isEmpty ? null : v,
-                      fast: m.fast,
-                    ),
-                  ),
-                ),
-                if (engines[_engine]?.fast == true)
-                  ModeGroup(
-                    title: L('速度', 'Speed'),
-                    options: [
-                      ModeOption('', L('电脑上的设置', "Computer's settings")),
-                      ModeOption('off', L('普通', 'Normal')),
-                      ModeOption(
-                        'on',
-                        L('快速模式', 'Fast mode'),
-                        hint: fastDefaultHint(),
+                  groups: [
+                    if (sources != null)
+                      ModeGroup(
+                        title: L('额度来源', 'Quota source'),
+                        // 没选时电脑按「自己的账号」建（新建不带来源就是它），所以不另列「电脑上的设置」
+                        options: sourceOptions(sources, const {}),
+                        value: source ?? 'self',
+                        onPick: (v) async {
+                          final ask = sourceConfirm(sources, const {}, v);
+                          if (ask != null && !await confirm(context, ask)) {
+                            return;
+                          }
+                          _source = v;
+                          _sourceEngine = _engine;
+                          // 模型跟着来源走：换了来源回到默认
+                          set(
+                            _Mode(
+                              permissionMode: m.permissionMode,
+                              plan: m.plan,
+                              fast: m.fast,
+                            ),
+                          );
+                        },
                       ),
-                    ],
-                    value: m.fast == null ? '' : (m.fast! ? 'on' : 'off'),
-                    onPick: (v) async {
-                      if (v == 'on' && !await confirm(context, fastConfirm())) {
-                        return;
-                      }
-                      set(
+                    ModeGroup(
+                      title: L('权限', 'Permissions'),
+                      // 「先出计划」开着时选的是批准后回到哪档，那里不收完全放行
+                      options: permissionOptions(
+                        _engine,
+                        null,
+                        allowFull: m.plan ? null : _allowFull,
+                      ),
+                      toggle:
+                          (engines[_engine]?.permissionModes.contains('plan') ??
+                              false)
+                          ? ModeToggle(
+                              label: L('先出计划', 'Plan first'),
+                              hint: L(
+                                '只读代码、写计划，你批准后按上面选的档位去做',
+                                'Reads code and writes a plan; after you approve it continues with the level above',
+                              ),
+                              value: m.plan,
+                              onChanged: (v) => set(
+                                _Mode(
+                                  permissionMode: v && isWide(m.permissionMode)
+                                      ? null
+                                      : m.permissionMode,
+                                  model: m.model,
+                                  effort: m.effort,
+                                  fast: m.fast,
+                                  plan: v,
+                                ),
+                              ),
+                            )
+                          : null,
+                      value: m.permissionMode ?? '',
+                      onPick: (v) async {
+                        if (v.isNotEmpty &&
+                            widens(null, v) &&
+                            !await confirm(context, widenConfirm(v))) {
+                          return;
+                        }
+                        set(
+                          _Mode(
+                            permissionMode: v.isEmpty ? null : v,
+                            plan: m.plan,
+                            model: m.model,
+                            effort: m.effort,
+                            fast: m.fast,
+                          ),
+                        );
+                      },
+                    ),
+                    ModeGroup(
+                      title: models == null
+                          ? L('模型（正在取）', 'Model (loading)')
+                          : L('模型', 'Model'),
+                      options: viaSource
+                          ? [
+                              ModeOption('', L('默认', 'Default')),
+                              for (final x in sourceList ?? const <String>[])
+                                ModeOption(x, modelLabel(x)),
+                            ]
+                          : modelOptions(models, m.model),
+                      value: m.model ?? '',
+                      // 换了模型：强度可能不在新模型的范围里，回到默认
+                      onPick: (v) => set(
+                        _Mode(
+                          permissionMode: m.permissionMode,
+                          plan: m.plan,
+                          model: v.isEmpty ? null : v,
+                          fast: m.fast,
+                        ),
+                      ),
+                    ),
+                    ModeGroup(
+                      title: L('推理强度', 'Reasoning effort'),
+                      options: effortOptions(_engine, current, m.effort),
+                      value: m.effort ?? '',
+                      segmented: true,
+                      onPick: (v) => set(
                         _Mode(
                           permissionMode: m.permissionMode,
                           plan: m.plan,
                           model: m.model,
-                          effort: m.effort,
-                          fast: v.isEmpty ? null : v == 'on',
+                          effort: v.isEmpty ? null : v,
+                          fast: m.fast,
                         ),
-                      );
-                    },
-                  ),
-              ],
+                      ),
+                    ),
+                    if (engines[_engine]?.fast == true)
+                      ModeGroup(
+                        title: L('速度', 'Speed'),
+                        options: [
+                          ModeOption('', L('电脑上的设置', "Computer's settings")),
+                          ModeOption('off', L('普通', 'Normal')),
+                          ModeOption(
+                            'on',
+                            L('快速模式', 'Fast mode'),
+                            hint: fastDefaultHint(),
+                          ),
+                        ],
+                        value: m.fast == null ? '' : (m.fast! ? 'on' : 'off'),
+                        onPick: (v) async {
+                          if (v == 'on' &&
+                              !await confirm(context, fastConfirm())) {
+                            return;
+                          }
+                          set(
+                            _Mode(
+                              permissionMode: m.permissionMode,
+                              plan: m.plan,
+                              model: m.model,
+                              effort: m.effort,
+                              fast: v.isEmpty ? null : v == 'on',
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                );
+              },
             );
           },
         ),

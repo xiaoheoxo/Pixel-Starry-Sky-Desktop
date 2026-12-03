@@ -39,6 +39,10 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
   late final _steps = TextEditingController(text: _draft?['steps'] as String?);
   late bool _showSteps = ((_draft?['steps'] as String?) ?? '').isNotEmpty;
   final _images = PendingImages();
+
+  /// 上次没提交时留下的截图；读完之前不存（不然会拿空的盖掉）
+  List<Json> _savedImages = const [];
+  bool _imagesLoaded = false;
   bool _diagnostics = true;
   late bool _logs = _type == 'bug';
 
@@ -66,6 +70,13 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
     for (final c in [_title, _body, _steps]) {
       c.addListener(_saveDraft);
     }
+    _services.settings.feedbackDraftImages(widget.deviceId).then((saved) {
+      if (!mounted) return;
+      _savedImages = saved;
+      _images.images.insertAll(0, saved);
+      _imagesLoaded = true;
+      setState(() {});
+    });
     _images.addListener(_changed);
   }
 
@@ -78,7 +89,16 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
     super.dispose();
   }
 
-  void _changed() => setState(() {});
+  void _changed() {
+    // 截图跟着草稿存（压缩中的那一下不存，压完再存）
+    if (_imagesLoaded && !_images.busy) {
+      _services.settings.setFeedbackDraftImages(
+        widget.deviceId,
+        _images.images,
+      );
+    }
+    setState(() {});
+  }
 
   void _saveDraft() {
     _services.settings.setFeedbackDraft(widget.deviceId, {
@@ -253,8 +273,15 @@ class _FeedbackFormScreenState extends State<FeedbackFormScreen> {
         ),
       ),
       children: [
-        if (_draft != null)
-          ToolBanner(L('已恢复上次没提交的草稿', 'Restored your unsent draft')),
+        if (_draft != null || _savedImages.isNotEmpty)
+          ToolBanner(
+            _savedImages.isEmpty
+                ? L('已恢复上次没提交的草稿', 'Restored your unsent draft')
+                : L(
+                    '已恢复上次没提交的草稿（含 ${_savedImages.length} 张截图）',
+                    'Restored your unsent draft (${_savedImages.length} screenshots)',
+                  ),
+          ),
         if (!canAct)
           ToolBanner(
             L(

@@ -156,6 +156,22 @@ export function MobileSection() {
             <p className="mt-1 text-meta text-fg-faint">{t('mobile.accountVisible')}</p>
           )}
         </SettingRow>
+        {state.prefs.enabled && (
+          <SettingRow
+            title={tr('mobile.allowFull')}
+            description={tr('mobile.allowFullDesc')}
+            control={
+              <Toggle
+                label={t('mobile.allowFull')}
+                checked={state.prefs.allowFull}
+                onChange={allowFull => {
+                  setError(null)
+                  run(bridge.setPrefs({ allowFull }))
+                }}
+              />
+            }
+          />
+        )}
       </SettingGroup>
 
       {shown && error !== 'MOBILE_BAD_RELAY' && <p className="mb-4 text-meta text-danger">{shown}</p>}

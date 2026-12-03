@@ -6,6 +6,11 @@ export const mobileMessages = {
     en: 'Use your phone to follow tasks, approve, answer questions and send messages while away. Everything is end-to-end encrypted; the relay cannot read it.',
   },
   'mobile.enable': { zh: '允许手机远程连接', en: 'Allow phone connections' },
+  'mobile.allowFull': { zh: '允许手机开完全放行', en: 'Let phones turn on full access' },
+  'mobile.allowFullDesc': {
+    zh: '打开后，手机能把对话切成「完全放行」或「自动审核」，之后的操作不再逐个问你。手机每次切换都要确认，对话里会留一条记录。',
+    en: 'When on, a phone can switch a conversation to Full access or Auto review, so actions stop asking one by one. The phone confirms each switch and the conversation keeps a note.',
+  },
   'mobile.enableDesc': {
     zh: '关掉后手机连不上，已配对的手机保留。',
     en: 'Phones cannot connect while this is off. Paired phones are kept.',

@@ -205,6 +205,8 @@ export interface ClaudeSessionDeps {
   account?: { dir: string; mcpServers: (cwd: string) => Record<string, unknown> }
   /** 「始终允许（所有项目）」在添加的账号下记在这里；所有会话启动时经 --settings 带上 */
   userRules?: ClaudeUserRules
+  /** 这个会话里点过的「始终允许（本会话）」：进程重开时经 --settings 带回去 */
+  sessionRules?: ClaudeUserRules
 }
 
 /** 进程在回应 initialize 之前就退出了 */
@@ -791,7 +793,13 @@ export class ClaudeSession implements EngineSession {
     // 网关模式下凭证只在网关里：没有网关设置文件就不能启动，否则会落到引擎自己的登录上
     if (viaGateway(rec) && !gateway) throw new Error('本机网关不可用，请重启应用')
     // 允许规则：扩展的 + 在添加的账号下点的「始终允许（所有项目）」（所有账号都算）
-    const allow = [...new Set([...(this.deps.extensions?.allowTools ?? []), ...(this.deps.userRules?.list() ?? [])])]
+    const allow = [
+      ...new Set([
+        ...(this.deps.extensions?.allowTools ?? []),
+        ...(this.deps.userRules?.list() ?? []),
+        ...(this.deps.sessionRules?.list() ?? []),
+      ]),
+    ]
     const memoryDir = this.deps.account ? pinnedMemoryDir(this.deps.projectsDir, rec.cwd) : null
     const extra = {
       crossSessionInbound: this.deps.launch?.peerMessages ? 'accept' : 'refuse',
@@ -975,10 +983,11 @@ export class ClaudeSession implements EngineSession {
       const toolUseId = str(r.tool_use_id) || null
       const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
       this.approvals.set(req.requestId, { toolName, input, toolUseId, suggestions })
-      this.ctx.emit({
-        type: 'approval_request',
-        request: approvalFor(req.requestId, toolName, input, toolUseId, this.ctx.record().cwd),
-      })
+      const request = approvalFor(req.requestId, toolName, input, toolUseId, this.ctx.record().cwd)
+      const rule = request.alwaysScopes.length
+        ? allowRuleStrings(alwaysPermissions(toolName, suggestions, 'session', input)).join('\n')
+        : ''
+      this.ctx.emit({ type: 'approval_request', request: rule ? { ...request, alwaysRule: rule } : request })
       return
     }
     // 其他请求（MCP 表单、对话框等）v1 不支持，回错误，免得 CLI 一直等
@@ -1020,6 +1029,8 @@ export class ClaudeSession implements EngineSession {
           a.input,
         )
         if (redirect) this.deps.userRules!.add(allowRuleStrings(updatedPermissions))
+        // 「本会话」的规则只在引擎进程里：闲置释放、换模型 / 来源后进程重开就没了，自己记一份，启动时带回去
+        if (decision.scope === 'session') this.deps.sessionRules?.add(allowRuleStrings(updatedPermissions))
         response = { behavior: 'allow', updatedInput: a.input, updatedPermissions, toolUseID }
         break
       }

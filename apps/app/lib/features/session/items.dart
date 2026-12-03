@@ -193,7 +193,10 @@ class TurnContext {
         if (i.kind == 'turn_stats') turns[i.id] = turn;
       }
     }
-    return TurnContext(turns: turns, replies: turnReplies(items));
+    return TurnContext(
+      turns: turns,
+      replies: turnReplies(items, const FoldOptions(box: true)),
+    );
   }
 
   TurnContext withRetry(String? id, bool retrying, VoidCallback onRetry) =>

@@ -42,6 +42,7 @@ import { MobileGateway, phoneAccount, type CloudDevices } from './gateway'
 import { RelayLink, relayHost } from './relay'
 import type { WsTarget } from '../core/ws-tiers'
 import { MobileStore } from './store'
+import { generateCloudImage, phoneImageRoutes } from '../image/ipc'
 import { enginePlatformRoutes } from '../platform/platform'
 import { engineProviderProtocols } from '../platform/pixel-env'
 
@@ -99,6 +100,7 @@ export function initMobile(ctx: AppContext): void {
     // 空：用云端（defaultRelay）；环境变量只给开发测试用
     relay: process.env.PIXELSKY_MOBILE_RELAY ?? '',
     keepAwake: false,
+    allowFull: false,
   })
   let status: MobileLinkStatus = 'off',
     error: string | null = null
@@ -215,6 +217,7 @@ export function initMobile(ctx: AppContext): void {
     changed,
     local: {
       defaultEngine: () => ctx.engine?.defaults().engine ?? 'claude',
+      allowFull: () => store.prefs.allowFull,
       account: () => {
         // 不等云端：缓存过期就后台刷新，这次先回已有的，下次打开是新的
         void refreshAccountIfStale()
@@ -254,6 +257,7 @@ export function initMobile(ctx: AppContext): void {
       prs: () => ctx.prs,
       channels: () => ctx.channels,
       reviews: () => ctx.reviews,
+      images: { routes: phoneImageRoutes, generate: input => generateCloudImage(ctx, input) },
       // 充值（docs/mobile-app.md §15.13）：和窗口的 account:store / account:checkout* 同一套
       checkout: {
         store: () => fetchStore(),

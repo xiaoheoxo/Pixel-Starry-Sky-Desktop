@@ -24,6 +24,8 @@ export interface MobilePrefs {
   relay: string
   /** 有任务在运行时不让电脑睡眠（设置 › 通知，和 enabled 无关） */
   keepAwake: boolean
+  /** 允许手机把对话切成完全放行 / 自动审核（默认关，docs/mobile-app.md §20）；关着时网关拒绝 */
+  allowFull: boolean
 }
 
 /** 到中转的连接 */

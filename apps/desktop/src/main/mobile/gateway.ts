@@ -155,6 +155,8 @@ export interface GatewayDeps {
 
 export interface LocalQueries {
   defaultEngine(): EngineId
+  /** 电脑上开了「允许手机开完全放行」（设置 › 手机，默认关）：开着时手机能切 full / auto */
+  allowFull?(): boolean
   search(text: string, projectId: string | null, signal: AbortSignal): Promise<SearchResponse>
   /** 加项目时列这台电脑上的目录（不传时从主目录开始） */
   directories?(path: string | null): Promise<DirectoryChoices>
@@ -176,6 +178,20 @@ export interface LocalQueries {
   reviews?(): PhoneReviews | null
   /** 充值（account/checkout.ts、store.ts）；没有时手机上没有充值 */
   checkout?: PhoneCheckout
+  /** 云端生图（image/ipc.ts，docs/mobile-app.md §24.7）；没有时手机上没有「生成图片」 */
+  images?: PhoneImages
+}
+
+/** 能生图的平台线路：倍率和每张单价（美元，没乘倍率；没配为 null）给手机算价格 */
+export interface PhoneImageRoutes {
+  routes: { id: string; name: string; rate: number; prices: Record<'1k' | '2k' | '4k', number> | null }[] | null
+  error: string | null
+}
+
+export interface PhoneImages {
+  routes(): Promise<PhoneImageRoutes>
+  /** 参数由电脑的 cloudImageArgs 再校验一遍；返回对话里那张卡的条目 id */
+  generate(input: Record<string, unknown>): { itemId: string }
 }
 
 /** 网关转给电脑账号模块的充值操作（docs/mobile-app.md §15.13） */
@@ -798,7 +814,9 @@ function cutText(text: string, limit: number): string {
 
 /** 手机能选的权限模式：不含 full（完全放行只能在电脑上开，docs/mobile-remote.md §21.5） */
 const PHONE_MODES = ['ask', 'edits', 'plan'] as const
-type PhoneMode = (typeof PHONE_MODES)[number]
+/** 电脑上开了「允许手机开完全放行」才收的两档 */
+const PHONE_WIDE_MODES = ['auto', 'full'] as const
+type PhoneMode = (typeof PHONE_MODES)[number] | (typeof PHONE_WIDE_MODES)[number]
 
 /** 手机能改的会话设置（新建和修改共用）；平台、接口、引擎、ultracode 不让手机动 */
 /** 手机选的额度来源（docs/mobile-app.md §14.4）：只能是电脑上已经配好的，网关对着 LocalQueries.sources 核对 */
@@ -825,7 +843,7 @@ export interface PhoneSettings {
    * 计划批准后回到哪一档（「先出计划」开关，docs/mobile-app.md §15.2）：只能是手机能开的档；
    * 规划中只换这一项 = 换「批准后用哪档」。旧电脑不认，丢掉后照旧（批准后回每步问我）
    */
-  planReturn?: Exclude<PhoneMode, 'plan'>
+  planReturn?: 'ask' | 'edits'
   /** null：用引擎默认的模型 */
   model?: string | null
   /** null：用引擎默认的强度 */
@@ -847,11 +865,12 @@ function phoneSource(v: unknown): PhoneSource {
   throw new Error('MOBILE_BAD_ARGUMENT')
 }
 
-export function phoneSettings(o: Record<string, unknown>): PhoneSettings {
+export function phoneSettings(o: Record<string, unknown>, allowFull = false): PhoneSettings {
   const out: PhoneSettings = {}
   if (o.source !== undefined) out.source = phoneSource(o.source)
   if (o.permissionMode !== undefined) {
-    if (!PHONE_MODES.includes(o.permissionMode as PhoneMode)) throw new Error('MOBILE_BAD_ARGUMENT')
+    const modes: readonly unknown[] = allowFull ? [...PHONE_MODES, ...PHONE_WIDE_MODES] : PHONE_MODES
+    if (!modes.includes(o.permissionMode)) throw new Error('MOBILE_BAD_ARGUMENT')
     out.permissionMode = o.permissionMode as PhoneMode
   }
   if (o.planReturn !== undefined) {
@@ -1017,15 +1036,15 @@ function phoneSideHistory(v: unknown): { question: string; answer: string }[] {
 }
 
 /** 手机传来的参数：只留手机该给的字段，其余由电脑上的设置决定（线路、平台、引擎用电脑上的；权限模式、模型、强度只认 phoneSettings 那几项） */
-export function sanitize(method: string, args: unknown[]): unknown[] {
+export function sanitize(method: string, args: unknown[], allowFull = false): unknown[] {
   switch (method) {
     case 'engine:createSession': {
       const o = (args[0] ?? {}) as Record<string, unknown>
       const engine = PHONE_ENGINES.includes(o.engine) ? { engine: o.engine } : {}
-      return [{ projectId: asString(o.projectId), ...engine, ...phoneSettings(o) }]
+      return [{ projectId: asString(o.projectId), ...engine, ...phoneSettings(o, allowFull) }]
     }
     case 'engine:updateSession': {
-      const patch = phoneSettings((args[1] ?? {}) as Record<string, unknown>)
+      const patch = phoneSettings((args[1] ?? {}) as Record<string, unknown>, allowFull)
       // 一项都没留下（只给了被丢弃的字段）：没东西可改，报错让手机知道
       if (!Object.keys(patch).length) throw new Error('MOBILE_BAD_ARGUMENT')
       // 第三个参数告诉电脑这是手机改的，会话里留一条记录（ops.ts 的 engine:updateSession）
@@ -1333,7 +1352,8 @@ export class MobileGateway {
       peer.watching = peer.watching.filter(id => id !== args[0])
       return null
     }
-    if (method === 'defaults') return { engine: this.d.local?.defaultEngine() ?? null }
+    if (method === 'defaults')
+      return { engine: this.d.local?.defaultEngine() ?? null, allowFull: this.d.local?.allowFull?.() ?? false }
     if (method === 'account') {
       if (!this.d.local?.account) throw new Error('MOBILE_UNSUPPORTED')
       return (await this.d.local.account()) ?? null
@@ -1362,6 +1382,7 @@ export class MobileGateway {
     if (CHANNEL_METHODS.has(method)) return this.channels(peer, device.access, method, args)
     if (Object.hasOwn(REVIEW_ACCESS, method)) return this.reviews(peer, device.access, method, args)
     if (Object.hasOwn(CHECKOUT_ACCESS, method)) return this.checkout(device.access, method, args)
+    if (method === 'imageRoutes' || method === 'imageGenerate') return this.images(device.access, method, args)
     const tool = Object.hasOwn(PHONE_TOOLS, method) ? PHONE_TOOLS[method] : undefined
     if (tool) {
       if (tool.access === 'act' && device.access !== 'act') throw new Error('MOBILE_FORBIDDEN')
@@ -1373,7 +1394,8 @@ export class MobileGateway {
     const spec = Object.hasOwn(contract, method) ? contract[method] : undefined
     if (!spec?.mobile) throw new Error('MOBILE_UNSUPPORTED')
     if (spec.mobile === 'act' && device.access !== 'act') throw new Error('MOBILE_FORBIDDEN')
-    const clean = sanitize(method, args)
+    const allowFull = this.d.local?.allowFull?.() ?? false
+    const clean = sanitize(method, args, allowFull)
     const owner = 'mobile:' + peer.phone
     if (method === 'engine:updateSession' || method === 'engine:createSession') await this.vet(method, clean, owner)
     if (method === 'engine:openSessionTail') {
@@ -1423,13 +1445,24 @@ export class MobileGateway {
       }
     } else {
       const create = clean[0] as { engine?: EngineId }
-      settings = phoneSettings(create)
-      // 新建时选来源这次不做（用电脑上的默认来源）
-      if (settings.source !== undefined) throw new Error('MOBILE_BAD_ARGUMENT')
+      settings = phoneSettings(create, this.d.local?.allowFull?.() ?? false)
       if (!Object.keys(settings).length) return
       // 手机没指定引擎时用电脑上的默认引擎，并写明在参数里，核对的和实际用的是同一个
       engine = create.engine ?? this.d.local?.defaultEngine() ?? 'claude'
       create.engine = engine
+      // 新建时选来源（docs/mobile-app.md §20）：和已有会话换来源一样对着电脑上配好的核对，换成记录里的字段
+      if (settings.source !== undefined) {
+        if (!this.d.local?.sources) throw new Error('MOBILE_UNSUPPORTED')
+        const sources = await this.d.local.sources(engine)
+        const selfModels = settings.source.kind === 'self' ? await this.catalogIds(engine, owner, true) : null
+        const { patch } = resolvePhoneSource({}, settings, sources, selfModels)
+        delete (create as PhoneSettings).source
+        delete settings.source
+        Object.assign(create, patch)
+        Object.assign(settings, patch)
+        checkSettings(ENGINES[engine].caps, settings)
+        return
+      }
     }
     checkSettings(ENGINES[engine].caps, settings)
     if (typeof settings.model === 'string' && !(await this.catalogIds(engine, owner)).includes(settings.model))
@@ -1626,6 +1659,28 @@ export class MobileGateway {
   }
 
   /** 充值：转给电脑的账号模块（它核对金额、套餐、支付方式和登录状态） */
+  /** 云端生图：线路只能是电脑上现在能生图的，线路名用电脑的；手机不带参考图，质量固定中档 */
+  private async images(access: MobileAccess, method: string, args: unknown[]): Promise<unknown> {
+    const im = this.d.local?.images
+    if (!im) throw new Error('MOBILE_UNSUPPORTED')
+    const found = await im.routes()
+    if (method === 'imageRoutes') return found
+    if (access !== 'act') throw new Error('MOBILE_FORBIDDEN')
+    const o = args[1] && typeof args[1] === 'object' ? (args[1] as Record<string, unknown>) : {}
+    const route = found.routes?.find(r => r.id === o.groupId)
+    if (!route) throw new Error('MOBILE_BAD_ARGUMENT')
+    return im.generate({
+      sessionId: asString(args[0]),
+      groupId: route.id,
+      groupName: route.name,
+      prompt: o.prompt,
+      size: o.size,
+      n: o.n,
+      quality: 'medium',
+      references: [],
+    })
+  }
+
   private async checkout(access: MobileAccess, method: string, args: unknown[]): Promise<unknown> {
     if (CHECKOUT_ACCESS[method] === 'act' && access !== 'act') throw new Error('MOBILE_FORBIDDEN')
     const c = this.d.local?.checkout

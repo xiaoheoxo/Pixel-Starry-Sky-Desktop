@@ -26,6 +26,7 @@ class Composer extends StatefulWidget {
     this.placeholder,
     this.top,
     this.trailing,
+    this.onGenerate,
   });
 
   final TextEditingController draft;
@@ -49,6 +50,9 @@ class Composer extends StatefulWidget {
 
   /// 发送按钮左边的小东西（会话页的上下文圆环，§18）
   final Widget? trailing;
+
+  /// 「＋」里多一项「生成图片」（会话页，§24.7）；null 时没有
+  final VoidCallback? onGenerate;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -106,7 +110,11 @@ class _ComposerState extends State<Composer> {
   Future<void> _pick() async {
     final images = widget.images;
     if (images == null) return;
-    final error = await pickImagesInto(context, images);
+    final error = await pickImagesInto(
+      context,
+      images,
+      onGenerate: widget.onGenerate,
+    );
     if (error != null && mounted) setState(() => _error = error);
   }
 

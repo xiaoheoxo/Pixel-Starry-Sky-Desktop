@@ -559,7 +559,7 @@ describe('MobileGateway calls', () => {
     gateways.push(t.gateway)
     const p = await paired(t)
     t.devices[0].access = 'view'
-    expect(await p.call('defaults')).toEqual({ engine: 'codex' })
+    expect(await p.call('defaults')).toEqual({ engine: 'codex', allowFull: false })
     const slow = p.call('search', '慢')
     const found = (await p.call('search', '  登录页  ', 'proj-1')) as PhoneSearch
     await slow
@@ -1331,7 +1331,7 @@ describe('MobileGateway calls', () => {
     const t = setup()
     gateways.push(t.gateway)
     const p = await paired(t)
-    expect(await p.call('defaults')).toEqual({ engine: null })
+    expect(await p.call('defaults')).toEqual({ engine: null, allowFull: false })
     await expect(p.call('search', '登录页')).rejects.toThrow('MOBILE_UNSUPPORTED')
     await expect(p.call('image', 's1', 'u1', 1)).rejects.toThrow('MOBILE_TOO_LARGE')
   })
@@ -1539,7 +1539,7 @@ describe('MobileGateway session settings', () => {
       { id: 'p2', name: '没列模型', models: [] },
     ],
   })
-  function settingsSetup(sources: DesktopSources | null = desktopSources()) {
+  function settingsSetup(sources: DesktopSources | null = desktopSources(), allowFull = false) {
     const calls: [string, unknown[]][] = []
     const t = setup({
       call: async (channel, args) => {
@@ -1579,6 +1579,7 @@ describe('MobileGateway session settings', () => {
       local: {
         defaultEngine: () => 'codex',
         search: async () => ({}) as never,
+        allowFull: () => allowFull,
         ...(sources ? { sources: async () => sources } : {}),
       },
     })
@@ -1739,7 +1740,7 @@ describe('MobileGateway session settings', () => {
     expect(mutations()).toHaveLength(before)
   })
 
-  it('拒绝不在列表里的来源、线路、接口和模型，电脑没登录平台时不能换到平台，新建时不能选来源', async () => {
+  it('拒绝不在列表里的来源、线路、接口和模型，电脑没登录平台时不能换到平台', async () => {
     const { t, mutations } = settingsSetup()
     const p = await paired(t)
     const bad = (id: string, patch: unknown) =>
@@ -1750,14 +1751,50 @@ describe('MobileGateway session settings', () => {
     await bad('cc', { source: { kind: 'platform', groupId: '34' }, model: 'm1' })
     await bad('cc', { source: { kind: 'mine' } })
     await bad('cc', { source: 'self' })
-    await expect(p.call('engine:createSession', { projectId: 'proj', source: { kind: 'self' } })).rejects.toThrow(
-      'MOBILE_BAD_ARGUMENT',
-    )
+    await expect(
+      p.call('engine:createSession', {
+        projectId: 'proj',
+        engine: 'claude',
+        source: { kind: 'platform', groupId: '99' },
+      }),
+    ).rejects.toThrow('MOBILE_BAD_ARGUMENT')
     expect(mutations()).toEqual([])
     const signedOut = await paired(settingsSetup(desktopSources(null)).t)
     await expect(
       signedOut.call('engine:updateSession', 'cc', { source: { kind: 'platform', groupId: '34' } }),
     ).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+  })
+
+  it('新建时选来源：换成记录里的线路和账号，模型没给用线路上的第一个', async () => {
+    const { t, mutations } = settingsSetup()
+    const p = await paired(t)
+    await p.call('engine:createSession', {
+      projectId: 'proj',
+      engine: 'claude',
+      source: { kind: 'platform', groupId: '34' },
+    })
+    const created = mutations().at(-1)?.[1][0] as Record<string, unknown>
+    expect(created).toMatchObject({
+      projectId: 'proj',
+      engine: 'claude',
+      platform: { groupId: '34', account: 'me@x.com' },
+      provider: null,
+    })
+    expect(typeof created.model).toBe('string')
+    expect(created).not.toHaveProperty('source')
+  })
+
+  it('电脑上开了「允许手机开完全放行」：手机能切完全放行和自动审核；默认关着时拒绝，defaults 里带着开关', async () => {
+    const off = await paired(settingsSetup().t)
+    expect(await off.call('defaults')).toMatchObject({ allowFull: false })
+    const { t, mutations } = settingsSetup(desktopSources(), true)
+    const p = await paired(t)
+    expect(await p.call('defaults')).toMatchObject({ allowFull: true })
+    await p.call('engine:updateSession', 'cc', { permissionMode: 'full' })
+    await p.call('engine:updateSession', 'cc', { permissionMode: 'auto' })
+    expect(mutations().map(c => (c[1][1] as { permissionMode?: string }).permissionMode)).toEqual(['full', 'auto'])
+    // 审批卡上的「这一次起完全放行」仍然不收：要切就走上面带确认的那条路
+    await expect(p.call('engine:answer', 'cc', 'r1', { type: 'allow_all' })).rejects.toThrow('MOBILE_FORBIDDEN')
   })
 
   it('lets a session that is full on the desktop only come down, never go back up', async () => {
@@ -2036,5 +2073,70 @@ describe('MobileGateway pairing result after reconnect', () => {
     const impostor = t.phone('p1')
     impostor.pair(offer)
     expect(impostor.results).toEqual([])
+  })
+})
+
+describe('云端生图（imageRoutes / imageGenerate）', () => {
+  const routes = [{ id: '7', name: '生图线路', rate: 1.5, prices: { '1k': 0.04, '2k': 0.08, '4k': 0.16 } }]
+  function imageSetup(found: { routes: typeof routes | null; error: string | null } = { routes, error: null }) {
+    const made: Record<string, unknown>[] = []
+    const t = setup({
+      local: {
+        defaultEngine: () => 'claude',
+        search: async () => ({}) as never,
+        images: {
+          routes: async () => found,
+          generate: input => {
+            made.push(input)
+            return { itemId: 'cloudimg-1' }
+          },
+        },
+      },
+    })
+    return { t, made }
+  }
+
+  it('线路给手机；生成时线路名用电脑的、质量固定、不带参考图，手机多带的字段不传', async () => {
+    const { t, made } = imageSetup()
+    const p = await paired(t)
+    expect(await p.call('imageRoutes')).toEqual({ routes, error: null })
+    expect(
+      await p.call('imageGenerate', 's1', {
+        groupId: '7',
+        groupName: '假名字',
+        prompt: '一只猫',
+        size: '1024x1024',
+        n: 2,
+        quality: 'high',
+        references: [{ dataBase64: 'x' }],
+      }),
+    ).toEqual({ itemId: 'cloudimg-1' })
+    expect(made).toEqual([
+      {
+        sessionId: 's1',
+        groupId: '7',
+        groupName: '生图线路',
+        prompt: '一只猫',
+        size: '1024x1024',
+        n: 2,
+        quality: 'medium',
+        references: [],
+      },
+    ])
+  })
+
+  it('不是电脑上的生图线路、只读的手机、电脑没线路、旧电脑：都不生成', async () => {
+    const { t, made } = imageSetup()
+    const p = await paired(t)
+    await expect(p.call('imageGenerate', 's1', { groupId: '8', prompt: 'x' })).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    t.devices[0].access = 'view'
+    await expect(p.call('imageGenerate', 's1', { groupId: '7', prompt: 'x' })).rejects.toThrow('MOBILE_FORBIDDEN')
+    expect(await p.call('imageRoutes')).toMatchObject({ routes })
+    const none = imageSetup({ routes: null, error: '电脑上还没登录像素星空账号' })
+    const q = await paired(none.t)
+    expect(await q.call('imageRoutes')).toEqual({ routes: null, error: '电脑上还没登录像素星空账号' })
+    await expect(q.call('imageGenerate', 's1', { groupId: '7', prompt: 'x' })).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    await expect((await paired(setup())).call('imageRoutes')).rejects.toThrow('MOBILE_UNSUPPORTED')
+    expect(made).toEqual([])
   })
 })

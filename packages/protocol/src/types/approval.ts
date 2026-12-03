@@ -43,6 +43,8 @@ export interface ApprovalRequest {
   plan?: string
   /** 「始终允许」能选的范围；空数组表示没有「始终允许」（问答、计划确认） */
   alwaysScopes: AlwaysScope[]
+  /** 点「始终允许」会记住的规则（设置文件里的写法，如 Bash(npm test:*)，多条用换行隔开）；给界面写明用，没有时不写 */
+  alwaysRule?: string
 }
 
 export type ApprovalDecision =

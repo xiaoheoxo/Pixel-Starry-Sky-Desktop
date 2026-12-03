@@ -31,6 +31,9 @@ class SessionController extends ChangeNotifier {
   SessionView view = const SessionView();
   String? error;
   bool loadingOlder = false;
+
+  /// 上一次取更早的没成：不再自动接着取，页面上给一个按钮重试
+  bool olderFailed = false;
   LinkState? _state;
 
   /// 每次重新打开加一：旧的请求回来时丢掉
@@ -50,6 +53,7 @@ class SessionController extends ChangeNotifier {
     if (link == null) return;
     final gen = ++_generation;
     error = null;
+    olderFailed = false;
     // 已经有快照时清掉缓冲（重新取的快照会补上）；还没有时留着先到的事件
     view = SessionView(buffer: view.snapshot != null ? const [] : view.buffer);
     notifyListeners();
@@ -92,6 +96,7 @@ class SessionController extends ChangeNotifier {
     final before = view.before;
     if (link == null || before == null || loadingOlder) return;
     loadingOlder = true;
+    olderFailed = false;
     notifyListeners();
     try {
       final raw = await link.call('engine:openSessionTail', [
@@ -100,6 +105,7 @@ class SessionController extends ChangeNotifier {
       ]);
       view = prependOlder(view, Tail.parse(raw));
     } catch (e) {
+      olderFailed = true;
       if (!linkDropped(e)) error = '$e';
     } finally {
       loadingOlder = false;

@@ -115,13 +115,22 @@ class ModeOption {
 
 /// 手机能切的档（从严到宽）；自动审核、完全放行只能在电脑上开。计划不是一档，是另外的开关
 const _phoneModes = ['ask', 'edits'];
+const _wideModes = ['auto', 'full'];
+
+/// 完全放行、自动审核：每次切过去都单独确认，顶栏标橙色
+bool isWide(String? mode) => _wideModes.contains(mode);
 const _rank = {'plan': 0, 'ask': 1, 'edits': 2, 'auto': 3, 'full': 4};
 
 /// 往更宽的权限切（要确认一次）
 bool widens(String? from, String to) =>
     (_rank[to] ?? 0) > (_rank[from ?? 'ask'] ?? 1);
 
-List<ModeOption> permissionOptions(String engine, String? current) {
+/// [allowFull]：电脑「设置 › 手机」里的「允许手机开完全放行」；旧电脑没有这个开关时为 null
+List<ModeOption> permissionOptions(
+  String engine,
+  String? current, {
+  bool? allowFull,
+}) {
   final caps = engines[engine]?.permissionModes ?? _phoneModes;
   final labels = _permission();
   final hints = {
@@ -133,20 +142,34 @@ List<ModeOption> permissionOptions(String engine, String? current) {
       '改文件不问，运行命令前问你',
       'Edits files freely, asks before running commands',
     ),
+    'auto': L(
+      '安全的操作直接做，有风险的才问你',
+      'Safe actions just run; risky ones still ask you',
+    ),
+    'full': L('改文件、运行命令都不再问你', 'Edits files and runs commands without asking'),
   };
   final out = [
     for (final m in _phoneModes)
       if (caps.contains(m)) ModeOption(m, labels[m]!, hint: hints[m]),
   ];
-  if (current == 'full' || current == 'auto') {
-    out.add(
-      ModeOption(
-        current!,
-        labels[current]!,
-        hint: L('只能在电脑上打开', 'Can only be turned on on the computer'),
-        disabled: true,
-      ),
-    );
+  for (final m in _wideModes) {
+    if (allowFull == true && caps.contains(m)) {
+      out.add(ModeOption(m, labels[m]!, hint: hints[m]));
+    } else if (current == m || (allowFull == false && caps.contains(m))) {
+      out.add(
+        ModeOption(
+          m,
+          labels[m]!,
+          hint: allowFull == null
+              ? L('只能在电脑上打开', 'Can only be turned on on the computer')
+              : L(
+                  '先在电脑的「设置 › 手机」里打开',
+                  'Turn it on in Settings › Phone on the computer first',
+                ),
+          disabled: true,
+        ),
+      );
+    }
   }
   if (current == null) {
     out.insert(0, ModeOption('', L('电脑上的设置', "Computer's settings")));
@@ -282,10 +305,20 @@ String fastConfirm() => L(
   'Turn on Fast mode? Replies are faster but billed at a higher rate. It applies to every following turn in this conversation, and you can turn it off anytime.',
 );
 
-String widenConfirm() => L(
-  '放宽权限：AI 改文件时不再先问你。确定吗？',
-  'Loosen permissions: the AI will edit files without asking you first. Continue?',
-);
+String widenConfirm([String? to]) => to == 'full'
+    ? L(
+        '打开完全放行？AI 改文件、运行任何命令都不再问你，你不在电脑前也一样。随时可以切回来。',
+        'Turn on full access? The AI edits files and runs any command without asking, even when you are away from the computer. You can switch back anytime.',
+      )
+    : to == 'auto'
+    ? L(
+        '打开自动审核？安全的操作直接执行，只有判断为有风险的才问你。随时可以切回来。',
+        'Turn on auto-review? Safe actions run right away and only risky ones ask you. You can switch back anytime.',
+      )
+    : L(
+        '放宽权限：AI 改文件时不再先问你。确定吗？',
+        'Loosen permissions: the AI will edit files without asking you first. Continue?',
+      );
 
 // ---------------------------------------------------------------------------
 // 上下文用量圆环（同网页版 data/context.ts）
