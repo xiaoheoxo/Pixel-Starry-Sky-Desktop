@@ -50,6 +50,7 @@ interface Setup {
   rest?: (url: string) => RestResponse | null
   links?: Record<string, string[]>
   exists?: (path: string) => boolean
+  registered?: (path: string) => boolean
   now?: () => number
 }
 
@@ -63,6 +64,7 @@ function setup(o: Setup = {}) {
   const service = new SessionStatusService({
     sessions: () => sessions,
     folderExists: async p => (o.exists ? o.exists(p) : true),
+    copyRegistered: o.registered,
     git: async (cwd, args) => {
       gitCalls.push([cwd, ...args])
       const key = args.join(' ')
@@ -104,6 +106,22 @@ describe('SessionStatusService folders', () => {
     expect(broadcasts[1].missingFolders).toEqual({ s1: true })
     await service.refreshFolders()
     expect(broadcasts).toHaveLength(2)
+  })
+  it('软件自己删掉的副本（已注销、开分支合并时删了）不标文件夹没了；还登记着却没了的照常标', async () => {
+    const copy = '/work/.pixelsky/worktrees/repo-abc/step-1'
+    const kept = '/work/.pixelsky/worktrees/repo-abc/step-2'
+    const { service } = setup({
+      sessions: [
+        { id: 'flow', cwd: copy, archived: false },
+        { id: 'branch', cwd: '/elsewhere/copy', archived: false, copyRemoved: true },
+        { id: 'outside', cwd: kept, archived: false },
+        { id: 'plain', cwd: '/repo', archived: false },
+      ],
+      exists: () => false,
+      registered: p => p === kept,
+    })
+    await service.refreshFolders()
+    expect(service.state().missingFolders).toEqual({ outside: true, plain: true })
   })
   it('sessionsChanged flags only new sessions or cwds', () => {
     const { service } = setup()

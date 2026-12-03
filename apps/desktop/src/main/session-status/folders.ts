@@ -6,6 +6,22 @@ export interface SessionLite {
   id: string
   cwd: string
   archived: boolean
+  /** 开分支的副本合并时已经删掉（branch.copyRemoved）：文件夹本来就没了，不算 */
+  copyRemoved?: boolean
+}
+
+/** 软件建的 Git 副本放在 <项目上一层>/.pixelsky/worktrees/ 下（project-tools/copies.ts） */
+export function inManagedCopies(path: string): boolean {
+  return /[\\/]\.pixelsky[\\/]worktrees[\\/]/i.test(path)
+}
+
+/**
+ * 文件夹没了是不是软件自己删的：开分支的副本合并时删了，或者是软件建的副本、已经不在副本登记里
+ * （流程做完、任务卡合并后删副本成功才注销）。这些对话只能回看，不标「文件夹没了」。
+ * registered：这个路径还在副本登记里（还登记着却没了，是被外面删的，照常标）
+ */
+export function removedByApp(s: SessionLite, registered: (path: string) => boolean): boolean {
+  return !!s.copyRemoved || (inManagedCopies(s.cwd) && !registered(s.cwd))
 }
 
 /** 只查本机、没归档、有 cwd 的对话 */

@@ -5,6 +5,7 @@ import { app, BrowserWindow, net } from 'electron'
 import { dataRoot } from '../app/data-dir'
 import type { HostEvent } from '@pixelsky/protocol'
 import type { AppContext } from '../app/context'
+import { samePath } from '../core/project-tools/common'
 import { runGit } from '../core/project-tools/git'
 import * as ipc from '../ipc/guard'
 import { machineOf } from '../machines/identity'
@@ -56,7 +57,9 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
         id: s.record.id,
         cwd: s.record.cwd,
         archived: !!s.record.archivedAt,
+        copyRemoved: !!s.record.branch?.copyRemoved,
       })),
+    copyRegistered: path => !!ctx.projectTools?.copies.store.data.copies.some(c => samePath(c.path, path)),
     git,
     runGh: createGhRunner(),
     fetchJson,

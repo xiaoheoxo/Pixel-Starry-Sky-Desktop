@@ -2,7 +2,7 @@
 // 不依赖 Electron：会话列表、git、gh、网络、时钟都从 deps 注入（接线在 index.ts）。只读，不改远端；出错只记日志。
 import type { SessionPr, SessionStatusState } from '../../shared/types/session-status'
 import { describeError, logger } from '@pixelsky/engine'
-import { findMissingFolders, localSessions, type SessionLite } from './folders'
+import { findMissingFolders, localSessions, removedByApp, type SessionLite } from './folders'
 import type { GhResult, GhRunner } from './gh'
 import {
   GH_PR_FIELDS,
@@ -38,6 +38,8 @@ export interface StatusDeps {
   sessions(): SessionLite[]
   /** 文件夹在不在；不传用 fs.stat */
   folderExists?: (path: string) => Promise<boolean>
+  /** 这个路径还在 Git 副本登记里；不传当作都不在（软件建的副本目录没了就是软件删的） */
+  copyRegistered?: (path: string) => boolean
   /** 在 cwd 里跑 git，成功返回去掉首尾空白的输出，失败 null */
   git(cwd: string, args: string[]): Promise<string | null>
   runGh: GhRunner
@@ -125,7 +127,10 @@ export class SessionStatusService {
       do {
         this.foldersAgain = false
         try {
-          this.missing = await findMissingFolders(localSessions(this.deps.sessions()), this.deps.folderExists)
+          // 软件自己删掉的副本（流程做完、合并后清理）：对话只能回看，不标「文件夹没了」
+          const registered = this.deps.copyRegistered ?? (() => false)
+          const list = localSessions(this.deps.sessions()).filter(s => !removedByApp(s, registered))
+          this.missing = await findMissingFolders(list, this.deps.folderExists)
           this.lastFoldersRefresh = this.deps.now()
           this.publish()
         } catch (error) {

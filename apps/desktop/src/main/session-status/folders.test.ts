@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { findMissingFolders, folderExists, localSessions } from './folders'
+import { findMissingFolders, folderExists, inManagedCopies, localSessions } from './folders'
 import { PrLinkStore } from './links'
 
 const dirs: string[] = []
@@ -107,5 +107,14 @@ describe('PrLinkStore', () => {
     await again.load()
     expect(again.get('s')).toEqual(['https://github.com/o/r/pull/1'])
     expect(again.mentioned('s')).toHaveLength(2)
+  })
+})
+
+describe('inManagedCopies', () => {
+  it('认得软件建的副本目录（两种分隔符）', () => {
+    expect(inManagedCopies('E:\\code\\.pixelsky\\worktrees\\repo-1a2b\\step')).toBe(true)
+    expect(inManagedCopies('/home/u/.pixelsky/worktrees/repo-1a2b/step')).toBe(true)
+    expect(inManagedCopies('/home/u/repo')).toBe(false)
+    expect(inManagedCopies('/home/u/.pixelsky/other')).toBe(false)
   })
 })
