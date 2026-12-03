@@ -14,6 +14,9 @@ import {
   FilePen,
   FilePlus,
   FileText,
+  Atom,
+  Braces,
+  CodeXml,
   Globe,
   ImageIcon,
   Info,
@@ -830,38 +833,26 @@ function FileExtBadge({ path }: { path: string }) {
   const clean = path.replace(/\s+#?L?\d.*$/, '').trim()
   const dot = clean.lastIndexOf('.')
   const ext = dot >= 0 ? clean.slice(dot + 1).toLowerCase() : ''
-  if (ext === 'tsx' || ext === 'jsx')
-    return <span className="inline-flex w-4 shrink-0 justify-center text-[13px] leading-none text-sky-500">⚛</span>
-  if (ext === 'ts')
-    return (
-      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[9.5px] font-bold tracking-tight text-blue-600">
-        TS
-      </span>
-    )
-  if (ext === 'css' || ext === 'scss')
-    return (
-      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[10.5px] font-bold text-sky-600">
-        {'{}'}
-      </span>
-    )
-  if (ext === 'md' || ext === 'mdx')
-    return (
-      <span className="inline-flex w-4 shrink-0 items-center justify-center font-mono text-[9.5px] leading-none font-bold text-blue-500">
-        M↓
-      </span>
-    )
-  if (ext === 'html' || ext === 'xml')
-    return (
-      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[10px] font-bold text-orange-500">
-        {'</>'}
-      </span>
-    )
-  if (ext === 'json' || ext === 'yml' || ext === 'yaml')
-    return (
-      <span className="inline-flex w-4 shrink-0 justify-center font-mono text-[10px] font-bold text-amber-600">
-        {'{}'}
-      </span>
-    )
+  // 符号用图标画：用文字画的会跟着界面字体变宽、偏下，压到左边的动词
+  const icon = (Icon: LucideIcon, color: string): ReactNode => (
+    <Icon size={14} strokeWidth={1.8} className={cn('mx-px shrink-0', color)} />
+  )
+  const text = (label: string, color: string): ReactNode => (
+    <span
+      className={cn(
+        'inline-flex size-4 shrink-0 items-center justify-center font-mono text-[9.5px] leading-none font-bold tracking-tight',
+        color,
+      )}
+    >
+      {label}
+    </span>
+  )
+  if (ext === 'tsx' || ext === 'jsx') return icon(Atom, 'text-sky-500')
+  if (ext === 'ts') return text('TS', 'text-blue-600')
+  if (ext === 'css' || ext === 'scss') return icon(Braces, 'text-sky-600')
+  if (ext === 'md' || ext === 'mdx') return text('M↓', 'text-blue-500')
+  if (ext === 'html' || ext === 'xml') return icon(CodeXml, 'text-orange-500')
+  if (ext === 'json' || ext === 'yml' || ext === 'yaml') return icon(Braces, 'text-amber-600')
   return <FileText size={14} strokeWidth={1.6} className="shrink-0 text-fg-muted" />
 }
 
