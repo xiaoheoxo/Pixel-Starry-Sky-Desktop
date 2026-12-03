@@ -8,12 +8,11 @@ export const viewModeMessages = {
   'viewMode.chat': { zh: '聊天', en: 'Chat' },
   'viewMode.detailed': { zh: '详细', en: 'Detailed' },
   'viewMode.normalHint': { zh: '每轮的过程收成一行', en: 'Each turn’s steps fold into one line' },
-  'viewMode.chatHint': {
-    zh: '中间的回复直接显示，动作收成一行',
-    en: 'Replies shown as they come, steps grouped into one line',
-  },
+  // 菜单里说明只占一行：写短
+  'viewMode.chatHint': { zh: '回复照常显示，动作收起', en: 'Replies shown, steps folded' },
   'viewMode.detailedHint': { zh: '工具和输出全部展开', en: 'All tools and output expanded' },
-  'viewMode.footer': { zh: '{key} 循环切换 · 所有窗格一起变', en: '{key} to cycle · applies to all panes' },
+  'viewMode.footerCycle': { zh: '循环切换', en: 'to cycle' },
+  'viewMode.footerScope': { zh: '所有窗格一起变', en: 'applies to all panes' },
   'viewMode.toast': { zh: '{mode} · {hint} · {key}', en: '{mode} · {hint} · {key}' },
   'viewMode.paletteNormal': { zh: '查看模式：普通', en: 'View mode: Normal' },
   'viewMode.paletteChat': { zh: '查看模式：聊天', en: 'View mode: Chat' },
