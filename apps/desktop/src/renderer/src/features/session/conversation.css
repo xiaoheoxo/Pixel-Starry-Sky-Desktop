@@ -179,8 +179,19 @@
   padding: 8px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
 }
+/* 只去掉真正最后一行的线：连续的工具调用合成一个块（innerBlocks），块里只有最后一条不画线 */
 :root[data-process-style='claude'] [data-turn-process] > [data-process-rows] > *:last-child,
-:root[data-process-style='claude'] [data-turn-process] > [data-process-rows] > *:last-child [data-step-row] {
+:root[data-process-style='claude']
+  [data-turn-process]
+  > [data-process-rows]
+  > *:last-child[data-search-item]
+  [data-step-row],
+:root[data-process-style='claude']
+  [data-turn-process]
+  > [data-process-rows]
+  > *:last-child
+  > [data-search-item]:last-child
+  [data-step-row] {
   border-bottom: none;
 }
 :root[data-process-style='claude'] [data-turn-process] > [data-process-rows] [data-todo-inline-card] {
