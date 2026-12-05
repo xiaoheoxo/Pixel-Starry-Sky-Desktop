@@ -49,7 +49,7 @@ export function reloadsPage(path: string): boolean {
   return /\.(html?|css|m?js|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?)$/i.test(path)
 }
 
-const foldCase = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p)
+export const foldCase = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p)
 
 /** file:// 网页所在的目录，相对项目根、用 /（就在根上是 ''）；不是本地文件或不在项目里时 null */
 export function pageDirIn(root: string, url: string): string | null {
@@ -62,6 +62,22 @@ export function pageDirIn(root: string, url: string): string | null {
   const rel = relative(root, dirname(file))
   // 叫 ..x 的文件夹在项目里，只有 .. 本身或 ../ 开头才是项目外
   if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return null
+  return foldCase(rel.split(sep).join('/'))
+}
+
+/** 网页读过的本地文件（file:// 地址）→ 相对项目根、用 / 的路径；项目外的不要 */
+export function projectPathOf(root: string, url: string): string | null {
+  let file: string
+  try {
+    const u = new URL(url)
+    u.search = ''
+    u.hash = ''
+    file = fileURLToPath(u)
+  } catch {
+    return null
+  }
+  const rel = relative(root, file)
+  if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return null
   return foldCase(rel.split(sep).join('/'))
 }
 

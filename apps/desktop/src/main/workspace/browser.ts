@@ -55,6 +55,8 @@ import {
   nextZoom,
   opensInside,
   pageDirIn,
+  projectPathOf,
+  foldCase,
   reloadsFor,
   rememberZoom,
   toggleDevTools,
@@ -185,6 +187,8 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
     injected: boolean
     /** 设备尺寸下网页缩小的比例（视图像素 / 网页 CSS 像素，不含网页缩放）；自适应时 1 */
     scale: number
+    /** 这一页读过的本地文件（file:// 地址，换页时清空）：本地文件自动刷新只看它们 */
+    files?: Set<string>
   }
   const views = new Map<string, View>(),
     configured = new Set<string>()
@@ -344,7 +348,11 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
           for (const v of filePages(scope)) {
             // 只看网页所在目录下的文件；不在项目里的网页这里监听不到它的目录，不刷新
             const dir = pageDirIn(root!, v.view.webContents.getURL())
-            if (dir !== null && (change.overflow || paths.some(p => reloadsFor(p, dir)))) refreshFile(v)
+            if (dir === null) continue
+            // 只在这一页读过的文件变了时刷新（网页在项目根时，项目里别的文件变了不算）；还不知道读过哪些时按目录算
+            const used = v.files && new Set([...v.files].map(u => projectPathOf(root!, u)))
+            if (change.overflow || paths.some(p => reloadsFor(p, dir) && (!used || used.has(foldCase(p)))))
+              refreshFile(v)
           }
         }),
       )
@@ -553,6 +561,11 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
       const request = (d: Parameters<typeof failedRequest>[0] & { webContentsId?: number; method: string }): void => {
         const v = owner(d.webContentsId),
           line = v && failedRequest(d)
+        // 记下网页读过的本地文件（读失败的也记：AI 补上这个文件时要刷新）
+        if (v && d.url.startsWith('file:')) {
+          if (d.resourceType === 'mainFrame' || !v.files) v.files = new Set()
+          v.files.add(d.url)
+        }
         if (v && line)
           noteIssue(
             v.scope,
@@ -1140,9 +1153,9 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
         BrowserWindow.getAllWindows().find(w => !w.isDestroyed())
       if (!win) throw new Error('应用窗口还没准备好。')
       const prior = aiPages.get(scope)
-      // 没记着（应用重启过、标签被关了）：已经有一个标签开着这个地址就用它，不越开越多
+      // 只复用 AI 自己开的标签：你开着同一个地址的标签不借用、不刷新（不然你那页的状态会被清掉），另开一个
       const pages = state(scope).pages
-      const reuse = (pages.find(p => p.id === prior) ?? pages.find(p => p.url === original))?.id ?? null
+      const reuse = prior && pages.some(p => p.id === prior) ? prior : null
       const before = state(scope).activeId
       const { page, url } = await openUrl(win, scope, reuse, original)
       aiPages.set(scope, page.id)

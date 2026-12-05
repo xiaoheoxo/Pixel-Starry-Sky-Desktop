@@ -7,6 +7,7 @@ import {
   nextZoom,
   opensInside,
   pageDirIn,
+  projectPathOf,
   rememberZoom,
   reloadsFor,
   reloadsPage,
@@ -98,6 +99,13 @@ describe('本地文件自动刷新只看网页所在目录', () => {
     expect(pageDirIn(root, pathToFileURL(join(root, '..', 'other', 'a.html')).href)).toBeNull()
     expect(pageDirIn(root, 'http://localhost:5173/')).toBeNull()
     expect(pageDirIn(root, url('..assets/a.html'))).toBe('..assets')
+  })
+
+  it('网页读过的文件换成项目里的路径：去掉 ? 和 #，项目外、不是本地文件的不要', () => {
+    expect(projectPathOf(root, url('src/game.js') + '?v=2#x')).toBe('src/game.js')
+    expect(projectPathOf(root, url('index.html'))).toBe('index.html')
+    expect(projectPathOf(root, pathToFileURL(join(root, '..', 'x.js')).href)).toBeNull()
+    expect(projectPathOf(root, 'http://localhost/a.js')).toBeNull()
   })
 
   it('只有网页目录（含子目录）里的网页相关文件才刷新（原来项目里任何 .json 变了都刷新）', () => {
