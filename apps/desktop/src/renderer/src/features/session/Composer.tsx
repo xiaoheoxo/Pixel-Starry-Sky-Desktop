@@ -976,7 +976,8 @@ export function Composer({
               : translate('停止当前任务并暂停队列（Esc）')
           }
           onClick={stop}
-          className="press no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
+          // 实心圆底，和没底色的发送、麦克风区分开
+          className="press no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-fg-muted hover:text-fg"
         >
           <Square size={12} strokeWidth={0} fill="currentColor" />
         </button>
