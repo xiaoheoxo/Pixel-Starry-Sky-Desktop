@@ -455,7 +455,9 @@ export function platformGateway(options: {
       tap?.end()
       if (abort.signal.aborted) {
         noteAbort()
-        log.info('引擎先断开了连接', trace())
+        // 收到收尾事件后引擎先关连接（Codex 常这样）是正常结束，不进日志
+        if (terminal) log.debug('引擎先断开了连接', trace())
+        else log.info('引擎先断开了连接', trace())
       } else if (upstream.status >= 400 && !quiet) log.warn('上游返回错误', trace())
       else {
         const usage = chat && upstream.ok ? chatUsage(chatTail) : null
