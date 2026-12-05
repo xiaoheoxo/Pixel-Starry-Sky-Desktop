@@ -104,6 +104,19 @@ extension type ChannelEntry(Json json) implements Json {
   /// 拟计划那一轮没做完就关了：错误原文（可能是空串）；没失败时 null
   String? get planFailed =>
       json['planFailed'] is String ? json['planFailed'] as String : null;
+
+  /// 汇合在副本里做的：pending / merged / conflict / failed；没有副本时 null
+  String? get landStatus => str(objOrNull(json['land'])?['status']);
+  String get landBranch => str(objOrNull(json['land'])?['branch']) ?? '';
+  String? get landError => str(objOrNull(json['land'])?['error']);
+  List<String> get landFiles => [
+    for (final x in (objOrNull(json['land'])?['files'] as List? ?? const []))
+      if (x is String) x,
+  ];
+
+  /// 做完了、改动还在副本里没合回主目录：能点「合并回主目录」
+  bool get canLand =>
+      status == 'done' && landStatus != null && landStatus != 'merged';
   List<FlowStepEntry> get steps => [
     for (final s in objList(json['steps'])) FlowStepEntry(s),
   ];
@@ -123,6 +136,10 @@ extension type FlowStepEntry(Json json) implements Json {
   String get id => str(json['id']) ?? '';
   String get title => str(json['title']) ?? '';
   String get memberId => str(json['memberId']) ?? '';
+
+  /// work / review / summary；review 审 target 那一步
+  String get kind => str(json['kind']) ?? 'work';
+  String? get target => str(json['target']);
 
   /// pending / running / asking / gated / delivered / failed / stopped
   String get status => str(json['status']) ?? 'pending';
@@ -146,8 +163,9 @@ extension type FlowQuestion(Json json) implements Json {
 }
 
 /// 流程卡上现在能点的（同电脑流程卡）：草稿有没答的问题先答，答完能开工 / 放弃；停下了继续 / 停止；
-/// 进行中能停止。交付了等你确认的通过 / 打回、在问你的回答按步骤给（见 _FlowCard）。改计划、换人拟计划到电脑上
-enum FlowButton { answers, start, discard, resume, stop }
+/// 进行中能暂停、停止；做完了改动还在副本里能合并回主目录。交付了等你确认的通过 / 打回、在问你的回答按步骤给，
+/// 草稿里换执行人、审核人在步骤上点（见 _FlowCard）；改标题、加删步骤、换人拟计划到电脑上
+enum FlowButton { answers, start, discard, resume, pause, stop, land }
 
 List<FlowButton> flowButtons(ChannelEntry f) {
   if (f.kind != 'flow') return const [];
@@ -161,7 +179,8 @@ List<FlowButton> flowButtons(ChannelEntry f) {
     ],
     'draft' => const [FlowButton.discard],
     'paused' => const [FlowButton.resume, FlowButton.stop],
-    'running' => const [FlowButton.stop],
+    'running' => const [FlowButton.pause, FlowButton.stop],
+    'done' when f.canLand => const [FlowButton.land],
     _ => const [],
   };
 }

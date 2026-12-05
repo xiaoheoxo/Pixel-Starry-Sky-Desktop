@@ -910,31 +910,29 @@ function Node({
           {agents && edit?.onReviewer ? (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="w-7 shrink-0 text-label text-fg-faint">{tr('channels.canvas.reviewer')}</span>
-              {reviews.length ? (
-                reviews.map(r => (
-                  <MemberPick
-                    key={r.id}
-                    member={members.get(r.memberId)}
-                    label={tr('channels.canvas.pickReviewer', { n: index + 1 })}
-                    agents={agents}
-                    blank={{ on: false, onPick: () => edit.onReviewer!(step.id, null, null) }}
-                    heading={{ n: index + 1, kind: 'review', title: step.title }}
-                    self={step.memberId}
-                    onPick={id => edit.onReviewer!(step.id, r.id, id)}
-                  />
-                ))
-              ) : (
+              {reviews.map(r => (
                 <MemberPick
-                  member={undefined}
+                  key={r.id}
+                  member={members.get(r.memberId)}
                   label={tr('channels.canvas.pickReviewer', { n: index + 1 })}
                   agents={agents}
-                  blank={{ on: true, onPick: () => {} }}
-                  full={full}
+                  blank={{ on: false, onPick: () => edit.onReviewer!(step.id, r.id, null) }}
                   heading={{ n: index + 1, kind: 'review', title: step.title }}
                   self={step.memberId}
-                  onPick={id => edit.onReviewer!(step.id, null, id)}
+                  onPick={id => edit.onReviewer!(step.id, r.id, id)}
                 />
-              )}
+              ))}
+              {/* 同一步可以有几个审核人：后面一直留一个空位再加 */}
+              <MemberPick
+                member={undefined}
+                label={tr('channels.canvas.pickReviewer', { n: index + 1 })}
+                agents={agents}
+                blank={reviews.length ? null : { on: true, onPick: () => {} }}
+                full={full}
+                heading={{ n: index + 1, kind: 'review', title: step.title }}
+                self={step.memberId}
+                onPick={id => edit.onReviewer!(step.id, null, id)}
+              />
             </div>
           ) : reviews.length ? (
             reviews.map((r, ri) => (

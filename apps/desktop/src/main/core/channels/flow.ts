@@ -109,6 +109,18 @@ export function startable(flow: ChannelFlow): FlowStep[] {
   return flow.steps.filter(s => s.status === 'pending' && s.deps.every(d => delivered.has(d)))
 }
 
+/**
+ * 审 target 这一步的所有审查：都审完了（交付或等你确认）返回它们和其中打回的；还有没审完的返回 null（等它们）
+ */
+export function reviewRound(
+  flow: ChannelFlow,
+  target: string | null | undefined,
+): { reviews: FlowStep[]; rejecting: FlowStep[] } | null {
+  const reviews = flow.steps.filter(s => s.kind === 'review' && !!target && s.target === target)
+  if (!reviews.length || reviews.some(s => s.status !== 'delivered' && s.status !== 'gated')) return null
+  return { reviews, rejecting: reviews.filter(s => s.result?.verdict === 'reject') }
+}
+
 export const allDelivered = (flow: ChannelFlow): boolean => flow.steps.every(s => s.status === 'delivered')
 
 /** 改一步：返回新的流程 */

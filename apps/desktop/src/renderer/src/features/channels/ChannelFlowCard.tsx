@@ -32,7 +32,7 @@ import { channelActions, useChannels } from './store'
 import { canWakeup, WakeupRules } from './WakeupParts'
 import { WakeupDialog } from './WakeupDialog'
 import { FlowCanvas, useRemoveStep } from './FlowCanvas'
-import { clearFlowReviewer, removeFlowStep, setFlowReviewer } from '../../../../shared/channels/flowEdit'
+import { addFlowReviewer, clearFlowReviewer, removeFlowStep } from '../../../../shared/channels/flowEdit'
 
 const NUMBERS = '①②③④⑤⑥⑦⑧⑨'
 const num = (i: number): string => NUMBERS[i] ?? String(i + 1)
@@ -339,7 +339,8 @@ interface ReportRow {
   title: string
   full: string
   rel: { kind: 'first' | 'par' | 'after' | 'review'; text: string }
-  reviewer: string | null | undefined
+  /** 审它的成员（可以几个）；null 是不审，undefined 是这一行不写 */
+  reviewers: string[] | null | undefined
   role: FlowStep['role']
   /** 审查是可选的（软件按改动大小决定叫不叫） */
   optional: boolean
@@ -365,7 +366,7 @@ export function draftReport(steps: readonly FlowStepInput[]): { lead: string; ro
         : starters.length > 1
           ? { kind: 'par', text: tr('channels.report.rel.par') }
           : { kind: 'first', text: tr('channels.report.rel.first') }
-    const review = steps.find(r => r.kind === 'review' && r.target === s.id)
+    const reviews = steps.filter(r => r.kind === 'review' && r.target === s.id)
     return [
       {
         no: i + 1,
@@ -375,8 +376,13 @@ export function draftReport(steps: readonly FlowStepInput[]): { lead: string; ro
         rel,
         role: s.role ?? null,
         // 审核步骤自己不写谁审它；改动说明、调研不审
-        reviewer: target || s.role === 'research' || s.role === 'brief' ? undefined : (review?.memberId ?? null),
-        optional: !!review?.optional,
+        reviewers:
+          target || s.role === 'research' || s.role === 'brief'
+            ? undefined
+            : reviews.length
+              ? reviews.map(r => r.memberId)
+              : null,
+        optional: reviews.some(r => r.optional),
       },
     ]
   })
@@ -430,7 +436,9 @@ function DraftReport({ steps, membersById }: { steps: readonly FlowStepInput[]; 
       <ol className="flex flex-col overflow-hidden rounded-lg border border-line-subtle">
         {rows.map(r => {
           const who = membersById.get(r.memberId)
-          const reviewer = r.reviewer ? membersById.get(r.reviewer) : undefined
+          const reviewer = r.reviewers
+            ?.map(id => membersById.get(id)?.name ?? '?')
+            .join(tr('channels.composer.nameSep'))
           return (
             <li
               key={r.no}
@@ -465,10 +473,10 @@ function DraftReport({ steps, membersById }: { steps: readonly FlowStepInput[]; 
                 <span className={cn('rounded-full px-2 text-label whitespace-nowrap', REL_TONE[r.rel.kind])}>
                   {r.rel.text}
                 </span>
-                {r.reviewer !== undefined &&
-                  (r.reviewer ? (
+                {r.reviewers !== undefined &&
+                  (r.reviewers ? (
                     <span className="rounded-full bg-warn/12 px-2 text-label whitespace-nowrap text-warn-fg">
-                      {tr('channels.report.rev.by', { name: reviewer?.name ?? '?' })}
+                      {tr('channels.report.rev.by', { name: reviewer ?? '?' })}
                       {r.optional && ` · ${tr('channels.canvas.role.optional')}`}
                     </span>
                   ) : (
@@ -937,10 +945,12 @@ function DraftEditor({
                     onReviewer: (id, reviewId, memberId) =>
                       edit(list =>
                         memberId === null
-                          ? clearFlowReviewer(list, id)
+                          ? reviewId
+                            ? removeFlowStep(list, reviewId)
+                            : clearFlowReviewer(list, id)
                           : reviewId
                             ? list.map(s => (s.id === reviewId ? { ...s, memberId } : s))
-                            : setFlowReviewer(list, id, memberId, target => ({
+                            : addFlowReviewer(list, id, memberId, target => ({
                                 id: newStepId(list),
                                 title: tr('channels.canvas.reviewTitle', {
                                   title: list.find(s => s.id === target)?.title ?? '',

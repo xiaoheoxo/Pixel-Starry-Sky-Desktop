@@ -1053,12 +1053,18 @@ describe('MobileGateway calls', () => {
       note: ' 再改 ',
     })
     await p.call('channelFlow', 'c1', { type: 'answers', messageId: 'f1', answers: ['表单'] })
+    await p.call('channelFlow', 'c1', { type: 'land', messageId: 'f1' })
+    await p.call('channelFlow', 'c1', { type: 'setMember', messageId: 'f1', stepId: 's1', memberId: 'a1' })
+    await p.call('channelFlow', 'c1', { type: 'setReviewers', messageId: 'f1', stepId: 's1', memberIds: ['a1', 'a2'] })
     await p.call('channelTask', 'c1', 't1', 'stop')
     expect(calls).toEqual([
       ['post', 'c1', { text: '@Codex 开始', replyToId: null, clientId: 'mobile:k1' }],
       ['flow', 'c1', { type: 'start', messageId: 'f1' }],
       ['flow', 'c1', { type: 'gate', messageId: 'f1', stepId: 's2', decision: 'reject', note: '再改' }],
       ['flow', 'c1', { type: 'answers', messageId: 'f1', answers: ['表单'] }],
+      ['flow', 'c1', { type: 'land', messageId: 'f1' }],
+      ['flow', 'c1', { type: 'setMember', messageId: 'f1', stepId: 's1', memberId: 'a1' }],
+      ['flow', 'c1', { type: 'setReviewers', messageId: 'f1', stepId: 's1', memberIds: ['a1', 'a2'] }],
       ['task', 't1', 'stop'],
     ])
     // 改计划、打回不写原因、空消息、别的频道的卡、不认的操作都不行
@@ -1068,6 +1074,9 @@ describe('MobileGateway calls', () => {
     await expect(
       p.call('channelFlow', 'c1', { type: 'gate', messageId: 'f1', stepId: 's2', decision: 'reject' }),
     ).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    await expect(
+      p.call('channelFlow', 'c1', { type: 'setReviewers', messageId: 'f1', stepId: 's1', memberIds: 'a1' }),
+    ).rejects.toThrow('MOBILE_BAD_ARGUMENT')
     await expect(p.call('channelPost', 'c1', { text: '  ', clientId: 'k2' })).rejects.toThrow('MOBILE_BAD_ARGUMENT')
     await expect(p.call('channelTask', 'c1', 't9', 'stop')).rejects.toThrow('MOBILE_NOT_FOUND')
     await expect(p.call('channelTask', 'c1', 't1', 'merge')).rejects.toThrow('MOBILE_BAD_ARGUMENT')
@@ -1076,7 +1085,7 @@ describe('MobileGateway calls', () => {
     await expect(p.call('channelPost', 'old', { text: 'hi', clientId: 'k4' })).rejects.toThrow('MOBILE_FORBIDDEN')
     t.devices[0].access = 'view'
     await expect(p.call('channelPost', 'c1', { text: 'hi', clientId: 'k5' })).rejects.toThrow('MOBILE_FORBIDDEN')
-    expect(calls).toHaveLength(5)
+    expect(calls).toHaveLength(8)
   })
 
   it('team: inbox, inbox patch and approve go through the desktop; act needed to change (§16.2)', async () => {

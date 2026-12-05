@@ -243,6 +243,88 @@ describe('流程调度', () => {
     expect(tasks(c, ch)).toHaveLength(4)
   })
 
+  it('一步两个审核人：都审完才定，有人打回就合在一起发回去，改完两个都重审，都通过才往下', async () => {
+    const { c, a, b, r, ch } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '登录页',
+      steps: [
+        { id: 's1', title: '写代码', memberId: b, deps: [], kind: 'work' },
+        { id: 's2', title: '审代码', memberId: r, deps: ['s1'], kind: 'review', target: 's1' },
+        { id: 's3', title: '再审', memberId: a, deps: ['s1'], kind: 'review', target: 's1' },
+        { id: 's4', title: '汇总', memberId: r, deps: ['s2', 's3'], kind: 'summary' },
+      ],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const s1 = sessionOf(c, ch, 's1')
+    c.toolDone(s1, { summary: '写好了' })
+    await endTurn(c, s1, '好了')
+    const s2 = sessionOf(c, ch, 's2')
+    const s3 = sessionOf(c, ch, 's3')
+    c.toolDone(s2, { summary: '不行', verdict: 'reject', issues: ['没处理空值'] })
+    await endTurn(c, s2, '打回')
+    // 另一个还在审：先不发回去
+    expect(stepOf(c, ch, 's1').status).toBe('delivered')
+    c.toolDone(s3, { summary: '可以', verdict: 'pass' })
+    await endTurn(c, s3, '通过')
+    expect(stepOf(c, ch, 's1')).toMatchObject({ status: 'running', rejects: 1 })
+    expect(stepOf(c, ch, 's2').status).toBe('pending')
+    expect(stepOf(c, ch, 's3').status).toBe('pending')
+    expect(lastTo(s1).text).toContain('1. 没处理空值')
+
+    c.toolDone(s1, { summary: '补了空值' })
+    await endTurn(c, s1, '改好了')
+    expect(lastTo(s2).text).toContain('补了空值')
+    expect(lastTo(s3).text).toContain('补了空值')
+    c.toolDone(s2, { summary: '好了', verdict: 'pass' })
+    await endTurn(c, s2, '通过')
+    expect(tasks(c, ch).some(t => t.flow?.stepId === 's4')).toBe(false)
+    c.toolDone(s3, { summary: '好了', verdict: 'pass' })
+    await endTurn(c, s3, '通过')
+    expect(tasks(c, ch).some(t => t.flow?.stepId === 's4')).toBe(true)
+    expect(stepOf(c, ch, 's1').rejects).toBe(1)
+  })
+
+  it('草稿里换执行人、定审核人（可以几个，同一人可审几步）；开工后不能再这样改', async () => {
+    const { c, a, b, r, ch } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '登录页',
+      steps: [
+        { id: 's1', title: '写代码', memberId: b, deps: [], kind: 'work' },
+        { id: 's2', title: '补测试', memberId: b, deps: ['s1'], kind: 'work' },
+      ],
+    })
+    await c.flowAction(ch, { type: 'setMember', messageId, stepId: 's1', memberId: a })
+    await c.flowAction(ch, { type: 'setReviewers', messageId, stepId: 's1', memberIds: [r, b, r] })
+    await c.flowAction(ch, { type: 'setReviewers', messageId, stepId: 's2', memberIds: [r] })
+    let steps = flowOf(c, ch).steps
+    expect(steps.find(s => s.id === 's1')?.memberId).toBe(a)
+    const reviewsOf = (id: string) => steps.filter(s => s.kind === 'review' && s.target === id)
+    expect(reviewsOf('s1').map(s => s.memberId)).toEqual([r, b])
+    expect(reviewsOf('s1')[0].title).toBe('审核：写代码')
+    expect(reviewsOf('s2').map(s => s.memberId)).toEqual([r])
+    // 下游等 s1 的全部审核
+    expect(steps.find(s => s.id === 's2')?.deps.sort()).toEqual(
+      reviewsOf('s1')
+        .map(s => s.id)
+        .sort(),
+    )
+    // 去掉一个：只删它
+    await c.flowAction(ch, { type: 'setReviewers', messageId, stepId: 's1', memberIds: [b] })
+    steps = flowOf(c, ch).steps
+    expect(reviewsOf('s1').map(s => s.memberId)).toEqual([b])
+    expect(steps.find(s => s.id === 's2')?.deps).toEqual([reviewsOf('s1')[0].id])
+    await expect(c.flowAction(ch, { type: 'setMember', messageId, stepId: 's1', memberId: 'nobody' })).rejects.toThrow(
+      '不在频道里',
+    )
+    await c.flowAction(ch, { type: 'start', messageId })
+    await expect(c.flowAction(ch, { type: 'setReviewers', messageId, stepId: 's1', memberIds: [] })).rejects.toThrow(
+      '不能再改',
+    )
+  })
+
   it('做完了没 task_done：提醒一次；第二次还没有就停下，出现在「需要你」里；继续后再提醒', async () => {
     const { c, a, ch } = await setup()
     const { messageId } = await c.flowAction(ch, {

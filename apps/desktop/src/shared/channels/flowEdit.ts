@@ -97,6 +97,23 @@ export function setFlowReviewer<T extends EditableStep & { memberId: string; tit
   return [...out.slice(0, at + 1), review, ...out.slice(at + 1)]
 }
 
+/** 给一步再加一个审核人（草稿里用）：排在已有审查后面，原来等审查的也一起等它；还没有审查时同 setFlowReviewer */
+export function addFlowReviewer<T extends EditableStep & { memberId: string; title: string }>(
+  steps: readonly T[],
+  target: string,
+  memberId: string,
+  make: (id: string) => T,
+): T[] {
+  const reviews = reviewsOf(steps, target)
+  if (!reviews.length) return setFlowReviewer(steps, target, memberId, make)
+  const review = make(target)
+  const out = steps.map(s =>
+    !reviews.includes(s.id) && s.deps.some(d => reviews.includes(d)) ? { ...s, deps: [...s.deps, review.id] } : s,
+  )
+  const at = out.findIndex(s => s.id === reviews[reviews.length - 1])
+  return [...out.slice(0, at + 1), review, ...out.slice(at + 1)]
+}
+
 /** 审核留空（草稿里用）：审它的步骤都删掉，依赖审查的改回等它 */
 export function clearFlowReviewer<T extends EditableStep>(steps: readonly T[], target: string): T[] {
   let out = [...steps]

@@ -589,7 +589,7 @@ const CHANNEL_POST_LIMIT = 20_000
 /** 回答、打回说明最多多少字 */
 const CHANNEL_ANSWER_LIMIT = 4000
 
-/** 手机发来的流程卡操作：只认开工 / 放弃 / 停止 / 暂停 / 继续、人工关卡、回答问题；改计划、换人拟计划到电脑上 */
+/** 手机发来的流程卡操作：开工 / 放弃 / 停止 / 暂停 / 继续、人工关卡、回答问题、合并回主目录、草稿里换执行人和审核人；改标题、加删步骤、换人拟计划到电脑上 */
 export function phoneFlowAction(raw: unknown): FlowAction {
   const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const messageId = asString(a.messageId)
@@ -617,6 +617,19 @@ export function phoneFlowAction(raw: unknown): FlowAction {
       if (!Array.isArray(a.answers) || !a.answers.length || a.answers.length > 20)
         throw new Error('MOBILE_BAD_ARGUMENT')
       return { type: 'answers', messageId, answers: a.answers.map(x => asString(x, CHANNEL_ANSWER_LIMIT)) }
+    }
+    case 'land':
+      return { type: 'land', messageId }
+    case 'setMember':
+      return { type: 'setMember', messageId, stepId: asString(a.stepId), memberId: asString(a.memberId) }
+    case 'setReviewers': {
+      if (!Array.isArray(a.memberIds) || a.memberIds.length > 8) throw new Error('MOBILE_BAD_ARGUMENT')
+      return {
+        type: 'setReviewers',
+        messageId,
+        stepId: asString(a.stepId),
+        memberIds: a.memberIds.map(x => asString(x)),
+      }
     }
     default:
       throw new Error('MOBILE_BAD_ARGUMENT')
@@ -720,10 +733,22 @@ export function phoneChannelMessage(m: ChannelMessage, selfId: string | null = n
       paused: f.paused ? { reason: f.paused.reason, stepId: f.paused.stepId, limit: f.paused.limit ?? null } : null,
       plannerId: f.planner?.memberId ?? null,
       planFailed: f.planFailed ? (cut(f.planFailed.error, 300) ?? '') : null,
+      // 汇合在副本里做的：做完后手机上也能合并回主目录
+      land: f.land
+        ? {
+            status: f.land.status,
+            branch: cut(f.land.branch, 200),
+            files: (f.land.files ?? []).slice(0, 5).map(x => cut(x, 300)),
+            error: cut(f.land.error, 300),
+          }
+        : null,
       steps: f.steps.slice(0, 30).map(s => ({
         id: s.id,
         title: cut(s.title, 300),
         memberId: s.memberId,
+        // 审查步审哪一步：手机草稿里按它把审核人挂在被审的那步下面
+        kind: s.kind,
+        target: s.target ?? null,
         status: s.status,
         gate: s.gate === true,
         question: cut(s.question?.text, CHANNEL_ANSWER_LIMIT),

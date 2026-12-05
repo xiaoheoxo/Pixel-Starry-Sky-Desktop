@@ -43,17 +43,22 @@ void main() {
   });
 
   test('流程卡按钮：有没答的问题先答；答完开工 / 放弃；停下继续 / 停止；拟计划失败没有按钮', () {
-    ChannelEntry f(String status, {List<Object?>? q, Object? failed}) =>
-        ChannelEntry({
-          'id': 'f',
-          'kind': 'flow',
-          'status': status,
-          'steps': [
-            {'id': 's1', 'status': 'pending'},
-          ],
-          'questions': ?q,
-          'planFailed': failed,
-        });
+    ChannelEntry f(
+      String status, {
+      List<Object?>? q,
+      Object? failed,
+      Object? land,
+    }) => ChannelEntry({
+      'id': 'f',
+      'kind': 'flow',
+      'status': status,
+      'steps': [
+        {'id': 's1', 'status': 'pending'},
+      ],
+      'questions': ?q,
+      'planFailed': failed,
+      'land': land,
+    });
     expect(
       flowButtons(
         f(
@@ -78,7 +83,16 @@ void main() {
     );
     expect(flowButtons(f('paused')), [FlowButton.resume, FlowButton.stop]);
     expect(flowButtons(f('draft', failed: '')), isEmpty);
+    expect(flowButtons(f('running')), [FlowButton.pause, FlowButton.stop]);
     expect(flowButtons(f('done')), isEmpty);
+    // 改动还在副本里：能合并回主目录；合过了就没有
+    expect(flowButtons(f('done', land: {'status': 'pending', 'branch': 'b'})), [
+      FlowButton.land,
+    ]);
+    expect(
+      flowButtons(f('done', land: {'status': 'merged', 'branch': 'b'})),
+      isEmpty,
+    );
     expect(flowPauseText('limit', 'time'), '到了时长上限');
   });
 

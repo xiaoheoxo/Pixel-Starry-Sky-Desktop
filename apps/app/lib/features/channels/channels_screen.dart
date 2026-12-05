@@ -1,7 +1,8 @@
 // 手机看频道（第三批 C5，docs/mobile-app.md §15.6）：频道列表 → 时间线（成员头像、任务卡状态、图片点开看），
 // 任务卡里的会话点了跳到会话页。第四批（§16.2）：团队频道按团队分组、团队收件箱、同意 / 拒绝队友派的活。
 // 本机频道能操作（docs/ui/im-channel-ease.md §2 C）：底部输入框（@ 弹成员）、提案卡开工 / 回答 / 放弃、
-// 流程卡继续 / 停止、交付通过 / 打回、步骤在问你时回答、任务卡允许 / 拒绝 / 停止 / 重试；改计划到电脑上。
+// 流程卡暂停 / 继续 / 停止 / 合并回主目录、草稿里换执行人和审核人（可以几个）、交付通过 / 打回、步骤在问你时回答、
+// 任务卡允许 / 拒绝 / 停止 / 重试；改标题、加删步骤到电脑上。
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -1025,6 +1026,13 @@ class _FlowCard extends StatelessWidget {
     ];
     String who(String id) => members[id]?.name ?? L('成员', 'Member');
     final act = this.act;
+    // 草稿里能在步骤上换执行人、定审核人（审查步挂在被审的那步下面，不单独一行）
+    final editable = act != null && f.status == 'draft' && f.planFailed == null;
+    // 审查不单独一行时按剩下的步骤编号（同电脑的计划画布）
+    final numbered = [
+      for (final s in f.steps)
+        if (!(editable && s.kind == 'review')) s.id,
+    ];
     return Container(
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.all(10),
@@ -1085,126 +1093,150 @@ class _FlowCard extends StatelessWidget {
                 style: TextStyle(fontSize: Fs.meta, color: c.textMuted),
               ),
             ),
-          for (final (i, s) in f.steps.indexed) ...[
-            const SizedBox(height: 4),
-            Text(
-              '${i + 1}  ${who(s.memberId)}：${s.title}',
-              style: TextStyle(fontSize: Fs.meta, color: c.textBody),
-            ),
-            if (!draft && s.status != 'pending')
+          for (final s in f.steps)
+            if (!(editable && s.kind == 'review')) ...[
+              const SizedBox(height: 4),
               Text(
-                switch (s.status) {
-                  'running' => L('    在做', '    Working'),
-                  'asking' => L('    在等回答', '    Waiting for an answer'),
-                  'gated' => L('    交付了，等你确认', '    Delivered — needs you'),
-                  'delivered' => L('    交付了', '    Delivered'),
-                  'failed' => L('    失败', '    Failed'),
-                  _ => L('    已停止', '    Stopped'),
-                },
-                style: TextStyle(
-                  fontSize: Fs.meta,
-                  color: s.status == 'gated' || s.status == 'failed'
-                      ? c.warn
-                      : c.textFaint,
-                ),
+                '${numbered.indexOf(s.id) + 1}  ${who(s.memberId)}：${s.title}',
+                style: TextStyle(fontSize: Fs.meta, color: c.textBody),
               ),
-            // 交付了等你确认（人工关卡）：说明 + 通过 / 打回
-            if (s.status == 'gated') ...[
-              if (s.summary != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 16, top: 2),
-                  child: Text(
-                    s.summary!,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: Fs.meta, color: c.textMuted),
+              if (editable)
+                _StepPeople(
+                  step: s,
+                  reviews: [
+                    for (final r in f.steps)
+                      if (r.kind == 'review' && r.target == s.id) r,
+                  ],
+                  members: members,
+                  onMember: (id) => act(
+                    () => _do({
+                      'type': 'setMember',
+                      'stepId': s.id,
+                      'memberId': id,
+                    }),
+                  ),
+                  onReviewers: (ids) => act(
+                    () => _do({
+                      'type': 'setReviewers',
+                      'stepId': s.id,
+                      'memberIds': ids,
+                    }),
                   ),
                 ),
-              if (act != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 16, top: 4),
-                  child: Row(
-                    children: [
-                      _SmallButton(
-                        label: L('通过', 'Approve'),
-                        primary: true,
-                        onPressed: () => act(
-                          () => _do({
-                            'type': 'gate',
-                            'stepId': s.id,
-                            'decision': 'approve',
-                          }),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _SmallButton(
-                        label: L('打回…', 'Send back…'),
-                        onPressed: () async {
-                          final note = await askText(
-                            context,
-                            title: L(
-                              '打回给 ${who(s.memberId)}',
-                              'Send back to ${who(s.memberId)}',
-                            ),
-                            hint: L(
-                              '写一句要改什么，它接着做',
-                              'Say what to change; it will keep going',
-                            ),
-                            confirm: L('打回', 'Send back'),
-                          );
-                          if (note == null) return;
-                          await act(
+              if (!draft && s.status != 'pending')
+                Text(
+                  switch (s.status) {
+                    'running' => L('    在做', '    Working'),
+                    'asking' => L('    在等回答', '    Waiting for an answer'),
+                    'gated' => L('    交付了，等你确认', '    Delivered — needs you'),
+                    'delivered' => L('    交付了', '    Delivered'),
+                    'failed' => L('    失败', '    Failed'),
+                    _ => L('    已停止', '    Stopped'),
+                  },
+                  style: TextStyle(
+                    fontSize: Fs.meta,
+                    color: s.status == 'gated' || s.status == 'failed'
+                        ? c.warn
+                        : c.textFaint,
+                  ),
+                ),
+              // 交付了等你确认（人工关卡）：说明 + 通过 / 打回
+              if (s.status == 'gated') ...[
+                if (s.summary != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16, top: 2),
+                    child: Text(
+                      s.summary!,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: Fs.meta, color: c.textMuted),
+                    ),
+                  ),
+                if (act != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16, top: 4),
+                    child: Row(
+                      children: [
+                        _SmallButton(
+                          label: L('通过', 'Approve'),
+                          primary: true,
+                          onPressed: () => act(
                             () => _do({
                               'type': 'gate',
                               'stepId': s.id,
-                              'decision': 'reject',
-                              'note': note,
+                              'decision': 'approve',
                             }),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-            // 这一步在问你
-            if (s.question != null) ...[
-              Padding(
-                padding: const EdgeInsets.only(left: 16, top: 2),
-                child: Text(
-                  L('问你：${s.question}', 'Asks you: ${s.question}'),
-                  style: TextStyle(fontSize: Fs.meta, color: c.warn),
-                ),
-              ),
-              if (act != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 16, top: 4),
-                  child: _SmallButton(
-                    label: L('回答', 'Answer'),
-                    primary: true,
-                    onPressed: () async {
-                      final text = await askText(
-                        context,
-                        title: L(
-                          '回答 ${who(s.memberId)}',
-                          'Answer ${who(s.memberId)}',
+                          ),
                         ),
-                        hint: s.question!,
-                        confirm: L('回答', 'Answer'),
-                      );
-                      if (text == null) return;
-                      await act(
-                        () => _do({
-                          'type': 'answer',
-                          'stepId': s.id,
-                          'text': text,
-                        }),
-                      );
-                    },
+                        const SizedBox(width: 6),
+                        _SmallButton(
+                          label: L('打回…', 'Send back…'),
+                          onPressed: () async {
+                            final note = await askText(
+                              context,
+                              title: L(
+                                '打回给 ${who(s.memberId)}',
+                                'Send back to ${who(s.memberId)}',
+                              ),
+                              hint: L(
+                                '写一句要改什么，它接着做',
+                                'Say what to change; it will keep going',
+                              ),
+                              confirm: L('打回', 'Send back'),
+                            );
+                            if (note == null) return;
+                            await act(
+                              () => _do({
+                                'type': 'gate',
+                                'stepId': s.id,
+                                'decision': 'reject',
+                                'note': note,
+                              }),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              // 这一步在问你
+              if (s.question != null) ...[
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, top: 2),
+                  child: Text(
+                    L('问你：${s.question}', 'Asks you: ${s.question}'),
+                    style: TextStyle(fontSize: Fs.meta, color: c.warn),
                   ),
                 ),
+                if (act != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 16, top: 4),
+                    child: _SmallButton(
+                      label: L('回答', 'Answer'),
+                      primary: true,
+                      onPressed: () async {
+                        final text = await askText(
+                          context,
+                          title: L(
+                            '回答 ${who(s.memberId)}',
+                            'Answer ${who(s.memberId)}',
+                          ),
+                          hint: s.question!,
+                          confirm: L('回答', 'Answer'),
+                        );
+                        if (text == null) return;
+                        await act(
+                          () => _do({
+                            'type': 'answer',
+                            'stepId': s.id,
+                            'text': text,
+                          }),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             ],
-          ],
           if (unanswered.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
@@ -1215,6 +1247,34 @@ class _FlowCard extends StatelessWidget {
               style: TextStyle(fontSize: Fs.meta, color: c.warn),
             ),
           ],
+          if (f.landStatus != null && f.status == 'done')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                switch (f.landStatus) {
+                  'merged' => L(
+                    '改动已合并回主目录（${f.landBranch}）',
+                    'Merged back (${f.landBranch})',
+                  ),
+                  'conflict' => L(
+                    '和主目录有冲突：${f.landFiles.join(', ')}',
+                    'Conflicts with the main folder: ${f.landFiles.join(', ')}',
+                  ),
+                  'failed' => L(
+                    '没合并成：${f.landError ?? ''}',
+                    'Merge failed: ${f.landError ?? ''}',
+                  ),
+                  _ => L(
+                    '改动在副本分支 ${f.landBranch} 里，还没合并回主目录',
+                    'Changes are on branch ${f.landBranch}, not merged yet',
+                  ),
+                },
+                style: TextStyle(
+                  fontSize: Fs.meta,
+                  color: f.landStatus == 'merged' ? c.success : c.warn,
+                ),
+              ),
+            ),
           if (act != null && flowButtons(f).isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -1229,12 +1289,15 @@ class _FlowCard extends StatelessWidget {
                         FlowButton.start => L('开工', 'Start'),
                         FlowButton.discard => L('放弃', 'Drop'),
                         FlowButton.resume => L('继续', 'Continue'),
+                        FlowButton.pause => L('暂停', 'Pause'),
                         FlowButton.stop => L('停止', 'Stop'),
+                        FlowButton.land => L('合并回主目录', 'Merge back'),
                       },
                       primary:
                           b == FlowButton.start ||
                           b == FlowButton.resume ||
-                          b == FlowButton.answers,
+                          b == FlowButton.answers ||
+                          b == FlowButton.land,
                       onPressed: () async {
                         if (b == FlowButton.answers) {
                           final answers = await _askAnswers(context, questions);
@@ -1250,15 +1313,241 @@ class _FlowCard extends StatelessWidget {
                 ],
               ),
             ),
-          if (draft && f.steps.isNotEmpty && act != null)
+          if (editable && f.steps.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                L('改计划到电脑上', 'Edit the plan on the computer'),
+                L(
+                  '改标题、加删步骤、依赖、上限到电脑上',
+                  'Edit titles, steps, dependencies and limits on the computer',
+                ),
                 style: TextStyle(fontSize: Fs.meta, color: c.textFaint),
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 草稿里一步的「执行 / 审核」：点执行人换人；审核可以几个，点任一个或「＋」多选（docs/ui/mobile-channel-cards-mockup.html）
+class _StepPeople extends StatelessWidget {
+  const _StepPeople({
+    required this.step,
+    required this.reviews,
+    required this.members,
+    required this.onMember,
+    required this.onReviewers,
+  });
+  final FlowStepEntry step;
+  final List<FlowStepEntry> reviews;
+  final Map<String, ChannelMember> members;
+  final Future<void> Function(String memberId) onMember;
+  final Future<void> Function(List<String> memberIds) onReviewers;
+
+  List<ChannelMember> get _agents => [
+    for (final m in members.values)
+      if (m.agent) m,
+  ];
+
+  Future<void> _pickExec(BuildContext context) async {
+    final ids = await _pickMembers(
+      context,
+      title: L('换执行人', 'Change who does it'),
+      agents: _agents,
+      selected: [step.memberId],
+      multi: false,
+    );
+    if (ids != null && ids.isNotEmpty && ids.first != step.memberId) {
+      await onMember(ids.first);
+    }
+  }
+
+  Future<void> _pickReviewers(BuildContext context) async {
+    final now = [for (final r in reviews) r.memberId];
+    final ids = await _pickMembers(
+      context,
+      title: L('审核人（可以多选）', 'Reviewers (pick any)'),
+      agents: _agents,
+      selected: now,
+      multi: true,
+      self: step.memberId,
+    );
+    if (ids != null && ids.join(',') != now.join(',')) await onReviewers(ids);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    Widget label(String t) => Text(
+      t,
+      style: TextStyle(fontSize: Fs.meta, color: c.textFaint),
+    );
+    Widget chip(String id, VoidCallback onTap) => InkWell(
+      borderRadius: BorderRadius.circular(11),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(3, 2, 8, 2),
+        decoration: BoxDecoration(
+          color: c.bgSurface,
+          border: Border.all(color: c.borderCard),
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MemberAvatar(members[id], size: 16),
+            const SizedBox(width: 4),
+            Text(
+              members[id]?.name ?? L('成员', 'Member'),
+              style: TextStyle(fontSize: Fs.meta, color: c.text),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, top: 4),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          label(L('执行', 'By')),
+          chip(step.memberId, () => _pickExec(context)),
+          const SizedBox(width: 6),
+          label(L('审核', 'Review')),
+          for (final r in reviews)
+            chip(r.memberId, () => _pickReviewers(context)),
+          InkWell(
+            borderRadius: BorderRadius.circular(11),
+            onTap: () => _pickReviewers(context),
+            child: Container(
+              width: 28,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border.all(color: c.textFaint),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(Icons.add, size: 14, color: c.textMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 选成员：单选点一下就定；多选勾完点「好」。self 是做这一步的人，标「自己」（只是提示）
+Future<List<String>?> _pickMembers(
+  BuildContext context, {
+  required String title,
+  required List<ChannelMember> agents,
+  required List<String> selected,
+  required bool multi,
+  String? self,
+}) => showPanel<List<String>>(
+  context,
+  (context) => _MemberPickPanel(
+    title: title,
+    agents: agents,
+    selected: selected,
+    multi: multi,
+    self: self,
+  ),
+);
+
+class _MemberPickPanel extends StatefulWidget {
+  const _MemberPickPanel({
+    required this.title,
+    required this.agents,
+    required this.selected,
+    required this.multi,
+    this.self,
+  });
+  final String title;
+  final List<ChannelMember> agents;
+  final List<String> selected;
+  final bool multi;
+  final String? self;
+
+  @override
+  State<_MemberPickPanel> createState() => _MemberPickPanelState();
+}
+
+class _MemberPickPanelState extends State<_MemberPickPanel> {
+  late final _picked = [...widget.selected];
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+              child: Text(
+                widget.title,
+                style: TextStyle(
+                  fontSize: Fs.section,
+                  fontWeight: FontWeight.w600,
+                  color: c.text,
+                ),
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Section(
+                  children: [
+                    for (final m in widget.agents)
+                      ListRow(
+                        leading: MemberAvatar(m, size: 24),
+                        title: m.name,
+                        subtitle: m.id == widget.self
+                            ? L('自己（做这一步的人）', 'Self (does this step)')
+                            : null,
+                        trailing: _picked.contains(m.id)
+                            ? Icon(Icons.check, color: c.accentText)
+                            : const SizedBox(),
+                        onTap: () {
+                          if (!widget.multi) {
+                            Navigator.pop(context, [m.id]);
+                            return;
+                          }
+                          setState(
+                            () => _picked.contains(m.id)
+                                ? _picked.remove(m.id)
+                                : _picked.add(m.id),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (widget.multi)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(context, _picked),
+                  child: Text(
+                    _picked.isEmpty
+                        ? L('不审核', 'No review')
+                        : L(
+                            '好（${_picked.length} 人）',
+                            'Done (${_picked.length})',
+                          ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

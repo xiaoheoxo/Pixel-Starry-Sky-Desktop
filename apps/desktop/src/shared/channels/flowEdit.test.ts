@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { clearFlowReviewer, removeFlowStep, removePlan, setFlowReviewer, type EditableStep } from './flowEdit'
+import {
+  addFlowReviewer,
+  clearFlowReviewer,
+  removeFlowStep,
+  removePlan,
+  setFlowReviewer,
+  type EditableStep,
+} from './flowEdit'
 
 const s = (id: string, deps: string[] = [], extra: Partial<EditableStep> = {}): EditableStep => ({
   id,
@@ -81,6 +88,22 @@ describe('审核槽', () => {
     const twice = setFlowReviewer(once, 'a', 'other', make)
     expect(twice.find(x => x.id === 'r')?.memberId).toBe('other')
     expect(twice).toHaveLength(3)
+  })
+
+  it('再加一个审核人：排在已有审查后面，下游两个都等；删掉其中一个，下游只等剩下的', () => {
+    const once = setFlowReviewer([w('a'), w('b', ['a'])], 'a', 'rev', make)
+    const two = addFlowReviewer(once, 'a', 'rev', () => ({ ...make('a'), id: 'r2' }))
+    expect(two.map(x => [x.id, x.deps])).toEqual([
+      ['a', []],
+      ['r', ['a']],
+      ['r2', ['a']],
+      ['b', ['r', 'r2']],
+    ])
+    expect(removeFlowStep(two, 'r').map(x => [x.id, x.deps])).toEqual([
+      ['a', []],
+      ['r2', ['a']],
+      ['b', ['r2']],
+    ])
   })
 
   it('留空：审查删掉，依赖它的改回等被审的那步', () => {

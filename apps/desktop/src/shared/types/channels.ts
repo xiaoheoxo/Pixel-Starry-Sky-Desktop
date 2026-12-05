@@ -770,6 +770,10 @@ export type FlowAction =
   | { type: 'answer'; messageId: string; stepId: string; text: string }
   /** 在交付消息上点按钮拍板（task_done 的 decide / decisions） */
   | { type: 'decide'; messageId: string; stepId: string; index: number; choice: string }
+  /** 草稿里换一步的成员（执行人或一个审核人） */
+  | { type: 'setMember'; messageId: string; stepId: string; memberId: string }
+  /** 草稿里定一步的审核人（可以几个；空数组是不审） */
+  | { type: 'setReviewers'; messageId: string; stepId: string; memberIds: string[] }
   /** 开工后删一步还没开始的：依赖它的改接它的上游，审它的一起删（shared/channels/flowEdit.ts） */
   | { type: 'removeStep'; messageId: string; stepId: string }
   /** 汇合在副本里做的流程做完后：把汇合分支合并回主目录（自动合不进去时点） */

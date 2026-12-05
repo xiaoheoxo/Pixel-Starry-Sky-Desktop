@@ -119,7 +119,7 @@ import {
 import { countsUnread, threadMessages, threadRootOf } from '../../../shared/channels/threads'
 import { cleanAvatar } from '../../../shared/channels/avatar'
 import { cleanFolders, cleanRoles, samePath, workspaceText } from '../../../shared/channels/workspace'
-import { removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
+import { addFlowReviewer, removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
 import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
 import { normalizeDecisions, parseDecideItem } from '../../../shared/channels/decisions'
@@ -222,6 +222,7 @@ import {
   ASK_TIMEOUT_MS,
   FLOW_TITLE_MAX,
   allDelivered,
+  reviewRound,
   attributeBrief,
   cleanBrief,
   cleanLimits,
@@ -4964,7 +4965,10 @@ export class Channels {
         ? { ...next, paused: { reason: 'failed', stepId: other.id } }
         : { ...next, status: 'running', paused: null }
     })
-    if (!flow || step.kind !== 'review' || done.verdict !== 'reject') return
+    if (!flow || step.kind !== 'review') return
+    // 一步有几个审核人时：都审完再看，有人打回就一起发回去
+    const round = reviewRound(flow, step.target)
+    if (!round?.rejecting.length) return
     const target = flow.steps.find(s => s.id === step.target)
     if (!target?.taskId) return
     if (target.rejects >= flow.maxRejects) this.pauseFlow(run.channelId, messageId, 'reject-limit', step.id)
@@ -4972,24 +4976,31 @@ export class Channels {
     else if (!this.overLimit(run.channelId, messageId, step.id)) this.sendBack(run.channelId, messageId, step.id)
   }
 
-  /** 审查打回：被审的那一步带着问题清单再做一轮，审查这一步等它改完再审 */
+  /** 审查打回：被审的那一步带着所有打回的问题再做一轮，审它的每一步（通过的也算）等它改完再审 */
   private sendBack(channelId: string, messageId: string, reviewId: string): void {
     const flow = this.flowMessage(channelId, messageId)?.flow
     const review = flow?.steps.find(s => s.id === reviewId)
     const target = flow?.steps.find(s => s.id === review?.target)
-    if (!review?.result || !target?.taskId) return
+    const round = flow ? reviewRound(flow, review?.target) : null
+    if (!round?.rejecting.length || !target?.taskId) return
     const rejects = target.rejects + 1
     const next = this.updateFlow(channelId, messageId, f => ({
-      ...withStep(withStep(f, target.id, { status: 'running', rejects }), review.id, { status: 'pending' }),
+      ...round.reviews.reduce(
+        (g, r) => withStep(g, r.id, { status: 'pending' }),
+        withStep(f, target.id, { status: 'running', rejects }),
+      ),
       // 打回到上限后你点了继续：多给一次
       maxRejects: Math.max(f.maxRejects, rejects),
     }))
+    const many = round.rejecting.length > 1
     this.flowRound(
       target.taskId,
       flowRejectPrompt(
         this.deps.locale(),
-        this.nameOf(review.memberId),
-        review.result.issues ?? [],
+        round.rejecting.map(r => this.nameOf(r.memberId)).join(this.deps.locale() === 'en-US' ? ', ' : '、'),
+        round.rejecting.flatMap(r =>
+          (r.result?.issues ?? []).map(x => (many ? `${this.nameOf(r.memberId)}：${x}` : x)),
+        ),
         rejects,
         next?.maxRejects ?? rejects,
       ),
@@ -5431,7 +5442,12 @@ export class Channels {
       const flow = this.flowMessage(c.id, m.id)?.flow
       const review = flow?.steps.find(x => x.id === s.id)
       const target = flow?.steps.find(x => x.id === review?.target)
-      if (review?.status === 'delivered' && review.result?.verdict === 'reject' && target?.status === 'delivered')
+      if (
+        review?.status === 'delivered' &&
+        review.result?.verdict === 'reject' &&
+        target?.status === 'delivered' &&
+        reviewRound(flow!, review.target)
+      )
         this.sendBack(c.id, m.id, review.id)
     }
     this.advance(c.id, m.id)
@@ -6312,6 +6328,55 @@ export class Channels {
       case 'land': {
         if (f.status !== 'done' || !f.land || f.land.status === 'merged') throw new Error('这个流程现在不用合并')
         await this.landFlow(channelId, messageId, true)
+        break
+      }
+      case 'setMember': {
+        // 草稿里换一步的成员（执行人或某个审核人；手机上用，电脑的画布直接改整份）
+        if (f.status !== 'draft') throw new Error('流程已经开始了，不能再改')
+        const memberId = typeof a.memberId === 'string' ? a.memberId : ''
+        if (!f.steps.some(s => s.id === a.stepId)) throw new Error('这一步不存在')
+        if (!c.memberIds.includes(memberId)) throw new Error('这个成员不在频道里')
+        this.updateFlow(channelId, messageId, x => ({
+          ...x,
+          steps: x.steps.map(s => (s.id === a.stepId ? { ...s, memberId } : s)),
+        }))
+        break
+      }
+      case 'setReviewers': {
+        // 草稿里定一步的审核人（可以几个，按给的顺序；空的就是不审）：留下还在的，删掉去掉的，补上新加的
+        if (f.status !== 'draft') throw new Error('流程已经开始了，不能再改')
+        const target = f.steps.find(s => s.id === a.stepId && s.kind !== 'review')
+        if (!target) throw new Error('这一步不存在')
+        if (!Array.isArray(a.memberIds) || a.memberIds.some(x => typeof x !== 'string')) throw new Error('审核人不正确')
+        const want = [...new Set(a.memberIds as string[])]
+        if (want.some(id => !c.memberIds.includes(id))) throw new Error('这个成员不在频道里')
+        let steps = f.steps
+        for (const r of f.steps.filter(s => s.kind === 'review' && s.target === target.id))
+          if (!want.includes(r.memberId)) steps = removeFlowStep(steps, r.id)
+        const en = this.deps.locale() === 'en-US'
+        for (const memberId of want) {
+          if (steps.some(s => s.kind === 'review' && s.target === target.id && s.memberId === memberId)) continue
+          let id: string
+          do id = 's' + randomUUID().slice(0, 4)
+          while (steps.some(s => s.id === id))
+          const title = (en ? `Review: ${target.title}` : `审核：${target.title}`).slice(0, 60)
+          steps = addFlowReviewer(steps, target.id, memberId, () => ({
+            ...target,
+            id,
+            title,
+            memberId,
+            deps: [target.id],
+            kind: 'review' as const,
+            target: target.id,
+            role: undefined,
+            goal: undefined,
+            gate: undefined,
+            optional: undefined,
+            settings: null,
+          }))
+        }
+        steps = cleanSteps(steps)
+        this.updateFlow(channelId, messageId, x => ({ ...x, steps }))
         break
       }
       case 'removeStep': {
