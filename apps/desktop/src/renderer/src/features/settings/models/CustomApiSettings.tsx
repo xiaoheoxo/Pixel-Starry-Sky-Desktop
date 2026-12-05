@@ -2,7 +2,22 @@
 // Key 只进不出：对话框里 Key 留空表示不改，附加请求头已保存的值显示为打码
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, CheckCircle2, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Boxes,
+  CheckCircle2,
+  ChevronRight,
+  Info,
+  Link2,
+  Maximize2,
+  Minimize2,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { isMac } from '@/features/layout/keybindings'
 import {
   autoAudioInput,
   autoImageInput,
@@ -36,7 +51,15 @@ import type {
 } from '../../../../../shared/types/providers'
 import { FIELD } from '../engines/parts'
 import { ContextWindowInput } from './ContextWindowInput'
-import { mergeLatest, parseMultiplierText, shouldConfirmClose, type ProviderDraft } from './providerDraft'
+import {
+  mergeLatest,
+  parseDialogBox,
+  parseMultiplierText,
+  shouldConfirmClose,
+  splitModelIds,
+  type DialogBox,
+  type ProviderDraft,
+} from './providerDraft'
 import { multiplierText, newApiSuggestion, referenceModel } from './relayBilling'
 import { useUnsavedCheck } from '../unsavedEdits'
 
@@ -88,24 +111,39 @@ export const protocolLabel = (p: ProviderProtocol): string =>
 const PROTOCOLS = [
   {
     value: 'anthropic',
+    short: 'Anthropic',
     label: 'customApi.protocolAnthropic',
     path: '/v1/messages',
     desc: 'modelChannels.protocol.anthropic',
   },
   {
     value: 'responses',
+    short: 'OpenAI Responses',
     label: 'customApi.protocolResponses',
     path: '/v1/responses',
     desc: 'modelChannels.protocol.responses',
   },
-  { value: 'chat', label: 'customApi.protocolChat', path: '/v1/chat/completions', desc: 'modelChannels.protocol.chat' },
+  {
+    value: 'chat',
+    short: 'OpenAI Chat',
+    label: 'customApi.protocolChat',
+    path: '/v1/chat/completions',
+    desc: 'modelChannels.protocol.chat',
+  },
   {
     value: 'gemini',
+    short: 'Gemini',
     label: 'customApi.protocolGemini',
     path: '/v1beta/models/…:generateContent',
     desc: 'modelChannels.protocol.gemini',
   },
-] as const satisfies ReadonlyArray<{ value: ProviderProtocol; label: string; path: string; desc: string }>
+] as const satisfies ReadonlyArray<{
+  value: ProviderProtocol
+  short: string
+  label: string
+  path: string
+  desc: string
+}>
 
 export function CustomApiSettings() {
   useI18n()
@@ -287,6 +325,79 @@ const draftOf = (p: ProviderView): ProviderDraft => ({
   headersText: p.headerNames.map(n => `${n}: ${MASKED}`).join('\n'),
 })
 
+const TH = 'border-b border-line-subtle bg-subtle px-2.5 py-1.5'
+const TD = 'border-b border-line-subtle px-2.5 py-1.5 align-middle group-last:border-b-0'
+
+/** 协议用不到的列 */
+const NotUsed = () => (
+  <span className="text-label text-fg-faint" title={tr('customApi.notUsed')}>
+    —
+  </span>
+)
+
+/** 模型表里的看图 / 听音频：自动 / 支持 / 不支持，判断依据收进 ⓘ（自动判断为不能看图时用警告色） */
+function Capability({
+  kind,
+  value,
+  autoCan,
+  why,
+  onChange,
+}: {
+  kind: 'images' | 'audio'
+  value: boolean | null | undefined
+  autoCan: boolean
+  why: string
+  onChange(value: boolean | null): void
+}) {
+  const yesNo = tr(autoCan ? 'customApi.imagesYes' : 'customApi.imagesNo')
+  return (
+    <span className="flex items-center gap-1">
+      <Select<ImagesChoice>
+        label={tr(kind === 'images' ? 'customApi.images' : 'customApi.audio')}
+        className="w-full min-w-28"
+        value={value === true ? 'yes' : value === false ? 'no' : 'auto'}
+        onChange={v => onChange(v === 'auto' ? null : v === 'yes')}
+        options={[
+          { value: 'auto', label: tr('customApi.imagesAuto', { p0: yesNo }) },
+          { value: 'yes', label: tr('customApi.imagesYes') },
+          { value: 'no', label: tr('customApi.imagesNo') },
+        ]}
+      />
+      <span
+        role="img"
+        aria-label={why}
+        title={why}
+        className={cn(
+          'shrink-0 cursor-help',
+          kind === 'images' && value == null && !autoCan ? 'text-warn' : 'text-fg-faint hover:text-fg',
+        )}
+      >
+        <Info size={13} />
+      </span>
+    </span>
+  )
+}
+
+type Section = 'conn' | 'models' | 'adv'
+const SECTIONS: readonly Section[] = ['conn', 'models', 'adv']
+
+/** 编辑窗口的大小和是否放大，存在本机（docs/ui/custom-api.md §17） */
+const BOX_KEY = 'pixelsky.custom-api-dialog'
+function loadBox(): DialogBox {
+  try {
+    return parseDialogBox(localStorage.getItem(BOX_KEY))
+  } catch {
+    return parseDialogBox(null)
+  }
+}
+const saveBox = (b: DialogBox): void => {
+  try {
+    localStorage.setItem(BOX_KEY, JSON.stringify(b))
+  } catch {
+    // 存不了就只在这次有效
+  }
+}
+
 function ProviderDialog({ provider, close }: { provider: ProviderView | null; close(): void }) {
   useI18n()
   const providers = useProviders()
@@ -347,12 +458,53 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
       contextDirty: models.some(m => dirtyContext.has(m.id)),
     }),
   )
+  // 「新增模型」输入框里还有没添加的字、认不出的上下文长度也算没存的改动
+  const dirty = shouldConfirmClose({
+    initial: initialDraft.current,
+    current: draft,
+    newModel,
+    contextInvalid,
+    contextDirty: models.some(m => dirtyContext.has(m.id)),
+  })
   const requestClose = (): void => {
-    // 「新增模型」输入框里还有没添加的字、认不出的上下文长度也算没存的改动
-    const contextDirty = models.some(m => dirtyContext.has(m.id))
-    if (shouldConfirmClose({ initial: initialDraft.current, current: draft, newModel, contextInvalid, contextDirty }))
-      setConfirmDiscard(true)
+    if (dirty) setConfirmDiscard(true)
     else close()
+  }
+  const [advOpen, setAdvOpen] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [box, setBox] = useState(loadBox)
+  const boxRef = useRef<HTMLDivElement>(null)
+  // 右下角拖改的大小记下来（放大时不记）
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el || box.max) return
+    // 记拖动写进去的大小，不记窗口太小时被压窄的实际大小
+    const observer = new ResizeObserver(() =>
+      saveBox({ w: parseFloat(el.style.width) || box.w, h: parseFloat(el.style.height) || box.h, max: false }),
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [box.max, box.w, box.h])
+  const toggleMax = (): void => {
+    const next = { ...loadBox(), max: !box.max }
+    saveBox(next)
+    setBox(next)
+  }
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [section, setSection] = useState<Section>('conn')
+  const onScroll = (): void => {
+    const el = scrollRef.current
+    if (!el) return
+    const top = el.scrollTop + 48
+    const bottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4
+    const found = bottom
+      ? 'adv'
+      : SECTIONS.filter(s => (el.querySelector<HTMLElement>(`[data-sec="${s}"]`)?.offsetTop ?? 0) <= top).pop()
+    setSection(found ?? 'conn')
+  }
+  const goto = (s: Section): void => {
+    setSection(s)
+    scrollRef.current?.querySelector(`[data-sec="${s}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }
 
   useEffect(() => {
@@ -376,11 +528,13 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
     const parsed = parseHeaderLines(d.headersText)
     if (parsed.bad) {
       setError(tr('customApi.headersBad', { p0: parsed.bad }))
+      setAdvOpen(true)
       return null
     }
     const costMultiplier = parseMultiplierText(d.multiplier)
     if (costMultiplier === undefined) {
       setError(tr('customApi.multiplierBad'))
+      setAdvOpen(true)
       return null
     }
     return {
@@ -437,23 +591,61 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
     }
   }
 
+  // 一次能粘贴多个：逗号、空格、换行分隔
   const addModel = (): void => {
-    const id = newModel.trim()
-    if (id && !models.some(m => m.id === id)) setModels([...models, { id }])
+    const ids = splitModelIds(newModel, models)
+    if (ids.length) setModels([...models, ...ids.map(id => ({ id }))])
     setNewModel('')
   }
   const patchModel = (id: string, patch: Partial<ProviderModel>): void =>
     setModels(models.map(m => (m.id === id ? { ...m, ...patch } : m)))
 
-  const title = provider ? tr('customApi.titleEdit') : tr('customApi.titleAdd')
+  const title = provider ? `${tr('customApi.titleEdit')} · ${provider.name}` : tr('customApi.titleAdd')
   const locked = busy !== null
+  const multiplierValue = parseMultiplierText(multiplier)
+  const headerCount = Object.keys(parseHeaderLines(headersText).headers).length
+  const advSummary = [
+    tr(fallback ? 'customApi.advFallbackOn' : 'customApi.advFallbackOff'),
+    tr('customApi.advMultiplier', { p0: multiplierValue == null ? '1' : String(multiplierValue) }),
+    ...(headerCount ? [tr('customApi.advHeaders', { n: headerCount })] : []),
+    ...(protocol === 'anthropic' && smallModel ? [tr('customApi.advSmall', { p0: smallModel })] : []),
+  ].join(' · ')
+  const q = filter.trim().toLowerCase()
+  const shownModels = models.length > 8 && q ? models.filter(m => m.id.toLowerCase().includes(q)) : models
+  const protocolLocked = !!provider || template !== 'custom'
+  const navItems: { id: Section; icon: typeof Link2; label: string; status: ReactNode }[] = [
+    {
+      id: 'conn',
+      icon: Link2,
+      label: tr('customApi.navConn'),
+      status: !result ? (
+        <span className="text-fg-faint">{tr('customApi.navUntested')}</span>
+      ) : result.ok ? (
+        <span className="text-success">● {tr('customApi.navOk')}</span>
+      ) : (
+        <span className="text-danger">● {tr('customApi.navBad')}</span>
+      ),
+    },
+    {
+      id: 'models',
+      icon: Boxes,
+      label: tr('customApi.models'),
+      status: <span className="text-fg-faint tabular-nums">{models.length}</span>,
+    },
+    {
+      id: 'adv',
+      icon: SlidersHorizontal,
+      label: tr('customApi.navAdv'),
+      status: <span className="text-fg-faint">{tr('customApi.navOptional')}</span>,
+    },
+  ]
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
       data-provider-dialog
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 pt-12"
       onMouseDown={e => {
         backdropDown.current = e.target === e.currentTarget
       }}
@@ -465,369 +657,503 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
       onKeyDown={e => {
         e.stopPropagation()
         if (e.key === 'Escape' && !locked && !e.nativeEvent.isComposing) requestClose()
+        if (e.key.toLowerCase() === 's' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+          e.preventDefault()
+          if (!locked && !contextInvalid) void run('save')
+        }
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-line-card bg-popover shadow-menu">
-        <header className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3">
-          <h2 className="flex-1 text-ui font-semibold">{title}</h2>
+      <div
+        ref={boxRef}
+        style={
+          box.max
+            ? { width: '100%', height: '100%' }
+            : { width: box.w, height: box.h, minWidth: 'min(720px, 100%)', minHeight: 'min(480px, 100%)' }
+        }
+        className={cn(
+          'relative flex max-h-full max-w-full flex-col overflow-hidden rounded-xl border border-line-card bg-popover shadow-menu',
+          !box.max && 'resize',
+        )}
+      >
+        <header
+          className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3 select-none"
+          onDoubleClick={e => {
+            if (!(e.target as HTMLElement).closest('button')) toggleMax()
+          }}
+        >
+          <h2 className="min-w-0 truncate text-ui font-semibold">{title}</h2>
+          {dirty && (
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-meta text-warn">
+              <span className="size-1.5 rounded-full bg-warn" />
+              {tr('customApi.dirty')}
+            </span>
+          )}
+          <span className="flex-1" />
+          <IconButton
+            icon={box.max ? Minimize2 : Maximize2}
+            label={tr(box.max ? 'customApi.restore' : 'customApi.maximize')}
+            onClick={toggleMax}
+          />
           <IconButton icon={X} label={tr('customApi.close')} disabled={locked} onClick={requestClose} />
         </header>
-        <div className="flex min-h-0 flex-col gap-4 overflow-auto p-5">
-          {!provider && (
-            <Field label={tr('customApi.template')}>
-              <div className="flex flex-wrap gap-2">
-                {(['anthropic', 'openai', 'google', 'custom'] as const).map(t => (
-                  <button
-                    key={t}
-                    type="button"
-                    aria-pressed={template === t}
-                    onClick={() => pickTemplate(t)}
-                    className={cn(
-                      'rounded-md border px-3 py-1.5 text-ui',
-                      template === t
-                        ? 'border-line-strong bg-selected text-fg'
-                        : 'border-line text-fg-secondary hover:bg-hover',
-                    )}
-                  >
-                    {t === 'anthropic'
-                      ? tr('customApi.templateAnthropic')
-                      : t === 'openai'
-                        ? tr('customApi.templateOpenai')
-                        : t === 'google'
-                          ? tr('customApi.templateGoogle')
-                          : tr('customApi.templateCustom')}
-                  </button>
-                ))}
-              </div>
-            </Field>
-          )}
-          <Field label={tr('customApi.name')}>
-            <input
-              className={FIELD}
-              value={name}
-              maxLength={60}
-              placeholder={tr('customApi.namePlaceholder')}
-              onChange={e => setName(e.target.value)}
-            />
-          </Field>
-          <Field label={tr('customApi.protocol')} hint={provider ? tr('customApi.protocolLocked') : undefined}>
-            {/* 四张单选卡：协议决定交给哪个执行者跑（docs/ui/model-channels.md §2.2） */}
-            <div role="radiogroup" aria-label={tr('customApi.protocol')} className="grid gap-2">
-              {PROTOCOLS.map(p => {
-                const selected = protocol === p.value
-                const locked = !!provider || template !== 'custom'
-                return (
-                  <button
-                    key={p.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    disabled={locked && !selected}
-                    onClick={() => {
-                      if (locked || selected) return
-                      setProtocol(p.value)
-                      setAuth(defaultAuth(p.value))
-                    }}
-                    className={cn(
-                      'flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left disabled:opacity-45',
-                      selected ? 'border-line-strong bg-selected' : 'border-line hover:bg-hover',
-                      locked && 'cursor-default',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'mt-1 flex size-3.5 shrink-0 items-center justify-center rounded-full border',
-                        selected ? 'border-accent' : 'border-line-strong',
-                      )}
-                    >
-                      {selected && <span className="size-1.5 rounded-full bg-accent" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline gap-2">
-                        <span className="text-ui font-medium text-fg">{tr(p.label)}</span>
-                        <span className="font-mono text-label text-fg-faint">{p.path}</span>
-                      </span>
-                      <span className="block text-meta text-fg-muted">{tr(p.desc)}</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </Field>
-          <Field label={tr('customApi.baseUrl')} hint={tr('customApi.baseUrlHint')}>
-            <input
-              className={cn(FIELD, 'font-mono')}
-              value={baseUrl}
-              spellCheck={false}
-              placeholder={
-                protocol === 'anthropic' || protocol === 'gemini'
-                  ? 'https://api.example.com'
-                  : 'https://api.example.com/v1'
-              }
-              onChange={e => setBaseUrl(e.target.value)}
-            />
-          </Field>
-          <Field
-            label={tr('customApi.apiKey')}
-            hint={provider?.keyHint ? tr('customApi.apiKeyKeep', { p0: provider.keyHint }) : undefined}
+        <div className="grid min-h-0 flex-1 grid-cols-[188px_minmax(0,1fr)]">
+          <nav
+            aria-label={tr('customApi.navLabel')}
+            className="flex flex-col gap-0.5 border-r border-line-subtle bg-subtle px-2 py-3"
           >
-            <input
-              className={cn(FIELD, 'font-mono')}
-              type="password"
-              autoComplete="off"
-              value={apiKey}
-              spellCheck={false}
-              placeholder={tr('customApi.apiKeyPlaceholder')}
-              onChange={e => setApiKey(e.target.value)}
-            />
-          </Field>
-          {/* Gemini 的 Key 总是放 x-goog-api-key，没得选 */}
-          {protocol !== 'gemini' && (
-            <Field label={tr('customApi.auth')}>
-              <Select<ProviderAuth>
-                label={tr('customApi.auth')}
-                className="w-full max-w-lg"
-                value={auth}
-                onChange={setAuth}
-                options={[
-                  { value: 'x-api-key', label: tr('customApi.authXApiKey') },
-                  { value: 'bearer', label: tr('customApi.authBearer') },
-                ]}
-              />
-            </Field>
-          )}
-
-          <Field label={tr('customApi.models')}>
-            <div className="flex max-w-lg gap-2">
-              <input
-                className={cn(FIELD, 'font-mono')}
-                value={newModel}
-                spellCheck={false}
-                placeholder={tr('customApi.modelPlaceholder')}
-                onChange={e => setNewModel(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault()
-                    addModel()
-                  }
-                }}
-              />
-              <Button variant="outline" icon={Plus} onClick={addModel} disabled={!newModel.trim()}>
-                {tr('customApi.addModel')}
-              </Button>
-              <Button
-                variant="outline"
-                icon={RefreshCw}
-                disabled={locked}
-                onClick={() => void run('models')}
-                className="shrink-0"
+            {navItems.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={section === item.id}
+                onClick={() => goto(item.id)}
+                className={cn(
+                  'flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-ui',
+                  section === item.id ? 'bg-selected font-semibold text-fg' : 'text-fg-secondary hover:bg-hover',
+                )}
               >
-                {busy === 'models' ? tr('customApi.reading') : tr('customApi.readModels')}
-              </Button>
+                <item.icon size={15} className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                <span className="shrink-0 text-label font-normal">{item.status}</span>
+              </button>
+            ))}
+            <div className="mt-auto rounded-lg border border-line-subtle p-2.5 text-label leading-relaxed text-fg-muted">
+              <div className="mb-1 flex items-center gap-1 font-semibold text-fg-secondary">
+                {tr('customApi.whoRuns')}
+                <span className="flex items-center gap-0.5">
+                  {protocolExecutors(protocol).map(e => (
+                    <EngineIcon key={e} engine={e} size={13} />
+                  ))}
+                </span>
+              </div>
+              {tr(PROTOCOLS.find(p => p.value === protocol)!.desc)}
+              <div className="mt-1">{tr('customApi.keyLocal')}</div>
             </div>
-            {readCount !== null && (
-              <span className="text-meta text-fg-faint">{tr('customApi.readModelsDone', { n: readCount })}</span>
-            )}
-            {models.length > 0 && (
-              <div className="mt-1 overflow-hidden rounded-lg border border-line">
-                {models.map(m => {
-                  const auto = officialPrice(m.id)
-                  const guess = protocol === 'gemini' ? null : autoImageInput(m.id, protocol)
-                  // 第一行模型名和删除，第二行上下文、计价参照、看图，最后一行是看图的判断依据
-                  return (
-                    <div
-                      key={m.id}
-                      className="flex flex-col gap-1.5 border-t border-line-subtle px-3 py-2 first:border-t-0"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg">{m.id}</span>
-                        <IconButton
-                          icon={X}
-                          label={tr('customApi.removeModel', { p0: m.id })}
-                          onClick={() => {
-                            setModels(models.filter(x => x.id !== m.id))
-                            // 一并去掉这个模型的「填错 / 改过」标记：再加回同名模型时不会残留，保存一直灰着
-                            const without = (prev: ReadonlySet<string>) => new Set([...prev].filter(id => id !== m.id))
-                            setBadContext(without)
-                            setDirtyContext(without)
-                            // 删的是后台小模型：回到「默认」，别让下拉框显示空、保存时还带着删掉的模型
-                            if (smallModel === m.id) setSmallModel(null)
-                          }}
-                        />
+          </nav>
+          <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            className="@container relative min-h-0 overflow-auto px-6 pt-1.5 pb-7"
+          >
+            <section data-sec="conn" className="pt-4">
+              <h3 className="mb-3 flex items-baseline gap-2 text-ui font-semibold">
+                {tr('customApi.navConn')}
+                <span className="text-meta font-normal text-fg-muted">{tr('customApi.connSub')}</span>
+              </h3>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
+                {!provider && (
+                  <div className="col-span-2">
+                    <Field label={tr('customApi.template')}>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['anthropic', 'openai', 'google', 'custom'] as const).map(t => (
+                          <button
+                            key={t}
+                            type="button"
+                            aria-pressed={template === t}
+                            onClick={() => pickTemplate(t)}
+                            className={cn(
+                              'rounded-full border px-3 py-1 text-meta',
+                              template === t
+                                ? 'border-accent bg-accent-soft font-semibold text-accent-fg'
+                                : 'border-line text-fg-secondary hover:bg-hover',
+                            )}
+                          >
+                            {t === 'anthropic'
+                              ? tr('customApi.templateAnthropic')
+                              : t === 'openai'
+                                ? tr('customApi.templateOpenai')
+                                : t === 'google'
+                                  ? tr('customApi.templateGoogle')
+                                  : tr('customApi.templateCustom')}
+                          </button>
+                        ))}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <ContextWindowInput
-                          value={m.contextWindow ?? null}
-                          onChange={contextWindow => patchModel(m.id, { contextWindow })}
-                          onDraftDirty={dirty =>
-                            setDirtyContext(prev => {
-                              if (prev.has(m.id) === dirty) return prev
-                              const next = new Set(prev)
-                              if (dirty) next.add(m.id)
-                              else next.delete(m.id)
-                              return next
-                            })
-                          }
-                          onValidity={ok =>
-                            setBadContext(prev => {
-                              const next = new Set(prev)
-                              if (ok) next.delete(m.id)
-                              else next.add(m.id)
-                              return next
-                            })
-                          }
-                        />
+                    </Field>
+                  </div>
+                )}
+                <div className={cn(protocol === 'gemini' && 'col-span-2')}>
+                  <Field label={tr('customApi.name')}>
+                    <input
+                      className={FIELD}
+                      value={name}
+                      maxLength={60}
+                      placeholder={tr('customApi.namePlaceholder')}
+                      onChange={e => setName(e.target.value)}
+                    />
+                  </Field>
+                </div>
+                {/* Gemini 的 Key 总是放 x-goog-api-key，没得选 */}
+                {protocol !== 'gemini' && (
+                  <Field label={tr('customApi.auth')}>
+                    <Select<ProviderAuth>
+                      label={tr('customApi.auth')}
+                      className="w-full"
+                      value={auth}
+                      onChange={setAuth}
+                      options={[
+                        { value: 'x-api-key', label: tr('customApi.authXApiKey') },
+                        { value: 'bearer', label: tr('customApi.authBearer') },
+                      ]}
+                    />
+                  </Field>
+                )}
+                <div className="col-span-2">
+                  <Field label={tr('customApi.protocol')} hint={provider ? tr('customApi.protocolLocked') : undefined}>
+                    {/* 四张单选卡：协议决定交给哪个执行者跑（docs/ui/model-channels.md §2.2）；窄时两列 */}
+                    <div
+                      role="radiogroup"
+                      aria-label={tr('customApi.protocol')}
+                      className="grid grid-cols-2 gap-2 @min-[640px]:grid-cols-4"
+                    >
+                      {PROTOCOLS.map(p => {
+                        const selected = protocol === p.value
+                        return (
+                          <button
+                            key={p.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            title={`${tr(p.label)} — ${tr(p.desc)}`}
+                            disabled={protocolLocked && !selected}
+                            onClick={() => {
+                              if (protocolLocked || selected) return
+                              setProtocol(p.value)
+                              setAuth(defaultAuth(p.value))
+                            }}
+                            className={cn(
+                              'flex min-w-0 flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-left disabled:opacity-45',
+                              selected ? 'border-accent bg-accent-soft' : 'border-line hover:bg-hover',
+                              protocolLocked && 'cursor-default',
+                            )}
+                          >
+                            <span className="truncate text-list font-semibold text-fg">{p.short}</span>
+                            <span className="truncate font-mono text-label text-fg-muted">{p.path}</span>
+                            <span className="mt-1 flex items-center gap-1">
+                              {protocolExecutors(p.value).map(e => (
+                                <EngineIcon key={e} engine={e} size={14} />
+                              ))}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </Field>
+                </div>
+                <div className="col-span-2">
+                  <Field label={tr('customApi.baseUrl')} hint={tr('customApi.baseUrlHint')}>
+                    <div className="flex gap-2">
+                      <input
+                        className={cn(FIELD, 'font-mono')}
+                        value={baseUrl}
+                        spellCheck={false}
+                        placeholder={
+                          protocol === 'anthropic' || protocol === 'gemini'
+                            ? 'https://api.example.com'
+                            : 'https://api.example.com/v1'
+                        }
+                        onChange={e => setBaseUrl(e.target.value)}
+                      />
+                      <Button variant="outline" className="shrink-0" disabled={locked} onClick={() => void run('test')}>
+                        {busy === 'test' ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Spinner />
+                            {tr('customApi.testing')}
+                          </span>
+                        ) : (
+                          tr('customApi.test')
+                        )}
+                      </Button>
+                    </div>
+                    {result && (
+                      <p
+                        className={cn('flex items-start gap-1.5 text-meta', result.ok ? 'text-success' : 'text-danger')}
+                      >
+                        {result.ok ? (
+                          <CheckCircle2 size={14} className="mt-px shrink-0" />
+                        ) : (
+                          <AlertTriangle size={14} className="mt-px shrink-0" />
+                        )}
+                        {result.ok
+                          ? result.model
+                            ? tr('customApi.testOkModel', { p0: result.model })
+                            : tr('customApi.testOk')
+                          : translateMessage(result.message)}
+                      </p>
+                    )}
+                  </Field>
+                </div>
+                <div className="col-span-2">
+                  <Field
+                    label={tr('customApi.apiKey')}
+                    hint={provider?.keyHint ? tr('customApi.apiKeyKeep', { p0: provider.keyHint }) : undefined}
+                  >
+                    <input
+                      className={cn(FIELD, 'font-mono')}
+                      type="password"
+                      autoComplete="off"
+                      value={apiKey}
+                      spellCheck={false}
+                      placeholder={tr('customApi.apiKeyPlaceholder')}
+                      onChange={e => setApiKey(e.target.value)}
+                    />
+                  </Field>
+                </div>
+              </div>
+            </section>
+
+            <section data-sec="models" className="pt-6">
+              <h3 className="mb-3 flex items-baseline gap-2 text-ui font-semibold">
+                {tr('customApi.models')}
+                <span className="text-meta font-normal text-fg-muted">{tr('customApi.modelsSub')}</span>
+              </h3>
+              <div className="mb-2 flex items-center gap-2">
+                <input
+                  className={cn(FIELD, 'max-w-sm font-mono')}
+                  value={newModel}
+                  spellCheck={false}
+                  aria-label={tr('customApi.modelPlaceholder')}
+                  placeholder={tr('customApi.modelPlaceholder')}
+                  onChange={e => setNewModel(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      addModel()
+                    }
+                  }}
+                />
+                <Button variant="outline" icon={Plus} onClick={addModel} disabled={!newModel.trim()}>
+                  {tr('customApi.addModel')}
+                </Button>
+                <Button
+                  variant="outline"
+                  icon={RefreshCw}
+                  disabled={locked}
+                  onClick={() => void run('models')}
+                  className="shrink-0"
+                >
+                  {busy === 'models' ? tr('customApi.reading') : tr('customApi.readModels')}
+                </Button>
+                <span className="flex-1" />
+                {models.length > 8 && (
+                  <input
+                    className={cn(FIELD, 'w-44')}
+                    value={filter}
+                    aria-label={tr('customApi.filter')}
+                    placeholder={tr('customApi.filter')}
+                    onChange={e => setFilter(e.target.value)}
+                  />
+                )}
+              </div>
+              {readCount !== null && (
+                <p className="mb-2 text-meta text-fg-faint">{tr('customApi.readModelsDone', { n: readCount })}</p>
+              )}
+              {models.length > 0 && (
+                <div className="overflow-x-auto rounded-lg border border-line-subtle">
+                  <table className="w-full border-separate border-spacing-0 text-left">
+                    <thead>
+                      <tr className="text-label font-semibold whitespace-nowrap text-fg-muted">
+                        <th className={TH}>{tr('customApi.colModel')}</th>
+                        <th className={TH}>{tr('customApi.colContext')}</th>
+                        <th className={TH}>{tr('customApi.priceRef')}</th>
+                        <th className={TH}>{tr('customApi.images')}</th>
+                        <th className={TH}>{tr('customApi.audio')}</th>
+                        <th className={cn(TH, 'w-9')} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownModels.map(m => {
+                        const auto = officialPrice(m.id)
+                        const guess = protocol === 'gemini' ? null : autoImageInput(m.id, protocol)
+                        return (
+                          <tr key={m.id} className="group hover:bg-hover">
+                            <td className={cn(TD, 'max-w-64 truncate font-mono text-list text-fg')} title={m.id}>
+                              {m.id}
+                            </td>
+                            <td className={TD}>
+                              <ContextWindowInput
+                                value={m.contextWindow ?? null}
+                                label={tr('customApi.contextWindow')}
+                                placeholder={tr('contextWindow.auto')}
+                                onChange={contextWindow => patchModel(m.id, { contextWindow })}
+                                onDraftDirty={dirty =>
+                                  setDirtyContext(prev => {
+                                    if (prev.has(m.id) === dirty) return prev
+                                    const next = new Set(prev)
+                                    if (dirty) next.add(m.id)
+                                    else next.delete(m.id)
+                                    return next
+                                  })
+                                }
+                                onValidity={ok =>
+                                  setBadContext(prev => {
+                                    const next = new Set(prev)
+                                    if (ok) next.delete(m.id)
+                                    else next.add(m.id)
+                                    return next
+                                  })
+                                }
+                              />
+                            </td>
+                            <td className={TD}>
+                              <Select<string>
+                                label={tr('customApi.priceRef')}
+                                className="w-full min-w-40"
+                                mono
+                                value={m.priceRef ?? ''}
+                                onChange={v => patchModel(m.id, { priceRef: v || null })}
+                                options={[
+                                  {
+                                    value: '',
+                                    label: auto
+                                      ? tr('customApi.priceAuto', { p0: auto.model })
+                                      : tr('customApi.priceNone'),
+                                  },
+                                  ...official.map(o => ({ value: o, label: o })),
+                                ]}
+                              />
+                            </td>
+                            <td className={TD}>
+                              {guess ? (
+                                <Capability
+                                  kind="images"
+                                  value={m.images}
+                                  autoCan={guess.images}
+                                  why={imagesWhy(m, guess)}
+                                  onChange={images => patchModel(m.id, { images })}
+                                />
+                              ) : (
+                                <NotUsed />
+                              )}
+                            </td>
+                            <td className={TD}>
+                              {protocol === 'responses' ? (
+                                <Capability
+                                  kind="audio"
+                                  value={m.audio}
+                                  autoCan={autoAudioInput(m.id)}
+                                  why={audioWhy(m)}
+                                  onChange={audio => patchModel(m.id, { audio })}
+                                />
+                              ) : (
+                                <NotUsed />
+                              )}
+                            </td>
+                            <td className={cn(TD, 'px-1')}>
+                              <IconButton
+                                icon={X}
+                                label={tr('customApi.removeModel', { p0: m.id })}
+                                onClick={() => {
+                                  setModels(models.filter(x => x.id !== m.id))
+                                  // 一并去掉这个模型的「填错 / 改过」标记：再加回同名模型时不会残留，保存一直灰着
+                                  const without = (prev: ReadonlySet<string>) =>
+                                    new Set([...prev].filter(id => id !== m.id))
+                                  setBadContext(without)
+                                  setDirtyContext(without)
+                                  // 删的是后台小模型：回到「默认」，别让下拉框显示空、保存时还带着删掉的模型
+                                  if (smallModel === m.id) setSmallModel(null)
+                                }}
+                              />
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {models.length > 0 && protocol !== 'gemini' && (
+                <p className="mt-1.5 text-label text-fg-faint">{tr('customApi.imagesNote')}</p>
+              )}
+              {contextInvalid && <p className="mt-1.5 text-meta text-danger">{tr('customApi.contextWindowHint')}</p>}
+            </section>
+
+            <section data-sec="adv" className="pt-6">
+              <div className="rounded-lg border border-line-subtle">
+                <button
+                  type="button"
+                  aria-expanded={advOpen}
+                  onClick={() => setAdvOpen(!advOpen)}
+                  className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left"
+                >
+                  <ChevronRight size={14} className={cn('shrink-0 transition-transform', advOpen && 'rotate-90')} />
+                  <span className="shrink-0 text-ui font-semibold">{tr('customApi.navAdv')}</span>
+                  <span className="min-w-0 truncate text-meta text-fg-muted">{advSummary}</span>
+                </button>
+                {advOpen && (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3.5 px-3.5 pt-1 pb-3.5">
+                    <div className="col-span-2 flex items-start justify-between gap-4">
+                      <div>
+                        <div className="text-meta font-medium text-fg-secondary">{tr('customApi.fallback')}</div>
+                        <div className="text-meta text-fg-faint">{tr('customApi.fallbackHint')}</div>
+                      </div>
+                      <Switch checked={fallback} label={tr('customApi.fallback')} onChange={setFallback} />
+                    </div>
+                    <div className={cn(protocol !== 'anthropic' && 'col-span-2')}>
+                      <Field label={tr('customApi.multiplier')} hint={tr('customApi.multiplierHint')}>
+                        <div className="flex items-center gap-2">
+                          <input
+                            className={cn(FIELD, 'w-28 font-mono')}
+                            inputMode="decimal"
+                            value={multiplier}
+                            spellCheck={false}
+                            placeholder="1"
+                            aria-invalid={multiplierValue === undefined}
+                            onChange={e => setMultiplier(e.target.value)}
+                          />
+                          <Button
+                            variant="outline"
+                            icon={RefreshCw}
+                            disabled={locked}
+                            onClick={() => void run('billing')}
+                          >
+                            {busy === 'billing' ? tr('customApi.reading') : tr('customApi.readBilling')}
+                          </Button>
+                        </div>
+                        {billing && (
+                          <BillingResult
+                            billing={billing}
+                            group={billingGroup}
+                            setGroup={setBillingGroup}
+                            apply={setMultiplier}
+                          />
+                        )}
+                      </Field>
+                    </div>
+                    {protocol === 'anthropic' && (
+                      <Field label={tr('customApi.smallModel')} hint={tr('customApi.smallModelHint')}>
                         <Select<string>
-                          label={tr('customApi.priceRef')}
-                          className="w-52"
+                          label={tr('customApi.smallModel')}
+                          className="w-full"
                           mono
-                          value={m.priceRef ?? ''}
-                          onChange={v => patchModel(m.id, { priceRef: v || null })}
+                          value={smallModel ?? ''}
+                          onChange={v => setSmallModel(v || null)}
                           options={[
-                            {
-                              value: '',
-                              label: auto ? tr('customApi.priceAuto', { p0: auto.model }) : tr('customApi.priceNone'),
-                            },
-                            ...official.map(o => ({ value: o, label: o })),
+                            { value: '', label: tr('customApi.smallModelDefault') },
+                            ...models.map(m => ({ value: m.id, label: m.id })),
                           ]}
                         />
-                        {guess && (
-                          <Select<ImagesChoice>
-                            label={tr('customApi.images')}
-                            className="w-36"
-                            value={m.images === true ? 'yes' : m.images === false ? 'no' : 'auto'}
-                            onChange={v => patchModel(m.id, { images: v === 'auto' ? null : v === 'yes' })}
-                            options={[
-                              {
-                                value: 'auto',
-                                label: tr('customApi.imagesAuto', {
-                                  p0: tr(guess.images ? 'customApi.imagesYes' : 'customApi.imagesNo'),
-                                }),
-                              },
-                              { value: 'yes', label: tr('customApi.imagesYes') },
-                              { value: 'no', label: tr('customApi.imagesNo') },
-                            ]}
-                          />
-                        )}
-                        {protocol === 'responses' && (
-                          <Select<ImagesChoice>
-                            label={tr('customApi.audio')}
-                            className="w-48"
-                            value={m.audio === true ? 'yes' : m.audio === false ? 'no' : 'auto'}
-                            onChange={v => patchModel(m.id, { audio: v === 'auto' ? null : v === 'yes' })}
-                            options={[
-                              {
-                                value: 'auto',
-                                label: tr('customApi.audioAuto', {
-                                  p0: tr(autoAudioInput(m.id) ? 'customApi.imagesYes' : 'customApi.imagesNo'),
-                                }),
-                              },
-                              { value: 'yes', label: tr('customApi.audioYes') },
-                              { value: 'no', label: tr('customApi.audioNo') },
-                            ]}
-                          />
-                        )}
-                      </div>
-                      {guess && (
-                        <span
-                          className={cn(
-                            'text-label',
-                            m.images == null && !guess.images ? 'text-warn' : 'text-fg-faint',
-                          )}
-                        >
-                          {imagesWhy(m, guess)}
-                        </span>
-                      )}
-                      {protocol === 'responses' && <span className="text-label text-fg-faint">{audioWhy(m)}</span>}
+                      </Field>
+                    )}
+                    <div className="col-span-2">
+                      <Field label={tr('customApi.headers')} hint={tr('customApi.headersHint')}>
+                        <textarea
+                          className={cn(FIELD, 'min-h-16 font-mono text-meta')}
+                          value={headersText}
+                          spellCheck={false}
+                          placeholder="OpenAI-Organization: org-…"
+                          onChange={e => setHeadersText(e.target.value)}
+                        />
+                      </Field>
                     </div>
-                  )
-                })}
+                  </div>
+                )}
               </div>
-            )}
-            {models.length > 0 && protocol !== 'gemini' && (
-              <span className="text-meta text-fg-faint">{tr('customApi.imagesNote')}</span>
-            )}
-          </Field>
-
-          {protocol === 'anthropic' && (
-            <Field label={tr('customApi.smallModel')} hint={tr('customApi.smallModelHint')}>
-              <Select<string>
-                label={tr('customApi.smallModel')}
-                className="w-full max-w-lg"
-                mono
-                value={smallModel ?? ''}
-                onChange={v => setSmallModel(v || null)}
-                options={[
-                  { value: '', label: tr('customApi.smallModelDefault') },
-                  ...models.map(m => ({ value: m.id, label: m.id })),
-                ]}
-              />
-            </Field>
-          )}
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="text-meta font-medium text-fg-secondary">{tr('customApi.fallback')}</div>
-              <div className="text-meta text-fg-faint">{tr('customApi.fallbackHint')}</div>
-            </div>
-            <Switch checked={fallback} label={tr('customApi.fallback')} onChange={setFallback} />
+            </section>
+            {error && <p className="mt-3 text-meta text-danger">{error}</p>}
           </div>
-          <Field label={tr('customApi.multiplier')} hint={tr('customApi.multiplierHint')}>
-            <div className="flex items-center gap-2">
-              <input
-                className={cn(FIELD, 'w-32 font-mono')}
-                inputMode="decimal"
-                value={multiplier}
-                spellCheck={false}
-                placeholder="1"
-                aria-invalid={parseMultiplierText(multiplier) === undefined}
-                onChange={e => setMultiplier(e.target.value)}
-              />
-              <Button variant="outline" icon={RefreshCw} disabled={locked} onClick={() => void run('billing')}>
-                {busy === 'billing' ? tr('customApi.reading') : tr('customApi.readBilling')}
-              </Button>
-            </div>
-            {billing && (
-              <BillingResult billing={billing} group={billingGroup} setGroup={setBillingGroup} apply={setMultiplier} />
-            )}
-          </Field>
-          <Field label={tr('customApi.headers')} hint={tr('customApi.headersHint')}>
-            <textarea
-              className={cn(FIELD, 'min-h-16 font-mono text-meta')}
-              value={headersText}
-              spellCheck={false}
-              placeholder="OpenAI-Organization: org-…"
-              onChange={e => setHeadersText(e.target.value)}
-            />
-          </Field>
-
-          {result && (
-            <p className={cn('flex items-start gap-1.5 text-meta', result.ok ? 'text-success' : 'text-danger')}>
-              {result.ok ? (
-                <CheckCircle2 size={14} className="mt-px shrink-0" />
-              ) : (
-                <AlertTriangle size={14} className="mt-px shrink-0" />
-              )}
-              {result.ok
-                ? result.model
-                  ? tr('customApi.testOkModel', { p0: result.model })
-                  : tr('customApi.testOk')
-                : translateMessage(result.message)}
-            </p>
-          )}
-          {contextInvalid && <p className="text-meta text-danger">{tr('customApi.contextWindowHint')}</p>}
-          {error && <p className="text-meta text-danger">{error}</p>}
         </div>
-        <footer className="flex shrink-0 items-center gap-2 border-t border-line px-5 py-3">
-          <Button variant="outline" disabled={locked} onClick={() => void run('test')}>
-            {busy === 'test' ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Spinner />
-                {tr('customApi.testing')}
-              </span>
-            ) : (
-              tr('customApi.test')
-            )}
-          </Button>
+        <footer className="flex shrink-0 items-center gap-2 border-t border-line px-5 py-2.5">
+          <span className="text-meta text-fg-faint">{tr('customApi.shortcut', { p0: isMac ? '⌘S' : 'Ctrl+S' })}</span>
           <span className="flex-1" />
           <Button variant="ghost" disabled={locked} onClick={requestClose}>
             {tr('customApi.cancel')}

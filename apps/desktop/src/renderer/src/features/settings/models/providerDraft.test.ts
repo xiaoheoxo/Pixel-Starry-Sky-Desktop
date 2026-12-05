@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   isProviderDraftDirty,
+  parseDialogBox,
+  splitModelIds,
   mergeLatest,
   parseMultiplierText,
   shouldConfirmClose,
@@ -99,5 +101,24 @@ describe('mergeLatest：保存前合上别处的改动', () => {
     const merged = mergeLatest(initial, current, latest)
     expect(merged.models).toEqual([{ id: 'new-model' }])
     expect(merged.apiKey).toBe('sk-new')
+  })
+})
+
+describe('splitModelIds', () => {
+  it('splits on commas, spaces and lines, drops duplicates and existing ones', () => {
+    expect(splitModelIds('gpt-5, gpt-5-mini\nqwen3，gpt-5  o3', [{ id: 'o3' }])).toEqual([
+      'gpt-5',
+      'gpt-5-mini',
+      'qwen3',
+    ])
+    expect(splitModelIds('  ', [])).toEqual([])
+  })
+})
+
+describe('parseDialogBox', () => {
+  it('uses defaults for missing, bad or too small values', () => {
+    expect(parseDialogBox(null)).toEqual({ w: 1040, h: 760, max: false })
+    expect(parseDialogBox('{"w":600,"h":"x","max":1}')).toEqual({ w: 1040, h: 760, max: false })
+    expect(parseDialogBox('{"w":900,"h":500,"max":true}')).toEqual({ w: 900, h: 500, max: true })
   })
 })

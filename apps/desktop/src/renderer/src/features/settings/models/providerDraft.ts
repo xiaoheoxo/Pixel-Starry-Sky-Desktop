@@ -82,3 +82,16 @@ export function mergeLatest(initial: ProviderDraft, current: ProviderDraft, late
   }
   return merged
 }
+
+/** 「添加模型」框里的文字：逗号、空格、换行分隔，去重、去掉已有的 */
+export const splitModelIds = (text: string, existing: readonly { id: string }[]): string[] =>
+  [...new Set(text.split(/[\s,，]+/).filter(Boolean))].filter(id => !existing.some(m => m.id === id))
+
+/** 编辑窗口的大小和是否放大（存在 localStorage，docs/ui/custom-api.md §17）：认不出、比最小还小的用默认 */
+export type DialogBox = { w: number; h: number; max: boolean }
+export function parseDialogBox(raw: string | null): DialogBox {
+  const v = (JSON.parse(raw ?? 'null') ?? {}) as Partial<Record<keyof DialogBox, unknown>>
+  const num = (n: unknown, min: number, fallback: number): number =>
+    typeof n === 'number' && Number.isFinite(n) && n >= min ? n : fallback
+  return { w: num(v.w, 720, 1040), h: num(v.h, 480, 760), max: v.max === true }
+}
