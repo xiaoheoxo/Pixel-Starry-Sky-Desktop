@@ -51,6 +51,7 @@ import {
   GOAL_NO_PROCESS,
   codedError,
   isQuietWarning,
+  messageWithFiles,
   noticeErrorOf,
   parseGoalCommand,
   ULTRAFAST_DROPPED,
@@ -411,6 +412,8 @@ export async function codexLaunchConfig(
   routeModels: string[] | null
   /** 设置里指定的子智能体模型这条线路里没有、没带上：会话里提示一行 */
   subagentSkipped: string | null
+  /** 生成的模型目录写了能听音频：只有这时音频才直接发，否则 Codex 会换成「audio content omitted」 */
+  audio: boolean
 }> {
   const environment = { ...baseEnv },
     // 用户追加的参数放在像素星空自己的 -c 前面：同一个配置项写两次时后写的生效
@@ -480,6 +483,7 @@ export async function codexLaunchConfig(
   // 1. 网关会话不拉 OpenAI 远程目录，按「允许中途向我提问」补齐 send_user_message_async，放行 request_user_input_async；
   // 2. 自有配置下若指定了未收录的新 GPT-6+ 型号或自定义 provider，也按需补齐目录（已收录型号与普通自有会话返回 null 不带参数）
   const asyncAsk = options.askQuestions !== false
+  let audio = false
   const needsOwnAsync = !gatewayProvider && !!model && asyncAsk && /^gpt-[6-9](?:[.-]|$)/i.test(model)
   if (
     (gatewayProvider || needsOwnAsync) &&
@@ -499,6 +503,7 @@ export async function codexLaunchConfig(
       : { ...(reviewModel ? { reviewModel } : {}), asyncAsk, extraModels: routeSubagents, ...input }
     const file = await options.modelCatalog(model, context.window, pixelAutoWindow(model), extras).catch(() => null)
     if (file) config('model_catalog_json', file)
+    audio = !!file && extras.audio === true
   }
   if (context.limit) config('model_auto_compact_token_limit', context.limit)
   // 子智能体的默认模型 / 强度：Codex 0.166 的 agents.default_subagent_*（自带模型的角色如 explorer 不受影响）。
@@ -526,6 +531,7 @@ export async function codexLaunchConfig(
     windowOverridden: !!context.window,
     routeModels,
     subagentSkipped,
+    audio,
   }
 }
 
@@ -632,6 +638,8 @@ export class CodexSession implements EngineSession {
   private procViaGateway = false
   /** 经网关时这条线路的模型（codexLaunchConfig 的 routeModels）；自有为 null */
   private routeModels: string[] | null = null
+  /** 这个进程的模型目录能听音频（codexLaunchConfig） */
+  private hearsAudio = false
   /** 指定的子智能体模型这条线路里没有、没带上；subagentNotice 是已经提示过的那个 */
   private subagentSkipped: string | null = null
   private subagentNotice: string | null = null
@@ -811,6 +819,7 @@ export class CodexSession implements EngineSession {
     // 经平台线路 / 自定义接口也起派遣钩子，候选按线路的模型表核对（docs/ui/codex-subagent-model.md §10）
     this.dispatchMode = advisor?.dispatchMode
     this.routeModels = launched.routeModels
+    this.hearsAudio = launched.audio
     this.subagentSkipped = launched.subagentSkipped
     this.dispatchSetupIssue = null
     this.dispatchReplaced = null
@@ -1197,6 +1206,11 @@ export class CodexSession implements EngineSession {
     })
   }
   private input(text: string, attachments: ImageAttachment[], audio: readonly FileAttachment[] = []): Message[] {
+    // 目录没写能听音频（平台线路、自有登录、关了「听音频」的模型）：音频照普通文件按路径写进正文，模型至少知道有这个文件
+    if (!this.hearsAudio && audio.length) {
+      text = messageWithFiles(text, [...audio])
+      audio = []
+    }
     const input: Message[] = text ? [{ type: 'text', text, text_elements: [] }] : []
     for (const image of attachments)
       input.push({ type: 'image', url: `data:${image.mediaType};base64,${image.dataBase64}` })

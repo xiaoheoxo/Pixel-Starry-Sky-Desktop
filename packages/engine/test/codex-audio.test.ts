@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { audioFiles, messageWithFiles, validateFiles, type FileAttachment } from '@pixelsky/protocol'
-import { parseCodexInput } from '../src/codex/context-config'
+import type { SessionRecord } from '@pixelsky/protocol'
+import { CODEX_INPUT_ENV, parseCodexInput } from '../src/codex/context-config'
+import { CodexSession, codexLaunchConfig } from '../src/codex/session'
 import { catalogWith } from '../src/codex/model-catalog'
 
 // docs/ui/codex-audio-input.md
@@ -57,5 +59,41 @@ describe('Codex 发音频', () => {
     expect(parseCodexInput('{"audio":"yes"}')).toEqual({})
     expect(parseCodexInput('oops')).toEqual({})
     expect(parseCodexInput(undefined)).toEqual({})
+  })
+
+  it('目录写了能听音频才直接发：自定义接口开了「听音频」；关了的、平台线路都不算', async () => {
+    const env = { PIXELSKY_CODEX_BASE_URL: 'http://127.0.0.1:1/v1', PIXELSKY_CODEX_TOKEN: 't' }
+    const options = { modelCatalog: async () => '/tmp/catalog.json' }
+    const launch = (record: object, input?: string) =>
+      codexLaunchConfig(
+        {
+          id: 's1',
+          engine: 'codex',
+          cwd: '/tmp',
+          projectId: 'p',
+          model: 'gemini-2.5-pro',
+          ...record,
+        } as unknown as SessionRecord,
+        input ? { ...env, [CODEX_INPUT_ENV]: input } : env,
+        { maxRetries: null },
+        options,
+        false,
+      )
+    expect((await launch({ provider: { id: 'p1' } }, '{"audio":true}')).audio).toBe(true)
+    expect((await launch({ provider: { id: 'p1' } }, '{"audio":false}')).audio).toBe(false)
+    expect((await launch({ platform: { groupId: '101', account: 'a' } }, '{"audio":true}')).audio).toBe(false)
+  })
+
+  it('听不了时音频按路径引用写进正文，不发 localAudio', () => {
+    type Input = (text: string, images: [], audio: FileAttachment[]) => { type: string; text?: string }[]
+    const input = (CodexSession.prototype as unknown as { input: Input }).input
+    const deaf = input.call({ hearsAudio: false, skills: [] }, '听一下', [], [clip()])
+    expect(deaf.map(m => m.type)).toEqual(['text'])
+    expect(deaf[0]!.text).toContain('path="/tmp/test.wav"')
+    const hears = input.call({ hearsAudio: true, skills: [] }, '听一下', [], [clip()])
+    expect(hears).toEqual([
+      { type: 'text', text: '听一下', text_elements: [] },
+      { type: 'localAudio', path: '/tmp/test.wav' },
+    ])
   })
 })
