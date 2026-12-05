@@ -52,3 +52,38 @@ describe('FileAttachments', () => {
     expect(doc).not.toContain('data-file-by-path')
   })
 })
+
+describe('音频卡片（docs/ui/codex-audio-input.md §3）', () => {
+  const clip = log({
+    name: 'test.wav',
+    text: '',
+    tail: undefined,
+    omitted: undefined,
+    lines: 0,
+    bytes: 96 * 1024,
+    path: '/tmp/test.wav',
+    pathOnly: true,
+    audio: { durationMs: 3000, peaks: [0.5, 1] },
+  })
+  const withNote = (tone: 'ok' | 'warn' | 'info'): string =>
+    renderToStaticMarkup(
+      <I18nProvider>
+        <FileAttachments files={[clip]} audioNote={{ tone, text: `note-${tone}` }} />
+      </I18nProvider>,
+    )
+
+  it('显示时长、大小和波形；没有内存里的文件时不给试听', () => {
+    const html = withNote('ok')
+    expect(html).toContain('data-audio-attachment')
+    expect(html).toContain('0:03')
+    expect(html).not.toContain('aria-label="试听"')
+    expect(html).toContain('data-audio-note="ok"')
+  })
+
+  it('听不了：卡片变黄、提示用警告色', () => {
+    const html = withNote('warn')
+    expect(html).toContain('bg-warn/10')
+    expect(html).toMatch(/data-audio-note="warn"[^>]*text-warn/)
+    expect(withNote('info')).not.toContain('bg-warn/10')
+  })
+})

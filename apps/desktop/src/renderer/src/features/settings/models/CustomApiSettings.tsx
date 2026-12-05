@@ -3,7 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, CheckCircle2, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import { autoImageInput, officialModels, officialPrice, type ImageInputReason } from '@pixelsky/protocol'
+import {
+  autoAudioInput,
+  autoImageInput,
+  officialModels,
+  officialPrice,
+  type ImageInputReason,
+} from '@pixelsky/protocol'
 import { Button, EngineIcon, IconButton, Select, Spinner, Switch, cn } from '@/ui'
 import { formatMultiplier } from '@/features/account/platform'
 import { protocolExecutors } from '@/features/model-channels/channelModel'
@@ -49,6 +55,15 @@ function imagesWhy(m: ProviderModel, guess: { images: boolean; reason: ImageInpu
   if (guess.reason === 'prefix') return tr('customApi.imagesWhy.prefix', { p0: can, p1: m.id.split('/')[0] + '/' })
   if (guess.reason === 'vision') return tr('customApi.imagesWhy.vision')
   return tr(guess.images ? 'customApi.imagesWhy.protocolYes' : 'customApi.imagesWhy.protocolNo')
+}
+
+/** 模型行下面那行小字：为什么能 / 不能听音频（docs/ui/codex-audio-input.md §2） */
+function audioWhy(m: ProviderModel): string {
+  if (m.audio === true) return tr('customApi.audioWhy.manualYes')
+  if (m.audio === false) return tr('customApi.audioWhy.manualNo')
+  return tr('customApi.audioWhy.auto', {
+    p0: tr(autoAudioInput(m.id) ? 'customApi.audioCan' : 'customApi.audioCannot'),
+  })
 }
 
 const TEMPLATES: Record<Exclude<ProviderTemplate, 'custom'>, { protocol: ProviderProtocol; baseUrl: string }> = {
@@ -694,6 +709,24 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
                             ]}
                           />
                         )}
+                        {protocol === 'responses' && (
+                          <Select<ImagesChoice>
+                            label={tr('customApi.audio')}
+                            className="w-48"
+                            value={m.audio === true ? 'yes' : m.audio === false ? 'no' : 'auto'}
+                            onChange={v => patchModel(m.id, { audio: v === 'auto' ? null : v === 'yes' })}
+                            options={[
+                              {
+                                value: 'auto',
+                                label: tr('customApi.audioAuto', {
+                                  p0: tr(autoAudioInput(m.id) ? 'customApi.imagesYes' : 'customApi.imagesNo'),
+                                }),
+                              },
+                              { value: 'yes', label: tr('customApi.audioYes') },
+                              { value: 'no', label: tr('customApi.audioNo') },
+                            ]}
+                          />
+                        )}
                       </div>
                       {guess && (
                         <span
@@ -705,6 +738,7 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
                           {imagesWhy(m, guess)}
                         </span>
                       )}
+                      {protocol === 'responses' && <span className="text-label text-fg-faint">{audioWhy(m)}</span>}
                     </div>
                   )
                 })}

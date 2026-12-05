@@ -100,9 +100,27 @@ export const customApiMessages = {
   },
   'customApi.imagesCan': { zh: '能看图', en: 'images allowed' },
   'customApi.imagesCannot': { zh: '只收文字', en: 'text only' },
+  'customApi.audio': { zh: '听音频', en: 'Audio' },
+  'customApi.audioAuto': { zh: '听音频：自动（{p0}）', en: 'Audio: auto ({p0})' },
+  'customApi.audioYes': { zh: '听音频：支持', en: 'Audio: supported' },
+  'customApi.audioNo': { zh: '听音频：不支持', en: 'Audio: not supported' },
+  'customApi.audioWhy.auto': {
+    zh: '按名字判断：Gemini 2.5 及以后、名字带 audio 的算能听，{p0}',
+    en: 'Guessed from the name (Gemini 2.5+ or names with "audio" can hear audio): {p0}',
+  },
+  'customApi.audioWhy.manualYes': {
+    zh: '已手动指定：能听音频，Codex 会把附的音频直接发给它',
+    en: 'Set manually: Codex sends attached audio to this model',
+  },
+  'customApi.audioWhy.manualNo': {
+    zh: '已手动指定：听不了音频，附了音频不能发',
+    en: 'Set manually: cannot hear audio; messages with audio are blocked',
+  },
+  'customApi.audioCan': { zh: '能听音频', en: 'audio allowed' },
+  'customApi.audioCannot': { zh: '听不了音频', en: 'no audio' },
   'customApi.imagesNote': {
-    zh: '「看图」只对 Pixel 引擎生效；引擎目前只支持文字和图片两种输入。',
-    en: '"Images" only applies to the Pixel engine, which currently accepts text and images only.',
+    zh: '「看图」只对 Pixel 引擎生效；「听音频」只对 Codex 生效（换了要等下次启动进程）。',
+    en: '"Images" only applies to the Pixel engine; "Audio" only applies to Codex (takes effect when its process restarts).',
   },
   'pixel.imageUnsupported': {
     zh: '这个模型不支持图片。如果它其实能看图，可以在 设置 › 模型通道 › 自定义接口 里把这个模型的「看图」改成「支持」',

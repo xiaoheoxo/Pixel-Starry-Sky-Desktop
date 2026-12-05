@@ -26,3 +26,17 @@ describe('模型能不能看图', () => {
     expect(autoImageInput('devstral-latest', 'responses')).toEqual({ images: false, reason: 'builtin' })
   })
 })
+
+describe('模型能不能听音频（自动）', () => {
+  it('Gemini 2.5 及以后、名字带 audio 的算能听', async () => {
+    const { autoAudioInput } = await import('./image-input')
+    expect(
+      ['gemini-2.5-pro', 'google/gemini-3-flash', 'gemini-4-neon', 'gpt-4o-audio-preview', 'gpt-audio-mini'].map(
+        autoAudioInput,
+      ),
+    ).toEqual([true, true, true, true, true])
+    expect(['gemini-2.0-flash', 'gpt-5', 'deepseek-v4-pro', 'claude-opus-4', 'audiocraft'].map(autoAudioInput)).toEqual(
+      [false, false, false, false, false],
+    )
+  })
+})

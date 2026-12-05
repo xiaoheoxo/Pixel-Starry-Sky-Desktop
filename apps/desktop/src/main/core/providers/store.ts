@@ -134,6 +134,8 @@ function parseModels(value: unknown): ProviderModel[] {
       throw new Error(`模型 ${id} 的计价参照不对`)
     if (typeof raw.images === 'boolean') out.images = raw.images
     else if (raw.images !== undefined && raw.images !== null) throw new Error(`模型 ${id} 的看图设置不对`)
+    if (typeof raw.audio === 'boolean') out.audio = raw.audio
+    else if (raw.audio !== undefined && raw.audio !== null) throw new Error(`模型 ${id} 的听音频设置不对`)
     return [out]
   })
 }

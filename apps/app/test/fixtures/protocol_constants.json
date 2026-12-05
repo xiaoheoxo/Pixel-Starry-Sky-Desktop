@@ -71,6 +71,7 @@
    "short": "Cx",
    "caps": {
     "imageInput": true,
+    "audioInput": true,
     "interrupt": true,
     "resume": true,
     "steer": true,

@@ -59,3 +59,12 @@ export function autoImageInput(
   if (looksVisual(id)) return { images: true, reason: 'vision' }
   return { images: protocol !== 'chat', reason: 'protocol' }
 }
+
+/**
+ * 「听音频 · 自动」（docs/ui/codex-audio-input.md §2）：Gemini 2.5 及以后、名字带 audio 的算能听。
+ * shortcut: 只按名字猜，平台模型资料里写明 audio 后改成读资料
+ */
+export function autoAudioInput(id: string): boolean {
+  const bare = stripVendorPrefix(id).toLowerCase()
+  return /^gemini-(?:2\.5|[3-9])/.test(bare) || /(?:^|[-_.])audio(?:$|[-_.])/.test(bare)
+}

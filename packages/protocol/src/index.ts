@@ -207,10 +207,12 @@ export {
   MAX_STAGED_TOTAL_BYTES,
   STAGE_IDLE_MS,
   MAX_FILE_TEXT_TOTAL,
+  MAX_AUDIO_BYTES,
   STAGED_FILE_TTL_MS,
   fileAttachmentBlock,
   fileShownLines,
   messageWithFiles,
+  audioFiles,
   validateFiles,
 } from './files'
 export type { ContextDetail, ContextDetailLevel, ContextDiagnostic, ContextPart, ContextWindow } from './context'
@@ -263,7 +265,7 @@ export type {
 export { PROVIDER_ENV, PROVIDER_ID, sourceKey, sourceKind, sourceLabel, viaGateway } from './source'
 export { estimateCost, officialModels, officialPrice } from './pricing'
 export type { OfficialPrice } from './pricing'
-export { autoImageInput, looksVisual, piBuiltinImage, stripVendorPrefix } from './models/image-input'
+export { autoAudioInput, autoImageInput, looksVisual, piBuiltinImage, stripVendorPrefix } from './models/image-input'
 export type { ImageInputProtocol, ImageInputReason } from './models/image-input'
 export type { SourceKind } from './source'
 export {

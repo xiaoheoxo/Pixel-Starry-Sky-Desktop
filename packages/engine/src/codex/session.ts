@@ -31,6 +31,7 @@ import type {
   ContextWindows,
   Effort,
   EngineCatalog,
+  FileAttachment,
   ImageAttachment,
   McpOp,
   McpOpResult,
@@ -79,7 +80,14 @@ import { codexCommandParts } from './command'
 import { codexQuotaPatch, parseCodexRateLimits } from './quota'
 import { codexChanges, CodexTranslator, tokenCounts, codexReview } from './translate'
 import { addModelUsage, mergeModelUsage } from '../turn-usage'
-import { CODEX_ROUTE_MODELS_ENV, CODEX_WINDOW_ENV, codexContextConfig, parseRouteModels } from './context-config'
+import {
+  CODEX_INPUT_ENV,
+  CODEX_ROUTE_MODELS_ENV,
+  CODEX_WINDOW_ENV,
+  codexContextConfig,
+  parseCodexInput,
+  parseRouteModels,
+} from './context-config'
 import { pixelAutoWindow } from '../pixel/context-window'
 import type { CatalogExtras } from './model-catalog'
 import { codexGoal, goalUnsupported, sameGoal } from './goal'
@@ -427,6 +435,9 @@ export async function codexLaunchConfig(
   // 经网关时这条线路有哪些模型（宿主带来，docs/ui/codex-subagent-model.md §10）；只给我们自己核对用，不传给 Codex
   const routeModels = gatewayProvider ? (parseRouteModels(environment[CODEX_ROUTE_MODELS_ENV]) ?? []) : null
   delete environment[CODEX_ROUTE_MODELS_ENV]
+  // 自定义 API 的模型能不能看图、听音频：写进生成的目录（平台线路按平台规则，不读这个）
+  const input = record.provider ? parseCodexInput(environment[CODEX_INPUT_ENV]) : {}
+  delete environment[CODEX_INPUT_ENV]
   // 子智能体会用到、线路里也有的模型：补进经网关生成的目录
   const routeSubagents = routeModels ? codexSubagentModels(options).filter(m => routeModels.includes(m)) : undefined
   if (ctx.maxRetries !== null && ctx.maxRetries !== undefined) {
@@ -485,7 +496,7 @@ export async function codexLaunchConfig(
           asyncAsk,
           extraModels: routeSubagents,
         }
-      : { ...(reviewModel ? { reviewModel } : {}), asyncAsk, extraModels: routeSubagents }
+      : { ...(reviewModel ? { reviewModel } : {}), asyncAsk, extraModels: routeSubagents, ...input }
     const file = await options.modelCatalog(model, context.window, pixelAutoWindow(model), extras).catch(() => null)
     if (file) config('model_catalog_json', file)
   }
@@ -1185,16 +1196,26 @@ export class CodexSession implements EngineSession {
       )
     })
   }
-  private input(text: string, attachments: ImageAttachment[]): Message[] {
+  private input(text: string, attachments: ImageAttachment[], audio: readonly FileAttachment[] = []): Message[] {
     const input: Message[] = text ? [{ type: 'text', text, text_elements: [] }] : []
     for (const image of attachments)
       input.push({ type: 'image', url: `data:${image.mediaType};base64,${image.dataBase64}` })
+    // 音频：Codex 自己读文件编成 input_audio（docs/ui/codex-audio-input.md §1）
+    for (const file of audio) input.push({ type: 'localAudio', path: file.path! })
     const match = /^\$([^\s]+)(?:\s|$)/.exec(text)
     const skill = this.skills.find(s => s.name === match?.[1])
     if (skill?.path) input.push({ type: 'skill', name: skill.name, path: skill.path })
     return input
   }
-  send(text: string, turnId: string, userItemId: string, attachments: ImageAttachment[] = [], seed?: ChatSeed): void {
+  send(
+    text: string,
+    turnId: string,
+    userItemId: string,
+    attachments: ImageAttachment[] = [],
+    seed?: ChatSeed,
+    _handoffImages?: ImageAttachment[],
+    audio: FileAttachment[] = [],
+  ): void {
     this.cancelPrediction()
     if (this.active?.auto && this.nativeTurnId) {
       // 目标模式下 Codex 自己开的一轮还在跑（宿主派发这条时它刚开始）：这条消息接管那一轮，不另报它的结束
@@ -1206,7 +1227,7 @@ export class CodexSession implements EngineSession {
       this.reportedError = null
       this.blocked = null
       const active = this.active
-      void this.run(text, userItemId, attachments, seed).catch(error => {
+      void this.run(text, userItemId, attachments, seed, audio).catch(error => {
         if (this.active === active) this.finish('failed', (error as Error).message)
       })
       return
@@ -1220,7 +1241,7 @@ export class CodexSession implements EngineSession {
     // 上次停掉的压缩一直没报 turn/started：不能把这一轮的当成它去中断
     this.stoppedCompaction = false
     const active = this.active
-    void this.run(text, userItemId, attachments, seed).catch(error => {
+    void this.run(text, userItemId, attachments, seed, audio).catch(error => {
       if (this.active === active) this.finish('failed', (error as Error).message)
     })
   }
@@ -1255,7 +1276,13 @@ export class CodexSession implements EngineSession {
     this.blocked = null
     this.retryShown = false
   }
-  private async run(text: string, userItemId: string, attachments: ImageAttachment[], given?: ChatSeed): Promise<void> {
+  private async run(
+    text: string,
+    userItemId: string,
+    attachments: ImageAttachment[],
+    given?: ChatSeed,
+    audio: FileAttachment[] = [],
+  ): Promise<void> {
     let replay = given
     const active = this.active
     await this.open()
@@ -1271,7 +1298,7 @@ export class CodexSession implements EngineSession {
           threadId: this.threadId,
           expectedTurnId: native,
           clientUserMessageId: userItemId,
-          input: this.input(text, attachments),
+          input: this.input(text, attachments, audio),
         })
         joined = string(result.turnId) === native && this.nativeTurnId === native
       } catch (error) {
@@ -1619,7 +1646,7 @@ export class CodexSession implements EngineSession {
       const result = await this.proc!.request('turn/start', {
         threadId: this.threadId,
         clientUserMessageId: userItemId,
-        input: this.input(body, images),
+        input: this.input(body, images, audio),
         ...codexPermission(this.settings.permissionMode, this.ctx.record().cwd, this.ctx.record().extraDirs),
         ...this.reviewer(),
         ...(this.settings.model ? { model: this.settings.model } : {}),
@@ -1819,7 +1846,12 @@ export class CodexSession implements EngineSession {
       .request('thread/settings/update', { threadId: this.threadId, ...this.serviceTier(speed) })
       .catch(error => log.info('线程的服务档位没改成', { error: describeError(error) }))
   }
-  async steer(text: string, id: string, attachments: ImageAttachment[] = []): Promise<void> {
+  async steer(
+    text: string,
+    id: string,
+    attachments: ImageAttachment[] = [],
+    audio: FileAttachment[] = [],
+  ): Promise<void> {
     if (!this.active || !this.nativeTurnId || !this.options.steeringValidated)
       throw new Error('Codex active turn cannot accept guidance')
     this.guidance.set(id, { text, attachments, accepted: false, observed: false })
@@ -1828,7 +1860,7 @@ export class CodexSession implements EngineSession {
         threadId: this.threadId,
         expectedTurnId: this.nativeTurnId,
         clientUserMessageId: id,
-        input: this.input(text, attachments),
+        input: this.input(text, attachments, audio),
       })
       if (string(result.turnId) !== this.nativeTurnId && this.active) throw new Error('Codex guidance turn mismatch')
       const pending = this.guidance.get(id)

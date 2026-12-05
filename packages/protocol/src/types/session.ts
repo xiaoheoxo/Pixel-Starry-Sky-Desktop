@@ -122,6 +122,11 @@ export interface FileAttachment {
   pathOnly?: boolean
   /** 路径指向应用临时副本，30 天后清理。 */
   staged?: boolean
+  /**
+   * 音频（WAV、MP3，能解码、不超过 20 MB）：能听音频的引擎（caps.audioInput）按 path 直接发音频，不写进正文；
+   * peaks 是 0–1 的波形（输入框卡片用）。docs/ui/codex-audio-input.md
+   */
+  audio?: { durationMs: number; peaks: number[] }
 }
 
 export type FileSource = 'docx' | 'xlsx' | 'pptx' | 'odt' | 'ods' | 'odp' | 'pdf' | 'rtf' | 'epub' | 'html' | 'ipynb'

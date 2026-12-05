@@ -39,6 +39,8 @@ export const FILE_INLINE_BYTES = 100 * 1024
 export const FILE_HEAD_BYTES = 10 * 1024
 export const FILE_TAIL_BYTES = 90 * 1024
 export const MAX_FILE_COUNT = 10
+/** 能直接发的音频单个上限（Gemini 内联数据上限 20 MB） */
+export const MAX_AUDIO_BYTES = 20 * 1024 * 1024
 /** 远程或无本机路径时，单个临时引用允许传输的最大大小 */
 export const MAX_STAGED_FILE_BYTES = 1024 * 1024 * 1024
 export const FILE_STAGE_CHUNK_BYTES = 8 * 1024 * 1024
@@ -94,6 +96,17 @@ export function validateFiles(value: unknown): FileAttachment[] {
           file.source !== undefined)) ||
       // staged：path 指向应用暂存的临时副本（只发路径，或远程的大文本文件内联开头结尾、全文在这个路径）
       (file.staged === true && !file.path) ||
+      // 音频：只能是路径引用；不超过 20 MB（docs/ui/codex-audio-input.md §1）
+      (file.audio !== undefined &&
+        (!pathOnly ||
+          file.bytes > MAX_AUDIO_BYTES ||
+          !file.audio ||
+          typeof file.audio !== 'object' ||
+          !Number.isFinite(file.audio.durationMs) ||
+          file.audio.durationMs < 0 ||
+          !Array.isArray(file.audio.peaks) ||
+          file.audio.peaks.length > 64 ||
+          !file.audio.peaks.every(p => typeof p === 'number' && p >= 0 && p <= 1))) ||
       (file.source !== undefined && !FILE_SOURCES.includes(file.source)) ||
       (file.path !== undefined &&
         (typeof file.path !== 'string' ||
@@ -123,6 +136,7 @@ export function validateFiles(value: unknown): FileAttachment[] {
       ...(file.path ? { path: file.path } : {}),
       ...(pathOnly ? { pathOnly: true } : {}),
       ...(file.staged ? { staged: true } : {}),
+      ...(file.audio ? { audio: { durationMs: file.audio.durationMs, peaks: [...file.audio.peaks] } } : {}),
     }
   })
 }
@@ -194,7 +208,13 @@ export function fileAttachmentBlock(file: FileAttachment): string {
 }
 
 /** 消息正文加上文件：先是用户写的话（开头的 /命令、$技能 照常生效），后面接各个文件 */
-export function messageWithFiles(text: string, files: FileAttachment[] | undefined): string {
-  if (!files?.length) return text
-  return [text.trim(), ...files.map(fileAttachmentBlock)].filter(Boolean).join('\n\n')
+export function messageWithFiles(text: string, files: FileAttachment[] | undefined, audioInput = false): string {
+  // 能听音频的引擎：音频另外直接发（audioFiles），正文里不再写
+  const listed = audioInput ? files?.filter(file => !audioFiles([file]).length) : files
+  if (!listed?.length) return text
+  return [text.trim(), ...listed.map(fileAttachmentBlock)].filter(Boolean).join('\n\n')
 }
+
+/** 直接发给能听音频的引擎的文件：带 audio、有路径（docs/ui/codex-audio-input.md §1） */
+export const audioFiles = (files: readonly FileAttachment[] | undefined): FileAttachment[] =>
+  (files ?? []).filter(file => !!file.audio && !!file.path)

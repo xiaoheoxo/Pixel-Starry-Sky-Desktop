@@ -10,7 +10,7 @@ import type {
   QueueSummary,
   SendReceipt,
 } from '@pixelsky/protocol'
-import { codedError, messageWithFiles, viaGateway } from '@pixelsky/protocol'
+import { audioFiles, codedError, messageWithFiles, viaGateway } from '@pixelsky/protocol'
 import { messageInput, queueSettings, sameQueueSettings } from '../queue'
 import { ENGINES } from '../registry'
 import { blockedDelay, connectionKind, LIMIT_MAX_TRIES, limitDelay, reconnectDelay, reconnectLimit } from '../retry'
@@ -572,7 +572,11 @@ export class HostQueue {
     this.changeQueue(id, queueId, { status: 'delivering', mode: 'guidance' })
     try {
       if (dot) await rt.session.steer(item.text, item.id, item.attachments, item.files)
-      else await rt.session.steer(messageWithFiles(item.text, item.files), item.id, item.attachments)
+      else {
+        const audio = !!ENGINES[rt.snapshot.record.engine].caps.audioInput
+        const text = messageWithFiles(item.text, item.files, audio)
+        await rt.session.steer(text, item.id, item.attachments, audio ? audioFiles(item.files) : undefined)
+      }
     } catch (err) {
       this.changeQueue(id, queueId, { status: 'uncertain', error: `引导交付结果待核对：${(err as Error).message}` })
       rt.snapshot = { ...rt.snapshot, queuePaused: true }

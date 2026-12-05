@@ -143,6 +143,23 @@ export const attachmentMessages = {
   'composer.file.preview': { zh: '预览文件', en: 'Preview file' },
   'composer.file.previewHint': { zh: '发给智能体的内容', en: 'What the agent receives' },
   'composer.file.remove': { zh: '移除文件', en: 'Remove file' },
+  // 音频（docs/ui/codex-audio-input.md §3）
+  'composer.audio.play': { zh: '试听', en: 'Play' },
+  'composer.audio.pause': { zh: '暂停', en: 'Pause' },
+  'composer.audio.hears': { zh: '{p0} 能听音频', en: '{p0} can hear audio' },
+  'composer.audio.thisModel': { zh: '当前模型', en: 'The current model' },
+  'composer.audio.cannot': {
+    zh: '{p0} 听不了音频。换一个能听的模型（比如 Gemini 2.5 及以后），或去掉这段音频',
+    en: '{p0} can’t hear audio. Switch to a model that can (e.g. Gemini 2.5+), or remove the audio',
+  },
+  'composer.audio.platform': {
+    zh: '平台线路暂时不能发音频。换成自定义接口里能听音频的模型，或去掉这段音频',
+    en: 'Platform routes can’t send audio yet. Use a custom API model that can hear audio, or remove the audio',
+  },
+  'composer.audio.otherEngine': {
+    zh: '只有 Codex 会话能直接听音频；这里只发文件路径，智能体用工具处理',
+    en: 'Only Codex sessions can hear audio directly; here only the file path is sent for the agent to inspect',
+  },
   'composer.file.closePreview': { zh: '关闭预览', en: 'Close preview' },
   'composer.file.encoding': { zh: '编码 {p0}', en: 'Encoding {p0}' },
   // 拖进来的文件夹（GitHub #15）

@@ -16,10 +16,18 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { join } from 'node:path'
 import { app } from 'electron'
 import { localRoot } from '../app/data-dir'
-import { LONG_CACHE_GROUPS, longCacheOn, officialPrice, type EngineId, type SessionRecord } from '@pixelsky/protocol'
+import {
+  LONG_CACHE_GROUPS,
+  autoAudioInput,
+  longCacheOn,
+  officialPrice,
+  type EngineId,
+  type SessionRecord,
+} from '@pixelsky/protocol'
 import {
   CLAUDE_COMPACT_MARKER,
   CODEX_ROUTE_MODELS_ENV,
+  CODEX_INPUT_ENV,
   CODEX_WINDOW_ENV,
   logger,
   LONG_CONTEXT_ENV,
@@ -597,7 +605,8 @@ export async function initPlatform(
     }
     if (record.engine === 'codex') {
       // 自定义 API 里这个模型填的上下文窗口，Codex 启动时带上（GitHub #20）；换模型时宿主会重启进程、重新取
-      const window = provider?.models.find(m => m.id === record.model)?.contextWindow
+      const providerModel = provider?.models.find(m => m.id === record.model)
+      const window = providerModel?.contextWindow
       // 这条线路有哪些模型：子智能体模型和 Agnes 候选按它核对（docs/ui/codex-subagent-model.md §10）；
       // 分组列表还没读到时是空表，子智能体跟着主会话
       const models = provider
@@ -608,6 +617,11 @@ export async function initPlatform(
         PIXELSKY_CODEX_TOKEN: entry.secret,
         [CODEX_ROUTE_MODELS_ENV]: JSON.stringify(models),
         ...(window ? { [CODEX_WINDOW_ENV]: String(window) } : {}),
+        // 自定义 API 的模型能不能听音频：写进 Codex 的模型目录（docs/ui/codex-audio-input.md §2）；
+        // 看图照旧不带（Codex 当作能看，「看图」设置只管 Pixel）
+        ...(provider && record.model
+          ? { [CODEX_INPUT_ENV]: JSON.stringify({ audio: providerModel?.audio ?? autoAudioInput(record.model) }) }
+          : {}),
       }
     }
     if (record.engine === 'antigravity') {

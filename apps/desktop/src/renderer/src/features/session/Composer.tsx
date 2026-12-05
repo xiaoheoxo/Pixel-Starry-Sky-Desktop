@@ -95,7 +95,9 @@ import { isMac } from '@/features/layout/keybindings'
 import { compactThenRetry } from './live/errorKind'
 import { tr } from '../../i18n/core'
 import { ImageAttachments } from '@/features/session/attachments/ImageAttachments'
-import { FileAttachments } from '@/features/session/attachments/FileAttachments'
+import { FileAttachments, type AudioNote } from '@/features/session/attachments/FileAttachments'
+import { audioInfo, audioUrls, hearsAudio, isAudioFile } from '@/features/session/attachments/audio'
+import { useProviders } from '@/features/account/providers'
 import { readImage } from '@/features/session/attachments/images'
 import { needsConversion } from '@/features/session/attachments/convertImage'
 import {
@@ -565,8 +567,33 @@ export function Composer({
   const hasText = text.trim().length > 0
   const running = !!live?.running
   const stopWithMain = useStopBackgroundAgents()
+  const providers = useProviders()
   const hasContent = hasText || images.length > 0 || textFiles.length > 0 || !!annotationDraft
-  const canSend = hasContent && !busy && !reading && !imageDraft.loading && !fileDraft.loading
+  // 带了音频：Codex、模型能听才发；别的引擎照普通文件按路径发（docs/ui/codex-audio-input.md §3）
+  const withAudio = textFiles.some(file => file.audio)
+  const audioEngine = !!live?.engine?.caps.audioInput
+  const audioModel = live?.model ?? null
+  const audioOk = hearsAudio({
+    engineAudio: audioEngine,
+    source: live?.source ?? 'self',
+    model: audioModel,
+    explicit: providers.providers.find(p => p.id === live?.providerId)?.models.find(m => m.id === audioModel)?.audio,
+  })
+  const audioNote: AudioNote | null = !withAudio
+    ? null
+    : !audioEngine
+      ? { tone: 'info', text: tr('composer.audio.otherEngine') }
+      : audioOk
+        ? { tone: 'ok', text: tr('composer.audio.hears', { p0: audioModel ?? '' }) }
+        : {
+            tone: 'warn',
+            text:
+              live?.source === 'platform'
+                ? tr('composer.audio.platform')
+                : tr('composer.audio.cannot', { p0: audioModel ?? tr('composer.audio.thisModel') }),
+          }
+  const audioBlocked = audioNote?.tone === 'warn'
+  const canSend = hasContent && !busy && !reading && !imageDraft.loading && !fileDraft.loading && !audioBlocked
 
   /** 读附件排队进行，读的时候发送键不可用；取消时不等卡住的那个，队列照样往下走 */
   const read = (work: (signal: AbortSignal) => Promise<void>): void => {
@@ -635,6 +662,14 @@ export function Composer({
       pathReference(file, path || (await send(file)), !path)
     const withPath = async (file: File): Promise<FileAttachment> => {
       const path = local ? (window.pixelsky?.pathForFile(file) ?? '') : ''
+      // 音频：按路径引用，另外解码出时长和波形；解码不了就是普通文件（docs/ui/codex-audio-input.md §3）
+      if (isAudioFile(file)) {
+        const doc = await reference(file, path)
+        const audio = await audioInfo(file).catch(() => null)
+        if (!audio) return doc
+        audioUrls.set(doc.id, URL.createObjectURL(file))
+        return { ...doc, audio }
+      }
       const doc = await readOrReference(file, () => reference(file, path))
       if (doc.pathOnly) return doc
       if (path) return { ...doc, path }
@@ -1007,7 +1042,7 @@ export function Composer({
           data-composer-send
           aria-label={running ? translate('加入队列') : translate('发送')}
           aria-disabled={!canSend}
-          title={running ? translate('加入队列（Enter）') : translate('发送（Enter）')}
+          title={audioBlocked ? audioNote!.text : running ? translate('加入队列（Enter）') : translate('发送（Enter）')}
           onClick={() => void submit()}
           className={cn(
             'no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-md',
@@ -1304,6 +1339,7 @@ export function Composer({
             <div data-composer-attachments className="px-4 pt-3.5">
               <FileAttachments
                 files={textFiles}
+                audioNote={audioNote}
                 onRemove={id => {
                   // 这个输入框自己传的、还没发出去的副本跟着删；分叉 / 回退放回来的指向原消息的副本，不删（discardStaged）
                   const removed = textFiles.find(file => file.id === id)

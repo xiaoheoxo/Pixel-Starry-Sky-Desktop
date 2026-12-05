@@ -300,7 +300,7 @@ export class HostHandoff {
     lost = false,
   ): HandoffPlan {
     const rt = this.ctx.m.sessions.runtime(id)
-    const body = messageWithFiles(text, files)
+    const body = messageWithFiles(text, files, !!ENGINES[record.engine].caps.audioInput)
     const plain: HandoffPlan = { text: body, notice: null, hold: false }
     if (!record.engineSessions && !lost) return plain
     const full = rt.snapshot.items

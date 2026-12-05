@@ -1,11 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { FileSpreadsheet, FileText, Presentation, X, type LucideIcon } from 'lucide-react'
+import {
+  AlertCircle,
+  Ear,
+  FileSpreadsheet,
+  FileText,
+  Info,
+  Pause,
+  Play,
+  Presentation,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
 import { fileShownLines, type FileAttachment, type FileSource } from '@pixelsky/protocol'
 import { cn } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import { estimateTokens, fileSize, looksSecret } from './files'
+import { audioDuration, audioUrls } from './audio'
+
+/** 输入框里音频卡片下面那行：ok 能听、warn 听不了（不让发）、info 别的引擎只发路径 */
+export interface AudioNote {
+  tone: 'ok' | 'warn' | 'info'
+  text: string
+}
 
 const count = (n: number): string => n.toLocaleString()
 const sourceName = (source: FileSource): string => tr(`composer.file.source.${source}`)
@@ -181,12 +199,117 @@ function FileCard({ file, onRemove }: { file: FileAttachment; onRemove?: (id: st
   )
 }
 
-export function FileAttachments({ files, onRemove }: { files: FileAttachment[]; onRemove?: (id: string) => void }) {
+/** 音频卡片（docs/ui/codex-audio-input.md §3）：试听只在刚加进来、内存里还有文件时 */
+function AudioCard({ file, warn, onRemove }: { file: FileAttachment; warn: boolean; onRemove?: (id: string) => void }) {
+  useI18n()
+  const player = useRef<HTMLAudioElement | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const url = audioUrls.get(file.id)
+  useEffect(() => () => player.current?.pause(), [])
+  const toggle = (): void => {
+    if (!url) return
+    const audio = (player.current ??= new Audio(url))
+    audio.ontimeupdate = () => setProgress(audio.duration ? audio.currentTime / audio.duration : 0)
+    audio.onended = () => {
+      setPlaying(false)
+      setProgress(0)
+    }
+    if (audio.paused) void audio.play().then(() => setPlaying(true))
+    else {
+      audio.pause()
+      setPlaying(false)
+    }
+  }
+  const peaks = file.audio?.peaks ?? []
   return (
-    <div data-file-attachments className="flex max-h-40 min-w-0 flex-wrap gap-2 overflow-y-auto">
-      {files.map(file => (
-        <FileCard key={file.id} file={file} onRemove={onRemove} />
-      ))}
+    <div
+      data-file-attachment={file.id}
+      data-audio-attachment
+      title={[file.name, file.path && tr('composer.file.path', { p0: file.path })].filter(Boolean).join('\n')}
+      className={cn(
+        'relative flex h-12 max-w-80 min-w-40 items-center gap-2 rounded-lg border pl-1.5',
+        warn ? 'border-warn/40 bg-warn/10' : 'border-line-card bg-subtle',
+        onRemove ? 'pr-7' : 'pr-3',
+      )}
+    >
+      {url && (
+        <button
+          type="button"
+          aria-label={tr(playing ? 'composer.audio.pause' : 'composer.audio.play')}
+          title={tr(playing ? 'composer.audio.pause' : 'composer.audio.play')}
+          onClick={toggle}
+          className="press inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-fg-secondary hover:text-fg"
+        >
+          {playing ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+        </button>
+      )}
+      <span aria-hidden className="flex h-5 shrink-0 items-center gap-0.5">
+        {peaks.map((peak, i) => (
+          <span
+            key={i}
+            className={cn('w-0.5 rounded-full', i / peaks.length < progress ? 'bg-accent' : 'bg-fg-faint')}
+            style={{ height: `${Math.max(15, peak * 100)}%` }}
+          />
+        ))}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-list text-fg">{file.name}</span>
+        <span className="truncate text-label text-fg-muted">
+          {audioDuration(file.audio?.durationMs ?? 0)} · {fileSize(file.bytes)}
+        </span>
+      </span>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={`${tr('composer.file.remove')} ${file.name}`}
+          title={tr('composer.file.remove')}
+          onClick={() => onRemove(file.id)}
+          className="absolute top-1 right-1 inline-flex size-5 items-center justify-center rounded-full border border-line-card bg-popover text-fg hover:bg-hover"
+        >
+          <X size={12} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+const NOTE_ICON: Record<AudioNote['tone'], LucideIcon> = { ok: Ear, warn: AlertCircle, info: Info }
+
+export function FileAttachments({
+  files,
+  onRemove,
+  audioNote,
+}: {
+  files: FileAttachment[]
+  onRemove?: (id: string) => void
+  /** 只在输入框里给：音频能不能直接发 */
+  audioNote?: AudioNote | null
+}) {
+  const NoteIcon = audioNote && NOTE_ICON[audioNote.tone]
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div data-file-attachments className="flex max-h-40 min-w-0 flex-wrap gap-2 overflow-y-auto">
+        {files.map(file =>
+          file.audio ? (
+            <AudioCard key={file.id} file={file} warn={audioNote?.tone === 'warn'} onRemove={onRemove} />
+          ) : (
+            <FileCard key={file.id} file={file} onRemove={onRemove} />
+          ),
+        )}
+      </div>
+      {audioNote && NoteIcon && (
+        <p
+          data-audio-note={audioNote.tone}
+          className={cn(
+            'flex items-start gap-1.5 text-meta',
+            audioNote.tone === 'warn' ? 'text-warn' : audioNote.tone === 'ok' ? 'text-fg-faint' : 'text-fg-muted',
+          )}
+        >
+          <NoteIcon size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" />
+          <span>{audioNote.text}</span>
+        </p>
+      )}
     </div>
   )
 }

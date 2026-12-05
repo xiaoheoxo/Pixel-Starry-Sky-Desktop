@@ -17,7 +17,16 @@ import type {
   PendingMerge,
   TaskOutput,
 } from '@pixelsky/protocol'
-import { GOAL_NO_ENGINE, GOAL_NO_PROCESS, codedError, longCacheOn, sourceKey, viaGateway } from '@pixelsky/protocol'
+import {
+  GOAL_NO_ENGINE,
+  GOAL_NO_PROCESS,
+  audioFiles,
+  codedError,
+  longCacheOn,
+  sourceKey,
+  viaGateway,
+} from '@pixelsky/protocol'
+import { ENGINES } from '../registry'
 import { queueSettings } from '../queue'
 import type { EngineAdapter, EngineSession } from '../adapter'
 import type { HostContext } from './context'
@@ -225,6 +234,9 @@ export class HostTurn {
       if (!resume) rt.session.newRound?.()
       if (record.engine === 'dot')
         rt.session.send(text, turnId, userItemId, attachments, handoff.seed, handoff.attachments, files)
+      // 能听音频的引擎：音频不在正文里，文件另交给会话直接发（docs/ui/codex-audio-input.md §1）
+      else if (ENGINES[record.engine].caps.audioInput && audioFiles(files).length)
+        rt.session.send(sent, turnId, userItemId, attachments, handoff.seed, handoff.attachments, audioFiles(files))
       else rt.session.send(sent, turnId, userItemId, attachments, handoff.seed, handoff.attachments)
     } catch (err) {
       if (ctx.runtimes.get(id) !== rt) return

@@ -62,6 +62,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
     short: 'Cx',
     caps: {
       imageInput: true,
+      audioInput: true,
       interrupt: true,
       resume: true,
       steer: true,

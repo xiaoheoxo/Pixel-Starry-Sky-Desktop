@@ -10,6 +10,21 @@ export const CODEX_WINDOW_ENV = 'PIXELSKY_CODEX_CONTEXT_WINDOW'
  * 子智能体模型和 Agnes 候选按它核对（docs/ui/codex-subagent-model.md §10）；不传给 Codex
  */
 export const CODEX_ROUTE_MODELS_ENV = 'PIXELSKY_CODEX_ROUTE_MODELS'
+/** 宿主带来的自定义 API 模型能不能看图、听音频（JSON：{ images, audio }，docs/ui/codex-audio-input.md §2） */
+export const CODEX_INPUT_ENV = 'PIXELSKY_CODEX_INPUT'
+
+/** 读 CODEX_INPUT_ENV；没有或格式不对时 {} */
+export function parseCodexInput(raw: string | undefined): { images?: boolean; audio?: boolean } {
+  try {
+    const v = JSON.parse(raw ?? '') as { images?: unknown; audio?: unknown }
+    return {
+      ...(typeof v.images === 'boolean' ? { images: v.images } : {}),
+      ...(typeof v.audio === 'boolean' ? { audio: v.audio } : {}),
+    }
+  } catch {
+    return {}
+  }
+}
 
 /** 读 CODEX_ROUTE_MODELS_ENV；没有或格式不对时 null */
 export function parseRouteModels(raw: string | undefined): string[] | null {

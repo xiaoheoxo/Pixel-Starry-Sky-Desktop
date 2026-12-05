@@ -31,7 +31,13 @@ export const FALLBACK_WINDOW = 272_000
  * images：这个模型能不能看图（平台线路按模型能力表）。写成只收文字时，Codex 会把历史里的图换成一句文字再发；
  * 不写时 Codex 当它能看，换到不能看图的模型后旧截图照发，上游报错、会话卡死（0.169 实测）。undefined 不写
  */
-export function fallbackEntry(slug: string, window: number, instructions: string, images?: boolean): CatalogModel {
+export function fallbackEntry(
+  slug: string,
+  window: number,
+  instructions: string,
+  images?: boolean,
+  audio?: boolean,
+): CatalogModel {
   return {
     slug,
     display_name: slug,
@@ -46,8 +52,20 @@ export function fallbackEntry(slug: string, window: number, instructions: string
     truncation_policy: { mode: 'bytes', limit: 10_000 },
     experimental_supported_tools: [],
     base_instructions: instructions,
-    ...(images === undefined ? {} : { input_modalities: images ? ['text', 'image'] : ['text'] }),
+    ...(images === undefined && !audio ? {} : { input_modalities: modalities(images !== false, !!audio) }),
   }
+}
+
+const modalities = (images: boolean, audio: boolean): string[] => [
+  'text',
+  ...(images ? ['image'] : []),
+  ...(audio ? ['audio'] : []),
+]
+
+/** 自带目录里的一项加上能听音频（Codex 不写 input_modalities 时当作能看图） */
+function withAudio(entry: CatalogModel): CatalogModel {
+  const own = Array.isArray(entry.input_modalities) ? (entry.input_modalities as unknown[]) : ['text', 'image']
+  return own.includes('audio') ? entry : { ...entry, input_modalities: [...own, 'audio'] }
 }
 
 /** 型号系列：gpt-6.2-sol → 系列 gpt-sol、版本 [6, 2]；认不出返回 null */
@@ -96,6 +114,8 @@ export function reasoningFromSibling(bundled: readonly CatalogModel[], slug: str
 export interface CatalogExtras {
   ultrafast?: boolean
   images?: boolean
+  /** 这个模型能听音频（docs/ui/codex-audio-input.md §2）：input_modalities 加 audio，自带目录里有的也复制一项 */
+  audio?: boolean
   /**
    * 是否允许模型调用异步提问 request_user_input_async：true 确保含 send_user_message_async，false 剔除，undefined 不改动原项
    */
@@ -183,8 +203,10 @@ export function catalogWith(
     const wider = !!window && window > max
     const asyncChanged = withAsyncAsk(own, extras.asyncAsk) !== own
     // 不给目录文件时 Codex 的自动审核本来就用对话的模型：只有窗口变宽、开 Ultrafast、换审核模型、改异步提问能力或要补子智能体模型时才生成
-    if (!wider && !ultrafast && review === model && !asyncChanged && !added.length) return null
-    const changed = decorate(wider ? { ...own, context_window: window, max_context_window: window } : own)
+    const audio = extras.audio === true && withAudio(own) !== own
+    if (!wider && !ultrafast && review === model && !asyncChanged && !added.length && !audio) return null
+    const sized = wider ? { ...own, context_window: window, max_context_window: window } : own
+    const changed = decorate(audio ? withAudio(sized) : sized)
     return { models: [...bundled.map(m => (m === own ? changed : m)), ...added] }
   }
   if (!instructions) return null
@@ -192,7 +214,7 @@ export function catalogWith(
     models: [
       ...bundled,
       decorate({
-        ...fallbackEntry(model, window ?? auto ?? FALLBACK_WINDOW, instructions, extras.images),
+        ...fallbackEntry(model, window ?? auto ?? FALLBACK_WINDOW, instructions, extras.images, extras.audio),
         ...reasoningFromSibling(bundled, model),
       }),
       ...added,

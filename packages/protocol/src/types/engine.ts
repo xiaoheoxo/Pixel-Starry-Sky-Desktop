@@ -12,6 +12,8 @@ export interface InterruptOptions {
 export interface EngineCaps {
   /** 可直接发送图片内容块；缺省表示未接入。 */
   imageInput?: boolean
+  /** 能直接发音频（带 audio 的文件附件，docs/ui/codex-audio-input.md）；只有 Codex */
+  audioInput?: boolean
   /** 能中断当前这一轮 */
   interrupt: boolean
   /** 能恢复以前的会话 */
