@@ -12,7 +12,7 @@ const tell = reason => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', add
 async function beforeDispatch(event, env, request = fetch) {
   const mode = env.PIXELSKY_AGNES_MODE
   if (mode !== 'force' && mode !== 'suggest') return {}
-  if (event.hook_event_name !== 'PreToolUse' || !/^(collaboration[.:])?(spawn_agent|Agent)$/.test(event.tool_name))
+  if (event.hook_event_name !== 'PreToolUse' || !/^(collaboration[.:]?)?(spawn_agent|Agent)$/.test(event.tool_name))
     return {}
   const fallback = mode === 'force' ? block : tell
   const input = event.tool_input

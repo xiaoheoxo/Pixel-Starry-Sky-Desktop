@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^(collaboration[.:])?(spawn_agent|Agent)$",
+        "matcher": "^(collaboration[.:]?)?(spawn_agent|Agent)$",
         "hooks": [
           {
             "type": "command",

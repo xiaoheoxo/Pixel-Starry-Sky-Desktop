@@ -10,7 +10,7 @@ import { array, object, string } from './process'
 const AGNES_PLUGIN = 'pixelsky-agnes-dispatch'
 const AGNES_MARKETPLACE = 'pixelsky-agnes-builtin'
 const AGNES_PLUGIN_ID = `${AGNES_PLUGIN}@${AGNES_MARKETPLACE}`
-const AGNES_DISPATCH_MATCHER = '^(collaboration[.:])?(spawn_agent|Agent)$'
+const AGNES_DISPATCH_MATCHER = '^(collaboration[.:]?)?(spawn_agent|Agent)$'
 const pending = new Map<string, Promise<RegisterResult>>()
 
 /** Codex 里同名登记指向别处、又看不出是像素星空自带的：不悄悄覆盖，交给用户在设置卡上确认（docs/ui/codex-subagent-model.md §11） */

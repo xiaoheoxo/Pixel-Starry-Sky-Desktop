@@ -82,3 +82,16 @@ test('marks only the first text item and preserves structured inputs', async () 
   const missing = await beforeDispatch(event, env('force'), async () => ok({ model: 'approved-worker' }))
   assert.equal(missing.hookSpecificOutput.permissionDecision, 'deny')
 })
+
+test('Codex 0.172 的 MultiAgentV2 把命名空间直接拼在前面（collaborationspawn_agent）也认；别的协作工具不认', async () => {
+  const evaluate = async () => ok({ model: 'approved-worker', effort: 'low', marker })
+  for (const tool_name of ['collaborationspawn_agent', 'collaboration:spawn_agent', 'spawn_agent', 'Agent']) {
+    const result = await beforeDispatch({ ...event, tool_name }, env('force'), evaluate)
+    assert.equal(result.hookSpecificOutput?.updatedInput?.model, 'approved-worker', tool_name)
+  }
+  const mustNotRun = () => {
+    throw new Error('unwanted evaluation')
+  }
+  for (const tool_name of ['collaborationsend_message', 'xcollaborationspawn_agent', 'spawn_agents'])
+    assert.deepEqual(await beforeDispatch({ ...event, tool_name }, env('force'), mustNotRun), {}, tool_name)
+})
