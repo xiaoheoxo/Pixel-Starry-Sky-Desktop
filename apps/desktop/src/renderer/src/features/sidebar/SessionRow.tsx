@@ -20,6 +20,9 @@ import {
   PencilLine,
   Pin,
   PinOff,
+  Power,
+  Shield,
+  ShieldCheck,
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
@@ -421,6 +424,24 @@ export function SessionRow({
               onClick={() => run(() => actions.request(target.archived ? 'restore' : 'archive', target))}
             />
             <MenuSeparator />
+            {/* 只管本机会话的引擎进程（docs/engine-idle-release.md）；进程开没开着界面不知道，没开着时确认后提示 */}
+            {!remote && !target.archived && (
+              <>
+                <MenuItem
+                  icon={Power}
+                  label={t('session.releaseMenu')}
+                  disabled={target.running}
+                  hint={target.running ? t('session.releaseRunning') : undefined}
+                  onClick={() => run(() => actions.release(target))}
+                />
+                <MenuItem
+                  icon={record?.keepProcess ? ShieldCheck : Shield}
+                  label={t('session.keepMenu')}
+                  hint={record?.keepProcess ? t('session.keepOn') : undefined}
+                  onClick={() => run(() => actions.toggleKeep(target))}
+                />
+              </>
+            )}
             {chat && (
               <MenuItem
                 icon={FolderOpen}

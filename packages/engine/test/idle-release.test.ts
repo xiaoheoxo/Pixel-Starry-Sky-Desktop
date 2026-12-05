@@ -271,3 +271,48 @@ describe('审查补的回归', () => {
     await vi.waitFor(() => expect(closed(id)).toBe(1))
   })
 })
+
+describe('手动释放和防止自动释放', () => {
+  it('手动：闲置的放掉，在跑的不放', async () => {
+    const { host, create, start, finish, closed } = setup()
+    const [a, b] = [create(), create()]
+    await start(a)
+    await start(b)
+    await finish(a)
+    expect(host.releaseSessions([a, b, 'nope'])).toBe(1)
+    await vi.waitFor(() => expect(closed(a)).toBe(1))
+    expect(closed(b)).toBe(0)
+    expect(host.releaseSessions([a])).toBe(0)
+  })
+
+  it('防止自动释放：不挂到点定时器、不占上限名额；手动和内存紧张照样放；关掉后重新挂', async () => {
+    const { host, create, start, finish, closed } = setup()
+    const [a, b, c] = [create(), create(), create()]
+    for (const id of [a, b, c]) await start(id)
+    expect(host.setKeepProcess(a, true).keepProcess).toBe(true)
+    const timers = spyTimers()
+    await finish(a)
+    expect(timers.filter(t => t.ms === 30 * MIN)).toHaveLength(0)
+    await finish(b)
+    await finish(c)
+    // a 不算名额：闲置可放的只有 b、c 两个，不超
+    expect([a, b, c].map(closed)).toEqual([0, 0, 0])
+    host.setKeepProcess(a, false)
+    // 关掉防止：按原起点重挂，三个闲置超上限，放最久没用的 a
+    await vi.waitFor(() => expect(closed(a)).toBe(1))
+
+    host.setKeepProcess(b, true)
+    expect(releaseLater(host)).toBe(2)
+    await vi.waitFor(() => expect(closed(b)).toBe(1))
+  })
+
+  it('防止开着也能手动释放', async () => {
+    const { host, create, start, finish, closed } = setup()
+    const a = create()
+    await start(a)
+    host.setKeepProcess(a, true)
+    await finish(a)
+    expect(host.releaseSessions([a])).toBe(1)
+    await vi.waitFor(() => expect(closed(a)).toBe(1))
+  })
+})

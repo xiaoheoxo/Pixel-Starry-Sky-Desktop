@@ -604,6 +604,18 @@ export class HostSessions {
     return record
   }
 
+  /** 防止自动释放的开关；改完按新值重挂（或清掉）这个会话的闲置定时器 */
+  setKeepProcess(id: string, keep: boolean): SessionRecord {
+    const current = this.stored(id)
+    if (Boolean(current.keepProcess) === keep) return current
+    const patch = { keepProcess: keep }
+    const record = this.ctx.m.events.patchRecord(id, patch)
+    const rt = this.ctx.runtimes.get(id)
+    if (rt?.execution) rt.execution = { ...rt.execution, ...patch }
+    if (rt && !rt.pumping && (rt.idleTimer || this.ctx.m.events.canRelease(id, rt))) this.ctx.m.events.armIdle(id)
+    return record
+  }
+
   async archiveSession(id: string, archived: boolean, stopRunning = false): Promise<void> {
     const { ctx } = this
     const m = ctx.m

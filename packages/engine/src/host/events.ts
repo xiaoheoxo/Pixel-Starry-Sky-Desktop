@@ -587,7 +587,7 @@ export class HostEvents {
     }
     const now = Date.now()
     rt.idleSince ??= now
-    const idleMs = this.idleMsFor(rt)
+    const idleMs = rt.snapshot.record.keepProcess ? null : this.idleMsFor(rt)
     if (idleMs !== null) {
       // 到点时被别的流程临时占着（补终端轮次、撤回改动等，它们结束时不会再挂）：过一会儿再看，直到放掉或进程没了
       const fire = (): void => {
@@ -658,9 +658,11 @@ export class HostEvents {
   }
 
   /** 关掉一个闲置会话的引擎进程；下一条消息再起进程接上原对话。返回放没放 */
-  release(id: string, reason: 'idle' | 'cap' | 'memory'): boolean {
+  release(id: string, reason: 'idle' | 'cap' | 'memory' | 'manual'): boolean {
     const rt = this.ctx.runtimes.get(id)
     if (!rt || !this.canRelease(id, rt)) return false
+    // 防止自动释放：到点和超上限跳过；手动和内存紧张照样放
+    if (rt.snapshot.record.keepProcess && (reason === 'idle' || reason === 'cap')) return false
     if (rt.idleTimer) {
       clearTimeout(rt.idleTimer)
       rt.idleTimer = null
@@ -704,7 +706,8 @@ export class HostEvents {
   /** 闲置着还开着进程的最多留 IDLE_KEEP 个，超出放最久没用的；设置成「不释放」时不限 */
   private enforceIdleCap(): void {
     if (this.ctx.idleMs === null && this.ctx.m.settings.file.idleReleaseMinutes === null) return
-    const ids = this.releasable()
+    // 防止自动释放的不占「最多留几个」的名额
+    const ids = this.releasable().filter(id => !this.ctx.runtimes.get(id)?.snapshot.record.keepProcess)
     for (const id of ids.slice(0, Math.max(0, ids.length - IDLE_KEEP))) this.release(id, 'cap')
   }
 }

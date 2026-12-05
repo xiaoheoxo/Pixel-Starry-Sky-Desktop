@@ -177,6 +177,15 @@ export async function initEngine(ctx: AppContext): Promise<void> {
   // 闲置多久关引擎进程（docs/engine-idle-release.md）：只管本机，值的校验在宿主里
   ipc.handle('engine:idleRelease', () => h.idleRelease())
   ipc.handle('engine:setIdleRelease', (_event, minutes: unknown) => h.setIdleRelease(minutes))
+  ipc.handle('engine:releaseSessions', (_event, ids: unknown) => {
+    if (!Array.isArray(ids) || ids.length > 500 || !ids.every(id => typeof id === 'string'))
+      throw new Error('ids 必须是字符串数组')
+    return h.releaseSessions(ids as string[])
+  })
+  ipc.handle('engine:setKeepProcess', (_event, id: unknown, keep: unknown) => {
+    if (typeof id !== 'string' || typeof keep !== 'boolean') throw new Error('参数不对')
+    return h.setKeepProcess(id, keep)
+  })
   // 按通道模型明细与联网公开目录参考（docs/ui/agnes-model-guide-plan.md）
   ipc.handle('modelMetadata:get', () => h.modelMetadata())
   ipc.handle('modelMetadata:setDetail', (_event, patch: unknown) => h.setModelDetail(patch))

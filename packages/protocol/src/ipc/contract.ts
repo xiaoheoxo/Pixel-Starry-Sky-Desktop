@@ -367,6 +367,9 @@ export const IPC_CONTRACT = {
   // 闲置多久关引擎进程（docs/engine-idle-release.md）：只管本机，SSH / WSL 机器上按默认 10 分钟
   'engine:idleRelease': { kind: 'invoke', route: 'local', trust: 'sender' },
   'engine:setIdleRelease': { kind: 'invoke', route: 'local', trust: 'sender' },
+  // 右键「释放进程」「防止自动释放」：同样只管本机的会话
+  'engine:releaseSessions': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'engine:setKeepProcess': { kind: 'invoke', route: 'local', trust: 'sender' },
   'engine:retrySettings': {
     kind: 'invoke',
     route: 'selected',

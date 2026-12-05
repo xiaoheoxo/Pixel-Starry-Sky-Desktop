@@ -822,6 +822,15 @@ export class EngineHost {
     return this.m.sessions.setSessionBottom(id, bottomed)
   }
 
+  /** 手动关掉这些会话的引擎进程（右键「释放进程」）；只放闲置的，返回放了几个 */
+  releaseSessions(ids: readonly string[]): number {
+    return ids.filter(id => this.m.events.release(id, 'manual')).length
+  }
+
+  setKeepProcess(id: string, keep: boolean): SessionRecord {
+    return this.m.sessions.setKeepProcess(id, keep)
+  }
+
   setSessionPinned(id: string, pinned: boolean): SessionRecord {
     return this.m.sessions.setSessionPinned(id, pinned)
   }

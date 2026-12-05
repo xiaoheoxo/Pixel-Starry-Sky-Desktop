@@ -29,6 +29,10 @@ interface Context {
   requestResult: (action: Action, target: SessionTarget) => Promise<boolean>
   /** 复制会话 ID 到剪贴板，成功后弹提示 */
   copyId: (target: SessionTarget) => void
+  /** 手动关掉这个会话的引擎进程：先弹确认框（docs/engine-idle-release.md） */
+  release: (target: SessionTarget) => void
+  /** 开关「防止自动释放」 */
+  toggleKeep: (target: SessionTarget) => void
   busy: boolean
 }
 const Context = createContext<Context | null>(null)
@@ -52,6 +56,10 @@ type ToastKind =
   | 'pin'
   | 'unpin'
   | 'copyId'
+  | 'release'
+  | 'releaseNone'
+  | 'keep'
+  | 'unkeep'
 interface Toast {
   kind: ToastKind
   id: string
@@ -69,6 +77,10 @@ const TOAST_KEYS = {
   pin: 'session.pinToast',
   unpin: 'session.unpinToast',
   copyId: 'session.copiedId',
+  release: 'session.releasedToast',
+  releaseNone: 'session.releaseNoneToast',
+  keep: 'session.keepToast',
+  unkeep: 'session.unkeepToast',
 } as const
 export function SessionActionsProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n(),
@@ -78,6 +90,7 @@ export function SessionActionsProvider({ children }: { children: ReactNode }) {
     [toast, setToast] = useState<Toast | null>(null),
     working = useRef(false)
   const [rename, setRename] = useState<SessionTarget | null>(null)
+  const [releasing, setReleasing] = useState<SessionTarget | null>(null)
   // 删「对话」的确认框：note 没有＝还在数文件夹（或数不出来），只显示不带文件那行的说明
   const [chat, setChat] = useState<{ id: string; note?: ChatDeleteNote } | null>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -271,6 +284,29 @@ export function SessionActionsProvider({ children }: { children: ReactNode }) {
       () => setToast({ kind: 'error', id: target.id, title: target.title, text: t('session.retry'), at: Date.now() }),
     )
   }
+  const recordOf = (id: string) =>
+    isLive
+      ? (getEngineState().snapshots[id]?.record ?? getEngineState().sessions.find(s => s.record.id === id)?.record)
+      : undefined
+  const note = (kind: ToastKind, target: SessionTarget, text?: string): void =>
+    setToast({ kind, id: target.id, title: target.title, text, at: Date.now() })
+  const failed = (target: SessionTarget) => (e: Error) =>
+    note('error', target, translateMessage(e.message) || t('session.retry'))
+  const doRelease = (target: SessionTarget): void => {
+    setReleasing(null)
+    // 演示模式没有进程：只给提示
+    void Promise.resolve(isLive && bridge ? bridge.releaseSessions([target.id]) : 1).then(
+      n => note(n > 0 ? 'release' : 'releaseNone', target),
+      failed(target),
+    )
+  }
+  const toggleKeep = (target: SessionTarget): void => {
+    const keep = !recordOf(target.id)?.keepProcess
+    void Promise.resolve(isLive && bridge ? bridge.setKeepProcess(target.id, keep) : null).then(
+      () => note(keep ? 'keep' : 'unkeep', target),
+      failed(target),
+    )
+  }
   const selected = confirm ? fresh(confirm.target) : null
   const chatNote = confirm?.action === 'delete' && chat?.id === confirm.target.id ? chat : null
   const requestResult = (action: Action, target: SessionTarget): Promise<boolean> => {
@@ -281,8 +317,24 @@ export function SessionActionsProvider({ children }: { children: ReactNode }) {
     })
   }
   return (
-    <Context.Provider value={{ request, requestResult, copyId, busy }}>
+    <Context.Provider value={{ request, requestResult, copyId, release: setReleasing, toggleKeep, busy }}>
       {children}
+      {releasing && (
+        <ConfirmDialog
+          title={t('session.releaseTitle', { title: releasing.title })}
+          description={
+            <>
+              <p>{t('session.releaseDescription')}</p>
+              {recordOf(releasing.id)?.keepProcess && <p className="mt-2 text-warn">{t('session.releaseKept')}</p>}
+            </>
+          }
+          confirmLabel={t('session.releaseConfirm')}
+          busy={false}
+          cancelLabel={t('session.cancel')}
+          onConfirm={() => doRelease(releasing)}
+          onCancel={() => setReleasing(null)}
+        />
+      )}
       {rename && (
         <RenameSessionDialog
           key={rename.id}

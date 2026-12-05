@@ -92,6 +92,10 @@ export interface EngineBridge {
   /** 闲置多久关引擎进程（分钟），null 不释放；只管本机（docs/engine-idle-release.md） */
   idleRelease(): Promise<{ minutes: 5 | 10 | 30 | null }>
   setIdleRelease(minutes: 5 | 10 | 30 | null): Promise<{ minutes: 5 | 10 | 30 | null }>
+  /** 手动关掉这些本机会话的引擎进程，只放闲置的；返回放了几个 */
+  releaseSessions(ids: string[]): Promise<number>
+  /** 防止自动释放：到点和超上限时不关这个会话的进程 */
+  setKeepProcess(id: string, keep: boolean): Promise<SessionRecord>
   setRetrySettings(maxRetries: number | null): Promise<{ maxRetries: number | null }>
   /** 引擎列表和状态；force 时重新检测 */
   engines(force?: boolean): Promise<EngineInfo[]>

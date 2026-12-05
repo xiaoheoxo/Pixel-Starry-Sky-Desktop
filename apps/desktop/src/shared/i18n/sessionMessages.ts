@@ -67,6 +67,36 @@ export const sessionMessages = {
   'session.openInSplit': { zh: '分屏打开', en: 'Open in split' },
   'session.copyId': { zh: '复制会话 ID', en: 'Copy session ID' },
   'session.copiedId': { zh: '已复制会话 ID', en: 'Session ID copied' },
+  'session.releaseMenu': { zh: '释放进程…', en: 'Release process…' },
+  'session.releaseRunning': { zh: '正在跑', en: 'Running' },
+  'session.releaseTitle': { zh: '释放「{title}」的引擎进程？', en: 'Release the engine process of “{title}”?' },
+  'session.releaseDescription': {
+    zh: '会话和对话都留着，再发消息会自动接上原对话，多等两三秒。',
+    en: 'The session and its conversation stay. Your next message reconnects to it after a couple of seconds.',
+  },
+  'session.releaseKept': {
+    zh: '这个会话开着「防止自动释放」。这次手动释放照做，开关不变。',
+    en: '“Keep process” is on for this session. This manual release still happens; the switch stays on.',
+  },
+  'session.releaseConfirm': { zh: '释放', en: 'Release' },
+  'session.releasedToast': {
+    zh: '已释放「{title}」的引擎进程，再发消息会自动接上',
+    en: 'Released the engine process of “{title}”; your next message reconnects',
+  },
+  'session.releaseNoneToast': {
+    zh: '「{title}」没有可以释放的引擎进程（没开着，或有后台任务、在等你确认）',
+    en: '“{title}” has no engine process to release (not running, or busy with background work or a pending prompt)',
+  },
+  'session.keepMenu': { zh: '防止自动释放', en: 'Keep process' },
+  'session.keepOn': { zh: '已开', en: 'On' },
+  'session.keepToast': {
+    zh: '「{title}」的引擎进程不会被自动释放（内存紧张时除外）',
+    en: 'The engine process of “{title}” won’t be released automatically (except under memory pressure)',
+  },
+  'session.unkeepToast': {
+    zh: '「{title}」照常按设置的时长释放',
+    en: '“{title}” is released after the idle time in settings again',
+  },
   // 本次对话的用量：侧栏会话右键菜单、输入框状态栏的图标按钮
   'session.usage.menu': { zh: '用量统计', en: 'Usage' },
   'session.usage.title': { zh: '本次对话用量', en: 'Usage in this conversation' },
