@@ -360,6 +360,20 @@ export function moveSidebarActionInLayout(
   return result
 }
 
+/** 两个入口对调位置（拖到排满的那排的图标上，docs/ui/layout-v2.md §20）；会让「设置」进「不显示」时不动。不修改传入布局。 */
+export function swapSidebarActions(layout: SidebarLayout, a: LayoutAction, b: LayoutAction): SidebarLayout {
+  const result = parseSidebarLayout(layout)
+  const rowA = LAYOUT_PLACEMENTS.find(r => result[r].includes(a))
+  const rowB = LAYOUT_PLACEMENTS.find(r => result[r].includes(b))
+  if (!rowA || !rowB || a === b) return result
+  if ((rowA === 'hidden' && b === 'settings') || (rowB === 'hidden' && a === 'settings')) return result
+  const ia = result[rowA].indexOf(a),
+    ib = result[rowB].indexOf(b)
+  result[rowA][ia] = b
+  result[rowB][ib] = a
+  return result
+}
+
 export function moveSidebarAction(action: LayoutAction, row: SidebarPlacement, index: number): void {
   setSidebarLayout(moveSidebarActionInLayout(prefs.layout, action, row, index))
 }

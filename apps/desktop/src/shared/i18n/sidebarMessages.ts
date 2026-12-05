@@ -1,8 +1,8 @@
 export const sidebarMessages = {
   'sidebar.layout.title': { zh: '图标位置', en: 'Icon positions' },
   'sidebar.layout.description': {
-    zh: '拖动下方图标调整左右顺序，或在右上角顶栏、侧栏底部和「不显示」之间移动。松开后立即生效；右键图标可以换样式（侧栏顶部一排，以及设置、插件配置、用量）。Git 默认不显示，需要时仍可在输入框上方、右侧面板和命令面板里用。',
-    en: 'Drag icons to reorder them or move them between the top bar, the sidebar bottom and Hidden. Drop to apply. Right-click an icon to change its style (the sidebar top row, plus Settings, Plugins and Usage). Git is hidden by default; it is still available above the composer, in the right panel and in the command palette.',
+    zh: '拖动下方图标调整左右顺序，或在右上角顶栏、侧栏底部和「不显示」之间移动，别的图标会让出位置；那一排满了时拖到某个图标上就和它互换。输入框上方的按钮只在那一排和「不显示」之间移动。松开后立即生效；右键图标可以换样式（侧栏顶部一排，以及设置、插件配置、用量）。Git 默认不显示，需要时仍可在输入框上方、右侧面板和命令面板里用。',
+    en: 'Drag icons to reorder them or move them between the top bar, the sidebar bottom and Hidden; other icons make room. When a row is full, drop onto an icon to swap with it. Buttons above the composer move only within that row and Hidden. Drop to apply. Right-click an icon to change its style (the sidebar top row, plus Settings, Plugins and Usage). Git is hidden by default; it is still available above the composer, in the right panel and in the command palette.',
   },
   'sidebar.layout.preview': { zh: '调整顶栏和侧边栏图标位置', en: 'Arrange top bar and sidebar icons' },
   'sidebar.layout.top': { zh: '侧栏顶部（位置固定）', en: 'Sidebar top (fixed)' },
@@ -18,15 +18,24 @@ export const sidebarMessages = {
   'sidebar.layout.bottom': { zh: '侧栏底部', en: 'Sidebar bottom' },
   'sidebar.layout.hidden': { zh: '不显示', en: 'Hidden' },
   'sidebar.layout.composer': { zh: '输入框上方', en: 'Above the composer' },
-  'sidebar.layout.composerToggle': { zh: '子代理：点一下显示 / 不显示', en: 'Subagents: click to show or hide' },
-  'sidebar.layout.composerOn': {
-    zh: '子代理按钮显示在输入框上方',
-    en: 'The subagent button is shown above the composer',
+  'sidebar.layout.swapped': { zh: '已把{action}和{other}对调', en: 'Swapped {action} and {other}' },
+  'sidebar.layout.swapTo': {
+    zh: '松开和「{other}」互换，它会去{row}',
+    en: 'Drop to swap with {other}; it moves to {row}',
   },
-  'sidebar.layout.composerOff': {
-    zh: '子代理按钮不显示；选好的模型照旧生效',
-    en: 'The subagent button is hidden; the chosen model still applies',
+  'sidebar.layout.composerOnly': {
+    zh: '「{action}」只能放在输入框上方或「不显示」',
+    en: '{action} can only go above the composer or in Hidden',
   },
+  'sidebar.layout.sidebarOnly': {
+    zh: '「{action}」只能放在顶栏、侧栏底部或「不显示」',
+    en: '{action} can only go in the top bar, the sidebar bottom or Hidden',
+  },
+  'sidebar.composerTool.subagent': { zh: '子智能体', en: 'Subagents' },
+  'sidebar.composerTool.usage': { zh: '本会话用量', en: 'Session usage' },
+  'sidebar.composerTool.checkpoint': { zh: '检查点', en: 'Checkpoints' },
+  'sidebar.composerTool.viewMode': { zh: '查看模式', en: 'View mode' },
+  'sidebar.composerTool.side': { zh: '旁聊', en: 'Side chat' },
   'sidebar.layout.hiddenEmpty': { zh: '拖到这里不显示', en: 'Drop here to hide' },
   'sidebar.layout.settingsRequired': { zh: '设置不能隐藏', en: "Settings can't be hidden" },
   'sidebar.layout.machine': { zh: '本机 | 云端', en: 'Local | Cloud' },

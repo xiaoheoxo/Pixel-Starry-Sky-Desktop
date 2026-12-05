@@ -141,6 +141,7 @@ export const SYNC_ENTRIES: readonly SyncEntry[] = [
   storageEntry('desktop.locale', 'appearance', 'pixelsky.locale'),
   storageEntry('desktop.fonts', 'appearance', 'pixelsky.fonts'),
   storageEntry('desktop.sidebar', 'appearance', 'pixelsky.sidebar'),
+  storageEntry('desktop.composerTools', 'appearance', 'pixelsky.composer-tools'),
   // 对话显示
   storageEntry('desktop.composerStyle', 'display', 'pixelsky.composer-style'),
   storageEntry('desktop.quotaDisplay', 'display', 'pixelsky.quota-display'),

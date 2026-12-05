@@ -20,6 +20,7 @@ import {
   canPlace,
   isRowFull,
   moveSidebarActionInLayout,
+  swapSidebarActions,
   parseSidebarPrefs,
   SIDEBAR_PREFS_KEY,
   SIDEBAR_ROW_LIMIT,
@@ -467,6 +468,18 @@ describe('侧边栏外观偏好', () => {
     // 一排已有 5 个、再来一个别的入口：放不下（用越界的入口模拟第 6 个）
     expect(canPlace(layout, 'bottom', 'extra' as LayoutAction)).toBe(false)
     expect(canPlace(layout, 'header', 'extra' as LayoutAction)).toBe(true)
+  })
+
+  it('排满时拖到图标上互换：两个对调；会让「设置」进「不显示」的不动', () => {
+    let layout = DEFAULT_SIDEBAR_LAYOUT
+    for (const action of ['git', 'openIn'] as const) layout = moveSidebarActionInLayout(layout, action, 'bottom', 99)
+    // 底部满了：从「不显示」拿 tool:files 换掉 usage
+    const swapped = swapSidebarActions(layout, 'tool:files', 'usage')
+    expect(swapped.bottom).toEqual(layout.bottom.map(a => (a === 'usage' ? 'tool:files' : a)))
+    expect(swapped.hidden[layout.hidden.indexOf('tool:files')]).toBe('usage')
+    expect(swapSidebarActions(layout, 'tool:files', 'settings')).toEqual(layout)
+    // 跨顶栏和底部互换照样可以
+    expect(swapSidebarActions(layout, 'settings', 'usage').bottom).toContain('settings')
   })
 
   it('顶栏最多 8 个，满了拒绝移入；存的数据超了，多的进底部，底部也满进「不显示」，一个不丢', () => {

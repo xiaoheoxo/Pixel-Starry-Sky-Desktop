@@ -1,6 +1,6 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Bot, GitBranch, History, MessagesSquare } from 'lucide-react'
 import { SessionHeader } from './SessionHeader'
@@ -35,6 +35,7 @@ import { stopAgents } from './live/stopAgents'
 import { ProgressCard, useProgress } from './live/ProgressCard'
 import { SubagentSettingsDialog } from './SubagentSettingsDialog'
 import { SubagentButton } from './SubagentButton'
+import { useComposerTools, type ComposerTool } from './composerTools'
 import { InlinePlan } from './live/InlinePlan'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { TraceContext, type TraceTarget } from './live/trace'
@@ -555,6 +556,49 @@ function LiveSessionView({
       />
     ) : null
 
+  const composerTools = useComposerTools()
+  // 输入框上方几个按钮，按「图标位置」里排的先后和显示不显示（docs/ui/layout-v2.md §20）
+  const toolNodes: Record<ComposerTool, ReactNode> = {
+    subagent: snapshot && <SubagentButton snapshot={snapshot} />,
+    usage: snapshot && sessionId && <SessionUsageButton sessionId={sessionId} />,
+    checkpoint: checkpoints && snapshot && (
+      <button
+        ref={checkpointAnchor}
+        type="button"
+        data-checkpoint-toggle
+        aria-pressed={checkpointOpen}
+        aria-label={tr('checkpoint.button')}
+        title={tr('checkpoint.hint')}
+        onClick={() => setCheckpointOpen(v => !v)}
+        className={cn(
+          'press inline-flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-fg',
+          checkpointOpen && 'text-fg',
+        )}
+      >
+        <History size={13} strokeWidth={1.5} />
+        <span data-composer-extra-label>{tr('checkpoint.button')}</span>
+      </button>
+    ),
+    viewMode: <ViewModeButton onPick={showModeToast} />,
+    side: branch.sideChat && (
+      <button
+        type="button"
+        data-side-chat-toggle
+        aria-pressed={side !== null}
+        aria-label={tr('side.title')}
+        title={tr('side.hint')}
+        onClick={() => (side ? setSide(null) : openSide())}
+        className={cn(
+          'press inline-flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-fg',
+          side && 'text-fg',
+        )}
+      >
+        <MessagesSquare size={13} strokeWidth={1.5} />
+        <span data-composer-extra-label>{tr('side.title')}</span>
+      </button>
+    ),
+  }
+
   return (
     <PathLinksProvider sessionId={sessionId}>
       <TurnCommentsContext.Provider value={turnComments}>
@@ -892,44 +936,9 @@ function LiveSessionView({
                                 browserRef={pillRef}
                               />
                             )}
-                            {snapshot && <SubagentButton snapshot={snapshot} />}
-                            {snapshot && <SessionUsageButton sessionId={sessionId} />}
-                            {checkpoints && snapshot && (
-                              <button
-                                ref={checkpointAnchor}
-                                type="button"
-                                data-checkpoint-toggle
-                                aria-pressed={checkpointOpen}
-                                aria-label={tr('checkpoint.button')}
-                                title={tr('checkpoint.hint')}
-                                onClick={() => setCheckpointOpen(v => !v)}
-                                className={cn(
-                                  'press inline-flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-fg',
-                                  checkpointOpen && 'text-fg',
-                                )}
-                              >
-                                <History size={13} strokeWidth={1.5} />
-                                <span data-composer-extra-label>{tr('checkpoint.button')}</span>
-                              </button>
-                            )}
-                            <ViewModeButton onPick={showModeToast} />
-                            {branch.sideChat && (
-                              <button
-                                type="button"
-                                data-side-chat-toggle
-                                aria-pressed={side !== null}
-                                aria-label={tr('side.title')}
-                                title={tr('side.hint')}
-                                onClick={() => (side ? setSide(null) : openSide())}
-                                className={cn(
-                                  'press inline-flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-fg',
-                                  side && 'text-fg',
-                                )}
-                              >
-                                <MessagesSquare size={13} strokeWidth={1.5} />
-                                <span data-composer-extra-label>{tr('side.title')}</span>
-                              </button>
-                            )}
+                            {composerTools.shown.map(tool => (
+                              <Fragment key={tool}>{toolNodes[tool]}</Fragment>
+                            ))}
                           </>
                         }
                       />
