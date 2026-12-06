@@ -91,6 +91,29 @@ type Gesture = {
 }
 const SLOT = 'slot' as const
 
+/** 图标滑到位后的位置：去掉正在进行的位移，免得落点跟着动画来回跳 */
+function settledRect(el: HTMLElement): {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  width: number
+  height: number
+} {
+  const r = el.getBoundingClientRect()
+  const transform = getComputedStyle(el).transform
+  if (!transform || transform === 'none') return r
+  const m = new DOMMatrixReadOnly(transform)
+  return {
+    left: r.left - m.m41,
+    right: r.right - m.m41,
+    top: r.top - m.m42,
+    bottom: r.bottom - m.m42,
+    width: r.width,
+    height: r.height,
+  }
+}
+
 const neighbour = (row: Row, step: -1 | 1, item: Item): Row | undefined => {
   for (let i = ROWS.indexOf(row) + step; i >= 0 && i < ROWS.length; i += step)
     if (allowed(item, ROWS[i])) return ROWS[i]
@@ -237,30 +260,35 @@ export function SidebarLayoutEditor() {
     return () => window.removeEventListener('keydown', cancel, true)
   }, [])
 
-  // 推开的动画（FLIP）：每次重排后，图标从上次的位置滑到新位置；系统或设置里关了动画就直接跳
-  const lastRects = useRef(new Map<string, DOMRect>())
+  // 推开的动画（FLIP）：图标的排版位置变了才从眼前的位置滑过去；没变的不碰，正在滑的接着滑。
+  // 拖动中每次移动鼠标都会重新渲染，比的是排版位置（offsetLeft/Top，不含 transform、不受页面滚动影响）。
+  // 系统或设置里关了动画就直接跳
+  const lastSpots = useRef(new Map<string, { x: number; y: number }>())
   useLayoutEffect(() => {
     const buttons = root.current?.querySelectorAll<HTMLElement>('[data-layout-action]') ?? []
     const still =
       matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'off'
-    const rects = new Map<string, DOMRect>()
+    const spots = new Map<string, { x: number; y: number }>()
     for (const el of buttons) {
-      el.style.transition = ''
+      const id = el.dataset.layoutAction!
+      const spot = { x: el.offsetLeft, y: el.offsetTop }
+      spots.set(id, spot)
+      const before = lastSpots.current.get(id)
+      if (!before || (before.x === spot.x && before.y === spot.y)) continue
+      // 从眼前的位置出发：旧排版位置 + 还没滑完的位移
+      const current = getComputedStyle(el).transform
+      const m = current && current !== 'none' ? new DOMMatrixReadOnly(current) : null
+      const dx = before.x - spot.x + (m?.m41 ?? 0),
+        dy = before.y - spot.y + (m?.m42 ?? 0)
+      el.style.transition = 'none'
       el.style.transform = ''
-      const now = el.getBoundingClientRect()
-      rects.set(el.dataset.layoutAction!, now)
-      const before = lastRects.current.get(el.dataset.layoutAction!)
-      if (still || !before) continue
-      const dx = before.left - now.left,
-        dy = before.top - now.top
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue
+      if (still || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) continue
       el.style.transform = `translate(${dx}px, ${dy}px)`
-      requestAnimationFrame(() => {
-        el.style.transition = 'transform 150ms ease'
-        el.style.transform = ''
-      })
+      el.getBoundingClientRect()
+      el.style.transition = 'transform 150ms ease'
+      el.style.transform = ''
     }
-    lastRects.current = rects
+    lastSpots.current = spots
   })
 
   function targetAt(x: number, y: number, item: Item, layout: SidebarLayout): Drop | null {
@@ -288,7 +316,7 @@ export function SidebarLayoutEditor() {
           let best: LayoutAction | undefined,
             dist = Number.POSITIVE_INFINITY
           for (const b of elements) {
-            const r = b.getBoundingClientRect()
+            const r = settledRect(b)
             const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2))
             if (d < dist) {
               dist = d
@@ -302,7 +330,7 @@ export function SidebarLayoutEditor() {
         }
       }
       const at = elements.findIndex(b => {
-        const r = b.getBoundingClientRect()
+        const r = settledRect(b)
         // 顶栏一排可能折行：先比上下，再比左右
         return y < r.top || (y <= r.bottom && x < r.left + r.width / 2)
       })
