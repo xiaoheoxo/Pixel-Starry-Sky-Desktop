@@ -558,6 +558,7 @@ export function ModelSourceMenu({
                 <ExecutorChip
                   row={row}
                   expanded={row.selected || idx === active}
+                  layer={embedded ? 'dialog' : 'page'}
                   open={exMenu === row.key}
                   onOpenChange={o => setExMenu(o ? row.key : null)}
                   onPick={e => {
@@ -673,6 +674,7 @@ export function ModelSourceMenu({
               open={accountMenu}
               onClose={() => setAccountMenu(false)}
               anchor={accountAnchor}
+              layer={embedded ? 'dialog' : 'page'}
               side="right"
               align="start"
               offset={8}
@@ -1403,12 +1405,15 @@ function AccountTag({
 function ExecutorChip({
   row,
   expanded,
+  layer,
   open,
   onOpenChange,
   onPick,
 }: {
   row: ChannelRow
   expanded: boolean
+  /** 菜单在弹窗里时传 dialog，不然「谁来执行」压在弹窗下面点不到 */
+  layer: 'page' | 'dialog'
   open: boolean
   onOpenChange: (open: boolean) => void
   onPick: (e: EngineId) => void
@@ -1461,6 +1466,7 @@ function ExecutorChip({
         open={open}
         onClose={() => onOpenChange(false)}
         anchor={ref}
+        layer={layer}
         align="end"
         role="menu"
         aria-label={tr('modelChannels.executor.title')}
