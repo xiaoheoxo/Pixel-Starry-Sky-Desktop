@@ -6,8 +6,68 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import { imageBlob, imageSize } from './images'
 import { fullImage, ImageSessionContext } from './imageSource'
-import { cn } from '@/ui'
+import { cn, useToast } from '@/ui'
 import { ImageViewer, type ViewerAction } from '@/ui/ImageViewer'
+import { updateImages } from './drafts'
+import { attachmentProblem } from '@/features/panel/browserTools'
+import { composerTarget, focusComposer } from '@/features/session/composerTarget'
+
+/** 把标注后的图放进当前会话的输入框（docs/orca-learn.md 第 4 条）；放不进时抛出原因 */
+async function addToComposer(image: ImageAttachment): Promise<void> {
+  const t = composerTarget()
+  if (!t) throw new Error(tr('editor.quote.noSession'))
+  // 新 id：同一张图标两次就是两张附件
+  const next = { ...image, id: crypto.randomUUID() }
+  let problem: ReturnType<typeof attachmentProblem> = null
+  await updateImages(t.key, current => {
+    problem = attachmentProblem(current, next)
+    return problem ? current : [...current, next]
+  })
+  if (problem) throw new Error(tr(problem))
+  focusComposer(t.key)
+}
+
+/**
+ * 对话里的图（不是输入框附件）：看图时「⋯」里有「标注」，标完放进当前会话的输入框，对话里的原图不动。
+ * 只在会话里（有 ImageSessionContext）给；频道消息里的图没有对应的输入框
+ */
+// 状态放在不随看图关掉而卸载的地方（几张一起看时是外面那一组，不是 GalleryViewer）
+function useAnnotateToComposer() {
+  const sessionId = useContext(ImageSessionContext)
+  const toast = useToast()
+  const [image, setImage] = useState<ImageAttachment | null>(null)
+  const actions = (
+    source: ImageAttachment,
+    itemId: string | undefined,
+    close: () => void,
+  ): ViewerAction[] | undefined =>
+    sessionId === null
+      ? undefined
+      : [
+          {
+            label: tr('annotate.open'),
+            icon: <Pencil size={14} />,
+            onClick: () => {
+              close()
+              void fullImage(source, sessionId, itemId).then(full => full && setImage(full))
+            },
+          },
+        ]
+  const annotator = image && (
+    <ImageAnnotator
+      image={image}
+      onClose={() => setImage(null)}
+      onDone={next => {
+        setImage(null)
+        addToComposer(next).then(
+          () => toast(tr('annotate.added')),
+          (err: unknown) => toast(err instanceof Error ? err.message : String(err)),
+        )
+      }}
+    />
+  )
+  return { actions, annotator }
+}
 
 function ImageTile({
   image,
@@ -50,6 +110,7 @@ function ImageTile({
     [annotating, setAnnotating] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const sessionId = useContext(ImageSessionContext)
+  const toComposer = useAnnotateToComposer()
   // 横条缩略图常驻在对话里（行不卸载，只是 content-visibility 不画）：快到屏幕上才取原图，离开就放掉，
   // 否则长会话一打开就把所有看过的图都从主进程取一遍（docs/perf-audit-2026-10-18.md B1）
   const [near, setNear] = useState(!thumb)
@@ -167,10 +228,11 @@ function ImageTile({
                     },
                   } satisfies ViewerAction,
                 ]
-              : undefined
+              : toComposer.actions(image, itemId, () => setOpen(false))
           }
         />
       )}
+      {toComposer.annotator}
       {annotating && onReplace && (
         <ImageAnnotator
           image={image}
@@ -205,6 +267,7 @@ export function ImageAttachments({
   onReplace?: (id: string, next: ImageAttachment) => void
 }) {
   const [at, setAt] = useState<number | null>(null)
+  const toComposer = useAnnotateToComposer()
   const together = images.length > 1 && !onReplace
   return (
     <div data-image-attachments className={cn('flex min-w-0 flex-wrap gap-2', !large && 'max-h-56 overflow-y-auto')}>
@@ -227,8 +290,10 @@ export function ImageAttachments({
           at={Math.min(at, images.length - 1)}
           onIndex={setAt}
           onClose={() => setAt(null)}
+          annotate={toComposer.actions}
         />
       )}
+      {toComposer.annotator}
     </div>
   )
 }
@@ -242,11 +307,13 @@ function GalleryViewer({
   at,
   onIndex,
   onClose,
+  annotate,
 }: {
   entries: { image: ImageAttachment; itemId?: string }[]
   at: number
   onIndex: (index: number) => void
   onClose: () => void
+  annotate: ReturnType<typeof useAnnotateToComposer>['actions']
 }) {
   const sessionId = useContext(ImageSessionContext)
   const [shown, setShown] = useState<{ id: string; url: string } | null>(null)
@@ -274,6 +341,7 @@ function GalleryViewer({
       name={entry.image.name}
       bytes={entry.image.bytes}
       gallery={{ index: at, count: entries.length, onIndex }}
+      actions={annotate(entry.image, entry.itemId, onClose)}
       onClose={onClose}
     />
   )
@@ -290,6 +358,7 @@ export function ImageThumbs({
 }) {
   const shown = entries.slice(0, max)
   const [at, setAt] = useState<number | null>(null)
+  const toComposer = useAnnotateToComposer()
   // 几张一起看：没显示出来的（「+N」）也能左右切到
   const together = entries.length > 1
   return (
@@ -310,8 +379,10 @@ export function ImageThumbs({
           at={Math.min(at, entries.length - 1)}
           onIndex={setAt}
           onClose={() => setAt(null)}
+          annotate={toComposer.actions}
         />
       )}
+      {toComposer.annotator}
     </div>
   )
 }

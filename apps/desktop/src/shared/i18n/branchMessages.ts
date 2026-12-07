@@ -212,6 +212,7 @@ export const branchMessages = {
   // 截图标注
   'annotate.open': { zh: '标注', en: 'Annotate' },
   'annotate.title': { zh: '标注图片', en: 'Annotate image' },
+  'annotate.added': { zh: '标注后的图已放进输入框', en: 'Annotated image added to the message box' },
   'annotate.box': { zh: '框', en: 'Box' },
   'annotate.arrow': { zh: '箭头', en: 'Arrow' },
   'annotate.text': { zh: '文字', en: 'Text' },
