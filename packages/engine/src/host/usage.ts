@@ -17,6 +17,10 @@ import { backfillRows, clockOffset, matchCalls, type BackfillTurn } from '../bac
 import type { UsageQuery } from '../usage'
 import type { HostContext } from './context'
 
+/** Codex 开 Fast（priority 档）按标准价的 2 倍计费（OpenAI 的 Fast 用量算 2 倍）；Codex 不报费用，只能估算时乘上 */
+export const fastFactor = (record: Pick<SessionRecord, 'engine' | 'fast'>): number =>
+  record.engine === 'codex' && record.fast ? 2 : 1
+
 const DAY = 24 * 60 * 60 * 1000
 /** 一轮之外发的平台请求先记在这个键下（按账号分开：结算按账号查实扣） */
 const lateKey = (id: string, account: string): string => `${id}:~late:${account}`
@@ -116,7 +120,10 @@ export class HostUsage {
         false,
       )
     }
-    if (record.provider && !record.platform) usage = this.customEstimate(record, usage)
+    // 平台线路按实扣；自定义接口、Codex（自己不报费用）在这里按官方价估算，开了 Fast 的乘 2。
+    // Codex 每一轮都写上：用量页一个模型只要有一轮没费用就整组按 Token 重算，会把 Fast 的 2 倍算丢
+    if (!record.platform && (record.provider || record.engine === 'codex'))
+      usage = this.customEstimate(record, usage, fastFactor(record))
     this.platformRequests.delete(key)
     const endedAt = Date.now()
     // 对话不算项目：写 null，用量页显示「未归属项目」（存的名字不随界面语言变）
@@ -163,10 +170,10 @@ export class HostUsage {
 
   /**
    * 自定义 API：不用引擎自己报的费用（Claude Code 只认官方模型名，Codex 不报），统一按官方价格表估算；
-   * 对不上价格的只留 token（docs/ui/custom-api.md §4.3）
+   * 对不上价格的只留 token（docs/ui/custom-api.md §4.3）。fast 是 Fast 档的倍数（fastFactor），自有登录的 Codex 也走这里
    */
-  private customEstimate(record: SessionRecord, usage: TurnUsage): TurnUsage {
-    const multiplier = this.ctx.opts.costMultiplier?.(record) ?? 1
+  private customEstimate(record: SessionRecord, usage: TurnUsage, fast = 1): TurnUsage {
+    const multiplier = (this.ctx.opts.costMultiplier?.(record) ?? 1) * fast
     const models = Object.fromEntries(
       Object.entries(usage.models).map(([model, m]) => {
         const price = officialPrice(model, this.ctx.opts.priceRef?.(record, model))
@@ -175,7 +182,7 @@ export class HostUsage {
         return [model, { ...m, costUsd, costSource: 'estimate' as const }]
       }),
     )
-    return { ...usage, models, estimate: 'official' }
+    return { ...usage, models, ...(record.provider ? { estimate: 'official' as const } : {}) }
   }
 
   /** 已保存的统计里还没结算完的，继续结算（原账号和请求 ID 都已落盘，不按当前路由推断） */
