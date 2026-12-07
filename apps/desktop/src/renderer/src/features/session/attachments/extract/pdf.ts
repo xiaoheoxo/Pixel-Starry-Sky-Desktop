@@ -25,26 +25,31 @@ class BundledData {
   }
 }
 
-let loading: Promise<PdfJs> | null = null
-function pdfjs(): Promise<PdfJs> {
+let loading: Promise<typeof import('pdfjs-dist')> | null = null
+/** pdf.js 本体（第一次用时加载，后台线程同时设好）；文件查看器画页面也用它 */
+export function loadPdfjs(): Promise<typeof import('pdfjs-dist')> {
   loading ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(
     ([lib, worker]) => {
       lib.GlobalWorkerOptions.workerSrc = worker.default
-      return lib as unknown as PdfJs
+      return lib
     },
   )
   return loading
+}
+const pdfjs = (): Promise<PdfJs> => loadPdfjs() as unknown as Promise<PdfJs>
+
+/** 打开 PDF 的公共选项：中文等 CID 字体用打包的 CMap */
+export const PDF_OPTIONS = {
+  cMapUrl: 'cmaps/',
+  cMapPacked: true,
+  useWorkerFetch: false,
+  BinaryDataFactory: BundledData,
 }
 
 export async function readPdf(file: File): Promise<FileAttachment> {
   let result
   try {
-    result = await pdfText(await pdfjs(), new Uint8Array(await file.arrayBuffer()), {
-      cMapUrl: 'cmaps/',
-      cMapPacked: true,
-      useWorkerFetch: false,
-      BinaryDataFactory: BundledData,
-    })
+    result = await pdfText(await pdfjs(), new Uint8Array(await file.arrayBuffer()), PDF_OPTIONS)
   } catch {
     throw new Error(tr('composer.file.broken', { p0: file.name }))
   }

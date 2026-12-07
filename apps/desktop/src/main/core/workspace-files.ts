@@ -706,6 +706,8 @@ export class WorkspaceFiles {
       const type = image ? sniffImage(bytes) : undefined
       if (type)
         return { kind: 'image', path, dataUrl: `data:${type};base64,${bytes.toString('base64')}`, bytes: bytes.length }
+      if (/\.pdf$/i.test(file) && bytes.subarray(0, 5).toString('latin1') === '%PDF-')
+        return { kind: 'pdf', path, data: bytes.toString('base64'), bytes: bytes.length }
       return { ...decode(path, bytes), readonly: bytes.length > TEXT_LIMIT }
     } catch (e) {
       return { kind: 'unsupported', path, reason: (e as Error).message, bytes: info.size }

@@ -106,6 +106,10 @@ describe('项目文件', () => {
       kind: 'image',
       dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
     })
+    await writeFile(join(root, 'doc.pdf'), '%PDF-1.7\n')
+    expect(await service.read(ref, 'doc.pdf')).toMatchObject({ kind: 'pdf', data: 'JVBERi0xLjcK', bytes: 9 })
+    await writeFile(join(root, 'fake.pdf'), 'not a pdf')
+    expect(await service.read(ref, 'fake.pdf')).toMatchObject({ kind: 'text' })
   })
   it('Git 标记以项目为准，兼容项目位于仓库子目录', async () => {
     execFileSync('git', ['init', '--quiet'], { cwd: root, windowsHide: true })

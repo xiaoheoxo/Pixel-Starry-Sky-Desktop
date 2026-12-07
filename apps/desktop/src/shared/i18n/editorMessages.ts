@@ -120,4 +120,15 @@ export const editorMessages = {
   },
   'editor.inline.unchanged': { zh: 'AI 没有改动这段代码', en: 'The AI made no changes' },
   'editor.inline.demoNote': { zh: '演示：AI 改写后的结果', en: 'Demo: rewritten by AI' },
+  // 文件查看器里的 PDF（docs/orca-learn.md ⑩）
+  'pdfView.loading': { zh: '正在打开 PDF…', en: 'Opening PDF…' },
+  'pdfView.failed': {
+    zh: '这个 PDF 打不开，可能已损坏或加了密码。用「打开方式」换个程序试试',
+    en: "This PDF can't be opened. It may be damaged or password-protected. Try another app via Open with.",
+  },
+  'pdfView.pages': { zh: '{count} 页', en: '{count} pages' },
+  'pdfView.page': { zh: '第 {n} 页', en: 'Page {n}' },
+  'pdfView.fitWidth': { zh: '适合宽度', en: 'Fit width' },
+  'pdfView.send': { zh: '发给 AI', en: 'Send to AI' },
+  'pdfView.sent': { zh: '已把 {name} 的文字放进输入框', en: 'Added the text of {name} to the message' },
 }

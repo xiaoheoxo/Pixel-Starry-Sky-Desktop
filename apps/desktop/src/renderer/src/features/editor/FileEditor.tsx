@@ -20,8 +20,9 @@ import { confirmFiles } from '@/features/files/FileConfirm'
 import { CodeEditor } from './code/CodeEditor'
 import { fileLanguage } from './code/languages'
 import { fileIndent } from './code/positions'
-import { MarkdownPreview } from './MarkdownPreview'
+import { isMermaidPath, previewable, TextPreview } from './TextPreview'
 import { ImagePreview } from './ImagePreview'
+import { PdfPreview } from './PdfPreview'
 import { ExternalFileButton } from './ExternalFileButton'
 import { FileBreadcrumbs } from './FileBreadcrumbs'
 import { isDemo } from '@/data'
@@ -72,7 +73,7 @@ export function FileEditor({
   const files = useFiles(),
     tab = files.tabs.find(t => t.id === id),
     // 不受控时预览开没开记在标签上（没设过时 Markdown 默认开）；打开时指名了行会被设成关（files/store openFile）
-    innerPreview = tab?.preview ?? (!!tab && fileLanguage(tab.path) === 'Markdown'),
+    innerPreview = tab?.preview ?? (!!tab && previewable(tab.path)),
     controlled = controlledPreview !== undefined,
     preview = controlled ? controlledPreview : innerPreview
   useEffect(() => {
@@ -121,12 +122,18 @@ export function FileEditor({
       >
         <FileBreadcrumbs tab={tab}>{crumbExtra}</FileBreadcrumbs>
         <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center gap-1">
-          {!controlled && fileLanguage(tab.path) === 'Markdown' && (
+          {!controlled && previewable(tab.path) && (
             <IconButton
               icon={Eye}
               size={28}
               iconSize={15}
-              label={preview ? tr('editor.FileEditor.backToMarkdownEditor') : tr('editor.FileEditor.previewMarkdown')}
+              label={
+                isMermaidPath(tab.path)
+                  ? tr(preview ? 'mermaid.source' : 'mermaid.view')
+                  : preview
+                    ? tr('editor.FileEditor.backToMarkdownEditor')
+                    : tr('editor.FileEditor.previewMarkdown')
+              }
               active={preview}
               onClick={() => {
                 updateFile(id, { preview: !preview })
@@ -262,7 +269,8 @@ export function FileEditor({
                 <CodeEditor tab={tab} active={active && !preview} wordWrap={wordWrap} extensions={extensions} />
               </div>
               {preview && (
-                <MarkdownPreview
+                <TextPreview
+                  path={tab.path}
                   text={tab.draft}
                   onJump={line => {
                     if (controlled) return onExitPreview?.(line)
@@ -290,6 +298,8 @@ export function FileEditor({
             </>
           ) : doc?.kind === 'image' ? (
             <ImagePreview key={id} id={id} name={tab.name} src={doc.dataUrl} bytes={doc.bytes} />
+          ) : doc?.kind === 'pdf' ? (
+            <PdfPreview key={id} data={doc.data} name={tab.name} bytes={doc.bytes} />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-ui text-fg-muted">
               <FileText size={24} />

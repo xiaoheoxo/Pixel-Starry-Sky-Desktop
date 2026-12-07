@@ -1545,6 +1545,7 @@ export class MobileGateway {
   private phoneFile(doc: FileDocument): FileDocument | (FileDocument & { cut: true }) {
     if (doc.kind === 'text' && doc.content.length > PHONE_TEXT_LIMIT)
       return { ...doc, content: cutText(doc.content, PHONE_TEXT_LIMIT), readonly: true, cut: true }
+    if (doc.kind === 'pdf') return { kind: 'unsupported', path: doc.path, reason: 'PDF 请到电脑上看', bytes: doc.bytes }
     if (doc.kind !== 'image') return doc
     const dataUrl = this.fitDataUrl(doc.dataUrl, doc.bytes, IMAGE_INLINE)
     return dataUrl
