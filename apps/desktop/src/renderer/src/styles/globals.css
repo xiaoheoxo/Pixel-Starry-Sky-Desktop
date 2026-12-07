@@ -559,27 +559,30 @@
   --bg-surface: color-mix(in srgb, var(--ink) 5%, var(--bg-workbench));
 }
 /* 工作区边框（docs/ui/minimal-mode.md §16，设置 → 外观 → 工作区边框，<html data-workbench-frame>）。
-   两块独立：标题栏和缝是侧栏底色；每个对话窗格、右栏各是一张主区底色的圆角面板，缝 8（块之间、右边、下边，左边挨着侧栏不留）。
-   细边画在面板里面的 ::after 上：面板外面一层 overflow:hidden，往外画的阴影会被裁掉 */
+   两块独立：标题栏和缝是侧栏底色；每个对话窗格、右栏各是一张主区底色的圆角面板，缝 --frame-gap（块之间、右边、下边，左边挨着侧栏不留）。
+   细边画在面板里面的 ::after 上：面板外面一层 overflow:hidden，往外画的阴影会被裁掉。
+   缝 4、圆角 10、深色压暗 22%（§19，docs/ui/block-gap-mockup.html「甲 · 细缝带边」）：原来缝 8、压暗 35%，两道细边夹一条黑缝像双线 */
 :root[data-workbench-frame='block'] {
-  --frame-ring: color-mix(in srgb, var(--ink) 6%, transparent);
+  --frame-gap: 4px;
+  --frame-radius: 10px;
+  --frame-ring: color-mix(in srgb, var(--ink) 7%, transparent);
   /* 外框色（标题栏和缝，§17）：侧栏底色压暗一档，侧栏自己成一块 */
-  --bg-frame: color-mix(in srgb, #000 5.5%, var(--bg-sidebar));
+  --bg-frame: color-mix(in srgb, #000 5%, var(--bg-sidebar));
 }
 :root[data-workbench-frame='block'][data-theme='dark'] {
-  --frame-ring: color-mix(in srgb, var(--ink) 5%, transparent);
-  --bg-frame: color-mix(in srgb, #000 35%, var(--bg-sidebar));
+  --frame-ring: color-mix(in srgb, var(--ink) 6%, transparent);
+  --bg-frame: color-mix(in srgb, #000 22%, var(--bg-sidebar));
 }
 :root[data-workbench-frame='block'] :is(.workbench-surface, [data-vt-chat-sidebar]) {
   background: var(--bg-frame);
 }
-/* 侧栏整列是一张四角圆 12 的卡片（§18 甲）：上、左、下各留 8，右边那 8 是 .workbench-content 的左内边距；胶囊在卡片第一行 */
+/* 侧栏整列是一张圆角卡片（§18 甲）：上、左、下各留一条缝，右边那条是 .workbench-content 的左内边距；胶囊在卡片第一行 */
 :root[data-workbench-frame='block'] [data-sidebar-column] {
-  width: calc(100% - 8px);
-  height: calc(100% - 16px);
-  margin: 8px 0 8px 8px;
+  width: calc(100% - var(--frame-gap));
+  height: calc(100% - 2 * var(--frame-gap));
+  margin: var(--frame-gap) 0 var(--frame-gap) var(--frame-gap);
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--frame-radius);
   box-shadow: inset 0 0 0 1px var(--frame-ring);
 }
 /* 细边画在卡片上，侧栏自己不再铺底色（否则盖住细边） */
@@ -591,15 +594,15 @@
   background: var(--bg-sidebar);
 }
 /* 频道页跟对话页一样（§16）：页面本身透明露出外框色当缝，频道列表、消息区、右边的详情 / 成员 / 讨论串各是一张主区底色的圆角面板。
-   频道页不在 .workbench-content 里，照它留左、右、下各 8；右栏前面那 8 缝由 ChannelsPage 把槽位多算 8 */
+   频道页不在 .workbench-content 里，照它留左、右、下各一条缝；右栏前面那条缝由 ChannelsPage 把槽位多算（PANEL_GAP） */
 :root[data-workbench-frame='block'] [data-channels-page] {
-  padding: 0 8px 8px;
+  padding: 0 var(--frame-gap) var(--frame-gap);
 }
 :root[data-workbench-frame='block'] [data-channel-panel] {
   position: relative;
   overflow: hidden;
   border-width: 0;
-  border-radius: 12px;
+  border-radius: var(--frame-radius);
   background: var(--bg-workbench);
 }
 :root[data-workbench-frame='block'] [data-channel-panel]::after {
@@ -613,20 +616,20 @@
 }
 :root[data-workbench-frame='block'] [data-channels-page] > [data-channel-panel] + [data-channel-panel],
 :root[data-workbench-frame='block'] [data-channels-page] > .collapsible-slot [data-channel-panel] {
-  margin-left: 8px;
+  margin-left: var(--frame-gap);
 }
-/* 左右各 8：左边隔开侧栏，右边贴窗口 */
+/* 左右各一条缝：左边隔开侧栏，右边贴窗口 */
 :root[data-workbench-frame='block'] .workbench-content {
-  padding: 0 8px 8px;
+  padding: 0 var(--frame-gap) var(--frame-gap);
 }
 /* 拖侧栏宽度的把手放进侧栏右边那条缝 */
 :root[data-workbench-frame='block'] .sidebar-resize {
-  right: -8px;
+  right: calc(-1 * var(--frame-gap));
 }
 :root[data-workbench-frame='block'] :is(.pane-box > [data-pane-id], [data-right-workspace]) {
   position: relative;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--frame-radius);
   background: var(--bg-workbench);
 }
 :root[data-workbench-frame='block'] :is(.pane-box > [data-pane-id], [data-right-workspace])::after {
@@ -640,7 +643,7 @@
 }
 /* 右栏和对话区之间的缝；右栏放大时只剩它一块，不留。拖动把手（left:-4px 的 8px 条）挪到缝里 */
 :root[data-workbench-frame='block'] [data-right-workspace] {
-  margin-left: 8px;
+  margin-left: var(--frame-gap);
   border-left-width: 0;
 }
 :root[data-workbench-frame='block'] [data-vt-chat-conversation].hidden + [data-vt-chat-right] [data-right-workspace] {
@@ -652,16 +655,16 @@
 /* 分屏：窗格之间留缝，挨着别的窗格的那几边各留一半；分隔线平时不画（悬停、拖动时照旧显示强调色），
    当前窗格的强调色框也不画，靠轨道深一档区分 */
 :root[data-workbench-frame='block'] .pane-box[data-inner~='l'] {
-  padding-left: 4px;
+  padding-left: calc(var(--frame-gap) / 2);
 }
 :root[data-workbench-frame='block'] .pane-box[data-inner~='r'] {
-  padding-right: 4px;
+  padding-right: calc(var(--frame-gap) / 2);
 }
 :root[data-workbench-frame='block'] .pane-box[data-inner~='t'] {
-  padding-top: 4px;
+  padding-top: calc(var(--frame-gap) / 2);
 }
 :root[data-workbench-frame='block'] .pane-box[data-inner~='b'] {
-  padding-bottom: 4px;
+  padding-bottom: calc(var(--frame-gap) / 2);
 }
 :root[data-workbench-frame='block'] .pane-divider:not(:hover, [data-active]) .pane-divider-line,
 :root[data-workbench-frame='block'] .pane-focus-frame {

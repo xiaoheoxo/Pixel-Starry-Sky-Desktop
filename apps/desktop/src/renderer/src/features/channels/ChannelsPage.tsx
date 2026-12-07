@@ -35,7 +35,8 @@ import { useTheme } from '@/features/appearance/ThemeProvider'
 const MEMBERS_WIDTH = 300
 /** 讨论串面板宽一些：放得下任务卡和输入框 */
 const THREAD_WIDTH = 380
-const PANEL_GAP = 8
+/** 两块独立下右栏前面那条缝，和 globals.css 的 --frame-gap 一致 */
+const PANEL_GAP = 4
 const NO_MESSAGES: never[] = []
 
 /** 在列表里点频道：关掉「需要你」再进频道 */

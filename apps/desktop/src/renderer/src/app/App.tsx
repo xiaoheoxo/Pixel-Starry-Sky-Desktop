@@ -67,8 +67,8 @@ function fitsChannels(sidebarOpen: boolean, sidebarWidth: number): boolean {
   )
 }
 
-/** 「两块独立」边框在主区左右各留 8 的缝（globals.css；设置还没写到 <html> 上时按默认的两块独立算） */
-const BLOCK_GAP = 16
+/** 「两块独立」边框在主区左右各留一条缝（globals.css 的 --frame-gap = 4；设置还没写到 <html> 上时按默认的两块独立算） */
+const BLOCK_GAP = 8
 const frameGap = (): number => (document.documentElement.dataset.workbenchFrame === 'line' ? 0 : BLOCK_GAP)
 
 /** 给定侧边栏、右侧面板的开合状态，当前窗口宽度能否放下所有打开的栏 */
