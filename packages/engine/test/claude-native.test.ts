@@ -810,6 +810,43 @@ describe('导入：行的取舍', () => {
     ])
   })
 
+  it('终端里改了模型、强度又聊过：补轮次时报出变了的（docs/ui/tui-toggle.md §13）', async () => {
+    const used = (model: string, effort: string) => ({ requestedModel: model, effort })
+    const log = new Log(id(1))
+    log
+      .user('u1', null, '界面里问的', { origin: { kind: 'human' } })
+      .assistant('a1', 'u1', '答', used('claude-opus-5-5', 'high'))
+      .save()
+    // 终端里没改：不报
+    log.rows = []
+    log
+      .user('t1', 'a1', '终端里问的', { origin: { kind: 'human' } })
+      .assistant('ta1', 't1', '答', used('claude-opus-5-5', 'high'))
+      .append()
+    expect((await newerTurns(projects, cwd, id(1), 'u1', { afterTurn: true }))!.changed).toBeUndefined()
+    // /model、/effort 之后又聊了一轮：只报变了的那一项；两项都变都报
+    log
+      .user('t2', 'ta1', '换了强度', { origin: { kind: 'human' } })
+      .assistant('ta2', 't2', '答', used('claude-opus-5-5', 'xhigh'))
+      .append()
+    clearNativeCaches()
+    expect((await newerTurns(projects, cwd, id(1), 'u1', { afterTurn: true }))!.changed).toEqual({ effort: 'xhigh' })
+    log
+      .user('t3', 'ta2', '换了模型', { origin: { kind: 'human' } })
+      .assistant('ta3', 't3', '答', used('claude-fable-5-2', 'xhigh'))
+      .append()
+    clearNativeCaches()
+    expect((await newerTurns(projects, cwd, id(1), 'u1', { afterTurn: true }))!.changed).toEqual({
+      model: 'claude-fable-5-2',
+      effort: 'xhigh',
+    })
+    // 新对话直接在终端里聊的（之前没有回复）：和第一条回复比
+    expect((await readClaudeSession(projects, cwd, id(1)))!.changed).toEqual({
+      model: 'claude-fable-5-2',
+      effort: 'xhigh',
+    })
+  })
+
   it('终端里追加了一轮只发图片的：补上找得到（从已知那一轮的末尾算起也一样）', async () => {
     const png = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
     const log = new Log(id(1))

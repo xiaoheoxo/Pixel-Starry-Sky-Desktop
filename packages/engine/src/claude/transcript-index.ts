@@ -53,7 +53,14 @@ export interface IndexRow extends RowPos {
   end?: true
   /** 同一个 uuid 出现不止一次时，第一次出现的位置（anchorPosition / 复制按第一次算） */
   first?: RowPos
+  /** 主线 assistant 行：这条回复请求的模型和强度（终端里改了设置，切回界面时跟上，docs/ui/tui-toggle.md §13） */
+  model?: string
+  effort?: string
 }
+
+// 每条 assistant 行都带模型名：几万行共用同一个字符串，不各存一份
+const names = new Map<string, string>()
+const shared = (name: string): string => names.get(name) ?? (names.set(name, name), name)
 
 export interface TranscriptIndex {
   file: string
@@ -259,7 +266,13 @@ function addRow(idx: TranscriptIndex, e: Row, line: number, offset: number, len:
       // 有 model 的是 Claude Code 自己写的：不是接力
       else delete parent.noVersion
     }
-    if (model && model !== '<synthetic>') idx.lastModel = model
+    if (model && model !== '<synthetic>') {
+      idx.lastModel = model
+      // requestedModel 是请求时的名字（带 [1m] 这类后缀，经网关时是网关的模型名），没有（旧版本）就用回包里的
+      row.model = shared(text(e.requestedModel) || model)
+      const effort = text(e.effort)
+      if (effort) row.effort = shared(effort)
+    }
   }
   if ((type === 'user' || type === 'assistant') && !side) idx.lastMessage = row
 }

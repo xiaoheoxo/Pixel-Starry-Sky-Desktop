@@ -770,6 +770,10 @@ export const systemMessages = {
     zh: '在终端里聊了 {p0} 轮 · 已补上',
     en: 'Synced {p0} turns from the terminal',
   },
+  'system.tuiSettings': {
+    zh: '终端里改了模型 / 强度，这里已跟着改成 {p0}',
+    en: 'Model / effort changed in the terminal; this conversation now uses {p0}',
+  },
   'system.nativeGone': {
     zh: '这个会话的记录已经不在了',
     en: 'The record of this session is gone',

@@ -22,6 +22,7 @@ import type {
   NativeSessionList,
   NewerTurns,
   ReadOptions,
+  SettingsChange,
   TailBudget,
 } from '../native/types'
 import { array, object, string, type Message } from './process'
@@ -762,12 +763,33 @@ export async function readCodexThread(
  * 「中间还有 M 轮没有显示」。线程不在了、after 不在线程里返回 null。
  * base 是 after 这一轮（含续跑轮）最后的 turn id：「复制一份接着聊」从这里分叉；at 是线程里最后一个已结束的 turn id
  */
+/**
+ * 终端里改了模型、强度没有（docs/ui/tui-toggle.md §13）：thread/read 报的是线程最后用的（Codex 0.169.0 核对过），
+ * 和切过去时带的（会话设置）比。带的是「跟随默认」（null）时看不出改没改，不动
+ */
+export function codexSettingsChange(
+  thread: Message,
+  launched: { model: string | null; effort: string | null } | undefined,
+): SettingsChange | undefined {
+  if (!launched) return undefined
+  const model = string(thread.model)
+  const effort = string(thread.reasoningEffort)
+  const changed: SettingsChange = {
+    ...(model && launched.model && model !== launched.model && { model }),
+    ...(effort && launched.effort && effort !== launched.effort && { effort }),
+  }
+  return changed.model || changed.effort ? changed : undefined
+}
+
 export async function newerCodexTurns(
   reader: CodexRpc,
   cwd: string,
   id: string,
   after: string,
-  opts: Pick<ReadOptions, 'turns' | 'maxItems' | 'signal' | 'live'> = {},
+  opts: Pick<ReadOptions, 'turns' | 'maxItems' | 'signal' | 'live'> & {
+    /** 会话现在的模型、强度：终端是带着它们起的 */
+    settings?: { model: string | null; effort: string | null }
+  } = {},
 ): Promise<NewerTurns | null> {
   const signal = opts.signal
   const thread = await threadMeta(reader, id, signal)
@@ -800,6 +822,7 @@ export async function newerCodexTurns(
   if (gap > 0) items.unshift(notice(NATIVE_TEXT.gap(gap)))
   return {
     items,
+    changed: codexSettingsChange(thread, opts.settings),
     turns: starts.length,
     shown: countUsers(items),
     gap,

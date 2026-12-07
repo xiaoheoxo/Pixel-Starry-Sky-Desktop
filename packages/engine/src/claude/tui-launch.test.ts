@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { modelAlias } from './index'
 import { claudeTuiArgs, TO_CLAUDE_MODE } from './session'
 import type { SessionSettings } from '@pixelsky/protocol'
 
@@ -77,5 +78,19 @@ describe('NATIVE_TEXT.tuiSynced', () => {
     const { NATIVE_TEXT } = await import('../native/text')
     expect(NATIVE_TEXT.tuiSynced(3)).toBe('在终端里聊了 3 轮 · 已补上')
     expect(NATIVE_TEXT.tuiSynced(1)).toMatch(/在终端里聊了 1 轮/)
+  })
+})
+
+describe('modelAlias（终端里改的模型换回别名，docs/ui/tui-toggle.md §13）', () => {
+  const models = [
+    { id: 'default', resolved: 'claude-opus-5-5' },
+    { id: 'opus', resolved: 'claude-opus-5-5' },
+    { id: 'sonnet', resolved: 'claude-sonnet-5-5' },
+  ]
+  it('有具体别名用具体的，只有 default 指向它才用 default，目录里没有的原样用', () => {
+    expect(modelAlias(models, 'claude-opus-5-5')).toBe('opus')
+    expect(modelAlias(models, 'claude-sonnet-5-5')).toBe('sonnet')
+    expect(modelAlias([{ id: 'default', resolved: 'claude-haiku-5-5' }], 'claude-haiku-5-5')).toBe('default')
+    expect(modelAlias(models, 'my-gateway-model')).toBe('my-gateway-model')
   })
 })

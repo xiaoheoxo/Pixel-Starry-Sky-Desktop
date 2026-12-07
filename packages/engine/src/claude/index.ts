@@ -200,6 +200,15 @@ export function claudeModels(raw: unknown): EngineModel[] {
 /** 平台线路在请求重试设置为「跟随引擎」时的上限；自定义了就按自定义（docs/ui/error-retry.md） */
 export const PLATFORM_MAX_RETRIES = 3
 
+/**
+ * 完整模型名对应的别名（模型目录里 opus → claude-opus-5-5）：找不到就原样用。
+ * default 也指向某个完整名：优先用具体的别名，免得「改成 opus」记成「跟随默认」
+ */
+export function modelAlias(models: readonly Pick<EngineModel, 'id' | 'resolved'>[], model: string): string {
+  const hit = models.find(m => m.resolved === model && m.id !== 'default') ?? models.find(m => m.resolved === model)
+  return hit?.id ?? model
+}
+
 export class ClaudeAdapter implements EngineAdapter {
   private cached: ClaudeDiscovery | null = null
   private readonly detection = new Rerun(() => this.detect().then(d => (this.cached = d)))
@@ -426,7 +435,15 @@ export class ClaudeAdapter implements EngineAdapter {
   }
 
   readNativeSession(cwd: string, id: string, opts?: ReadOptions): Promise<NativeRead | null> {
-    return readClaudeSession(this.projectsDir(), cwd, id, opts)
+    return readClaudeSession(this.projectsDir(), cwd, id, opts).then(r => this.aliased(r))
+  }
+
+  /** 记录里是完整模型名，会话设置和模型菜单里是别名（opus）：改了的模型换回别名，菜单才认得（docs/ui/tui-toggle.md §13） */
+  private async aliased<T extends { changed?: { model?: string } }>(read: T | null): Promise<T | null> {
+    const model = read?.changed?.model
+    if (!read || !model) return read
+    const models = (await this.catalog().catch(() => null))?.models ?? []
+    return { ...read, changed: { ...read.changed, model: modelAlias(models, model) } }
   }
 
   newerNativeTurns(
@@ -437,7 +454,11 @@ export class ClaudeAdapter implements EngineAdapter {
   ): Promise<NewerTurns | null> {
     // 终端里正开着：最后那一轮还没回完的不补（和 Codex 一样），等它结束了下次再补
     const live = this.nativeLive([{ id, mtimeMs: 0 }]).get(id)
-    return newerTurns(this.projectsDir(), cwd, id, after, { ...opts, live: live === 'terminal' || live === 'other' })
+    return newerTurns(this.projectsDir(), cwd, id, after, {
+      turns: opts?.turns,
+      afterTurn: opts?.afterTurn,
+      live: live === 'terminal' || live === 'other',
+    }).then(r => this.aliased(r))
   }
 
   hasNativeSession(record: SessionRecord): boolean {

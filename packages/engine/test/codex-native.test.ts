@@ -1009,6 +1009,21 @@ describe('readCodexThread', () => {
     expect(rpc.of('thread/turns/list')).toHaveLength(3)
   })
 
+  it('终端里改了模型、强度：线程现在的和会话带过去的比，只报变了的；会话跟随默认（null）时不报', async () => {
+    const rpc = new FakeRpc().add({ ...thread(tid(1)), model: 'gpt-6.2-sol', reasoningEffort: 'high' }, [
+      simple(1),
+      simple(2),
+    ])
+    const changed = async (model: string | null, effort: string | null) =>
+      (await newerCodexTurns(rpc, proj, tid(1), 'turn-1', { settings: { model, effort } }))!.changed
+    expect(await changed('gpt-6.2-sol', 'high')).toBeUndefined()
+    expect(await changed('gpt-6.2-astra', 'high')).toEqual({ model: 'gpt-6.2-sol' })
+    expect(await changed('gpt-6.2-astra', 'low')).toEqual({ model: 'gpt-6.2-sol', effort: 'high' })
+    expect(await changed(null, null)).toBeUndefined()
+    // 不是终端模式的补轮次（没给会话设置）：不比
+    expect((await newerCodexTurns(rpc, proj, tid(1), 'turn-1'))!.changed).toBeUndefined()
+  })
+
   it('同一秒（updatedAt 不变）里新增轮次：首次导入 / 再读都能读到；没变化时不整份重读；核对失败照常抛', async () => {
     const rpc = new FakeRpc().add(thread(tid(1)), [simple(1), simple(2)])
     expect((await readCodexThread(rpc, proj, tid(1)))!.turns).toBe(2)

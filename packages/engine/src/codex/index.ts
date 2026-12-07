@@ -697,11 +697,11 @@ export class CodexAdapter implements EngineAdapter {
     cwd: string,
     id: string,
     after: string,
-    opts?: { turns?: number; afterTurn?: boolean },
+    opts?: { turns?: number; afterTurn?: boolean; settings?: { model: string | null; effort: string | null } },
   ): Promise<NewerTurns | null> {
     // 终端里正开着：末尾还没结束的那一轮不补（和导入时一样），等它结束了下次 check 再补
     const live = this.nativeLive([{ id, mtimeMs: 0 }]).get(id) != null
-    return newerCodexTurns(this.reader, cwd, id, after, { turns: opts?.turns, live })
+    return newerCodexTurns(this.reader, cwd, id, after, { turns: opts?.turns, live, settings: opts?.settings })
   }
   hasNativeSession(record: SessionRecord): boolean {
     return !record.engineSessionId || codexThreadExists(this.codexHome(record), record.engineSessionId)

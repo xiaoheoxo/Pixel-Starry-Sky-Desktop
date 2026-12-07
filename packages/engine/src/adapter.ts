@@ -290,7 +290,8 @@ export interface EngineAdapter {
     cwd: string,
     id: string,
     after: string,
-    opts?: { turns?: number; afterTurn?: boolean },
+    /** settings：会话现在的模型、强度，终端模式补轮次时给，看终端里改没改（NewerTurns.changed） */
+    opts?: { turns?: number; afterTurn?: boolean; settings?: { model: string | null; effort: string | null } },
   ): Promise<NewerTurns | null>
   /**
    * 终端模式按位置补轮次（Antigravity 的回放没有稳定 id §12.7；Pixel 沿 parentId §12.8）：切到终端时记下记录里的位置，

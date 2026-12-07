@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import {
   CHAT_PROJECT_ID,
+  EFFORTS,
   normalizeSessionTitle,
+  type Effort,
   type EngineId,
   type EngineSessionState,
   type ImportedSession,
@@ -19,7 +21,7 @@ import {
   type SessionSettings,
 } from '@pixelsky/protocol'
 import type { EngineAdapter } from '../adapter'
-import type { NativeSessionList, NativeListedSession, NativeRead, NewerTurns } from '../native/types'
+import type { NativeSessionList, NativeListedSession, NativeRead, NewerTurns, SettingsChange } from '../native/types'
 import { NATIVE_TEXT } from '../native/text'
 import { matchCwd } from '../native/paths'
 import { ENGINES } from '../registry'
@@ -35,6 +37,19 @@ const PROGRESS_BYTES = 50 * 1024 * 1024
 const ACTIONS: readonly NativeAction[] = ['earlier', 'sync', 'copy', 'check']
 
 type NoticeItem = Extract<Item, { kind: 'notice' }>
+
+/** 终端里改的模型、强度里，和会话现在不一样的那些。值来自引擎的记录文件：不认识的强度、太长的模型名不收 */
+export function tuiSettingsPatch(
+  record: Pick<SessionRecord, 'model' | 'effort'>,
+  changed: SettingsChange | undefined,
+): { model?: string; effort?: Effort } {
+  const model = changed?.model?.trim()
+  const effort = EFFORTS.find(e => e === changed?.effort)
+  return {
+    ...(model && model.length <= 200 && model !== record.model && { model }),
+    ...(effort && effort !== record.effort && { effort }),
+  }
+}
 
 export class HostNative {
   private codexImport: Promise<CodexSessionImportResult> | null = null
@@ -473,7 +488,7 @@ export class HostNative {
     ctx.changingSessions.add(id)
     try {
       const all = rt.snapshot.items.filter(item => item.kind === 'user')
-      let found: { items: Item[]; shown: number } | null = null
+      let found: { items: Item[]; shown: number; changed?: SettingsChange } | null = null
       if (adapter.newerSinceMark) {
         // 从切过去时记下的位置往后取（Antigravity §12.7、Pixel §12.8）；当时没读到位置就对不上
         const mark = savedMark ?? record.tui?.mark
@@ -488,13 +503,33 @@ export class HostNative {
         // 重试 / 重连的条目 id（x-retry-y）不是 uuid，但发给引擎时就用它，原生记录里原样有（2026-11-12 核对过 Claude 的记录）：
         // 一样当锚点，跳过的话会从更早的一条算起，把重试的那一轮当成终端里新聊的再补一遍
         for (const user of all.slice(-8).reverse()) {
-          found = await adapter.newerNativeTurns(record.cwd, sid, user.id, { turns: 50, afterTurn: true })
+          found = await adapter.newerNativeTurns(record.cwd, sid, user.id, {
+            turns: 50,
+            afterTurn: true,
+            settings: { model: record.model, effort: record.effort },
+          })
           if (found) break
         }
       }
       if (!found) return { added: 0, mismatched: true }
       if (!found.items.length) return { added: 0, mismatched: false }
+      // 终端里改了模型 / 强度（改完又聊过才看得出来）：会话设置跟上，不记成新会话的默认值（docs/ui/tui-toggle.md §13）
+      const settings = tuiSettingsPatch(rt.snapshot.record, found.changed)
+      const applied =
+        Object.keys(settings).length > 0 &&
+        (await m.sessions.update(id, { ...settings, rememberChoices: false }).then(
+          () => true,
+          () => false,
+        ))
       const tagged = found.items.map(item => (item.kind === 'user' ? { ...item, source: 'tui' as const } : item))
+      if (applied)
+        tagged.push({
+          kind: 'notice',
+          id: randomUUID(),
+          level: 'info',
+          text: NATIVE_TEXT.tuiSettings([settings.model, settings.effort].filter(Boolean).join(' · ')),
+          detail: null,
+        })
       const notice = {
         kind: 'notice' as const,
         id: randomUUID(),

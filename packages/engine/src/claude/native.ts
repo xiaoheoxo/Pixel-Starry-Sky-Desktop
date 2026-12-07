@@ -37,6 +37,7 @@ import type {
   NativeSessionList,
   NewerTurns,
   ReadOptions,
+  SettingsChange,
   TailBudget,
 } from '../native/types'
 
@@ -859,6 +860,21 @@ function sourceOf(idx: TranscriptIndex): 'terminal' | 'other' {
  * 在最近一次压缩处停下（摘要放在 summary 里）。记录不在时返回 null；id 不是 uuid 时抛错；signal 触发时抛出，不返回条目。
  * opts.before：加载更早的，返回 before 之前的 turns 轮（可以越过压缩边界一直到文件开头）
  */
+/**
+ * 这几轮里模型、强度变了没有（docs/ui/tui-toggle.md §13）：最后一条回复和之前最后一条回复比；
+ * 之前没有回复（新对话直接在终端里聊）就和这几轮的第一条比。只给变了的，都没变返回 undefined
+ */
+export function settingsChange(before: readonly IndexRow[], rows: readonly IndexRow[]): SettingsChange | undefined {
+  const now = rows.findLast(r => r.model)
+  const was = before.findLast(r => r.model) ?? rows.find(r => r.model)
+  if (!now || !was) return undefined
+  const changed: SettingsChange = {
+    ...(now.model !== was.model && { model: now.model }),
+    ...(now.effort && was.effort && now.effort !== was.effort && { effort: now.effort }),
+  }
+  return changed.model || changed.effort ? changed : undefined
+}
+
 export async function readClaudeSession(
   projectsDir: string,
   cwd: string,
@@ -912,6 +928,7 @@ export async function readClaudeSession(
     summary: await summaryText(idx, chain),
     source: sourceOf(idx),
     model: idx.lastModel,
+    changed: settingsChange([], chain),
     leafUuid: chain.at(-1)?.uuid ?? leaf,
     at: lastMessageUuid(chain),
     earliestShownUuid: earliest,
@@ -966,6 +983,7 @@ export async function newerTurns(
     items.unshift({ kind: 'notice', id: randomUUID(), level: 'info', text: NATIVE_TEXT.gap(gap), detail: null })
   return {
     items,
+    changed: settingsChange(chain.slice(0, at + 1), rest),
     turns: starts.length,
     shown: countUsers(items),
     gap,

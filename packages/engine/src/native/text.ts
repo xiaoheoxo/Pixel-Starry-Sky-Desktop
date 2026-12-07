@@ -39,6 +39,8 @@ export const NATIVE_TEXT = {
   synced: (turns: number) => `已补上终端里的 ${turns} 轮`,
   /** 从终端（TUI）模式切回时补上的分隔（docs/ui/tui-toggle.md §3.3） */
   tuiSynced: (turns: number) => `在终端里聊了 ${turns} 轮 · 已补上`,
+  /** 终端里改了模型 / 强度，会话设置跟着改了（docs/ui/tui-toggle.md §13）；now 是改成的值，如 sonnet · xhigh */
+  tuiSettings: (now: string) => `终端里改了模型 / 强度，这里已跟着改成 ${now}`,
   gone: '这个会话的记录已经不在了',
   /** Codex 读取进程被关掉了（更新 / 安装 Codex、换了 Codex 的位置、应用退出）时，排队的读取请求被拒绝 */
   codexReaderClosed: 'Codex 正在更新或已重新检测，读取被中断了，请重试',

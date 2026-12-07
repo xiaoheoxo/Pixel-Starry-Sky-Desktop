@@ -107,6 +107,8 @@ export interface NativeRead {
   source: 'terminal' | 'other'
   /** 最后一条 assistant 的 message.model */
   model: string | null
+  /** 这段对话里模型、强度变过：最后一条回复和第一条回复比（新对话直接切终端时补轮次用） */
+  changed?: SettingsChange
   /** 分支末端（last-prompt 的 leafUuid 规则，可能是 system / attachment 行） */
   leafUuid: string | null
   /** 导入的这一段里最后一条 user / assistant 的 uuid：复制一份接着聊的截断点（live 时退到没结束的那一轮前面） */
@@ -126,9 +128,16 @@ export interface NativeRead {
   pixelsky?: boolean
 }
 
+/** 这些轮次里用户改了的模型、强度（终端里 /model、/effort 之后又聊过才看得出来）：只给变了的（docs/ui/tui-toggle.md §13） */
+export interface SettingsChange {
+  model?: string
+  effort?: string
+}
+
 export interface NewerTurns {
   /** 接在已有条目后面的新条目；超过 turns 轮时最前面是一条「中间还有 M 轮没有显示」 */
   items: Item[]
+  changed?: SettingsChange
   /** after 之后一共多少轮 */
   turns: number
   /** 给出了多少轮 */

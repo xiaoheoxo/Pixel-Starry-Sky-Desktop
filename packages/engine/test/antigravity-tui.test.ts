@@ -8,6 +8,7 @@ import type { EngineAdapter, EngineSession, SessionContext, TuiLaunch } from '..
 import { agyTuiArgs, markOf, sinceMark } from '../src/antigravity/tui'
 import { EngineHost } from '../src/host'
 import type { NativeRead, NativeSessionList, NewerTurns } from '../src/native/types'
+import { NATIVE_TEXT } from '../src/native/text'
 import { ENGINES } from '../src/registry'
 
 const record = (over: Partial<SessionRecord> = {}): SessionRecord =>
@@ -125,6 +126,8 @@ class FakeAgy implements EngineAdapter {
   readonly enginePicksSessionId = true
   replay: Item[] = []
   marks = 0
+  /** 终端里改了的模型、强度（真实的 Claude / Codex 适配器从记录里看出来，这里直接给） */
+  changed: NewerTurns['changed']
   /** 照真实引擎：刚启动时还没探测完，探测好之前起不了终端 */
   discovered = false
   async info(): Promise<EngineInfo> {
@@ -148,7 +151,8 @@ class FakeAgy implements EngineAdapter {
     return markOf(this.replay)
   }
   async newerSinceMark(_cwd: string, _id: string, mark: TuiMark): Promise<NewerTurns | null> {
-    return sinceMark(this.replay, mark)
+    const found = sinceMark(this.replay, mark)
+    return found && { ...found, changed: this.changed }
   }
   tuiLaunch(r: SessionRecord): TuiLaunch {
     if (!this.discovered) throw new Error('Antigravity 不可用')
@@ -230,6 +234,36 @@ describe('宿主：Antigravity 切终端', () => {
     expect(launch.args).toEqual(['--conversation', 'agy-conv'])
     expect(again.open(rec.id).items.some(i => i.kind === 'user' && i.text === '终端里问的')).toBe(true)
     expect(again.open(rec.id).record.tui).not.toBeNull()
+  })
+
+  it('终端里改了模型、强度：切回时会话设置跟着改，说一声；不认识的强度不收', async () => {
+    const { agy, host, rec, say } = setup()
+    await say('界面里问的')
+    agy.replay = [user('界面里问的'), reply('ok')]
+    await host.prepareTui(rec.id)
+    agy.replay.push(user('终端里问的'), reply('终端里答的'))
+    agy.changed = { model: 'gemini-4-argon', effort: 'high' }
+    await host.syncFromTui(rec.id)
+    expect(host.open(rec.id).record).toMatchObject({ model: 'gemini-4-argon', effort: 'high' })
+    expect(host.open(rec.id).items.at(-1)).toMatchObject({
+      kind: 'notice',
+      text: NATIVE_TEXT.tuiSettings('gemini-4-argon · high'),
+    })
+    host.clearTui(rec.id)
+
+    await host.prepareTui(rec.id)
+    agy.replay.push(user('又问'), reply('又答'))
+    agy.changed = { effort: 'turbo' }
+    const before = host.open(rec.id).items.length
+    await host.syncFromTui(rec.id)
+    expect(host.open(rec.id).record.effort).toBe('high')
+    // 只多了分隔和这一轮，没有「已跟着改」
+    expect(
+      host
+        .open(rec.id)
+        .items.slice(before)
+        .map(i => i.kind),
+    ).toEqual(['notice', 'user', 'assistant'])
   })
 
   it('重启后还没接回终端就在界面里发了消息：不再自动接回', async () => {
