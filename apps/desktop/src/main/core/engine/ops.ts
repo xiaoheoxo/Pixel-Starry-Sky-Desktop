@@ -273,6 +273,13 @@ export const ENGINE_OPS = {
   'engine:cancelQueued': (c, id, q) => c.host.cancelQueued(str(id, 'id'), str(q, 'queueId')),
   'engine:dismissQueued': (c, id, q) => c.host.dismissQueued(str(id, 'id'), str(q, 'queueId')),
   'engine:moveQueued': (c, id, q, to) => c.host.moveQueued(str(id, 'id'), str(q, 'queueId'), queueMove(to)),
+  'engine:mergeQueued': (c, id, ids) => {
+    if (!Array.isArray(ids) || ids.length < 2 || ids.length > 100) throw new Error('queueIds 无效')
+    return c.host.mergeQueued(
+      str(id, 'id'),
+      ids.map(q => str(q, 'queueId')),
+    )
+  },
   'engine:runQueuedNow': (c, id, q) => c.host.runQueuedNow(str(id, 'id'), str(q, 'queueId')),
   'engine:steerQueued': (c, id, q, turn) => c.host.steerQueued(str(id, 'id'), str(q, 'queueId'), str(turn, 'turnId')),
   'engine:resumeQueue': (c, id) => c.host.resumeQueue(str(id, 'id')),

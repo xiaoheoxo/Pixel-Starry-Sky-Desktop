@@ -719,6 +719,11 @@ export class EngineHost {
     this.m.queue.moveQueued(id, queueId, to)
   }
 
+  /** 排队的几条一起发：queueIds 是 mergeableRun 算出的那一段，队列变了会拒绝（queue.mergeChanged） */
+  mergeQueued(id: string, queueIds: string[]): void {
+    this.m.queue.mergeQueued(id, queueIds)
+  }
+
   pauseReconnect(id: string): void {
     this.m.queue.pauseReconnect(id)
   }

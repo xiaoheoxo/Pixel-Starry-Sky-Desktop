@@ -1,6 +1,7 @@
 // 演示模式里的消息队列和错误卡片「重试」（docs/ui/demo-conversation.md §3）：不连引擎，按钮直接改演示快照，
 // 让队列面板、发送失败、重试、撤回这些在演示数据里也看得到效果。不是演示模式时都不起作用。
 import type { ApprovalDecision, Item, QueuedMessage } from '@pixelsky/protocol'
+import { mergeQueuedMessages } from '@pixelsky/protocol'
 import { isDemo } from '@/data'
 import { tr } from '../../i18n/core'
 import type { QueueController } from './hooks'
@@ -99,6 +100,13 @@ export function useDemoQueueController(sessionId: string | null): QueueControlle
           typeof to === 'number' ? to : to.before === null ? rest.length : rest.findIndex(q => q.id === to.before)
         rest.splice(Math.max(0, Math.min(rest.length, at)), 0, item)
         return rest
+      }),
+    mergeQueued: async ids =>
+      setQueue(queue => {
+        const picked = ids.map(id => queue.find(q => q.id === id)).filter(q => !!q)
+        if (picked.length < 2) return queue
+        const merged = mergeQueuedMessages(picked)
+        return queue.filter(q => !ids.includes(q.id) || q.id === merged.id).map(q => (q.id === merged.id ? merged : q))
       }),
     // 重试 / 插队：从队列拿掉，在对话里显示成已发出
     runQueuedNow: async id => {

@@ -15,14 +15,7 @@ export const queueSettings = (r: SessionRecord): QueueSettings => ({
   // 选了别的引擎还没生效时（运行中改的），新消息按新引擎算
   engine: r.nextEngine ?? r.engine,
 })
-export const sameQueueSettings = (a: QueueSettings, b: QueueSettings): boolean =>
-  a.model === b.model &&
-  a.effort === b.effort &&
-  a.platform?.groupId === b.platform?.groupId &&
-  a.platform?.account === b.platform?.account &&
-  (a.provider?.id ?? null) === (b.provider?.id ?? null) &&
-  // 旧排队项没有引擎：按会话当前引擎算，和任何引擎都算相同
-  (a.engine ?? b.engine) === (b.engine ?? a.engine)
+export { sameQueueSettings } from '@pixelsky/protocol'
 
 export function messageInput(
   input: string | MessageInput,

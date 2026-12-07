@@ -1290,6 +1290,18 @@ const running = snapshot(
     state: 'running',
     turnId: RUNNING_TURN,
     execution: { model: 'claude-opus-5-5', effort: 'high', platform: null },
+    // 跑着的时候连着补了两句：排队里出「一起发 2」（docs/orca-learn.md 第 1 条）
+    queue: (['顺便把按钮的圆角也统一成 8px', '改完截图给我看'] as const).map(
+      (text, i): QueuedMessage => ({
+        id: `f-q${i + 1}`,
+        text,
+        createdAt: T0 - (2 - i) * MIN,
+        settings: { model: 'claude-opus-5-5', effort: 'high', platform: null },
+        status: 'queued',
+        error: null,
+        mode: 'normal',
+      }),
+    ),
     retry: { turnId: RUNNING_TURN, attempt: 2, maxRetries: 10, retryAt: T0 + 30_000, reason: 'HTTP 529' },
     subagents: [
       { id: 'agent-tests', label: '补写满 localStorage 的测试', status: 'running', message: '正在运行 npm test' },

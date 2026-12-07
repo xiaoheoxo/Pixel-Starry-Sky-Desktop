@@ -132,6 +132,17 @@ describe('engine:moveQueued', () => {
   })
 })
 
+describe('engine:mergeQueued', () => {
+  it('passes the queue ids through and rejects anything that is not a list of 2+ ids', async () => {
+    const calls: unknown[][] = []
+    const c = { host: { mergeQueued: (...args: unknown[]) => calls.push(args) } } as unknown as EngineOpContext
+    await ENGINE_OPS['engine:mergeQueued'](c, 's1', ['q1', 'q2'])
+    for (const junk of [undefined, 'q1', ['q1'], ['q1', 2], ['q1', '']])
+      expect(() => ENGINE_OPS['engine:mergeQueued'](c, 's1', junk)).toThrow()
+    expect(calls).toEqual([['s1', ['q1', 'q2']]])
+  })
+})
+
 describe('engine:image / engine:itemDetail', () => {
   // 只走 host.item（补过图片数据的一条，没载入的会话不载入），不打开整份快照
   function context() {

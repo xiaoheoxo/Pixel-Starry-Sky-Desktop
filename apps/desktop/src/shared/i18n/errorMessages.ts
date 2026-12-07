@@ -109,4 +109,8 @@ export const errorMessages = {
     zh: '队列已变化，排序未保存',
     en: 'The queue changed, so the new order wasn’t saved',
   },
+  'errors.queue.mergeChanged': {
+    zh: '队列已变化，没有合并',
+    en: 'The queue changed, so the messages weren’t merged',
+  },
 } as const

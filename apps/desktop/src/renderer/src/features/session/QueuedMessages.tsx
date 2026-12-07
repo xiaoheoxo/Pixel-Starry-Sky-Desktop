@@ -11,12 +11,14 @@ import {
   CornerDownRight,
   EyeOff,
   FastForward,
+  Merge,
   Pause,
   Play,
   RotateCcw,
   X,
 } from 'lucide-react'
 import type { QueuedMessage } from '@pixelsky/protocol'
+import { mergeableRun } from '@pixelsky/protocol'
 import { Button, IconButton, Spinner, cn } from '@/ui'
 import { FeatureTip } from '@/features/tips/FeatureTip'
 import { effortLabel, type ComposerController, type QueueController } from '@/features/engine'
@@ -155,6 +157,8 @@ export function QueuedMessages({
           : tr('session.QueuedMessages.ownCredits')
     }`
   const common = items.every(q => settingsOf(q) === settingsOf(items[0])) ? settingsOf(items[0]) : null
+  // 排队的几条一起发（docs/orca-learn.md 第 1 条）：队首连着的、设置相同的几条
+  const run = onlyFailures ? [] : mergeableRun(live.queue)
   const short = viewHeight !== null && viewHeight < SHORT_VIEW_PX
   const collapsed = short && !open
   const title = (
@@ -212,6 +216,18 @@ export function QueuedMessages({
             onClick={() => void action('resume', live.resumeQueue)}
           >
             {tr('session.QueuedMessages.resumeQueue')}
+          </Button>
+        )}
+        {run.length >= 2 && (
+          <Button
+            variant="ghost"
+            icon={Merge}
+            disabled={!!busy}
+            className="h-6 px-2 text-meta"
+            title={tr('session.QueuedMessages.mergeAllHint', { n: run.length })}
+            onClick={() => void action('merge', () => live.mergeQueued(run))}
+          >
+            {tr('session.QueuedMessages.mergeAll', { n: run.length })}
           </Button>
         )}
         {!collapsed && items.length > 3 && (

@@ -163,6 +163,7 @@ const engine: EngineBridge = {
   cancelQueued: (id, queueId) => call('engine:cancelQueued', id, queueId),
   dismissQueued: (id, queueId) => call('engine:dismissQueued', id, queueId),
   moveQueued: (id, queueId, to) => call('engine:moveQueued', id, queueId, to),
+  mergeQueued: (id, queueIds) => call('engine:mergeQueued', id, queueIds),
   runQueuedNow: (id, queueId) => call('engine:runQueuedNow', id, queueId),
   steerQueued: (id, queueId, turnId) => call('engine:steerQueued', id, queueId, turnId),
   resumeQueue: id => call('engine:resumeQueue', id),

@@ -298,6 +298,14 @@ export const IPC_CONTRACT = {
     mobile: 'act',
     trust: 'sender',
   },
+  // 排队的几条一起发（docs/orca-learn.md 第 1 条）：第二个参数是队列 id 数组，数组里的 id 照样去前缀；手机先不给
+  'engine:mergeQueued': {
+    kind: 'invoke',
+    route: 'resource',
+    ids: [0, 1],
+    remote: 'engine:mergeQueued',
+    trust: 'sender',
+  },
   'engine:openSession': { kind: 'invoke', route: 'resource', ids: [0], remote: 'engine:openSession', trust: 'sender' },
   'engine:openSessionTail': {
     kind: 'invoke',

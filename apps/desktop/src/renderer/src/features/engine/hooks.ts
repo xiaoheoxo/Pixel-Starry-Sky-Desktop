@@ -306,6 +306,7 @@ export type QueueController = Pick<
   | 'cancelQueued'
   | 'dismissQueued'
   | 'moveQueued'
+  | 'mergeQueued'
   | 'runQueuedNow'
   | 'steerQueued'
   | 'resumeQueue'
@@ -340,6 +341,8 @@ export interface ComposerController {
   dismissQueued(id: string): Promise<void>
   /** to：{ before } 排到某条前面（null = 最后）；队列变了会被拒绝 */
   moveQueued(id: string, to: QueueMove): Promise<void>
+  /** 排队的几条一起发：ids 是 mergeableRun 算出的那一段，队列变了会被拒绝 */
+  mergeQueued(ids: string[]): Promise<void>
   runQueuedNow(id: string): Promise<void>
   steerQueued(id: string): Promise<void>
   resumeQueue(): Promise<void>
@@ -923,6 +926,8 @@ export function useComposerController(
       record ? b.dismissQueued(record.id, id) : Promise.reject(new Error(tr('engine.hooks.conversationNotFound'))),
     moveQueued: (id, to) =>
       record ? b.moveQueued(record.id, id, to) : Promise.reject(new Error(tr('engine.hooks.conversationNotFound'))),
+    mergeQueued: ids =>
+      record ? b.mergeQueued(record.id, ids) : Promise.reject(new Error(tr('engine.hooks.conversationNotFound'))),
     runQueuedNow: id =>
       record ? b.runQueuedNow(record.id, id) : Promise.reject(new Error(tr('engine.hooks.conversationNotFound'))),
     steerQueued: id =>

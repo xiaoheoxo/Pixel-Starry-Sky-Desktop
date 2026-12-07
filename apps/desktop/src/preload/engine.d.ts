@@ -150,6 +150,8 @@ export interface EngineBridge {
   dismissQueued(id: string, queueId: string): Promise<void>
   /** to：{ before } 按消息 id 排到某条前面（null = 最后），队列变了会拒绝；数字是旧形态（挪到第几位） */
   moveQueued(id: string, queueId: string, to: import('@pixelsky/protocol').QueueMove): Promise<void>
+  /** 排队的几条一起发：queueIds 是 mergeableRun 算出的那一段，队列变了会拒绝 */
+  mergeQueued(id: string, queueIds: string[]): Promise<void>
   runQueuedNow(id: string, queueId: string): Promise<void>
   steerQueued(id: string, queueId: string, expectedTurnId: string): Promise<void>
   resumeQueue(id: string): Promise<void>

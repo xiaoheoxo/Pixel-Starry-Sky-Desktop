@@ -1488,6 +1488,14 @@ export const catalog = {
     zh: '继续队列',
     en: 'Resume queue',
   },
+  'session.QueuedMessages.mergeAll': {
+    zh: '一起发 {n}',
+    en: 'Send {n} together',
+  },
+  'session.QueuedMessages.mergeAllHint': {
+    zh: '把连着的、模型和额度来源相同的 {n} 条按顺序合成一条，到时一次发出',
+    en: 'Merge the next {n} messages with the same model and credit source into one, sent in a single turn',
+  },
   'session.QueuedMessages.expandAll': {
     zh: '展开全部',
     en: 'Expand all',

@@ -10,7 +10,14 @@ import type {
   QueueSummary,
   SendReceipt,
 } from '@pixelsky/protocol'
-import { audioFiles, codedError, messageWithFiles, viaGateway } from '@pixelsky/protocol'
+import {
+  audioFiles,
+  codedError,
+  mergeableRun,
+  mergeQueuedMessages,
+  messageWithFiles,
+  viaGateway,
+} from '@pixelsky/protocol'
 import { messageInput, queueSettings, sameQueueSettings } from '../queue'
 import { ENGINES } from '../registry'
 import { blockedDelay, connectionKind, LIMIT_MAX_TRIES, limitDelay, reconnectDelay, reconnectLimit } from '../retry'
@@ -481,6 +488,29 @@ export class HostQueue {
     if (index === source) return
     items.splice(index, 0, item)
     rt.snapshot = { ...rt.snapshot, queue: items }
+    this.publishQueue(id)
+  }
+
+  /**
+   * 排队的几条一起发（docs/orca-learn.md 第 1 条）：queueIds 是界面按 mergeableRun 算出的那一段，
+   * 到宿主时队列变了（队首刚好发走、有条撤回了）就整条拒绝，不合错。合完留在第一条的位置，其余几条回执记 accepted
+   */
+  mergeQueued(id: string, queueIds: string[]): void {
+    const rt = this.ctx.m.sessions.runtime(id)
+    const run = mergeableRun(rt.snapshot.queue)
+    if (run.length < 2 || run.length !== queueIds.length || run.some((q, i) => q !== queueIds[i]))
+      throw codedError('queue.mergeChanged')
+    const picked = run.map(q => rt.snapshot.queue.find(i => i.id === q)!)
+    const merged = mergeQueuedMessages(picked)
+    const gone = new Set(run.slice(1))
+    rt.receipts = [
+      ...rt.receipts.filter(r => !gone.has(r.queueId)),
+      ...[...gone].map(queueId => ({ queueId, status: 'accepted' as const })),
+    ].slice(-256)
+    rt.snapshot = {
+      ...rt.snapshot,
+      queue: rt.snapshot.queue.filter(q => !gone.has(q.id)).map(q => (q.id === merged.id ? merged : q)),
+    }
     this.publishQueue(id)
   }
 
