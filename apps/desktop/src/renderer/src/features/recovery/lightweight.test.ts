@@ -18,7 +18,7 @@ describe('轻量模式的轮数', () => {
 
 describe('什么时候开轻量模式', async () => {
   // lightweight.ts 会带进读 window 的 store，node 环境下先垫一个
-  vi.stubGlobal('window', {})
+  vi.stubGlobal('window', { addEventListener: () => undefined })
   const { wantsLightweight } = await import('./lightweight')
   it('正常启动不开', () => {
     expect(wantsLightweight(null)).toBe(false)
