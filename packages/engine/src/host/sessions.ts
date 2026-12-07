@@ -288,10 +288,19 @@ export class HostSessions {
 
   openSession(id: string): OpenedSession {
     const rt = this.runtime(id)
-    // 重启后还标着终端模式：当作已切回（docs/ui/tui-toggle.md §3.4）；补轮次异步做，先清标记让界面显示
-    if (rt.snapshot.record.tui && !rt.tuiLive) {
+    // 重启后还标着终端模式：先当作已切回、补轮次（docs/ui/tui-toggle.md §3.4），界面看到标记被清会再接回终端；
+    // 补轮次异步做，先清标记让界面显示。位置（mark）在清之前取出来传过去
+    const tui = rt.snapshot.record.tui
+    if (tui && !rt.tuiLive) {
       this.ctx.m.events.patchRecord(id, { tui: null })
-      void this.ctx.m.native.syncFromTui(id).catch(() => {})
+      const sync: Promise<unknown> = this.ctx.m.native
+        .syncFromTui(id, tui.mark)
+        .catch(() => {})
+        .finally(() => {
+          if (rt.tuiSync === sync) rt.tuiSync = undefined
+        })
+      rt.tuiSync = sync
+      rt.tuiRestore = true
     }
     this.ctx.m.usage.resumeSettlements(id, rt.snapshot.items)
     return { snapshot: this.runtime(id).snapshot, seq: this.runtime(id).seq }

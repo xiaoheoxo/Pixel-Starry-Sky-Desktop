@@ -652,6 +652,8 @@ export const sessionMessages = {
     en: 'Stopping the UI session and continuing in the terminal…',
   },
   'session.tui.opening': { zh: '正在终端中打开会话…', en: 'Opening the session in the terminal…' },
+  // 重启后自动接回终端失败（docs/ui/tui-toggle.md §3.4）
+  'session.tui.restoreFailed': { zh: '没能接回终端：{reason}', en: 'Couldn’t reopen the terminal: {reason}' },
   'session.tui.runningTitle': {
     zh: '终端里的 Claude Code 还在运行',
     en: 'Claude Code is still running in the terminal',

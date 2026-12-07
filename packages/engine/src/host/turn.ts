@@ -64,6 +64,8 @@ export class HostTurn {
     rt.pumping = true
     // 开始派发就不算闲置了：闲置起点等这一轮结束再记（docs/engine-idle-release.md §2）
     rt.idleSince = undefined
+    // 重启后还没接回终端就在界面（手机、频道）里发了消息：不再自动接回，免得聊到一半被切走（docs/ui/tui-toggle.md §3.4）
+    rt.tuiRestore = false
     let finishPump!: () => void
     rt.pumpFinished = new Promise<void>(resolve => {
       finishPump = resolve

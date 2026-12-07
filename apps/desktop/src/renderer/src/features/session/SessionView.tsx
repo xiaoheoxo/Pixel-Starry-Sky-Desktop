@@ -194,6 +194,7 @@ function useTerminalStart(draftKey: string | undefined, composer: ComposerContro
 
 /** 真实会话：数据来自引擎（docs/engines.md §11、§15） */
 function LiveSessionView({
+  active,
   sessionId,
   title,
   sidebarOpen,
@@ -218,7 +219,7 @@ function LiveSessionView({
   // 对话内搜索（Ctrl+F）：token 每按一次加一，已经打开时重新聚焦（docs/ui/content-highlight.md §2 E）
   const mainRef = useRef<HTMLElement>(null)
   // 界面 ⇄ 终端（TUI，docs/ui/tui-toggle.md）
-  const tui = useTuiToggle(sessionId, mainRef)
+  const tui = useTuiToggle(sessionId, mainRef, active !== false)
   const terminalUi = useOptionalTerminalUi()
   // 代码块的「在终端里运行」（docs/ui/code-run-button.md）：在当前工作区新开终端跑；「对话」没有工作目录，不给
   const terminalRef = useRef(terminalUi)

@@ -454,7 +454,11 @@ export class HostNative {
    * 不要求 imported；sid 用 engineSessionId；锚点用最近用户条目。
    * mismatched 表示锚点不在当前分支上（对不上了）。
    */
-  async syncFromTui(id: string): Promise<{ added: number; mismatched: boolean }> {
+  async syncFromTui(
+    id: string,
+    /** 重启后打开时标记已经先清掉了：清之前记下的位置（Antigravity、Pixel 从这往后补） */
+    savedMark?: import('@pixelsky/protocol').TuiMark | null,
+  ): Promise<{ added: number; mismatched: boolean }> {
     const { ctx } = this
     const m = ctx.m
     const rt = m.sessions.runtime(id)
@@ -472,7 +476,7 @@ export class HostNative {
       let found: { items: Item[]; shown: number } | null = null
       if (adapter.newerSinceMark) {
         // 从切过去时记下的位置往后取（Antigravity §12.7、Pixel §12.8）；当时没读到位置就对不上
-        const mark = record.tui?.mark
+        const mark = savedMark ?? record.tui?.mark
         found = mark ? await adapter.newerSinceMark(record.cwd, sid, mark) : null
         // 新对话切过去一句没说：Pixel 预留的会话文件没写出来，清掉 id，免得下次发消息当成「会话文件不在了」
         if (found && !found.items.length && adapter.hasNativeSession && !adapter.hasNativeSession(record))

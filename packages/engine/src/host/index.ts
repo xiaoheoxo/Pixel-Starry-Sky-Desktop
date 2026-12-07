@@ -991,6 +991,11 @@ export class EngineHost {
     const ctx = this.ctx
     const m = this.m
     const rt = m.sessions.runtime(id)
+    rt.tuiRestore = false
+    // 重启后接回终端：先等终端里聊的轮次补完（docs/ui/tui-toggle.md §3.4）
+    await rt.tuiSync
+    // 刚启动时引擎还没探测完（自动接回最早就在这时）：等它探测好，不然 tuiLaunch 报「不可用」
+    await ctx.adapters[rt.snapshot.record.engine]?.info().catch(() => {})
     let record = rt.snapshot.record
     if (record.tui?.terminalId) throw new Error('已经在终端模式')
     const blocked = this.tuiBlock(id)
@@ -1114,6 +1119,14 @@ export class EngineHost {
     } finally {
       ctx.changingSessions.delete(id)
     }
+  }
+
+  /** 重启前在终端里、这次打开时当作切回了的会话：只返回一次 true，界面据此接回终端（docs/ui/tui-toggle.md §3.4） */
+  takeTuiRestore(id: string): boolean {
+    const rt = this.ctx.runtimes.get(id)
+    if (!rt?.tuiRestore) return false
+    rt.tuiRestore = false
+    return true
   }
 
   /** 桌面主进程起好 pty 后回写 terminalId */

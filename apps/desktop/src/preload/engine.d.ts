@@ -231,7 +231,8 @@ export interface EngineBridge {
   handoffCodexToMobile(sessionId: string): Promise<'released' | 'busy' | 'unsupported'>
   /** 切到终端模式（docs/ui/tui-toggle.md）：返回终端 id */
   /** 切终端前的灰态原因；能切返回 null */
-  tuiCheck(sessionId: string): Promise<string | null>
+  /** takeRestore：对话区显示时取走「重启前在终端里」的标记，有就返回 'restore'（docs/ui/tui-toggle.md §3.4） */
+  tuiCheck(sessionId: string, takeRestore?: boolean): Promise<string | null>
   tuiOpen(sessionId: string): Promise<{ terminalId: string; engineSessionId: string }>
   /** 切回界面；引擎还在跑且未 force 时抛 tui.running */
   tuiClose(sessionId: string, opts?: { force?: boolean }): Promise<{ added: number; mismatched: boolean }>

@@ -274,8 +274,10 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     return h.handoffCodexToMobile(sessionId)
   })
   // 会话 ⇄ 终端（TUI）（docs/ui/tui-toggle.md §4.1）：只本机，不经 Machines.invoke
-  ipc.handle('engine:tuiCheck', (_e, sessionId) => {
+  ipc.handle('engine:tuiCheck', (_e, sessionId, takeRestore) => {
     if (typeof sessionId !== 'string' || !sessionId) throw new Error('会话不正确')
+    // 重启前在终端里的（§3.4）：对话区显示出来时取走一次，接回终端（补轮次还占着会话，所以排在不能切的原因前面）
+    if (takeRestore === true && h.takeTuiRestore(sessionId)) return 'restore'
     // 不能切的原因优先；能切时再给要先知道的（noNode：Pixel 切过去要先下载 Node.js）
     return h.tuiBlock(sessionId) ?? h.tuiHint(sessionId)
   })

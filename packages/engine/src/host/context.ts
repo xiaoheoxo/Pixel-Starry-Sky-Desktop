@@ -127,6 +127,10 @@ export interface Runtime {
    * 打开会话时才当作已切回（docs/ui/tui-toggle.md §3.4）；为真时打开会话（切标签、重连）不能清标记
    */
   tuiLive?: boolean
+  /** 重启后打开会话时在补终端里聊的轮次（sessions.ts openSession）：切终端先等它补完，免得补轮次占着会话报「正在处理」 */
+  tuiSync?: Promise<unknown>
+  /** 重启后打开时清掉了终端标记：界面显示出来时取走一次并接回终端（takeTuiRestore，§3.4） */
+  tuiRestore?: boolean
   sessionMaxRetries: number | null | undefined
   snapshot: SessionSnapshot
   /** 事件序号，每应用一个事件加一（见 OpenedSession） */

@@ -24,13 +24,14 @@ import {
   type TuiMode,
 } from './tuiMode'
 
-/** 主进程 tuiCheck 的原始代码（不能切的原因，或 noNode 这类提示）；查不了为 null */
-export async function checkTui(sessionId: string): Promise<string | null> {
+/** 主进程 tuiCheck 的原始代码（不能切的原因，或 noNode 这类提示）；查不了为 null。
+ *  takeRestore：对话区那份顺便取走「重启前在终端里」的标记，有就返回 'restore'（§3.4） */
+export async function checkTui(sessionId: string, takeRestore = false): Promise<string | null> {
   if (isDemo) return null
   const api = window.pixelsky?.engine
   if (!api?.tuiCheck) return null
   try {
-    return await api.tuiCheck(sessionId)
+    return await api.tuiCheck(sessionId, takeRestore)
   } catch {
     return null
   }
@@ -73,6 +74,8 @@ export function useTuiToggle(
    * 顶栏那份不传：快捷键只由对话区那份监听，免得同一个对话被切两次
    */
   main?: RefObject<HTMLElement | null>,
+  /** 这个标签正显示着（没显示的标签也挂着）：只有显示着的才接回重启前的终端（§3.4） */
+  shown = true,
 ): {
   mode: TuiMode
   running: boolean
@@ -107,6 +110,8 @@ export function useTuiToggle(
   const baseDisabled = tuiDisabledReason(snapshot)
   const [liveDisabled, setLiveDisabled] = useState<string | null>(null)
   const [needsNode, setNeedsNode] = useState(false)
+  // 重启前在终端里（§3.4）：对话区显示出来、查到时接回终端。记的是会话 id：这个组件可能已经换成显示别的会话
+  const [restore, setRestore] = useState<string | null>(null)
   const disabledReason = busy ? 'session.tui.switching' : (baseDisabled ?? liveDisabled)
 
   useEffect(() => {
@@ -117,7 +122,10 @@ export function useTuiToggle(
     }
     let cancelled = false
     const run = (): void => {
-      void checkTui(sessionId).then(code => {
+      // 只有对话区那份（传了 main）取标记：遮罩、快捷键都在它上面，顶栏那份取走了对话区就看不到在切
+      void checkTui(sessionId, !!main && shown).then(code => {
+        // 标记主进程只给一次：这次检查被取消了（依赖变了、开发模式下 effect 跑两遍）也要用上，不然就接不回了
+        if (code === 'restore') setRestore(sessionId)
         if (cancelled) return
         setLiveDisabled(tuiBlockKey(code))
         setNeedsNode(tuiNeedsNode(code))
@@ -129,7 +137,7 @@ export function useTuiToggle(
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [sessionId, visible, mode, baseDisabled, snapshot?.record.engineSessionId])
+  }, [sessionId, visible, mode, baseDisabled, snapshot?.record.engineSessionId, main, shown])
 
   // 终端里的会话和这里对不上（/rewind、/clear 过）：不猜，给「从 /resume 导入」打开现有的选择器（§3.3）
   const projectId = record?.projectId ?? null
@@ -153,17 +161,20 @@ export function useTuiToggle(
   )
 
   const onChange = useCallback(
-    async (next: TuiMode) => {
+    async (next: TuiMode, restoring = false) => {
       if (!sessionId || busy) return
       if (next === 'terminal') {
-        if (disabledReason) return
+        // 自动接回不看界面这边的灰态：标记已经取走了，不能切的原因让主进程报出来
+        if (disabledReason && !restoring) return
         setBusy(true)
         try {
           if (needsNode) toast(tr('session.tui.downloadingNode'), { duration: 10_000 })
           await openTui(sessionId)
           void terminalState()
         } catch (err) {
-          toast(err instanceof Error ? err.message : String(err))
+          const reason = err instanceof Error ? err.message : String(err)
+          // 自动接回失败：留在界面，说清是哪件事没成
+          toast(restoring ? tr('session.tui.restoreFailed', { reason }) : reason)
         } finally {
           setBusy(false)
         }
@@ -182,6 +193,12 @@ export function useTuiToggle(
     },
     [sessionId, busy, disabledReason, needsNode, toast, mismatch, setConfirm],
   )
+
+  useEffect(() => {
+    if (!restore || restore !== sessionId) return
+    setRestore(null)
+    void onChange('terminal', true)
+  }, [restore, sessionId, onChange])
 
   const forceClose = useCallback(() => {
     if (!sessionId) return

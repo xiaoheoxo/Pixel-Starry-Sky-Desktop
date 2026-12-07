@@ -125,7 +125,11 @@ class FakeAgy implements EngineAdapter {
   readonly enginePicksSessionId = true
   replay: Item[] = []
   marks = 0
+  /** 照真实引擎：刚启动时还没探测完，探测好之前起不了终端 */
+  discovered = false
   async info(): Promise<EngineInfo> {
+    await new Promise(r => setTimeout(r, 20))
+    this.discovered = true
     return { ...ENGINES.antigravity, status: 'ready', version: '0', path: null, message: null }
   }
   createSession(ctx: SessionContext): FakeSession {
@@ -147,6 +151,7 @@ class FakeAgy implements EngineAdapter {
     return sinceMark(this.replay, mark)
   }
   tuiLaunch(r: SessionRecord): TuiLaunch {
+    if (!this.discovered) throw new Error('Antigravity 不可用')
     const id = r.engineSessionId ?? 'agy-new'
     return { command: 'agy', args: ['--conversation', id], env: {}, cwd: r.cwd, engineSessionId: id }
   }
@@ -203,6 +208,45 @@ describe('宿主：Antigravity 切终端', () => {
     expect(host.open(rec.id).record.tui?.mark).toEqual({ users: 0, last: '' })
     agy.replay = [user('终端'), reply('t')]
     expect(await host.syncFromTui(rec.id)).toEqual({ added: 1, mismatched: false })
+  })
+
+  it('重启后打开：先补终端里聊的（用清标记前记的位置），补完再切回终端不报「正在处理」', async () => {
+    const { agy, host, rec, say } = setup()
+    await say('界面里问的')
+    agy.replay = [user('界面里问的'), reply('ok')]
+    await host.prepareTui(rec.id)
+    agy.replay.push(user('终端里问的'), reply('终端里答的'))
+    await host.shutdown()
+
+    // 重启：引擎要重新探测，这时就去接回终端也得成
+    agy.discovered = false
+    const again = new EngineHost({ dataDir: join(root, 'data'), adapters: { antigravity: agy }, emit: () => {} })
+    hosts.push(again)
+    expect(again.openSession(rec.id).snapshot.record.tui).toBeNull()
+    // 界面显示出来时取走一次「要接回终端」，第二次就没有了
+    expect(again.takeTuiRestore(rec.id)).toBe(true)
+    expect(again.takeTuiRestore(rec.id)).toBe(false)
+    const launch = await again.prepareTui(rec.id)
+    expect(launch.args).toEqual(['--conversation', 'agy-conv'])
+    expect(again.open(rec.id).items.some(i => i.kind === 'user' && i.text === '终端里问的')).toBe(true)
+    expect(again.open(rec.id).record.tui).not.toBeNull()
+  })
+
+  it('重启后还没接回终端就在界面里发了消息：不再自动接回', async () => {
+    const { agy, host, rec, say } = setup()
+    await say('界面里问的')
+    agy.replay = [user('界面里问的'), reply('ok')]
+    await host.prepareTui(rec.id)
+    await host.shutdown()
+
+    const again = new EngineHost({ dataDir: join(root, 'data'), adapters: { antigravity: agy }, emit: () => {} })
+    hosts.push(again)
+    again.openSession(rec.id)
+    // 补轮次占着会话的那一会儿发不了消息
+    await until(() => again.tuiBlock(rec.id) === null)
+    await again.send(rec.id, { text: '手机上发的', clientMessageId: 'phone-1' })
+    await until(() => again.open(rec.id).state === 'idle' && again.open(rec.id).queue.length === 0)
+    expect(again.takeTuiRestore(rec.id)).toBe(false)
   })
 
   it('终端里 /clear 过（对不上）：不补，按对不上提示', async () => {
