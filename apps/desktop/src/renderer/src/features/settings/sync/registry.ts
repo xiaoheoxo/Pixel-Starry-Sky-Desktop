@@ -144,6 +144,7 @@ export const SYNC_ENTRIES: readonly SyncEntry[] = [
   storageEntry('desktop.composerTools', 'appearance', 'pixelsky.composer-tools'),
   // 对话显示
   storageEntry('desktop.composerStyle', 'display', 'pixelsky.composer-style'),
+  storageEntry('desktop.composerAutoHeight', 'display', 'pixelsky.composer-auto-height'),
   storageEntry('desktop.quotaDisplay', 'display', 'pixelsky.quota-display'),
   storageEntry('desktop.replyStats', 'display', 'pixelsky.reply-stats'),
   storageEntry('desktop.turnRail', 'display', 'pixelsky.turn-rail'),

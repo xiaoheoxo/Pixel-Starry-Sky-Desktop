@@ -463,6 +463,15 @@ export const SETTINGS_INDEX: SearchEntry[] = [
       return tr('quota.settings.keywords')
     },
   },
+  {
+    section: 'chat',
+    get title() {
+      return tr('composer.autoHeightSetting.title')
+    },
+    get keywords() {
+      return tr('composer.autoHeightSetting.keywords')
+    },
+  },
   { section: 'chat', title: '回复下方的统计', keywords: '统计行 耗时 token 费用 回复' },
   {
     section: 'chat',

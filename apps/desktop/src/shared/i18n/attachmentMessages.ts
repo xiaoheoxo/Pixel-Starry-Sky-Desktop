@@ -182,6 +182,15 @@ export const attachmentMessages = {
   'composer.lineCount': { zh: '第 {n} / {m} 行', en: 'Line {n} / {m}' },
   'composer.attachmentsFolded': { zh: '已添加 {n} 项', en: '{n} attached' },
   'composer.autoHeight': { zh: '恢复自动高度', en: 'Auto height' },
+  'composer.autoHeightSetting.title': { zh: '输入框自动高度', en: 'Auto-size the composer' },
+  'composer.autoHeightSetting.desc': {
+    zh: '开着时没点进去收成一行，输入时跟着内容长高；关掉后高度固定，拖输入框上边调高度，双击上边回到默认三行',
+    en: 'When on, it shrinks to one line when idle and grows with your text. When off, the height stays fixed: drag the top edge to resize, double-click it to reset to three lines',
+  },
+  'composer.autoHeightSetting.keywords': {
+    zh: '输入框 自动高度 高度 固定 收起 一行 拖动 composer auto height resize',
+    en: 'composer input auto height fixed resize collapse grow',
+  },
   'composer.autoHeightHint': {
     zh: '输入框的高度是你拖出来的，不再跟着内容变；点这里恢复',
     en: 'You resized the input, so it no longer follows its content. Click to restore.',

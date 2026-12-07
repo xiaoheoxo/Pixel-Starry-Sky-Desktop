@@ -20,6 +20,8 @@ interface ResizeHandleProps {
   onReset(): void
 }
 
+const DRAG_THRESHOLD = 3
+
 /** 指针捕获让鼠标离开拖动边后仍连续响应；Esc / pointercancel 撤回这次拖动。 */
 export function ResizeHandle({
   label,
@@ -93,6 +95,8 @@ export function ResizeHandle({
     const d = drag.current
     if (!d || d.pointer !== e.pointerId) return
     const point = axis === 'x' ? e.clientX : e.clientY
+    // 点击 / 双击时手抖一两像素不算拖：否则第一下就把尺寸定下来了
+    if (!d.moved && Math.abs(point - d.start) < DRAG_THRESHOLD) return
     const next = clamp(d.value + (point - d.start) * scale)
     if (next === d.current) return
     d.moved = true

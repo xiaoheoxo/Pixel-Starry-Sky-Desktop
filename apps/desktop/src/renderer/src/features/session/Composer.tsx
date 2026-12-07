@@ -51,6 +51,7 @@ import { ModelSourceMenu } from './ModelSourceMenu'
 import { SourceHintBar } from './SourceHintBar'
 import { FullAccessStrip } from './FullAccessStrip'
 import { ResizeHandle } from '@/ui/ResizeHandle'
+import { useComposerAutoHeight } from './composerAutoHeight'
 import { setLayoutSize, useLayoutSize } from '@/features/layout/sizes'
 import { useComposerDraft } from '@/features/engine/drafts'
 import { QueuedMessages } from './QueuedMessages'
@@ -246,6 +247,7 @@ export function Composer({
     return () => window.removeEventListener('keydown', onKey)
   }, [live])
   const composerHeight = useLayoutSize('composerHeight')
+  const autoHeight = useComposerAutoHeight()
   const [maxHeight, setMaxHeight] = useState(LINE_HEIGHT * MAX_ROWS + paddingY)
   /** 输入框内容的高度（含内边距），输入框报上来 */
   const [contentHeight, setContentHeight] = useState(56)
@@ -547,10 +549,11 @@ export function Composer({
     focused,
     text,
     composerHeight,
+    autoHeight,
     dragging: draggingImages,
     reading: !!reading,
   })
-  // 高度：没拖过时跟着内容长，最多 MAX_ROWS 行（再不超过窗格一半）；拖过就用拖的高度
+  // 高度：没拖过时跟着内容长，最多 MAX_ROWS 行（再不超过窗格一半）；拖过就用拖的高度；关了自动高度且没拖过就停在默认行数
   const automaticMax = Math.min(LINE_HEIGHT * MAX_ROWS + paddingY, maxHeight)
   const textHeight = Math.max(
     collapsed
@@ -558,7 +561,11 @@ export function Composer({
       : minimal
         ? 56
         : Math.min(LINE_HEIGHT * OPEN_ROWS + paddingY, maxHeight),
-    composerHeight === null ? Math.min(contentHeight, automaticMax) : Math.min(composerHeight, maxHeight),
+    composerHeight !== null
+      ? Math.min(composerHeight, maxHeight)
+      : autoHeight
+        ? Math.min(contentHeight, automaticMax)
+        : 0,
   )
 
   const remove = (id: string) => setItems(list => list.filter(a => a.id !== id))
@@ -1192,7 +1199,10 @@ export function Composer({
         style={chatgpt ? artStyle : undefined}
         className={cn('composer-shell relative', chatgpt && CARD_STYLE)}
         ref={shellRef}
-        onFocus={() => setFocused(true)}
+        onFocus={e => {
+          // 点上边的拖动条不算点进来：不然收着的输入框一按下就展开，上边跑到上面去，双击的第二下就点空了
+          if (!(e.target as HTMLElement).closest('.composer-resize-top')) setFocused(true)
+        }}
         onBlur={e => {
           const next = e.relatedTarget as HTMLElement | null
           // 焦点去了卡片外面别的控件（Tab 出去、点了别的输入框）才收；还在卡片里、去了它的弹层、去向不明的不在这里收
@@ -1268,7 +1278,7 @@ export function Composer({
             onReset={() => setLayoutSize('composerHeight', null, true)}
           />
           {/* 拖过之后高度不再跟着内容变：给一个看得见的恢复入口（双击上边也行，但只有悬停提示里写着） */}
-          {composerHeight !== null && (
+          {composerHeight !== null && autoHeight && (
             <button
               type="button"
               data-composer-auto-height
@@ -1447,7 +1457,7 @@ export function Composer({
                           : translate(composer.placeholder)
               }
               height={textHeight}
-              auto={composerHeight === null}
+              auto={composerHeight === null && autoHeight}
               onContentHeight={setContentHeight}
               tight={chatgpt}
               compact={collapsed}
