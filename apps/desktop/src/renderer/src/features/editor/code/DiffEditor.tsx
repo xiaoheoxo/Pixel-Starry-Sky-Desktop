@@ -47,6 +47,7 @@ export function DiffEditor({
   navRef,
   marker,
   autoHeight = false,
+  marks,
 }: {
   /** 能改的文件在 files/store 里的 id；null：没有对应的磁盘文件（暂存区、提交里的版本），只读 */
   tabId: string | null
@@ -60,6 +61,8 @@ export function DiffEditor({
   marker: 'coding-diff' | 'git-diff'
   /** 按内容撑高、自己不滚动（改动页「连着看」里一个文件一段，docs/ui/changes-stacked.md） */
   autoHeight?: boolean
+  /** 放在新版本那边的标记（改动里标出 AI 写的行，aiLineMarks）；换了只重配，不重建 */
+  marks?: Extension
 }) {
   const host = useRef<HTMLDivElement>(null)
   const toast = useToast()
@@ -71,6 +74,9 @@ export function DiffEditor({
   latest.current = { modified, readOnly }
   const locked = useRef(new Compartment())
   const undo = useRef(new Compartment())
+  const marking = useRef(new Compartment())
+  const latestMarks = useRef(marks)
+  latestMarks.current = marks
   /** 重建前的光标和滚动位置：保存后基准会变，不能把正在改的地方弄丢 */
   const place = useRef<{ path: string; anchor: number; head: number; top: number; focused: boolean } | null>(null)
   useEffect(() => {
@@ -125,6 +131,7 @@ export function DiffEditor({
       const current: Extension[] = [
         ...base,
         locked.current.of(EditorState.readOnly.of(!tabId || latest.current.readOnly)),
+        marking.current.of(latestMarks.current ?? []),
         ...editing,
         keymap.of(defaultKeymap),
       ]
@@ -193,6 +200,9 @@ export function DiffEditor({
   useEffect(() => {
     navRef.current?.dispatch({ effects: locked.current.reconfigure(EditorState.readOnly.of(!tabId || readOnly)) })
   }, [readOnly, tabId, navRef])
+  useEffect(() => {
+    navRef.current?.dispatch({ effects: marking.current.reconfigure(marks ?? []) })
+  }, [marks, navRef])
   return (
     <>
       <div

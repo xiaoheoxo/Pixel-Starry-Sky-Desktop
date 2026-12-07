@@ -166,6 +166,16 @@ export const gitMessages = {
   },
   'git.stacked.image': { zh: '图片：点「单独查看」看前后对比', en: 'Image: open it on its own to compare' },
   'git.diff.split': { zh: '并排', en: 'Side by side' },
+  // 改动里标出 AI 写的行（docs/orca-learn.md ⑫）
+  'git.diff.ai.count': { zh: 'AI {ai} / {total}', en: 'AI {ai} / {total}' },
+  'git.diff.ai.countTitle': {
+    zh: '改过的 {total} 行里 {ai} 行是 AI 写的（按内容对：你之后改过的行算你的）',
+    en: '{ai} of {total} changed lines were written by AI (matched by content; lines you edited afterwards count as yours)',
+  },
+  'git.diff.ai.mark': { zh: '标出', en: 'Mark' },
+  'git.diff.ai.markTitle': { zh: '在 AI 写的行左边画一条线', en: 'Draw a bar beside lines written by AI' },
+  'git.diff.ai.mine': { zh: '只看我写的', en: 'Only mine' },
+  'git.diff.ai.mineTitle': { zh: '把 AI 写的行调淡', en: 'Fade lines written by AI' },
   'git.diff.inline': { zh: '行内', en: 'Inline' },
   'git.diff.mode': { zh: '差异显示方式', en: 'Diff layout' },
   'git.diff.narrow': { zh: '面板太窄，只能行内显示', en: 'The panel is too narrow for side-by-side' },

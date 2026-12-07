@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowLeft,
   ChevronDown,
@@ -27,6 +27,9 @@ import type { GitArea, GitDiff, GitFileChange } from '../../../../../shared/type
 import type { WorkspaceRef } from '../../../../../shared/types/workspace'
 import { diffEditable, diffMode, sameGitDiff, SPLIT_MIN_WIDTH, splitPath } from './gitModel'
 import { GitImageDiff } from './GitImageDiff'
+import { aiWrittenLines, sameBag, type LineBag } from './aiLines'
+import { aiLineMarks, type AiLineCount } from '@/features/editor/code/aiLineMarks'
+import { cn } from '@/ui'
 
 const caseInsensitive = (): boolean => (window.pixelsky?.platform ?? 'win32') !== 'linux'
 
@@ -167,6 +170,28 @@ export function GitDiffView({
   const autoSave = useSyncExternalStore(subscribeAutoSave, () => getAutoSave().mode !== 'off')
   const fileReadOnly = !tab || aiBusy || (tab.document?.kind === 'text' && !!tab.document.readonly)
   const dirty = !!tab && dirtyFile(tab)
+  // 改动里标出 AI 写的行（docs/orca-learn.md ⑫）：历史里的提交不标
+  const snapshots = useSyncExternalStore(subscribeEngine, () => getEngineState().snapshots)
+  const projectId = editRef
+    ? (editRef.projectId ??
+      getEngineState().sessions.find(s => s.record.id === editRef.sessionId)?.record.projectId ??
+      null)
+    : null
+  const lastBag = useRef<LineBag | null>(null)
+  const aiBag = useMemo(() => {
+    const next =
+      area === 'commit' ? null : aiWrittenLines(Object.values(snapshots), file.path, projectId, caseInsensitive())
+    // 回复流式输出时每个事件都会到这里；内容没变就沿用上一份，不让对比编辑器跟着重配
+    if (next && lastBag.current && sameBag(next, lastBag.current)) return lastBag.current
+    return (lastBag.current = next)
+  }, [snapshots, file.path, projectId, area])
+  const [aiMark, setAiMark] = useRemember('pixelsky.git.aiMark', true)
+  const [onlyMine, setOnlyMine] = useState(false)
+  const [aiCount, setAiCount] = useState<AiLineCount | null>(null)
+  const marks = useMemo(
+    () => (aiBag?.size ? aiLineMarks(aiBag, onlyMine ? 'dim' : aiMark ? 'mark' : 'none', setAiCount) : undefined),
+    [aiBag, aiMark, onlyMine],
+  )
   const jump = (delta: 1 | -1) => {
     const view = nav.current
     if (view) {
@@ -264,6 +289,36 @@ export function GitDiffView({
             ]}
           />
         </span>
+        {!!aiBag?.size && !!aiCount?.ai && (
+          <span data-git-ai className="flex items-center gap-1">
+            <span
+              className="rounded-md bg-accent-soft px-1.5 text-label leading-5 text-accent-text tabular-nums"
+              title={tr('git.diff.ai.countTitle', { ai: aiCount.ai, total: aiCount.total })}
+            >
+              {tr('git.diff.ai.count', { ai: aiCount.ai, total: aiCount.total })}
+            </span>
+            {(
+              [
+                ['mark', aiMark, () => setAiMark(!aiMark)],
+                ['mine', onlyMine, () => setOnlyMine(!onlyMine)],
+              ] as const
+            ).map(([k, on, flip]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={on}
+                title={tr(`git.diff.ai.${k}Title`)}
+                onClick={flip}
+                className={cn(
+                  'h-6 rounded-md px-1.5 text-label',
+                  on ? 'bg-hover text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg',
+                )}
+              >
+                {tr(`git.diff.ai.${k}`)}
+              </button>
+            ))}
+          </span>
+        )}
         <span className="flex-1" />
         {onNeighbour && (
           <>
@@ -385,6 +440,7 @@ export function GitDiffView({
           readOnly={fileReadOnly}
           navRef={nav}
           marker="git-diff"
+          marks={marks}
         />
       )}
     </div>
