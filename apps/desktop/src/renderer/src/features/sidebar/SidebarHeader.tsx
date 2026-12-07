@@ -8,7 +8,7 @@ const isMac = window.pixelsky?.platform === 'darwin'
 
 /**
  * 侧栏最上面一行（docs/ui/minimal-mode.md §18）：一个整宽胶囊，「对话 | 代码」平分，收起侧栏在右端。
- * 胶囊左边、顶上都离窗口 16：一条线时直接留 16，两块独立时侧栏整列是一张卡片（离窗口 8），胶囊在卡片里再留 8
+ * 胶囊左边、顶上离窗口：一条线时直接留 16；两块独立时侧栏整列是一张卡片（离窗口 --frame-gap = 4），胶囊在卡片里再留 8
  */
 export function SidebarHeader({ onCollapse }: { onCollapse: () => void }) {
   const { text } = useI18n()

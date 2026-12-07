@@ -622,9 +622,9 @@
 :root[data-workbench-frame='block'] .workbench-content {
   padding: 0 var(--frame-gap) var(--frame-gap);
 }
-/* 拖侧栏宽度的把手放进侧栏右边那条缝 */
+/* 拖侧栏宽度的把手（8 宽）居中压在侧栏右边那条缝上 */
 :root[data-workbench-frame='block'] .sidebar-resize {
-  right: calc(-1 * var(--frame-gap));
+  right: calc(-4px - var(--frame-gap) / 2);
 }
 :root[data-workbench-frame='block'] :is(.pane-box > [data-pane-id], [data-right-workspace]) {
   position: relative;
@@ -641,7 +641,7 @@
   box-shadow: inset 0 0 0 1px var(--frame-ring);
   pointer-events: none;
 }
-/* 右栏和对话区之间的缝；右栏放大时只剩它一块，不留。拖动把手（left:-4px 的 8px 条）挪到缝里 */
+/* 右栏和对话区之间的缝；右栏放大时只剩它一块，不留。拖动把手（8px 宽的条）居中压在缝上 */
 :root[data-workbench-frame='block'] [data-right-workspace] {
   margin-left: var(--frame-gap);
   border-left-width: 0;
@@ -650,7 +650,7 @@
   margin-left: 0;
 }
 :root[data-workbench-frame='block'] .right-workspace-resize {
-  left: 0;
+  left: calc(var(--frame-gap) / 2 - 4px);
 }
 /* 分屏：窗格之间留缝，挨着别的窗格的那几边各留一半；分隔线平时不画（悬停、拖动时照旧显示强调色），
    当前窗格的强调色框也不画，靠轨道深一档区分 */
@@ -762,7 +762,7 @@
   flex: none;
   background: color-mix(in srgb, var(--ink) 14%, transparent);
 }
-/* 两块独立：胶囊在卡片里，上、右、左各留 8（macOS 左边照旧让给红绿灯） */
+/* 两块独立：胶囊在卡片里，上、右、左各留 8（macOS 左边照旧让给红绿灯）；卡片离窗口一条缝，所以胶囊离窗口是 8 + --frame-gap */
 :root[data-workbench-frame='block'] [data-sidebar-tools] {
   padding-top: 8px;
   padding-right: 8px;

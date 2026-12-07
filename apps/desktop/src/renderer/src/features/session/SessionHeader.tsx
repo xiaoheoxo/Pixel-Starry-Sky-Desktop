@@ -164,8 +164,8 @@ export function SessionHeader({
     <header
       className={cn(
         'session-header drag @container flex h-12 shrink-0 items-center gap-2',
-        // 侧栏收起时展开按钮靠左到 8（两块独立下和对话面板左边对齐，minimal-mode.md §18）
-        sidebarOpen ? 'pl-4' : isMac ? 'pl-20' : 'pl-2',
+        // 侧栏收起时展开按钮和对话面板左边对齐（两块独立是一条缝 --frame-gap，一条线没有这个变量时照旧 8，minimal-mode.md §18 / §19）
+        sidebarOpen ? 'pl-4' : isMac ? 'pl-20' : 'pl-[var(--frame-gap,8px)]',
       )}
       style={{ paddingRight: 'calc(var(--titlebar-reserve) + 12px)' }}
     >

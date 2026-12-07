@@ -92,7 +92,7 @@ export function ChannelsPage({
   const toast = useToast()
   const appMode = useAppMode()
   const { workbenchFrame } = useTheme()
-  // 两块独立（代码模式强制一条线）：右栏前面留 8 缝，槽位跟着多算 8（globals.css [data-channel-panel]）
+  // 两块独立（代码模式强制一条线）：右栏前面留一条缝，槽位跟着多算 PANEL_GAP（globals.css [data-channel-panel]）
   const panelGap = workbenchFrame === 'block' && appMode !== 'code' ? PANEL_GAP : 0
   const channels = useChannels(s => s.channels)
   const members = useChannels(s => s.members)
