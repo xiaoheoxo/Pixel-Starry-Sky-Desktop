@@ -1,4 +1,4 @@
-// 第一次打开的欢迎页：什么时候出现、显示哪一步（docs/ui/first-launch-login-mockup.html）
+// 新手指导：什么时候出现、平台登录显示哪一步（docs/ui/onboarding-guide.md）
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EngineInfo } from '@pixelsky/protocol'
 import {
@@ -8,9 +8,9 @@ import {
   firstLaunchDone,
   firstLaunchEngine,
   firstLaunchView,
-  foundEngines,
+  guideEngines,
+  guideFoundProjects,
   loginRemaining,
-  skyPixels,
 } from './firstLaunchLogic'
 
 const base = { demo: false, done: false, engineReady: true, projects: 0, sessions: 0, account: 'signed-out' as const }
@@ -50,28 +50,29 @@ describe('firstLaunchView', () => {
 
 const engine = (id: string, status: string) => ({ id, status }) as unknown as EngineInfo
 
-describe('foundEngines', () => {
-  it('检测结果还没回来：checked 为 false', () => {
-    expect(foundEngines([])).toEqual({ checked: false, found: [], pixel: false })
-    expect(foundEngines([engine('pixel', 'ready')])).toEqual({ checked: false, found: [], pixel: true })
+describe('guideEngines', () => {
+  it('按 ENGINE_ORDER 排，不列 Dot，没检测到的不列', () => {
+    const list = guideEngines([engine('antigravity', 'missing'), engine('dot', 'ready'), engine('claude', 'ready')])
+    expect(list.map(e => e.id)).toEqual(['claude', 'antigravity'])
   })
-  it('装了就算找到（没登录、版本旧也算）；没装、不支持的不算', () => {
-    expect(
-      foundEngines([engine('claude', 'unauthenticated'), engine('codex', 'missing'), engine('pixel', 'ready')]),
-    ).toEqual({ checked: true, found: ['Claude Code'], pixel: true })
-    expect(foundEngines([engine('claude', 'missing'), engine('codex', 'unsupported')])).toEqual({
-      checked: true,
-      found: [],
-      pixel: false,
+})
+
+describe('guideFoundProjects', () => {
+  it('只列还没加、路径没问题的，最多 6 个', () => {
+    const c = (path: string, extra: object = {}) => ({
+      path,
+      name: path,
+      sources: ['Claude Code'],
+      project: true,
+      added: false,
+      ...extra,
     })
-  })
-  it('两个官方工具都没装，但自带的像素星空能启动', () => {
-    expect(foundEngines([engine('claude', 'missing'), engine('codex', 'missing'), engine('pixel', 'ready')])).toEqual({
-      checked: true,
-      found: [],
-      pixel: true,
-    })
-    expect(foundEngines([engine('claude', 'missing'), engine('pixel', 'error')]).pixel).toBe(false)
+    const list = guideFoundProjects([
+      c('a', { added: true }),
+      c('b', { issue: 'missing' as const }),
+      ...['c', 'd', 'e', 'f', 'g', 'h', 'i'].map(p => c(p)),
+    ])
+    expect(list.map(x => x.path)).toEqual(['c', 'd', 'e', 'f', 'g', 'h'])
   })
 })
 
@@ -125,9 +126,4 @@ describe('看过的记录', () => {
     })
     expect(firstLaunchDone()).toBe(true)
   })
-})
-
-it('星点位置固定（每次打开一样）', () => {
-  expect(skyPixels()).toEqual(skyPixels())
-  expect(skyPixels()).toHaveLength(30)
 })

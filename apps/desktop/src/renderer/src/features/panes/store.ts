@@ -13,6 +13,7 @@ import { dirtyFile, getFiles, removeFile } from '@/features/files/store'
 import { bindDraftWorkspace, draftWorkspace } from '@/features/machines/drafts'
 import { getEngineState, setCurrentProject } from '@/features/engine/store'
 import { hasAttachmentDraft } from '@/features/session/attachments/drafts'
+import { markTerminalStart } from '@/features/session/newTaskView'
 import { isChatProject, type SessionRecord } from '@pixelsky/protocol'
 import type { WorkspaceChoice } from '../../../../shared/types/machines'
 import { getMachines } from '@/features/machines/store'
@@ -250,8 +251,9 @@ export const paneActions = {
    * 打开会话（侧栏点击）；null 表示新会话（欢迎页）。
    * project：在这个项目下新建会话（侧栏项目行的「新建会话」）。当前窗格是还没写东西的新会话时直接换到这个项目，
    * 写了东西的另开一个，免得草稿跟着换了项目。
+   * auto：程序自己开的空标签（编程模式右侧补的、打开任务时项目没有会话新开的），不按「新任务打开在：终端」直接开终端。
    */
-  open(sessionId: string | null, opts: { project?: string } = {}): void {
+  open(sessionId: string | null, opts: { project?: string; auto?: boolean } = {}): void {
     // 在协作频道页打开会话 / 新任务时先切回工作台（docs/ui/channels.md §2）
     showWorkbench()
     const { layout } = state
@@ -260,15 +262,25 @@ export const paneActions = {
       return
     }
     const current = T.focusedTab(layout)
+    const fresh = (tab: string): boolean => !composerDraft(tab).trim() && !hasAttachmentDraft(tab)
+    // 新任务打开在终端：标记这个新标签，欢迎页接住后直接开终端（docs/ui/onboarding-guide.md §3）
+    const mark = (tab: string): void => {
+      if (!opts.auto && !isDemo) markTerminalStart(tab)
+    }
     if (current && T.isNewTab(current)) {
       // 当前窗格已经在显示一个新会话：不再多开一个
-      if (!opts.project || isDemo) return
-      if (draftWorkspace(current)?.projectId === opts.project) {
-        setCurrentProject(opts.project)
+      if (!opts.project || isDemo) {
+        if (fresh(current)) mark(current)
         return
       }
-      if (!composerDraft(current).trim() && !hasAttachmentDraft(current)) {
+      if (draftWorkspace(current)?.projectId === opts.project) {
+        setCurrentProject(opts.project)
+        if (fresh(current)) mark(current)
+        return
+      }
+      if (fresh(current)) {
         bindNewTab(current, null, opts.project, true)
+        mark(current)
         return
       }
     }
@@ -283,6 +295,8 @@ export const paneActions = {
     }
     if (!isDemo) migrateNewComposerDraft(tab)
     setLayout(T.openTab(layout, tab))
+    // 带过来草稿的（migrateNewComposerDraft）照旧在输入框里接着写
+    if (fresh(tab)) mark(tab)
   },
   /** 新建页「最近的项目」：把这个新会话标签换到别的项目，草稿留着（docs/ui/desktop-parity.md §3.2） */
   rebindNewTab(tab: string, projectId: string): void {

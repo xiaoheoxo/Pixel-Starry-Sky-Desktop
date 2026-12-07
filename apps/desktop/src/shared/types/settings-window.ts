@@ -51,4 +51,6 @@ export type MainWindowAction =
   | { kind: 'openSession'; sessionId: string }
   | { kind: 'openResume'; projectId: string; engine: 'claude' | 'codex' }
   | { kind: 'selectLocalMachine' }
+  /** 设置 › 对话 › 新手指导「重新打开」（docs/ui/onboarding-guide.md §1） */
+  | { kind: 'openGuide' }
   | { kind: 'terminalScript'; name: string; command: string }

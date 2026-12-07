@@ -28,7 +28,7 @@ export function openTask(projectId: string, taskId: string): void {
   else if (target.kind === 'session') paneActions.open(target.id)
   else if (target.kind === 'new') {
     setCurrentProject(projectId)
-    paneActions.open(null, { project: projectId })
+    paneActions.open(null, { project: projectId, auto: true })
   }
   requestTask(projectId, taskId)
 }

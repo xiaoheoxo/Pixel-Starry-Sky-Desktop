@@ -1,5 +1,6 @@
-// 第一次打开软件的欢迎页（docs/ui/first-launch-login-mockup.html）：什么时候出现、显示哪一步、看过没有
-import type { EngineId, EngineInfo } from '@pixelsky/protocol'
+// 新手指导（docs/ui/onboarding-guide.md）：什么时候出现、第 3 步平台登录显示哪一步、看过没有
+import { ENGINE_ORDER, type EngineId, type EngineInfo } from '@pixelsky/protocol'
+import type { ProjectImportCandidate } from '../../../../shared/types/project-import'
 import type { LoginFailure } from '../../../../shared/types/account'
 import type { AccountStatus } from '../account/useAccount'
 
@@ -60,20 +61,8 @@ export function firstLaunchView(
 const ENGINE_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 /** 装了就算（没登录、版本太旧也算：进去以后能在设置里处理） */
-const installed = (e: Pick<EngineInfo, 'status'>): boolean => e.status !== 'missing' && e.status !== 'unsupported'
-
-/**
- * 这台电脑上找到的 Claude Code / Codex：checked 是检测结果已经回来了（列表里有这两个引擎）；
- * pixel 是自带的像素星空引擎能不能启动（两个官方工具都没装时，告诉用户可以先用它）
- */
-export function foundEngines(engines: readonly EngineInfo[]): { checked: boolean; found: string[]; pixel: boolean } {
-  const local = engines.filter(e => e.id in ENGINE_NAMES)
-  return {
-    checked: local.length > 0,
-    found: local.filter(installed).map(e => ENGINE_NAMES[e.id]),
-    pixel: engines.some(e => e.id === 'pixel' && e.status === 'ready'),
-  }
-}
+export const installed = (e: Pick<EngineInfo, 'status'>): boolean =>
+  e.status !== 'missing' && e.status !== 'unsupported'
 
 /**
  * 新装时的默认引擎（引擎设置里默认是 Claude Code）没装：换成装了的另一个官方工具，都没装就用自带的像素星空，
@@ -102,15 +91,20 @@ export function loginRemaining(startedAt: number, now: number): { ms: number; te
   return { ms, text: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` }
 }
 
-/** 品牌区的像素星点：固定种子，每次打开位置一样（百分比坐标、边长、透明度） */
-export function skyPixels(count = 30, seed = 7): Array<{ x: number; y: number; size: number; opacity: number }> {
-  let s = seed
-  const next = (): number => {
-    s = (s * 16807) % 2147483647
-    return (s - 1) / 2147483646
-  }
-  return Array.from({ length: count }, () => {
-    const size = next() < 0.8 ? 2 : 3
-    return { x: next() * 100, y: next() * 78, size, opacity: 0.12 + next() * 0.45 }
-  })
+export const GUIDE_STEPS = 5
+
+/** 第 2 步列的引擎：按 ENGINE_ORDER 排，不列 ChatGPT Dot（不是写代码的引擎） */
+export function guideEngines(engines: readonly EngineInfo[]): EngineInfo[] {
+  return ENGINE_ORDER.filter(id => id !== 'dot').flatMap(id => engines.filter(e => e.id === id))
+}
+
+/** 第 4 步「还找到了这些」：别的工具用过、还没加、路径没问题的，最多 6 个 */
+export function guideFoundProjects(candidates: readonly ProjectImportCandidate[]): ProjectImportCandidate[] {
+  return candidates.filter(c => !c.added && !c.issue).slice(0, 6)
+}
+
+/** 设置里「重新打开」新手指导 */
+export const OPEN_GUIDE_EVENT = 'pixelsky:open-onboarding-guide'
+export function openOnboardingGuide(): void {
+  window.dispatchEvent(new Event(OPEN_GUIDE_EVENT))
 }

@@ -49,7 +49,7 @@ export function ChatView({ visible }: { visible: boolean }) {
 
   // 没有对话标签时补一个新对话；放在 effect 里，渲染时先空白
   useEffect(() => {
-    if (chatTab === null && visible) paneActions.open(null)
+    if (chatTab === null && visible) paneActions.open(null, { auto: true })
   }, [chatTab, visible])
 
   return (

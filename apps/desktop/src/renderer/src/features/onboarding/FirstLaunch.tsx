@@ -1,32 +1,35 @@
-// 第一次打开软件的欢迎页（docs/ui/first-launch-login-mockup.html）：占满窗口，左边品牌区，右边按登录进度换内容。
-// 登录走现在的浏览器授权流程（main/account/account.ts）；可以先不登录。看过一次就不再出现（firstLaunchLogic.ts）
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, WifiOff, X } from 'lucide-react'
+// 新手指导（docs/ui/onboarding-guide.md，样稿 docs/ui/onboarding-guide-mockup.html）：第一次打开时占满窗口的五步向导，
+// 每一步选了就写进现有设置；设置 › 对话里能重新打开。出现条件和「看过」的记录见 firstLaunchLogic.ts
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeftRight, ChevronLeft, Languages, MessagesSquare, Monitor, Moon, Sun, Terminal } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
-import { tr, translateMessage } from '@/i18n/core'
-import { Button, Logo, Spinner, cn } from '@/ui'
+import { tr } from '@/i18n/core'
+import { Button, Kbd, Logo, Select, cn } from '@/ui'
+import { ENGINES } from '@pixelsky/protocol'
 import { isDemo } from '@/data'
+import { demo } from '@/data/demo'
 import { useEngineState } from '@/features/engine'
 import { bridge } from '@/features/engine/store'
-import { useAccount, type UseAccountResult } from '@/features/account'
+import { useAccount } from '@/features/account'
+import { usePlatform } from '@/features/account/platform'
 import { useSettings } from '@/features/settings/SettingsProvider'
-import type { SectionId } from '@/features/settings/SettingsDialog'
+import { AccentPicker, accentLabel } from '@/features/settings/AccentSettings'
+import { useAccent } from '@/features/appearance/accent'
+import { useTheme, type ThemePreference } from '@/features/appearance/ThemeProvider'
+import { PERMISSION_INFO } from '@/features/engine/labels'
+import { setNewTaskView, useNewTaskView } from '@/features/session/newTaskView'
+import { LOCALE_OPTIONS, type Locale } from '../../../../shared/i18n/messages'
 import {
+  GUIDE_STEPS,
+  OPEN_GUIDE_EVENT,
   decideFirstLaunch,
   finishFirstLaunch,
   firstLaunchDone,
   firstLaunchEngine,
-  firstLaunchView,
-  foundEngines,
-  loginRemaining,
-  skyPixels,
-  LOGIN_WAIT_MS,
   type FirstLaunchDecision,
 } from './firstLaunchLogic'
-import './firstLaunch.css'
-
-/** 登录成功后几秒自动进入 */
-const AUTO_START_SECONDS = 3
+import { ChoiceCard, Note, Radio, StepTitle } from './GuideParts'
+import { EngineStep, ProjectStep, SourceStep, sourceLabel } from './GuideSteps'
 
 export function FirstLaunch() {
   useI18n()
@@ -49,11 +52,16 @@ export function FirstLaunch() {
     if (next === 'skip') finishFirstLaunch()
     if (next !== 'wait') setDecision(next)
   }, [decision, ready, projects, sessions, acc.status])
+  // 设置里「重新打开」（演示模式也能开，方便截图）
+  useEffect(() => {
+    const open = (): void => setDecision('show')
+    window.addEventListener(OPEN_GUIDE_EVENT, open)
+    return () => window.removeEventListener(OPEN_GUIDE_EVENT, open)
+  }, [])
 
   if (decision !== 'show') return null
   return (
-    <FirstLaunchScreen
-      acc={acc}
+    <Guide
       onDone={() => {
         finishFirstLaunch()
         setDecision('skip')
@@ -62,56 +70,112 @@ export function FirstLaunch() {
   )
 }
 
-function FirstLaunchScreen({ acc, onDone }: { acc: UseAccountResult; onDone: () => void }) {
-  useI18n()
+function Guide({ onDone }: { onDone: () => void }) {
+  const { locale, setLocale } = useI18n()
   useFirstLaunchEngine()
-  const [attempted, setAttempted] = useState(false)
-  const view = firstLaunchView(acc.status, acc.failure, attempted)
+  const [step, setStep] = useState(1)
   const { openSettings } = useSettings()
-  const login = (): void => {
-    setAttempted(true)
-    void acc.login()
-  }
-  const leaveTo = (section: SectionId): void => {
+  const engine = useEngineState(s => s.defaults?.engine) ?? 'claude'
+  const source = usePlatform(engine).source
+  const last = step === GUIDE_STEPS
+  const next = (): void => {
+    if (!last) return setStep(step + 1)
     onDone()
-    openSettings(section)
+    // 选了自定义接口：去填接口
+    if (source === 'custom') openSettings('models')
   }
-  // Esc：等授权时取消登录，出错时回到第一步
+  const nextRef = useRef(next)
+  nextRef.current = next
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
-      if (view === 'waiting') void acc.cancelLogin()
-      else if (view === 'error') setAttempted(false)
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault()
+        nextRef.current()
+      }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [view, acc])
+  }, [])
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="first-launch-title"
-      className="fixed inset-0 z-[90] grid grid-cols-[minmax(340px,38%)_1fr] bg-app text-fg"
+      aria-labelledby="guide-title"
+      className="fixed inset-0 z-[90] flex flex-col bg-app text-fg"
     >
-      <Brand />
-      <main className="relative flex min-w-0 flex-col overflow-y-auto px-10 py-12">
-        {/* 窗口顶部可以拖动；右上角的窗口按钮在这一层上面（App 里最后渲染） */}
-        <div className="drag absolute inset-x-0 top-0 h-12" />
-        <div className="m-auto w-full max-w-[360px]">
-          {view === 'welcome' && <Welcome onLogin={login} onSkip={onDone} onSettings={leaveTo} />}
-          {view === 'waiting' && <Waiting acc={acc} onLogin={login} />}
-          {view === 'success' && <Success acc={acc} onStart={onDone} />}
-          {view === 'error' && <Failed acc={acc} onRetry={login} onSkip={onDone} />}
+      {/* 窗口顶部可以拖动；右上角的窗口按钮在这一层上面（App 里最后渲染） */}
+      <div className="drag h-12 shrink-0" />
+      <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-6 pb-6">
+        <div className="flex h-full max-h-[780px] min-h-[560px] w-full max-w-[900px] flex-col rounded-[14px] border border-line-card bg-surface px-8 pt-6">
+          <header className="flex items-center gap-2.5">
+            <Logo size={24} />
+            <span className="text-ui font-semibold">{tr('ui.Logo.pixelStarrySky')}</span>
+            <span className="ml-auto flex items-center gap-1.5 text-fg-muted">
+              <Languages size={15} strokeWidth={1.7} aria-hidden />
+              <Select<Locale>
+                label={tr('onboarding.guide.language')}
+                value={locale}
+                options={LOCALE_OPTIONS}
+                onChange={setLocale}
+                className="w-[118px]"
+              />
+            </span>
+          </header>
+          <Progress step={step} />
+          <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+            {step === 1 && <ViewStep />}
+            {step === 2 && <EngineStep />}
+            {step === 3 && <SourceStep />}
+            {step === 4 && <ProjectStep />}
+            {step === 5 && <LookStep />}
+          </div>
+          <footer className="flex items-center gap-2 border-t border-line-card py-4">
+            <Button variant="ghost" onClick={onDone}>
+              {tr('onboarding.guide.later')}
+            </Button>
+            <div className="ml-auto flex gap-2">
+              {step > 1 && (
+                <Button icon={ChevronLeft} onClick={() => setStep(step - 1)}>
+                  {tr('onboarding.guide.back')}
+                </Button>
+              )}
+              <Button variant="primary" onClick={next}>
+                {tr(last ? 'onboarding.guide.finish' : 'onboarding.guide.next')}
+                <Kbd className="text-inherit opacity-60">Ctrl ↵</Kbd>
+              </Button>
+            </div>
+          </footer>
         </div>
-      </main>
+      </div>
+    </div>
+  )
+}
+
+function Progress({ step }: { step: number }) {
+  useI18n()
+  return (
+    <div className="my-5 flex items-center gap-1.5">
+      {Array.from({ length: GUIDE_STEPS }, (_, i) => (
+        <i
+          key={i}
+          className={cn(
+            'h-[3px] rounded-full transition-all',
+            i + 1 === step ? 'w-10 bg-accent' : 'w-7',
+            i + 1 < step ? 'bg-accent-line' : i + 1 > step && 'bg-selected',
+          )}
+        />
+      ))}
+      <span className="ml-2 text-meta text-fg-muted">
+        {tr('onboarding.guide.step', { n: step, total: GUIDE_STEPS })}
+      </span>
     </div>
   )
 }
 
 /**
  * 新装、默认引擎没装时换一个能用的（firstLaunchEngine）：检测结果回来后判断一次，之后用户自己换的不再动。
- * 只在欢迎页出现时调用，用过的（旧版本升级上来的）不会走到这里
+ * 只在指导打开时调用；重新打开时默认引擎装着，不会换
  */
 function useFirstLaunchEngine(): void {
   const engines = useEngineState(s => s.engines)
@@ -126,250 +190,171 @@ function useFirstLaunchEngine(): void {
   }, [engines, current])
 }
 
-function Brand() {
-  useI18n()
-  const pixels = useMemo(() => skyPixels(), [])
-  return (
-    <aside className="first-launch-brand drag flex flex-col px-9 pb-9 pt-8">
-      <div className="first-launch-sky" aria-hidden="true">
-        {pixels.map((p, i) => (
-          <i key={i} style={{ left: `${p.x}%`, top: `${p.y}%`, width: p.size, height: p.size, opacity: p.opacity }} />
-        ))}
-        {[
-          [78, 12, 16, 0.95],
-          [20, 34, 9, 0.5],
-          [86, 52, 10, 0.55],
-        ].map(([x, y, size, opacity]) => (
-          <svg key={x} viewBox="0 0 20 20" style={{ left: `${x}%`, top: `${y}%`, width: size, height: size, opacity }}>
-            <path d="M10 0Q11.6 8.4 20 10Q11.6 11.6 10 20Q8.4 11.6 0 10Q8.4 8.4 10 0Z" />
-          </svg>
-        ))}
-      </div>
-      <div className="relative flex items-center gap-2.5 text-ui font-semibold">
-        <Logo size={28} />
-        {tr('ui.Logo.pixelStarrySky')}
-      </div>
-      <div className="relative mt-auto">
-        <p className="m-0 text-[28px] font-semibold leading-[1.32] tracking-[-0.3px]">
-          {tr('onboarding.brandLine1')}
-          <br />
-          {tr('onboarding.brandLine2')}
-          <em>{tr('onboarding.brandEmphasis')}</em>
-        </p>
-        <p className="first-launch-muted mt-2.5 whitespace-pre-line text-ui">{tr('onboarding.brandSub')}</p>
-      </div>
-    </aside>
-  )
-}
+// ---------- 1 打开方式 ----------
 
-function Title({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
+function ViewStep() {
+  useI18n()
+  const view = useNewTaskView()
   return (
     <>
-      <h1 id="first-launch-title" className="m-0 text-[24px] font-semibold tracking-[-0.3px]">
-        {children}
-      </h1>
-      {sub && <p className="mb-7 mt-1.5 text-ui text-fg-muted">{sub}</p>}
-    </>
-  )
-}
-
-const BIG = 'h-11 w-full justify-center rounded-[11px] text-[14px]'
-
-function Welcome({
-  onLogin,
-  onSkip,
-  onSettings,
-}: {
-  onLogin: () => void
-  onSkip: () => void
-  onSettings: (section: SectionId) => void
-}) {
-  useI18n()
-  const engines = useEngineState(s => s.engines)
-  const { checked, found, pixel } = foundEngines(engines)
-  return (
-    <>
-      <Title sub={tr('onboarding.welcomeSub')}>{tr('onboarding.welcomeTitle')}</Title>
-      <Button variant="primary" icon={ExternalLink} className={BIG} onClick={onLogin}>
-        {tr('onboarding.signInBrowser')}
-      </Button>
-      <p className="mt-3 text-center text-meta text-fg-muted">
-        {tr('onboarding.noAccount')}
-        <LinkButton onClick={() => void window.pixelsky?.app.open('register')}>{tr('onboarding.register')}</LinkButton>
-      </p>
-      <div className="my-5 flex items-center gap-3 text-meta text-fg-faint before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-        {tr('onboarding.or')}
+      <div className="mb-1.5 text-label font-semibold tracking-[0.08em] text-accent-fg">
+        {tr('onboarding.guide.welcome')}
       </div>
-      <Button className={BIG} onClick={onSkip}>
-        {tr('onboarding.skip')}
-      </Button>
-      {checked && (
-        <p className="mt-4 text-center text-meta text-fg-muted">
-          <span
-            className={cn(
-              'mr-2 inline-block size-1.5 rounded-full align-[1px]',
-              found.length || pixel ? 'bg-accent' : 'bg-fg-faint',
-            )}
-          />
-          {found.length ? (
-            tr('onboarding.found', { names: found.join(' / ') })
-          ) : (
-            <>
-              {/* 两个官方工具都没装：自带的像素星空引擎照样能用（登录用账号额度，或填 API Key） */}
-              {pixel ? tr('onboarding.pixelReady') : tr('onboarding.notFound')} ·{' '}
-              <LinkButton onClick={() => onSettings('engines')}>{tr('onboarding.install')}</LinkButton>{' '}
-              {tr('onboarding.orWord')}{' '}
-              <LinkButton onClick={() => onSettings('models')}>{tr('onboarding.addKey')}</LinkButton>
-            </>
-          )}
-        </p>
-      )}
-    </>
-  )
-}
-
-function LinkButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return (
-    <button type="button" className="no-drag text-accent-fg hover:underline" onClick={onClick}>
-      {children}
-    </button>
-  )
-}
-
-function Waiting({ acc, onLogin }: { acc: UseAccountResult; onLogin: () => void }) {
-  useI18n()
-  const code = acc.authCode ?? ''
-  // 倒计时从看到这个核对码开始算（重新打开浏览器会换新的核对码，从头算）
-  const started = useRef<{ code: string; at: number }>({ code, at: Date.now() })
-  if (started.current.code !== code) started.current = { code, at: Date.now() }
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const left = loginRemaining(started.current.at, now)
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = window.setTimeout(() => setCopied(false), 1500)
-    return () => window.clearTimeout(t)
-  }, [copied])
-  const copyLink = (): void => {
-    if (acc.loginUrl) void navigator.clipboard.writeText(acc.loginUrl).then(() => setCopied(true))
-  }
-  return (
-    <>
-      <button
-        type="button"
-        className="no-drag mb-6 inline-flex items-center gap-1.5 text-meta text-fg-muted hover:text-fg"
-        onClick={() => void acc.cancelLogin()}
-      >
-        <ArrowLeft size={14} strokeWidth={1.6} />
-        {tr('onboarding.back')}
-      </button>
-      <Title sub={tr('onboarding.waitSub')}>{tr('onboarding.waitTitle')}</Title>
-      <div
-        className="first-launch-code flex items-center gap-[5px]"
-        aria-label={`${tr('onboarding.codeLabel')} ${code}`}
-      >
-        {[...code].map((ch, i) =>
-          ch === '-' ? (
-            <span key={i} className="mx-[3px] h-0.5 w-2.5 shrink-0 rounded-full bg-fg-faint" />
-          ) : (
-            <span
-              key={i}
-              className="flex h-11 flex-1 items-center justify-center rounded-lg border border-line-layout bg-subtle text-[21px] font-semibold text-fg"
-            >
-              {ch}
+      <StepTitle sub={tr('onboarding.guide.viewSub')}>{tr('onboarding.guide.viewTitle')}</StepTitle>
+      <div role="radiogroup" aria-label={tr('newTaskView.title')} className="grid grid-cols-2 gap-3">
+        <ChoiceCard selected={view === 'chat'} onSelect={() => setNewTaskView('chat')} preview={<ChatPreview />}>
+          <div className="flex items-center gap-2 font-semibold">
+            <MessagesSquare size={16} strokeWidth={1.7} aria-hidden />
+            {tr('newTaskView.chat')}
+            <span className="rounded-full bg-accent-soft px-2 text-label font-semibold text-accent-fg">
+              {tr('onboarding.guide.recommended')}
             </span>
-          ),
-        )}
+            <Radio on={view === 'chat'} />
+          </div>
+          <p className="mt-1 text-meta text-fg-muted">{tr('onboarding.guide.chatDesc')}</p>
+        </ChoiceCard>
+        <ChoiceCard
+          selected={view === 'terminal'}
+          onSelect={() => setNewTaskView('terminal')}
+          preview={<TerminalPreview />}
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <Terminal size={16} strokeWidth={1.7} aria-hidden />
+            {tr('newTaskView.terminal')}
+            <Radio on={view === 'terminal'} />
+          </div>
+          <p className="mt-1 text-meta text-fg-muted">{tr('onboarding.guide.terminalDesc')}</p>
+          <p className="mt-1.5 text-label text-fg-faint">{tr('onboarding.guide.terminalNote')}</p>
+        </ChoiceCard>
       </div>
-      <div className="mt-[18px] flex items-center gap-2.5 text-ui text-fg-secondary" role="status">
-        <Spinner />
-        {tr('onboarding.waiting')}
-        <span className="ml-auto text-meta tabular-nums text-fg-muted">{left.text}</span>
-      </div>
-      <div className="mt-2.5 h-[3px] overflow-hidden rounded-full bg-subtle">
-        <div className="h-full rounded-full bg-accent" style={{ width: `${(left.ms / LOGIN_WAIT_MS) * 100}%` }} />
-      </div>
-      <p className="mt-[18px] flex gap-2 text-meta text-fg-faint">
-        <LinkButton onClick={onLogin}>{tr('onboarding.reopen')}</LinkButton>
-        <span>·</span>
-        {acc.loginUrl ? (
-          <LinkButton onClick={copyLink}>{copied ? tr('onboarding.copied') : tr('onboarding.copyLink')}</LinkButton>
-        ) : (
-          <span>{tr('onboarding.copyLink')}</span>
-        )}
-      </p>
+      <Note icon={ArrowLeftRight}>{tr('onboarding.guide.viewNote')}</Note>
     </>
   )
 }
 
-function Success({ acc, onStart }: { acc: UseAccountResult; onStart: () => void }) {
+const DIFF_OLD = '12 − return fetch(url)'
+const DIFF_NEW = '12 + return withRetry(fetch, url)'
+
+function ChatPreview() {
   useI18n()
-  const [left, setLeft] = useState(AUTO_START_SECONDS)
-  const start = useRef(onStart)
-  start.current = onStart
-  useEffect(() => {
-    const timer = window.setInterval(() => setLeft(n => n - 1), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  useEffect(() => {
-    if (left <= 0) start.current()
-  }, [left])
-  const parts = [acc.user?.email, acc.balanceText && tr('onboarding.balance', { amount: acc.balanceText })].filter(
-    Boolean,
+  return (
+    <div className="flex h-full flex-col gap-1.5 rounded-[9px] border border-line-card bg-surface p-2.5 text-label">
+      <div className="self-end rounded-lg bg-selected px-2 py-0.5">{tr('onboarding.guide.demoAsk')}</div>
+      <div className="text-fg-muted">
+        ✎ {tr('onboarding.guide.demoEdited')} <b className="font-semibold text-fg">api.ts</b>{' '}
+        <span className="text-success">+1</span> <span className="text-danger">−1</span>
+      </div>
+      <div className="overflow-hidden rounded-md font-mono text-[11px] leading-[1.6]">
+        <div className="bg-danger/10 px-2">{DIFF_OLD}</div>
+        <div className="bg-success/10 px-2">{DIFF_NEW}</div>
+      </div>
+      <div>{tr('onboarding.guide.demoDone')}</div>
+      <div className="mt-auto rounded-lg border border-line-card px-2 py-1 text-fg-faint">
+        {tr('onboarding.guide.demoFollow')}
+      </div>
+    </div>
   )
+}
+
+function TerminalPreview() {
+  useI18n()
+  return (
+    <div className="h-full rounded-[9px] border border-line-card bg-[var(--terminal-bg)] px-3 py-2.5 font-mono text-[11.5px] leading-[1.65] text-[var(--terminal-fg)]">
+      <div>
+        <span className="text-success">❯</span> claude
+      </div>
+      <div>&gt; {tr('onboarding.guide.demoAsk')}</div>
+      <div>
+        <span className="text-success">●</span> Update(src/api.ts)
+      </div>
+      <div className="text-fg-muted">{'  ⎿ 1 addition, 1 removal'}</div>
+      <div className="text-danger">{'    ' + DIFF_OLD}</div>
+      <div className="text-success">{'    ' + DIFF_NEW}</div>
+      <div>
+        <span className="text-success">●</span> {tr('onboarding.guide.demoDone')}
+      </div>
+    </div>
+  )
+}
+
+// ---------- 5 外观 ----------
+
+const THEMES: Array<{ value: ThemePreference; icon: typeof Sun; label: () => string }> = [
+  { value: 'light', icon: Sun, label: () => tr('onboarding.guide.light') },
+  { value: 'dark', icon: Moon, label: () => tr('onboarding.guide.dark') },
+  { value: 'system', icon: Monitor, label: () => tr('onboarding.guide.system') },
+]
+
+function LookStep() {
+  useI18n()
+  const { preference, setPreference } = useTheme()
   return (
     <>
-      <div className="mb-5 flex size-[46px] items-center justify-center rounded-[14px] bg-accent-soft text-accent-fg">
-        <Check size={22} strokeWidth={2.3} />
+      <StepTitle sub={tr('onboarding.guide.lookSub')}>{tr('onboarding.guide.lookTitle')}</StepTitle>
+      <div role="radiogroup" aria-label={tr('onboarding.guide.lookTitle')} className="grid grid-cols-3 gap-3">
+        {THEMES.map(({ value, icon: Icon, label }) => (
+          <ChoiceCard
+            key={value}
+            selected={preference === value}
+            onSelect={() => setPreference(value)}
+            preview={
+              <div className="flex h-full items-center justify-center text-fg-muted">
+                <Icon size={30} strokeWidth={1.4} aria-hidden />
+              </div>
+            }
+            previewHeight={84}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              {label()}
+              {value === 'system' && (
+                <span className="rounded-full bg-selected px-2 text-label font-semibold text-fg-muted">
+                  {tr('onboarding.guide.default')}
+                </span>
+              )}
+              <Radio on={preference === value} />
+            </div>
+          </ChoiceCard>
+        ))}
       </div>
-      <Title sub={parts.join(' · ')}>{tr('onboarding.successTitle')}</Title>
-      <Button variant="primary" className={BIG} onClick={onStart}>
-        {tr('onboarding.start')}
-        <ArrowRight size={15} strokeWidth={1.6} />
-      </Button>
-      <p className="mt-3 text-center text-meta text-fg-faint">{tr('onboarding.autoStart', { n: Math.max(0, left) })}</p>
+      <div className="mb-2 mt-5 text-meta text-fg-muted">{tr('onboarding.guide.accent')}</div>
+      <AccentPicker />
+      <div className="mb-2 mt-5 text-meta text-fg-muted">{tr('onboarding.guide.summary')}</div>
+      <Summary />
     </>
   )
 }
 
-const FAILURE = {
-  timeout: { icon: Clock, title: 'onboarding.timeoutTitle', body: 'onboarding.timeoutBody', danger: false },
-  denied: { icon: X, title: 'onboarding.deniedTitle', body: 'onboarding.deniedBody', danger: false },
-  network: { icon: WifiOff, title: 'onboarding.networkTitle', body: 'onboarding.networkBody', danger: true },
-  failed: { icon: X, title: 'onboarding.failedTitle', body: null, danger: true },
-} as const
-
-function Failed({ acc, onRetry, onSkip }: { acc: UseAccountResult; onRetry: () => void; onSkip: () => void }) {
+function Summary() {
   useI18n()
-  const kind = FAILURE[acc.failure ?? 'failed']
-  const Icon = kind.icon
-  const detail = acc.error ? translateMessage(acc.error) : null
+  const view = useNewTaskView()
+  const defaults = useEngineState(s => s.defaults)
+  const liveConfig = useEngineState(s => s.config)
+  const config = isDemo ? demo().engines.config : liveConfig
+  const project = useEngineState(s => s.projects.find(p => p.id === s.currentProjectId))
+  const engine = defaults?.engine ?? 'claude'
+  const source = usePlatform(engine).source
+  const { preference } = useTheme()
+  const accent = useAccent()
+  const mode = config?.[engine]?.defaults.permissionMode ?? defaults?.permissionMode
+  const rows: Array<[string, ReactNode]> = [
+    [tr('onboarding.guide.sumView'), tr(view === 'chat' ? 'newTaskView.chat' : 'newTaskView.terminal')],
+    [tr('onboarding.guide.sumEngine'), ENGINES[engine].name],
+    [tr('onboarding.guide.sumPermission'), mode ? PERMISSION_INFO[mode].label : '—'],
+    [tr('onboarding.guide.sumSource'), sourceLabel(source)],
+    [tr('onboarding.guide.sumProject'), project?.name ?? tr('onboarding.guide.noProject')],
+    [
+      tr('onboarding.guide.sumLook'),
+      `${THEMES.find(t => t.value === preference)?.label() ?? ''} · ${accentLabel(accent)}`,
+    ],
+  ]
   return (
-    <>
-      <div
-        className={cn(
-          'mb-5 flex size-[46px] items-center justify-center rounded-[14px]',
-          kind.danger ? 'bg-danger/10 text-danger' : 'bg-subtle text-fg-muted',
-        )}
-      >
-        <Icon size={20} strokeWidth={1.7} />
-      </div>
-      <Title sub={kind.body ? tr(kind.body) : detail}>{tr(kind.title)}</Title>
-      {kind.body && detail && acc.failure === 'network' && (
-        <p className="-mt-4 mb-6 break-words text-label text-fg-faint">{detail}</p>
-      )}
-      <div className="flex gap-2">
-        <Button variant="primary" className="h-10 flex-1 justify-center rounded-[10px]" onClick={onRetry}>
-          {tr('onboarding.retry')}
-        </Button>
-        <Button variant="ghost" className="h-10 flex-1 justify-center rounded-[10px]" onClick={onSkip}>
-          {tr('onboarding.skip')}
-        </Button>
-      </div>
-    </>
+    <div className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-[10px] bg-subtle px-4 py-3.5 text-meta">
+      {rows.map(([k, v]) => (
+        <div key={k} className="flex min-w-0 items-center gap-1">
+          <span className="shrink-0 text-fg-muted">{k}：</span>
+          <span className="truncate">{v}</span>
+        </div>
+      ))}
+    </div>
   )
 }

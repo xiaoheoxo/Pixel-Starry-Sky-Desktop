@@ -149,6 +149,7 @@ describe('界面传来的参数', () => {
   it('parseMainWindowAction：只收固定的几种并检查参数', () => {
     expect(parseMainWindowAction({ kind: 'manageMachines' })).toEqual({ kind: 'manageMachines' })
     expect(parseMainWindowAction({ kind: 'selectLocalMachine', x: 1 })).toEqual({ kind: 'selectLocalMachine' })
+    expect(parseMainWindowAction({ kind: 'openGuide' })).toEqual({ kind: 'openGuide' })
     expect(parseMainWindowAction({ kind: 'openSession', sessionId: 's1' })).toEqual({
       kind: 'openSession',
       sessionId: 's1',

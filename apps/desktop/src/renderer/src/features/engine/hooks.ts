@@ -4,7 +4,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 // 给组件用的钩子：演示模式返回 mock 数据（或 undefined 让组件走演示逻辑），否则返回引擎的真实数据
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useEngineCatalog } from './catalog'
-import { useMachines, machineOf } from '@/features/machines/store'
+import { getMachines, useMachines, machineOf } from '@/features/machines/store'
 import { draftWorkspace, useDraftWorkspace } from '@/features/machines/drafts'
 import { cachedGitStatus, refreshGitStatus } from '@/features/panel/git/summary'
 import { copyBase, createIsolatedCopy, isolatedOn, isolatedTarget } from '@/features/session/isolatedCopy'
@@ -89,6 +89,7 @@ import {
 } from './store'
 import { demo, useDemoSessionChanges } from '@/data/demo'
 import { stopTargets } from '@/features/session/live/subagentStop'
+import { freshTuiEngine } from '@/features/session/tuiMode'
 import { getStopBackgroundAgents } from '@/features/settings/stopBackgroundAgents'
 import { useDots } from '@/features/dot/store'
 import { listedSessions } from '@/features/dot/visibility'
@@ -480,6 +481,11 @@ export interface ComposerController {
     attachments?: ImageAttachment[],
     files?: FileAttachment[],
   ): Promise<void>
+  /**
+   * 新任务打开在终端（docs/ui/onboarding-guide.md §3）：不发消息，按当前项目、引擎、来源建会话后切到终端。
+   * 开不了（Codex / oh-my-pi、远程、没项目、来源有问题、tuiCheck 不让）返回 false，留在输入框；切终端失败删掉会话再抛出
+   */
+  startInTerminal(): Promise<boolean>
   redetect(): void
 }
 
@@ -855,6 +861,14 @@ export function useComposerController(
     if (last) rememberNewTask(c)
   }
 
+  /** 新任务建会话时写进记录的额度来源（调用前已确认平台线路、自定义接口都有） */
+  const newSourcePatch = () =>
+    source === 'platform'
+      ? { platform: { groupId: groupId!, account: platform.email! }, provider: null, model, engine: engineId }
+      : source === 'custom'
+        ? { platform: null, provider: { id: providerId! }, model, engine: engineId }
+        : { platform: null, provider: null, model }
+
   /** 新任务发出去以后：固定模式恢复成固定的那个；接着上次时确认默认引擎就是这次的。effort 是这次实际发送用的强度 */
   const afterNewTask = (effort: Effort | null): void => {
     const newTask = getChannelPrefs().newTask
@@ -1137,6 +1151,43 @@ export function useComposerController(
       }
       return { ...panel, platform: null, provider: null, model: picked.model }
     },
+    startInTerminal: async () => {
+      // 输入框会提示的问题（没登录、没接口、线路还在读、引擎不能用）留给输入框
+      if (record || blocker || !freshTuiEngine(engineId) || getMachines().currentId !== 'local') return false
+      const usePlatform = source === 'platform',
+        useCustom = source === 'custom'
+      if ((usePlatform && (platform.loading || !groupId || !model)) || (useCustom && !providerId)) return false
+      if (engine?.status !== 'ready' && !((usePlatform || useCustom) && engine?.status === 'unauthenticated'))
+        return false
+      const workspace = draftKey ? draftWorkspace(draftKey) : null
+      const projectId = workspace?.projectId ?? getEngineState().currentProjectId
+      if (!projectId) return false
+      // shortcut: 「独立副本」开关在这里不生效（建副本要第一条消息起名字），要支持时照 submit 先建副本
+      const created = await b.createSession({
+        projectId,
+        copyId: workspace?.copyId,
+        workspaceSessionId: workspace?.sessionId,
+        ...base,
+        ultrafast,
+        ...newSourcePatch(),
+      })
+      const drop = (): Promise<void> => b.deleteSession(created.id).catch(() => undefined)
+      // 外部终端占着、Pixel 要先下 Node.js 等：回到输入框
+      if (await b.tuiCheck(created.id).catch(() => 'unknown')) {
+        await drop()
+        return false
+      }
+      try {
+        await b.tuiOpen(created.id)
+      } catch (err) {
+        await drop()
+        throw err
+      }
+      setDraft(null)
+      afterNewTask(base.effort)
+      onOpenSession?.(created.id)
+      return true
+    },
     submit: async (text, clientMessageId = crypto.randomUUID(), attachments = [], files = []) => {
       const input = { text, clientMessageId, attachments, ...(files.length ? { files } : {}) }
       // 「独立副本」开着（docs/ui/desktop-parity.md §3.2）：在第一个 await 之前定好要不要；Git 状态到建副本时再看
@@ -1166,11 +1217,7 @@ export function useComposerController(
       if (usePlatform && (platform.loading || !groupId || !model))
         throw new Error(platform.error ?? tr('engine.hooks.platformRoutesAreLoading'))
       if (useCustom && !providerId) throw new Error(tr('customApi.noEndpointForEngine'))
-      const sourcePatch = usePlatform
-        ? { platform: { groupId: groupId!, account: platform.email! }, provider: null, model, engine: engineId }
-        : useCustom
-          ? { platform: null, provider: { id: providerId! }, model, engine: engineId }
-          : { platform: null, provider: null, model }
+      const sourcePatch = newSourcePatch()
       if (record) {
         await b.updateSession(record.id, sourcePatch)
         await b.send(record.id, input)

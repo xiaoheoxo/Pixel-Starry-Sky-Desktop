@@ -169,6 +169,24 @@ export const SETTINGS_INDEX: SearchEntry[] = [
       return tr('subagentStop.searchKeywords')
     },
   },
+  {
+    section: 'chat',
+    get title() {
+      return tr('newTaskView.title')
+    },
+    get keywords() {
+      return tr('newTaskView.searchKeywords')
+    },
+  },
+  {
+    section: 'chat',
+    get title() {
+      return tr('onboarding.guide.settingTitle')
+    },
+    get keywords() {
+      return tr('onboarding.guide.searchKeywords')
+    },
+  },
   { section: 'chat', title: '对话框风格', keywords: '输入框 风格 样式 布局 chatgpt claude 工具框内 框外' },
   {
     section: 'editor',

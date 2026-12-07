@@ -11,6 +11,8 @@ import { useOptionalTerminalUi } from '@/features/terminal/TerminalProvider'
 import { RunPills } from '@/features/terminal/RunPills'
 import { isDemoTuiTerminal } from './tuiMode'
 import { useTuiToggle } from './tuiToggle'
+import { takeTerminalStart, useTerminalStartMark } from './newTaskView'
+import { cleanIpcError } from '@/features/account/useStore'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { Transcript } from './Transcript'
 import { Composer, composerDraftKey } from './Composer'
@@ -86,6 +88,7 @@ import {
   demoAnswer,
   isLive,
   useComposerController,
+  type ComposerController,
   useDemoQueueController,
   useSession,
   useStatusBar,
@@ -172,6 +175,23 @@ function DemoSessionView({
   )
 }
 
+/**
+ * 新任务打开在终端（docs/ui/onboarding-guide.md §3）：「新建任务」开的标签接住标记后直接开终端；
+ * 开不了（startInTerminal 返回 false）就留在输入框，切终端失败提示原因
+ */
+function useTerminalStart(draftKey: string | undefined, composer: ComposerController | undefined): void {
+  const marked = useTerminalStartMark(draftKey)
+  const toast = useToast()
+  const latest = useRef(composer)
+  latest.current = composer
+  useEffect(() => {
+    if (!marked || !draftKey || !takeTerminalStart(draftKey) || !latest.current) return
+    latest.current
+      .startInTerminal()
+      .catch(err => toast(tr('newTaskView.failed', { p0: translateMessage(cleanIpcError(err, '')) })))
+  }, [marked, draftKey, toast])
+}
+
 /** 真实会话：数据来自引擎（docs/engines.md §11、§15） */
 function LiveSessionView({
   sessionId,
@@ -189,6 +209,7 @@ function LiveSessionView({
   const terminals = useTerminalStore()
   const record = snapshot?.record
   const composer = useComposerController(sessionId, onOpenSession, draftKey)
+  useTerminalStart(sessionId ? undefined : draftKey, composer)
   const demoQueue = useDemoQueueController(composer ? null : sessionId)
   const status = useStatusBar(sessionId, draftKey)
   // 智能体追踪面板：null 表示关着；focus 是定位到的智能体（null 是总览）

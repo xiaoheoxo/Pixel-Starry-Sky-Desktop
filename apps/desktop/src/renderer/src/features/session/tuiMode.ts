@@ -21,6 +21,10 @@ export type TuiEngine = (typeof TUI_ENGINES)[number]
 export const isTuiEngine = (engine: EngineId | undefined): engine is TuiEngine =>
   (TUI_ENGINES as readonly string[]).includes(engine ?? '')
 
+/** 还没聊过的新对话能直接开终端的引擎：Codex 不能预先指定线程 id，oh-my-pi 打不开还没写出来的会话文件（tuiDisabledReason） */
+export const freshTuiEngine = (engine: EngineId | undefined): boolean =>
+  isTuiEngine(engine) && engine !== 'codex' && engine !== 'omp'
+
 /** 顶栏要不要画开关：TUI_ENGINES 里的引擎显示；无记录不画 */
 export function tuiToggleVisible(record: SessionRecord | null | undefined): boolean {
   return isTuiEngine(record?.engine)

@@ -6,8 +6,10 @@ import { ComposerStyleSettings } from './ComposerStyleSettings'
 import { FeatureTipsSettings } from './FeatureTipsSettings'
 import { FullAccessStripSettings } from './FullAccessStripSettings'
 import { LongConversationSettings } from './LongConversationSettings'
+import { NewTaskViewSettings } from './NewTaskViewSettings'
 import { MessageActionsSettings, MessageTimeSettings } from './MessageActionsSettings'
 import { OlderFoldSettings } from './OlderFoldSettings'
+import { OnboardingGuideSettings } from './OnboardingGuideSettings'
 import { PortTipSettings } from './PortTipSettings'
 import { QuotaDisplaySettings } from './QuotaDisplaySettings'
 import { ReplyStatsSettings } from './ReplyStatsSettings'
@@ -23,6 +25,7 @@ export function ChatSection() {
       <SectionTitle>{tr('settingsNav.chat')}</SectionTitle>
 
       <SettingGroup title={tr('settingsChat.composer')}>
+        <NewTaskViewSettings />
         <ComposerStyleSettings />
         <QuotaDisplaySettings />
         <FullAccessStripSettings />
@@ -49,6 +52,7 @@ export function ChatSection() {
         <CacheMissSettings />
         <PortTipSettings />
         <FeatureTipsSettings />
+        <OnboardingGuideSettings />
       </SettingGroup>
     </section>
   )

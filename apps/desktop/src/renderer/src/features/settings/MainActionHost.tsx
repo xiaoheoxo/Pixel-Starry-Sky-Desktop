@@ -8,6 +8,7 @@ import { openMachineManager, selectMachine } from '@/features/machines/store'
 import { openResumeFor } from '@/features/resume/hint'
 import { useTerminalUi } from '@/features/terminal/TerminalProvider'
 import type { MainWindowAction } from '../../../../shared/types/settings-window'
+import { openOnboardingGuide } from '@/features/onboarding/firstLaunchLogic'
 import { MAIN_ACTION_EVENT } from './windowBridge'
 
 export function MainActionHost() {
@@ -31,6 +32,9 @@ export function MainActionHost() {
           return
         case 'selectLocalMachine':
           void selectMachine('local').catch((e: Error) => latest.current.toast(e.message))
+          return
+        case 'openGuide':
+          openOnboardingGuide()
           return
         case 'terminalScript':
           void latest.current.terminal
