@@ -11,7 +11,6 @@ export interface PdfJs {
 interface PdfDocument {
   numPages: number
   getPage(n: number): Promise<{ getTextContent(): Promise<{ items: unknown[] }>; cleanup(): void }>
-  destroy(): Promise<void>
 }
 interface TextItem {
   str: string
@@ -47,7 +46,8 @@ export async function pdfText(
   bytes: Uint8Array,
   options: Record<string, unknown> = {},
 ): Promise<PdfResult> {
-  const task = pdfjs.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, ...options })
+  // pdf.js 6 起不再动态执行代码，原来的 isEvalSupported 选项已经没有了
+  const task = pdfjs.getDocument({ data: bytes, disableFontFace: true, ...options })
   let doc: PdfDocument
   try {
     doc = await task.promise
@@ -74,6 +74,7 @@ export async function pdfText(
     const note = read < doc.numPages ? `${tr('composer.extract.pdfPartial', { p0: doc.numPages, p1: read })}\n\n` : ''
     return { kind: 'text', text: note + pages.join('\n\n') }
   } finally {
-    await doc.destroy()
+    // pdf.js 6 去掉了 doc.destroy()，由加载任务统一关掉
+    await task.destroy()
   }
 }

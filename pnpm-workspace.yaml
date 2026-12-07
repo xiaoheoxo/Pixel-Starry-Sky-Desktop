@@ -23,6 +23,8 @@ overrides:
   'fast-uri@>=3.0.0 <3.1.9': ^3.1.9
   'qs@>=6.7.0 <6.16.1': ^6.16.1
   'ip-address@<10.7.4': ^10.7.4
+  'dompurify@<3.5.0': ^3.5.0
+  'ws@>=8.0.0 <8.23.1': ^8.23.1
 
 patchedDependencies:
   # 补丁的每一处改动都有金丝雀测试：packages/cli/test/pi-patch.test.ts（重做补丁漏了哪一块、或某块不再起作用，对应那条会变红）

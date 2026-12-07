@@ -54,7 +54,7 @@
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/xterm": "^5.5.0",
-    "electron": "^44.5.1",
+    "electron": "^44.12.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
     "hast-util-to-jsx-runtime": "^2.3.6",
@@ -63,7 +63,7 @@
     "lucide-react": "^1.52.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mermaid": "^11.17.2",
-    "pdfjs-dist": "^5.7.284",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-markdown": "^10.1.0",
@@ -87,6 +87,6 @@
     "node-pty": "^1.1.0",
     "smol-toml": "^1.9.1",
     "ssh2": "^1.17.0",
-    "ws": "^8.22.0"
+    "ws": "^8.23.1"
   }
 }
