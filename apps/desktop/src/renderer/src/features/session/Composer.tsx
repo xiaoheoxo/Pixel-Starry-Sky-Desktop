@@ -1466,11 +1466,12 @@ export function Composer({
           ref={toolbarRef}
           className={cn(
             'composer-toolbar flex flex-wrap items-center gap-1',
-            // 右边给停止 / 发送按钮留位置：两个 84、一个 48；没内容又没在跑时一个都没有，不留
+            // 右边给停止 / 插队 / 发送按钮留位置（每个 32 + 间距 4 + 右边 12）：在跑又有内容时三个都在 120，只有一个 48；
+            // 一个都没有时不留
             chatgpt
               ? cn(
                   'pl-2.5 pb-2.5',
-                  running && hasContent ? 'pr-[84px]' : running || hasContent ? 'pr-[48px]' : 'pr-2.5',
+                  running && hasContent ? 'pr-[120px]' : running || hasContent ? 'pr-[48px]' : 'pr-2.5',
                 )
               : 'px-1 pt-1.5',
           )}
