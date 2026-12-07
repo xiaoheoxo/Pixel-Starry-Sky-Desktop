@@ -526,9 +526,12 @@ function LiveSessionView({
       readOnly || !askQuestionsEnabled ? null : findActiveAsyncQuestion(items, dismissedAsyncIds, snapshot?.queue),
     [readOnly, askQuestionsEnabled, items, dismissedAsyncIds, snapshot?.queue],
   )
+  // 这一轮结束才显示：AI 调完 wrap_up 还要写最后一段回复，按钮不抢在说明前面，也不在运行中被当成引导插进这一轮
+  const turnDone = snapshot?.state === 'idle'
   const nextStep = useMemo(
-    () => (readOnly || !askQuestionsEnabled ? null : findNextStep(items, dismissedAsyncIds, snapshot?.queue)),
-    [readOnly, askQuestionsEnabled, items, dismissedAsyncIds, snapshot?.queue],
+    () =>
+      readOnly || !askQuestionsEnabled || !turnDone ? null : findNextStep(items, dismissedAsyncIds, snapshot?.queue),
+    [readOnly, askQuestionsEnabled, turnDone, items, dismissedAsyncIds, snapshot?.queue],
   )
   /** 异步提问卡、下一步框的回复：当作用户消息发出去 */
   const replyFromCard = async (text: string): Promise<void> => {
