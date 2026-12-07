@@ -68,6 +68,26 @@ export const branchMergeMessages = {
   'branch.dialog.copyName': { zh: '副本名', en: 'Copy name' },
   'branch.dialog.copyDir': { zh: '副本目录：{path}', en: 'Copy folder: {path}' },
   'branch.dialog.carry': { zh: '带上没提交的改动（{n} 个文件）', en: 'Bring uncommitted changes ({n} files)' },
+  // 新副本自动准备（docs/orca-learn.md ⑨）
+  'branch.dialog.include': { zh: '带过去没进 Git 的文件', en: 'Bring files not in Git' },
+  'branch.dialog.includeHint': {
+    zh: '按项目里的 .worktreeinclude；没有这个文件时带被忽略的 .env*。副本里已有的不覆盖。',
+    en: 'Listed in .worktreeinclude; without it, ignored .env* files. Existing files in the copy are kept.',
+  },
+  'branch.dialog.includeMore': { zh: '还有 {n} 个', en: '{n} more' },
+  'branch.dialog.setup': {
+    zh: '建好后在终端里运行（这个项目记住）',
+    en: 'Then run in a terminal (remembered for this project)',
+  },
+  'branch.dialog.setupHint': {
+    zh: '按锁文件猜的，比如 pnpm-lock.yaml → pnpm install；留空就不跑。',
+    en: 'Guessed from the lockfile, e.g. pnpm-lock.yaml → pnpm install. Leave empty to skip.',
+  },
+  'branch.setupStarted': { zh: '已在终端里运行 {command}', en: 'Running {command} in a terminal' },
+  'branch.setupFailed': {
+    zh: '没能开终端运行 {command}：{reason}',
+    en: "Couldn't open a terminal for {command}: {reason}",
+  },
   'branch.dialog.carryHint': {
     zh: '副本里的代码和现在的目录一模一样；不勾就从最近一次提交开始。',
     en: 'The copy matches the folder exactly; unchecked, it starts from the last commit.',

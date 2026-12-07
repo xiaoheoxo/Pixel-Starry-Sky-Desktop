@@ -13,6 +13,7 @@ import { paneActions } from '@/features/panes/store'
 import type { BranchPrepare } from '../../../../../shared/types/branch'
 import { closeBranchDialog, sessionRecord } from './store'
 import { copyName, defaultBranch } from './naming'
+import { terminalCreate, terminalRunWhenReady } from '@/features/terminal/store'
 
 const INPUT =
   'w-full min-w-0 rounded-md border border-line bg-surface px-3 py-2 text-ui text-fg outline-none focus:border-accent-line focus:ring-2 focus:ring-composer-ring'
@@ -56,6 +57,7 @@ export function BranchDialog({
   )
   const [branch, setBranch] = useState('')
   const [carry, setCarry] = useState(true)
+  const [setup, setSetup] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -66,6 +68,7 @@ export function BranchDialog({
       .then(next => {
         if (!live) return
         setInfo(next)
+        setSetup(s => s ?? next.setup)
         setBranch(b => b || defaultBranch(name, next.branches))
         if (!next.git) setMode('shared')
       })
@@ -91,14 +94,28 @@ export function BranchDialog({
           : null
   const sep = info?.copyRoot?.includes('\\') ? '\\' : '/'
 
+  /** 副本建好后在分支会话的终端里跑安装命令（远端机器也在那台机器上跑），失败了用户在终端里接着处理 */
+  const runSetup = async (sessionKey: string, command: string): Promise<void> => {
+    try {
+      const terminal = await terminalCreate({ sessionId: sessionKey })
+      terminalRunWhenReady(terminal.id, command)
+      toast(tr('branch.setupStarted', { command }))
+    } catch (e) {
+      toast(tr('branch.setupFailed', { command, reason: translateMessage((e as Error).message) }))
+    }
+  }
+
   const submit = async (): Promise<void> => {
     if (!bridge || !record) return
+    const command = (setup ?? '').trim()
     setBusy(true)
     setError(null)
     try {
       const result = await bridge.branch(sessionId, itemId, {
         title: name.trim(),
-        copy: copy ? { name: copyDir, branch: trimmedBranch, carry: carry && (info?.dirty ?? 0) > 0 } : null,
+        copy: copy
+          ? { name: copyDir, branch: trimmedBranch, carry: carry && (info?.dirty ?? 0) > 0, setup: command }
+          : null,
       })
       const key = result.record.id
       if (itemId === null) {
@@ -115,6 +132,7 @@ export function BranchDialog({
       }
       closeBranchDialog()
       paneActions.open(key)
+      if (copy && command) void runSetup(key, command)
       toast(
         copy
           ? tr('branch.created', { title: result.record.title, branch: trimmedBranch })
@@ -249,6 +267,36 @@ export function BranchDialog({
                   </span>
                 </label>
               )}
+              {!!info?.include.length && (
+                <div className="mt-1 flex flex-col gap-1">
+                  <span className="text-list text-fg">{tr('branch.dialog.include')}</span>
+                  <span className="flex flex-wrap gap-1">
+                    {info.include.slice(0, 6).map(f => (
+                      <span key={f} className="rounded-md bg-subtle px-1.5 font-mono text-label text-fg-secondary">
+                        {f}
+                      </span>
+                    ))}
+                    {info.include.length > 6 && (
+                      <span className="text-label text-fg-muted">
+                        {tr('branch.dialog.includeMore', { n: info.include.length - 6 })}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-meta text-fg-muted">{tr('branch.dialog.includeHint')}</span>
+                </div>
+              )}
+              <label className="mt-1 flex flex-col gap-1">
+                <span className="text-list text-fg">{tr('branch.dialog.setup')}</span>
+                <input
+                  data-branch-setup
+                  value={setup ?? ''}
+                  spellCheck={false}
+                  disabled={busy || !info}
+                  onChange={e => setSetup(e.target.value)}
+                  className="rounded-md border border-line bg-surface px-3 py-1.5 font-mono text-meta text-fg outline-none focus:border-accent-line focus:ring-2 focus:ring-composer-ring"
+                />
+                <span className="text-meta text-fg-muted">{tr('branch.dialog.setupHint')}</span>
+              </label>
             </div>
           )}
           <div className="flex items-start gap-2 rounded-md bg-subtle px-3 py-2 text-meta text-fg-secondary">

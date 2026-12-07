@@ -204,7 +204,8 @@ describe('real git worktrees', () => {
     await copies.remove(copy.id, true)
     expect(await copies.list('p')).toEqual([])
     expect(await readFile(join(project, 'tracked.txt'), 'utf8')).toBe('base')
-  })
+    // 真跑十几次 git（建副本时还要列被忽略的文件带过去），Windows 上并行跑全部测试时会超过默认的 5 秒
+  }, 30_000)
   it('rejects Git option injection and existing destination without overwriting it', async () => {
     const copies = await setup(),
       path = join(root, 'existing')

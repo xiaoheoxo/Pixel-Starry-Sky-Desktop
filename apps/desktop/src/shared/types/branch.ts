@@ -14,12 +14,17 @@ export interface BranchPrepare {
   branches: string[]
   /** 已有的副本名（查重名） */
   copies: string[]
+  /** 会带进副本的、没进 Git 的文件（.worktreeinclude 列的，没有时猜 .env*；docs/orca-learn.md ⑨） */
+  include: string[]
+  /** 副本建好后在终端里跑的命令：这个项目记住的，没记过按锁文件猜；空字符串不跑 */
+  setup: string
 }
 
 export interface BranchCreateInput {
   title: string
   /** null：和上级同一个目录（只分开对话） */
-  copy: { name: string; branch: string; carry: boolean } | null
+  /** setup：建好后要跑的命令，记到这个项目上（界面开终端跑） */
+  copy: { name: string; branch: string; carry: boolean; setup?: string } | null
 }
 
 export type BranchFileMerge = 'replace' | 'auto' | 'conflict'

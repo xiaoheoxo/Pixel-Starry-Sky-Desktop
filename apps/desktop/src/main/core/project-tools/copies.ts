@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { CopyInput, CopyPreview, ProjectCopy } from '../../../shared/types/project-tools'
 import { JsonStore, git, gitInfo, inside, run, samePath, value, type ToolsHost } from './common'
 import { dirHolders, type DirHolder } from './holders'
+import { copyIncluded, guessSetup, includedFiles } from './copySetup'
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
@@ -107,7 +108,8 @@ async function removeEmptyDir(path: string, tries = 5, delay = 300): Promise<boo
 }
 
 export class Copies {
-  readonly store: JsonStore<{ version: 1; copies: ProjectCopy[] }>
+  /** setup：各项目副本建好后要跑的命令（开分支弹窗里填过就记住，空字符串表示不跑） */
+  readonly store: JsonStore<{ version: 1; copies: ProjectCopy[]; setup?: Record<string, string> }>
   constructor(
     dir: string,
     private host: ToolsHost,
@@ -223,7 +225,23 @@ export class Copies {
       throw error
     }
     this.changed()
+    // 主目录里没进 Git 的配置（.env 等）带过去；带不了不影响副本本身
+    const made = created as { root: string; path: string } | null
+    if (made)
+      await includedFiles(made.root)
+        .then(files => copyIncluded(made.root, made.path, files))
+        .catch(() => 0)
     return result
+  }
+  /** 副本建好后要跑的命令：这个项目记住的，没记过按锁文件猜 */
+  async setupCommand(projectId: string, root: string): Promise<string> {
+    return this.store.data.setup?.[projectId] ?? (await guessSetup(root))
+  }
+  async rememberSetup(projectId: string, command: string): Promise<void> {
+    if (this.store.data.setup?.[projectId] === command) return
+    await this.store.transaction(data => {
+      data.setup = { ...data.setup, [projectId]: command }
+    })
   }
   async verify(copy: ProjectCopy): Promise<void> {
     const target = this.host.resolve({ projectId: copy.projectId })

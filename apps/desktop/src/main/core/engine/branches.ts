@@ -17,6 +17,7 @@ import type {
 } from '../../../shared/types/branch'
 import { isLfsPointer } from '../lfs'
 import { inside, value } from '../project-tools/common'
+import { includedFiles } from '../project-tools/copySetup'
 import { runGit } from '../project-tools/git'
 import type { ProjectTools } from '../project-tools/tools'
 
@@ -225,7 +226,8 @@ function running(host: EngineHost, id: string): boolean {
 export async function prepareBranch(d: BranchDeps, id: string): Promise<BranchPrepare> {
   const record = sessionRecord(d.host, id)
   const root = await toplevel(record.cwd).catch(() => null)
-  if (!root) return { git: false, baseBranch: null, dirty: 0, copyRoot: null, branches: [], copies: [] }
+  if (!root)
+    return { git: false, baseBranch: null, dirty: 0, copyRoot: null, branches: [], copies: [], include: [], setup: '' }
   const [baseBranch, status, branches] = await Promise.all([
     currentBranch(root),
     git(root, ['status', '--porcelain', '-z', '--untracked-files=all']).catch(() => Buffer.alloc(0)),
@@ -260,6 +262,8 @@ export async function prepareBranch(d: BranchDeps, id: string): Promise<BranchPr
     copyRoot,
     branches: branches.split('\n').filter(Boolean),
     copies: copies.map(c => c.name),
+    include: await includedFiles(root).catch(() => []),
+    setup: (await d.tools?.copies.setupCommand(record.projectId, root).catch(() => '')) ?? '',
   }
 }
 
@@ -290,6 +294,8 @@ export async function createBranch(
   const start = await startCommit(root, input.copy.carry === true)
   const prefix = await text(record.cwd, ['rev-parse', '--show-prefix'])
   const copy = await d.tools.copies.create(record.projectId, { name, branch, existingBranch: false, base: start })
+  if (typeof input.copy.setup === 'string')
+    await d.tools.copies.rememberSetup(record.projectId, value(input.copy.setup, 500)).catch(() => undefined)
   // 项目是仓库里的子文件夹时，会话的工作目录也是副本里对应的子文件夹（toplevel 是解析过链接的真实路径，
   // 所以用 --show-prefix 取相对位置，不用 relative）。prefix 带结尾的「/」，join 会留着它，
   // 引擎按工作目录找会话记录时（Claude 的项目文件夹编码）就多一个「-」，所以用 resolve 去掉
