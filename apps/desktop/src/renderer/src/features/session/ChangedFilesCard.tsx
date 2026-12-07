@@ -5,7 +5,6 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
-  FileDiff,
   Redo2,
   ScanEye,
   ScanSearch,
@@ -21,9 +20,12 @@ import { pathClickHandlers } from '@/ui/pathClick'
 import { isRemoteRef, pathHint, revealPath } from '@/features/files/reveal'
 import type { WorkspaceRef } from '../../../../shared/types/workspace'
 import { isDemo, projects } from '@/data'
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useAppMode } from '@/features/coding/mode'
 import { openCodeDiff } from '@/features/coding/editor'
+
+/** 超过这么多个文件：列表限高，在卡片里滚（docs/ui/changes-card-collapse.md） */
+const MANY_FILES = 8
 
 /** 撤回这一轮的改动（docs/ui/undo-changes.md §3）；路径是卡片里的 dir + name */
 export interface CardUndo {
@@ -69,6 +71,17 @@ export function ChangedFilesCard({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
   /** 「审查 ▾」的菜单位置；null 是没开 */
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // 整张卡片的文件列表、各组收没收起：只在这次打开期间记着
+  const [listOpen, setListOpen] = useState(true)
+  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  // 限高的列表下面还有没滚到的：底边画一道渐隐
+  const scroller = useRef<HTMLDivElement>(null)
+  const [moreBelow, setMoreBelow] = useState(false)
+  const checkMore = (): void => {
+    const el = scroller.current
+    setMoreBelow(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > 2)
+  }
+  useEffect(checkMore, [data, listOpen, closedGroups, open])
   if (!data) return null
   const codeRef = target ?? (isDemo && projects[0] ? { projectId: projects[0].id } : null)
   const firstDiff = data.files.find(f => f.diffs?.length) ?? data.files[0]
@@ -218,6 +231,13 @@ ${path}${ref && !isRemoteRef(ref) ? `\n${tr('path.hintDiff')}` : ''}`
   const paths = [...new Set(data.files.map(f => f.dir + f.name))]
   const revertedCount = undo ? paths.filter(p => undo.reverted.has(p)).length : 0
   const allReverted = !!undo && revertedCount === paths.length && paths.length > 0
+  const capped = data.files.length > MANY_FILES
+  const toggleGroup = (key: string): void =>
+    setClosedGroups(current => {
+      const next = new Set(current)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
   return (
     <section
       data-changes-card
@@ -225,19 +245,33 @@ ${path}${ref && !isRemoteRef(ref) ? `\n${tr('path.hintDiff')}` : ''}`
       style={style}
     >
       {/* 一行标题（docs/ui/conversation-concise.md §3 E） */}
-      <div data-changes-head className="flex min-h-10 items-center gap-2 px-4 pt-1.5 pb-0.5">
-        <FileDiff size={15} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
-        <span data-changes-title className="min-w-[5.5em] shrink truncate text-list font-medium text-fg">
-          {allReverted
-            ? tr('undo.allReverted')
-            : tr(
-                data.files.length === 1
-                  ? 'session.ChangedFilesCard.editedFile'
-                  : 'session.ChangedFilesCard.editedFiles',
-                { n: data.files.length },
-              )}
-        </span>
-        <DiffStat added={data.added} removed={data.removed} className="shrink-0 text-meta" />
+      <div data-changes-head className="flex min-h-10 items-center gap-2 pt-1.5 pr-4 pb-0.5 pl-2">
+        {/* 点标题收起 / 展开文件列表（docs/ui/changes-card-collapse.md） */}
+        <button
+          type="button"
+          data-changes-toggle
+          aria-expanded={listOpen}
+          title={tr(listOpen ? 'session.changes.collapse' : 'session.changes.expand')}
+          onClick={() => setListOpen(v => !v)}
+          className="press flex h-7 min-w-[7em] shrink items-center gap-2 rounded-md px-2 hover:bg-hover"
+        >
+          <ChevronRight
+            size={14}
+            strokeWidth={1.5}
+            className={cn('shrink-0 text-fg-muted transition-transform duration-(--dur-fast)', listOpen && 'rotate-90')}
+          />
+          <span data-changes-title className="min-w-0 shrink truncate text-list font-medium text-fg">
+            {allReverted
+              ? tr('undo.allReverted')
+              : tr(
+                  data.files.length === 1
+                    ? 'session.ChangedFilesCard.editedFile'
+                    : 'session.ChangedFilesCard.editedFiles',
+                  { n: data.files.length },
+                )}
+          </span>
+          <DiffStat added={data.added} removed={data.removed} className="shrink-0 text-meta" />
+        </button>
         <span className="flex-1" />
         {/* 卡片窄于 440px：三个按钮只剩图标（文字进 title / aria-label），标题才不会被挤没 */}
         {code && onKeepAll && (
@@ -348,32 +382,60 @@ ${path}${ref && !isRemoteRef(ref) ? `\n${tr('path.hintDiff')}` : ''}`
           </Button>
         )}
       </div>
-      {data.groups ? (
-        // 有子智能体改的文件：按来源分组，每组一行小标题（docs/ui/subagent-changes.md §2.2）
-        <div className="px-2 pb-2">
-          {data.groups.map(g => {
-            const label = g.label ?? tr('session.changes.mainAgent')
-            return (
-              <div key={g.key} data-change-group={g.key}>
-                <div className="flex h-7 items-center gap-1.5 px-2 pt-1 text-meta text-fg-muted">
-                  <span className="min-w-0 truncate font-medium text-fg-secondary" title={label}>
-                    {label}
-                  </span>
-                  <span className="shrink-0">
-                    ·{' '}
-                    {tr(g.files.length === 1 ? 'session.changes.groupFile' : 'session.changes.groupFiles', {
-                      n: g.files.length,
-                    })}
-                  </span>
-                  <DiffStat added={g.added} removed={g.removed} className="shrink-0" />
-                </div>
-                <ul>{g.files.map(f => fileRow(f, g.key + '|'))}</ul>
-              </div>
-            )
-          })}
+      {listOpen && (
+        <div className="relative px-2 pb-2">
+          {/* 文件多：限高（对话区一半、最多 24rem），在卡片里滚，滚到头接着滚对话 */}
+          <div
+            ref={scroller}
+            data-changes-list
+            onScroll={capped ? checkMore : undefined}
+            className={cn(capped && 'max-h-[min(50cqh,24rem)] overflow-y-auto')}
+          >
+            {data.groups ? (
+              // 有子智能体改的文件：按来源分组，每组一行小标题，点了单独收起这一组（docs/ui/subagent-changes.md §2.2）
+              data.groups.map(g => {
+                const label = g.label ?? tr('session.changes.mainAgent')
+                const groupOpen = !closedGroups.has(g.key)
+                return (
+                  <div key={g.key} data-change-group={g.key}>
+                    <button
+                      type="button"
+                      aria-expanded={groupOpen}
+                      title={tr(groupOpen ? 'session.changes.collapse' : 'session.changes.expand')}
+                      onClick={() => toggleGroup(g.key)}
+                      className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 pt-1 text-left text-meta text-fg-muted hover:bg-hover"
+                    >
+                      <ChevronRight
+                        size={12}
+                        strokeWidth={1.5}
+                        className={cn('shrink-0 transition-transform duration-(--dur-fast)', groupOpen && 'rotate-90')}
+                      />
+                      <span className="min-w-0 truncate font-medium text-fg-secondary" title={label}>
+                        {label}
+                      </span>
+                      <span className="shrink-0">
+                        ·{' '}
+                        {tr(g.files.length === 1 ? 'session.changes.groupFile' : 'session.changes.groupFiles', {
+                          n: g.files.length,
+                        })}
+                      </span>
+                      <DiffStat added={g.added} removed={g.removed} className="shrink-0" />
+                    </button>
+                    {groupOpen && <ul>{g.files.map(f => fileRow(f, g.key + '|'))}</ul>}
+                  </div>
+                )
+              })
+            ) : (
+              <ul>{data.files.map(f => fileRow(f, ''))}</ul>
+            )}
+          </div>
+          {capped && moreBelow && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-2 bottom-2 h-6 bg-linear-to-b from-transparent to-surface"
+            />
+          )}
         </div>
-      ) : (
-        <ul className="px-2 pb-2">{data.files.map(f => fileRow(f, ''))}</ul>
       )}
       {undo && revertedCount > 0 && !allReverted && (
         <div

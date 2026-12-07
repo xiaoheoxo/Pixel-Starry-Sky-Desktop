@@ -344,7 +344,7 @@
 :root[data-minimal='on'] [data-changes-card] {
   box-shadow: none;
 }
-:root[data-minimal='on'] [data-changes-head] > button {
+:root[data-minimal='on'] [data-changes-head] > button:not([data-changes-toggle]) {
   height: 24px;
   padding-inline: 8px;
   border-radius: 4px;

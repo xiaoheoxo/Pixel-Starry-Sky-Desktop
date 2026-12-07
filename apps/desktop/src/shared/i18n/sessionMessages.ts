@@ -11,6 +11,8 @@ export const sessionMessages = {
   'turnRail.off': { zh: '关闭', en: 'Off' },
   // 一轮一张改动卡片，按子智能体分组（GitHub #40，docs/ui/subagent-changes.md）
   'session.changes.mainAgent': { zh: '主智能体', en: 'Main agent' },
+  'session.changes.collapse': { zh: '收起文件列表', en: 'Collapse file list' },
+  'session.changes.expand': { zh: '展开文件列表', en: 'Expand file list' },
   'session.changes.groupFile': { zh: '{n} 个文件', en: '{n} file' },
   'session.changes.groupFiles': { zh: '{n} 个文件', en: '{n} files' },
   'session.changes.agentFile': { zh: '改了 {n} 个文件', en: 'Changed {n} file' },
