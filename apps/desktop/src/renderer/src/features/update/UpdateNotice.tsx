@@ -2,15 +2,19 @@
 import { ArrowDownToLine, RotateCw, X } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
-import { Button, cn } from '@/ui'
-import { updateActions, useUpdateNoticeState } from './store'
+import { Button, cn, Spinner } from '@/ui'
+import { updateActions, useRunningTasks, useUpdateNoticeState, useWaitingInstall } from './store'
 
 export function UpdateNotice({ placement = 'sidebar' }: { placement?: 'sidebar' | 'floating' }) {
   useI18n()
   const update = useUpdateNoticeState()
+  const running = useRunningTasks()
+  const waiting = useWaitingInstall()
   const version = update?.version
   if (!update || !version) return null
   const ready = update.status === 'ready'
+  // 有任务在跑：先写明会停掉，默认等跑完再重启（docs/orca-learn.md 第 2 条做法 A）
+  const busy = ready && !update.installing && (running > 0 || waiting)
   return (
     <div
       data-update-notice
@@ -36,18 +40,52 @@ export function UpdateNotice({ placement = 'sidebar' }: { placement?: 'sidebar' 
           <X size={14} strokeWidth={1.5} />
         </button>
       </div>
-      <p className="mt-0.5 text-meta text-fg-muted">
-        {tr(ready ? 'update.readyHint' : update.channel === 'portable' ? 'update.portableHint' : 'update.manualHint')}
+      <p className={cn('mt-0.5 text-meta', busy && !waiting ? 'text-warn' : 'text-fg-muted')}>
+        {busy
+          ? tr(waiting ? 'update.waitingHint' : 'update.runningHint', { n: running })
+          : tr(
+              ready ? 'update.readyHint' : update.channel === 'portable' ? 'update.portableHint' : 'update.manualHint',
+            )}
       </p>
-      <Button
-        variant="primary"
-        icon={ready ? RotateCw : ArrowDownToLine}
-        className="mt-2 h-7 w-full px-2 text-meta"
-        disabled={update.installing}
-        onClick={() => void (ready ? updateActions.install() : updateActions.download())}
-      >
-        {tr(ready ? (update.installing ? 'update.restarting' : 'update.restart') : 'update.download')}
-      </Button>
+      {busy ? (
+        <>
+          <div className="mt-2 flex gap-1.5">
+            {waiting ? (
+              <>
+                <Button variant="outline" disabled className="h-7 min-w-0 flex-1 px-2 text-meta">
+                  <Spinner size={12} />
+                  {tr('update.waiting')}
+                </Button>
+                <Button variant="ghost" className="h-7 px-2 text-meta" onClick={updateActions.cancelWaitInstall}>
+                  {tr('update.cancelWait')}
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" className="h-7 w-full px-2 text-meta" onClick={updateActions.installWhenIdle}>
+                {tr('update.whenIdle')}
+              </Button>
+            )}
+          </div>
+          <Button
+            variant="ghost"
+            icon={RotateCw}
+            className="mt-1 h-7 w-full px-2 text-meta"
+            onClick={() => void updateActions.install()}
+          >
+            {tr('update.restartNow')}
+          </Button>
+        </>
+      ) : (
+        <Button
+          variant="primary"
+          icon={ready ? RotateCw : ArrowDownToLine}
+          className="mt-2 h-7 w-full px-2 text-meta"
+          disabled={update.installing}
+          onClick={() => void (ready ? updateActions.install() : updateActions.download())}
+        >
+          {tr(ready ? (update.installing ? 'update.restarting' : 'update.restart') : 'update.download')}
+        </Button>
+      )}
     </div>
   )
 }

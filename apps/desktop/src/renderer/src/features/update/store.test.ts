@@ -14,6 +14,12 @@ vi.mock('react', () => ({
     return getSnapshot()
   },
 }))
+// 引擎 store 会拉进别的 React 接口；这里只测更新提示，当作没有任务在跑
+vi.mock('@/features/engine/store', () => ({
+  getEngineState: () => ({ sessions: [] }),
+  subscribeEngine: () => () => undefined,
+  useEngineState: () => 0,
+}))
 
 const update = (status: UpdateStatus, version = '0.5.0'): UpdateState => ({
   status,

@@ -1,6 +1,7 @@
 // 自动更新状态（docs/release-update.md §7）：主进程推送，这里只订阅一次、全应用共用
 import { useSyncExternalStore } from 'react'
 import type { UpdateState } from '../../../../shared/types/update'
+import { getEngineState, subscribeEngine, useEngineState } from '@/features/engine/store'
 
 let state: UpdateState | null = null
 let started = false
@@ -13,6 +14,7 @@ const notify = (): void => {
 const emit = (next: UpdateState): void => {
   state = next
   notify()
+  installIfIdle()
 }
 
 function start(): void {
@@ -43,14 +45,56 @@ export function useUpdateNoticeState(): UpdateState | null {
   })
 }
 
+// ---- 有任务在跑时「跑完后自动重启」（docs/orca-learn.md 第 2 条做法 A）----
+// 退出时引擎进程最多等 1 秒就结束，正在跑的这一轮会断在半截；等它们都停下再装
+
+/** 正在跑的会话数（启动中、运行中、等审批都算：重启都会把这一轮断掉） */
+const running = (): number => getEngineState().sessions.filter(s => s.state !== 'idle').length
+export const useRunningTasks = (): number => useEngineState(s => s.sessions.filter(x => x.state !== 'idle').length)
+
+let waiting = false
+let stopWatch: (() => void) | null = null
+const stopWaiting = (): void => {
+  waiting = false
+  stopWatch?.()
+  stopWatch = null
+  notify()
+}
+const installIfIdle = (): void => {
+  // 等的时候又有新版本在下载（不是 ready）：主进程会拒绝安装，接着等它下好
+  if (!waiting || running() > 0 || state?.status !== 'ready') return
+  stopWaiting()
+  void window.pixelsky?.update.install()
+}
+
+/** 在等任务跑完再重启 */
+export function useWaitingInstall(): boolean {
+  return useSyncExternalStore(subscribe, () => waiting)
+}
+
 /** 调用主进程；返回新状态的调用顺手更新本地状态（推送也会到，这里只是更快） */
 export const updateActions = {
   dismissNotice: (version: string): void => {
     dismissedVersions.add(version)
+    // 点了「稍后」：卡片看不见了，不再悄悄等着重启
+    if (waiting) stopWaiting()
     notify()
   },
   check: () => window.pixelsky?.update.check().then(emit),
-  install: () => window.pixelsky?.update.install(),
+  install: () => {
+    if (waiting) stopWaiting()
+    return window.pixelsky?.update.install()
+  },
+  /** 等正在跑的任务都停下再重启以更新；已经没有在跑的就马上装 */
+  installWhenIdle: (): void => {
+    waiting = true
+    stopWatch ??= subscribeEngine(installIfIdle)
+    notify()
+    installIfIdle()
+  },
+  cancelWaitInstall: (): void => {
+    if (waiting) stopWaiting()
+  },
   download: () => window.pixelsky?.update.download(),
   setBeta: (beta: boolean) => window.pixelsky?.update.setBeta(beta).then(emit),
 }
