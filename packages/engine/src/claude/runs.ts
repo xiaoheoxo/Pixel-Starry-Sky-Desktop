@@ -6,7 +6,7 @@
 //   <会话目录>/subagents/workflows/<run>/agent-<id>.jsonl   编排里智能体的对话
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentRun, AgentRuns, Item, SubagentUsage, WorkflowRun } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, Item, ModelTurnUsage, SubagentUsage, WorkflowRun } from '@pixelsky/protocol'
 import { completeToolItem, toolItem } from './tools'
 import { obj, num, str } from './shape'
 
@@ -508,6 +508,34 @@ export function loadSubagentUsage(sessionDir: string): Record<string, SubagentUs
   for (const { id, file } of agentFiles(sessionDir)) {
     const sum = summarizeAgentFile(file)
     if (sum) out[id] = sum.usage
+  }
+  return out
+}
+
+/**
+ * 终端模式里聊的用量（docs/ui/tui-toggle.md §14）：主记录和子智能体记录里 since 之后的 assistant 行，
+ * 按模型累加 message.usage；同一条消息流式会写多行（message.id 相同），只算最后一份。没有费用（costUsd null），由宿主估算
+ */
+export function usageSince(transcript: string, since: number): Record<string, ModelTurnUsage> {
+  const dir = transcript.replace(/\.jsonl$/, '')
+  const files = [transcript, ...agentFiles(dir).map(a => a.file)]
+  const perMessage = new Map<string, { model: string; usage: Msg }>()
+  for (const file of files)
+    for (const row of readRows(file, line => line.includes('"usage"'))) {
+      if (row.type !== 'assistant' || (Date.parse(str(row.timestamp)) || 0) < since) continue
+      const message = obj(row.message)
+      const model = str(message.model)
+      if (!model || model === '<synthetic>' || !message.usage) continue
+      perMessage.set(str(message.id) || `${file}:${perMessage.size}`, { model, usage: obj(message.usage) })
+    }
+  const out: Record<string, ModelTurnUsage> = {}
+  for (const { model, usage } of perMessage.values()) {
+    const m = (out[model] ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: null, requests: 0 })
+    m.input += num(usage.input_tokens)
+    m.output += num(usage.output_tokens)
+    m.cacheRead += num(usage.cache_read_input_tokens)
+    m.cacheWrite += num(usage.cache_creation_input_tokens)
+    m.requests!++
   }
   return out
 }

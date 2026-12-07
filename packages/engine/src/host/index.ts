@@ -1226,6 +1226,7 @@ export class EngineHost {
   async shutdown(): Promise<void> {
     this.ctx.closing = true
     this.m.usage.abortSettlements()
+    this.m.usage.saveLate()
     this.m.login.closeAll()
     const all = [...this.runtimes.values()]
     for (const rt of all) {

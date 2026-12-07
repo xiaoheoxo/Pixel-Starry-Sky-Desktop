@@ -292,6 +292,7 @@ export class HostSessions {
     // 补轮次异步做，先清标记让界面显示。位置（mark）在清之前取出来传过去
     const tui = rt.snapshot.record.tui
     if (tui && !rt.tuiLive) {
+      rt.tuiSince = tui.since
       this.ctx.m.events.patchRecord(id, { tui: null })
       const sync: Promise<unknown> = this.ctx.m.native
         .syncFromTui(id, tui.mark)

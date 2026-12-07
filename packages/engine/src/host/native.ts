@@ -474,6 +474,20 @@ export class HostNative {
     /** 重启后打开时标记已经先清掉了：清之前记下的位置（Antigravity、Pixel 从这往后补） */
     savedMark?: import('@pixelsky/protocol').TuiMark | null,
   ): Promise<{ added: number; mismatched: boolean }> {
+    // 终端里的用量在补完条目之后记（统计行排在补上的轮次后面，§14）。对不上也记；报错（正忙）时界面留在终端模式、
+    // 之后重试，这次不记，免得记两次。重启后打开时标记已经清掉，切过去的时间在 tuiSince 里
+    const result = await this.syncTuiTurns(id, savedMark)
+    const rt = this.ctx.runtimes.get(id)
+    const since = rt?.tuiSince ?? rt?.snapshot.record.tui?.since
+    if (rt) rt.tuiSince = undefined
+    if (since) this.ctx.m.usage.recordTuiUsage(id, since)
+    return result
+  }
+
+  private async syncTuiTurns(
+    id: string,
+    savedMark: import('@pixelsky/protocol').TuiMark | null | undefined,
+  ): Promise<{ added: number; mismatched: boolean }> {
     const { ctx } = this
     const m = ctx.m
     const rt = m.sessions.runtime(id)

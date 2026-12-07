@@ -129,6 +129,8 @@ export interface Runtime {
   tuiLive?: boolean
   /** 重启后打开会话时在补终端里聊的轮次（sessions.ts openSession）：切终端先等它补完，免得补轮次占着会话报「正在处理」 */
   tuiSync?: Promise<unknown>
+  /** 重启后打开时清掉了终端标记：标记上「什么时候切过去的」先放这，补完轮次后按它记终端里的用量（syncFromTui 取走，docs/ui/tui-toggle.md §14） */
+  tuiSince?: number
   /** 重启后打开时清掉了终端标记：界面显示出来时取走一次并接回终端（takeTuiRestore，§3.4） */
   tuiRestore?: boolean
   sessionMaxRetries: number | null | undefined

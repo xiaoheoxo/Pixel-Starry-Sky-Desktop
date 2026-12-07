@@ -299,6 +299,11 @@ export interface EngineAdapter {
    * newerSinceMark 对不上（终端里 /rewind、/clear、/tree 过）或读不到返回 null。有这一对时宿主不再用 newerNativeTurns 按 id 找
    */
   tuiMark?(cwd: string, id: string, fresh: boolean): Promise<import('@pixelsky/protocol').TuiMark | null>
+  /**
+   * 终端模式里 since 之后的用量（不走平台线路的会话读引擎自己的记录，docs/ui/tui-toggle.md §14）；
+   * 按模型分，没有费用由宿主估算。没有的引擎不实现
+   */
+  tuiUsage?(record: SessionRecord, since: number): Record<string, import('@pixelsky/protocol').ModelTurnUsage>
   newerSinceMark?(cwd: string, id: string, mark: import('@pixelsky/protocol').TuiMark): Promise<NewerTurns | null>
   /** 这个会话在引擎那边的记录还在不在（接力发现记录没了时把聊天写进新的引擎会话用） */
   hasNativeSession?(record: SessionRecord): boolean

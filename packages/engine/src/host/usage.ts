@@ -11,6 +11,9 @@ import type {
   UsageBucket,
   UsageSummary,
 } from '@pixelsky/protocol'
+import { randomUUID } from 'node:crypto'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { CHAT_PROJECT_ID, estimateCost, officialPrice } from '@pixelsky/protocol'
 import { settleUsage } from '../billing'
 import { backfillRows, clockOffset, matchCalls, type BackfillTurn } from '../backfill'
@@ -35,7 +38,49 @@ export class HostUsage {
   /** 清空用量时加一；进行中的结算不再写回已清空的记录 */
   private epoch = 0
 
-  constructor(private readonly ctx: HostContext) {}
+  constructor(private readonly ctx: HostContext) {
+    this.loadLate()
+  }
+
+  /** 关应用时还没并进哪一轮的平台请求存这里，下次启动读回来（docs/ui/tui-toggle.md §14） */
+  private lateFile(): string {
+    return join(this.ctx.opts.dataDir, 'usage-late.json')
+  }
+
+  /** 退出时调：「一轮之外」的请求只在内存里，不存的话终端里聊完没切回、后台子智能体的请求就丢了 */
+  saveLate(): void {
+    const late = [...this.platformRequests]
+      .filter(([key, requests]) => key.includes(':~late:') && requests.length)
+      .map(([key, requests]) => ({ key, requests, since: this.lateSince.get(key) ?? Date.now() }))
+    if (!late.length) return
+    try {
+      writeFileSync(this.lateFile(), JSON.stringify(late))
+    } catch {
+      // 写不进去就算了，和原来一样少记
+    }
+  }
+
+  private loadLate(): void {
+    let list: unknown
+    try {
+      list = JSON.parse(readFileSync(this.lateFile(), 'utf8'))
+    } catch {
+      return
+    }
+    rmSync(this.lateFile(), { force: true })
+    if (!Array.isArray(list)) return
+    for (const entry of list as { key?: unknown; requests?: unknown; since?: unknown }[]) {
+      const { key, requests, since } = entry ?? {}
+      if (typeof key !== 'string' || !key.includes(':~late:') || !Array.isArray(requests)) continue
+      const valid = (requests as PlatformRequest[]).filter(
+        r => r && typeof r.id === 'string' && typeof r.model === 'string' && typeof r.groupId === 'string',
+      )
+      if (!valid.length) continue
+      this.platformRequests.set(key, valid)
+      this.lateSince.set(key, typeof since === 'number' ? since : Date.now())
+      for (const r of valid) this.seenRequests.add(r.id)
+    }
+  }
 
   /**
    * Capture the execution before the gateway awaits I/O: a request sent during a turn stays with that turn;
@@ -85,6 +130,27 @@ export class HostUsage {
     return (
       this.platformRequests.has(`${id}:${turnId}`) || (!!account && this.platformRequests.has(lateKey(id, account)))
     )
+  }
+
+  /**
+   * 从终端模式切回：终端里这段时间的用量合成一行统计，放在补上的轮次后面（docs/ui/tui-toggle.md §14）。
+   * 平台线路用网关记下的「一轮之外」的请求按实扣结算（哪个引擎都行）；不走平台的读引擎自己的记录估算，读不了就不记
+   */
+  recordTuiUsage(id: string, since: number): void {
+    const rt = this.ctx.runtimes.get(id)
+    if (!rt) return
+    const record = rt.execution ?? rt.snapshot.record
+    const turnId = `tui-${randomUUID()}`
+    const durationMs = Math.max(0, Date.now() - since)
+    if (record.platform) {
+      if (this.hasPlatformRequests(id, turnId)) this.recordUsage(id, turnId, 'completed', { models: {}, durationMs })
+      return
+    }
+    const models = this.ctx.adapters[record.engine]?.tuiUsage?.(record, since) ?? {}
+    if (!Object.keys(models).length) return
+    const usage = { models, durationMs }
+    // 自定义 API 在 recordUsage 里按官方价估算；订阅账号界面里用引擎报的费用，终端的记录里没有，这里同样估算
+    this.recordUsage(id, turnId, 'completed', record.provider ? usage : this.customEstimate(record, usage))
   }
 
   /** 一轮结束：按模型写用量记录，并在对话流里加一行统计（显示在这一轮回复下方） */

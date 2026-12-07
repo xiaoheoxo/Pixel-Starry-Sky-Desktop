@@ -14,6 +14,7 @@ import {
   type EngineModel,
   type EngineUpdateResult,
   type Item,
+  type ModelTurnUsage,
   type SessionRecord,
   viaGateway,
 } from '@pixelsky/protocol'
@@ -64,7 +65,7 @@ import {
   reservedClaudeArg,
   type ClaudeLaunchOptions,
 } from './session'
-import { loadSavedRuns, loadSubagentTranscript, loadSubagentUsage } from './runs'
+import { loadSavedRuns, loadSubagentTranscript, loadSubagentUsage, usageSince } from './runs'
 import {
   anchorPosition,
   claudeSessionDir,
@@ -479,6 +480,11 @@ export class ClaudeAdapter implements EngineAdapter {
   subagentUsage(record: SessionRecord): Record<string, SubagentUsage> {
     const dir = this.sessionDir(record)
     return dir ? loadSubagentUsage(dir) : {}
+  }
+
+  tuiUsage(record: SessionRecord, since: number): Record<string, ModelTurnUsage> {
+    const file = findClaudeTranscript(this.projectsDir(), record.cwd, record.engineSessionId ?? record.id)
+    return file ? usageSince(file, since) : {}
   }
 
   /** 会话进程和辅助进程共用的环境：平台网关变量、重试次数、自动压缩点、文件检查点、插件 PATH */
