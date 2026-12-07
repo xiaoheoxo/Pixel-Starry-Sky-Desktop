@@ -19,7 +19,14 @@ import { logger } from '@pixelsky/engine'
 import { initAccount } from './account/account'
 import * as ipc from './ipc/guard'
 import { initAppInfo } from './app/info'
-import { initUpdater, runPendingInstall, skipInstallOnQuit } from './app/updater'
+import {
+  cancelPendingInstall,
+  forgetStaleInstall,
+  initUpdater,
+  rearmPendingInstall,
+  runPendingInstall,
+  skipInstallOnQuit,
+} from './app/updater'
 import { quitWhenAllClosed } from './app/quit'
 import { initEngine } from './engine/ipc'
 import { initExtensionPacks } from './extension-packs/ipc'
@@ -164,12 +171,14 @@ async function finishWindowClose(win: BrowserWindow): Promise<void> {
       quitRequested = false
       quitting = false
       relaunchOnQuit = relaunchPending = false
+      cancelPendingInstall()
       return
     }
     // 确认框可能开了不止 10 秒，quitting 已被复位：这个窗口是退出流程里关的，就重新算作退出（macOS 关完要接着退）
     if (quitClosing.has(win)) {
       quitting = true
       relaunchOnQuit ||= relaunchPending
+      rearmPendingInstall()
       armQuitReset()
     }
     await closeWindowTerminals(win)
@@ -197,6 +206,7 @@ app.on('before-quit', event => {
   if (windows.length && !captureDir) {
     quitRequested = true
     quitting = true
+    forgetStaleInstall()
     // 藏在托盘里的窗口先显示出来：未保存文件、终端还在运行的确认要看得见
     for (const win of windows) {
       if (!win.isVisible()) win.show()

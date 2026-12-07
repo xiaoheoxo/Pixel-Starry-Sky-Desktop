@@ -13,6 +13,8 @@ files:
   - out/**
   - package.json
 asar: true
+# Electron 自带 55 种语言包（约 49 MB），界面只有中文、英文：只带这两种，别的系统语言下 Chromium 自带的字回落到英文
+electronLanguages: [zh-CN, en-US]
 # node-pty 的原生模块和 macOS 的 spawn-helper 要放在 asar 外面才能加载、执行
 asarUnpack:
   - '**/node_modules/node-pty/**'

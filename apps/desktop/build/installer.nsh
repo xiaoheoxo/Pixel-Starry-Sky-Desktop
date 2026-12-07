@@ -1,11 +1,14 @@
 ; 安装向导的自定义部分（docs/release-update.md §9），electron-builder 自动读 build/installer.nsh
 ;
-; 选完安装位置后、开始安装前插入一个不显示的页面，做两件事：
+; 选完安装位置后、开始安装前插入一个不显示的页面，做三件事：
 ; 1. 最后一级文件夹不是「PixelSky」时补一层 \PixelSky。
 ;    卸载会整个删掉安装目录：选 D:\Tools 就装到 D:\Tools\PixelSky，删不到用户自己的文件。
 ;    （electron-builder 自带的检查只看路径里「包含」应用名，选 D:\PixelSkyStuff 时不会补。）
 ;    目录里已经装着像素星空（覆盖安装、老版本的目录）时不补。
-; 2. 位置没有写权限（「仅为我」却选了 Program Files）时提示，并回到选择位置那一页。
+; 2. 文件夹已经存在、里面有别的文件（又不是像素星空的安装目录）时提示，并回到选择位置那一页：
+;    卸载和每次自动更新都会 RMDir /r 整个安装目录，装进去会连用户的文件一起删掉
+;    （选了 D:\ 而 D:\PixelSky 是用户自己的项目，或者直接选了一个叫 PixelSky 的项目文件夹）。
+; 3. 位置没有写权限（「仅为我」却选了 Program Files）时提示，并回到选择位置那一页。
 ; 自动更新（--updated）时跳过，装回原来的位置。
 
 ; 安装文件夹名：产品名是中文时 electron-builder 会改用包名（@pixelsky/desktop → @pixelskydesktop）。
@@ -34,7 +37,33 @@ Function pixelskyCheckDir
     StrCpy $INSTDIR "$INSTDIR\${APP_FILENAME}"
   ${endif}
 
-  ; 2. 写权限：从安装目录往上找到第一个已存在的文件夹，试着在里面建一个临时文件
+  ; 2. 有别的文件：列一下目录，除了 . 和 .. 还有东西就不让装
+  ${GetFileAttributes} "$INSTDIR" "DIRECTORY" $4
+  ${if} $4 == 1
+  ${andIfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    StrCpy $7 ""
+    ClearErrors
+    FindFirst $5 $6 "$INSTDIR\*.*"
+    ${doWhile} $6 != ""
+      ${if} $6 != "."
+      ${andIf} $6 != ".."
+        StrCpy $7 "1"
+        ${break}
+      ${endif}
+      FindNext $5 $6
+    ${loop}
+    FindClose $5
+    ${if} $7 == "1"
+      ${if} $LANGUAGE == 2052
+        MessageBox MB_OK|MB_ICONEXCLAMATION "这个文件夹里已经有别的文件：$\r$\n$INSTDIR$\r$\n$\r$\n卸载和自动更新时会清空整个安装文件夹，为了不删到这些文件，请选一个空文件夹或新位置。"
+      ${else}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "This folder already contains other files:$\r$\n$INSTDIR$\r$\n$\r$\nUninstalling and updating empty the whole install folder. To keep these files safe, choose an empty or new folder."
+      ${endif}
+      Goto pixelskyBack
+    ${endif}
+  ${endif}
+
+  ; 3. 写权限：从安装目录往上找到第一个已存在的文件夹，试着在里面建一个临时文件
   ; 判断文件夹是否存在用属性（GetFileAttributes），不用 FileExists "\*.*"：后者要列目录，没有列目录权限时会当成不存在
   StrCpy $1 "$INSTDIR"
   ${do}
@@ -62,6 +91,7 @@ Function pixelskyCheckDir
   ${else}
     MessageBox MB_OK|MB_ICONEXCLAMATION "You don't have permission to write to:$\r$\n$INSTDIR$\r$\n$\r$\nChoose another location, or go back and install for all users."
   ${endif}
+  pixelskyBack:
   ; 回到选择位置那一页（去掉刚补上的子文件夹，免得再补一层）
   ${GetFileName} "$INSTDIR" $0
   ${if} $0 == "${APP_FILENAME}"

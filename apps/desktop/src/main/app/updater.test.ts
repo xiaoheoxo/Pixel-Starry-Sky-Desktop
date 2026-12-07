@@ -23,12 +23,15 @@ vi.mock('../ipc/guard', () => ({
 }))
 vi.mock('./info', () => ({ channel: () => 'setup', REPO_URL: 'https://github.com/o/r' }))
 
-const { initUpdater, runPendingInstall } = await import('./updater')
+const { cancelPendingInstall, forgetStaleInstall, initUpdater, rearmPendingInstall, runPendingInstall } = await import(
+  './updater'
+)
 
 beforeEach(() => {
   vi.useFakeTimers()
   quit.mockClear()
   quitAndInstall.mockClear()
+  cancelPendingInstall()
   initUpdater({ events: { broadcast: () => {} } } as never)
   listeners.get('update-downloaded')!({ version: '9.9.9', releaseNotes: '' })
 })
@@ -54,6 +57,42 @@ describe('重启以更新', () => {
   it('退出被拦下（选了返回保存）超过等待时间：之后的退出不再打开安装程序', () => {
     handlers.get('update:install')!()
     vi.advanceTimersByTime(16_000)
+    runPendingInstall()
+    expect(quitAndInstall).not.toHaveBeenCalled()
+  })
+  it('确认框开得比等待时间久、最后确认了退出：接着打开安装程序（装完会重新打开）', () => {
+    handlers.get('update:install')!()
+    vi.advanceTimersByTime(16_000)
+    rearmPendingInstall()
+    runPendingInstall()
+    expect(quitAndInstall).toHaveBeenCalledWith(false, true)
+  })
+  it('确认框里选了返回：之后再确认别的退出也不打开安装程序', () => {
+    handlers.get('update:install')!()
+    cancelPendingInstall()
+    rearmPendingInstall()
+    runPendingInstall()
+    expect(quitAndInstall).not.toHaveBeenCalled()
+  })
+  it('被「返回保存」拦下后，再从托盘 / 菜单退出：不接着装、不重启', () => {
+    handlers.get('update:install')!()
+    forgetStaleInstall() // 按钮发起的那次退出：保留
+    vi.advanceTimersByTime(16_000)
+    forgetStaleInstall() // 之后新的一次退出
+    rearmPendingInstall()
+    runPendingInstall()
+    expect(quitAndInstall).not.toHaveBeenCalled()
+  })
+  it('按钮发起的退出里确认框开得久：新退出开始时记下的仍算数', () => {
+    handlers.get('update:install')!()
+    forgetStaleInstall()
+    vi.advanceTimersByTime(16_000)
+    rearmPendingInstall()
+    runPendingInstall()
+    expect(quitAndInstall).toHaveBeenCalledWith(false, true)
+  })
+  it('没点过按钮：退出流程里的确认不会凭空装更新', () => {
+    rearmPendingInstall()
     runPendingInstall()
     expect(quitAndInstall).not.toHaveBeenCalled()
   })

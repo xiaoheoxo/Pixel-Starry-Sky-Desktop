@@ -18,6 +18,8 @@ const INSTALL_WAIT = 15_000
 
 /** 点了「重启以更新」：退出流程（未保存确认、关终端、shutdown）走完后再打开安装程序 */
 let installOnQuit = false
+/** 点过「重启以更新」、还没取消：确认框开得比 INSTALL_WAIT 久，之后才确认退出时接着装（同托盘「重启」的 relaunchPending） */
+let installRequested = false
 /** 退出流程的最后一步（index.ts 的 before-quit）：点过「重启以更新」就打开安装程序，装完自动打开新版本。
  * 不能在点按钮时直接 quitAndInstall：安装程序一启动，几秒内就会强制结束应用，未保存确认和退出清理都来不及
  * （审查报告 2026-10-14 第 3 条）。没点过时由 autoInstallOnAppQuit 在退出时静默安装 */
@@ -28,6 +30,21 @@ let installOnQuit = false
  */
 export function skipInstallOnQuit(): void {
   autoUpdater.autoInstallOnAppQuit = false
+}
+
+/** 退出流程里关的窗口，确认框开得久、最后确认了退出：计时复位过的「重启以更新」接着算 */
+export function rearmPendingInstall(): void {
+  if (installRequested) installOnQuit = true
+}
+
+/** 新的一次退出开始（before-quit 关窗口前）：不是「重启以更新」刚发起的，就不再接着之前点过、被「返回保存」拦下的那次 */
+export function forgetStaleInstall(): void {
+  if (!installOnQuit) installRequested = false
+}
+
+/** 退出被取消（确认框里选了返回）：之后的退出不再打开安装程序 */
+export function cancelPendingInstall(): void {
+  installRequested = installOnQuit = false
 }
 
 export function runPendingInstall(): boolean {
@@ -135,7 +152,7 @@ export function initUpdater(ctx: AppContext): void {
       // 带 --updated 时安装程序不问安装方式、不停在完成页（build/installer.nsh）
       // 先走正常退出，安装程序在退出流程最后才打开（runPendingInstall）
       set({ installing: true })
-      installOnQuit = true
+      installOnQuit = installRequested = true
       setTimeout(() => app.quit(), 150)
       // 退出被拦下（有没保存的文件时选了返回）：过一会儿按钮恢复，之后退出时不再重启
       setTimeout(() => {
