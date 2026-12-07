@@ -96,6 +96,25 @@ export type RelayBilling =
 
 export type ProviderProblem = 'auth' | 'quota' | 'model' | 'not_found' | 'timeout' | 'network' | 'redirect' | 'other'
 
+/**
+ * 测试连接碰到 404 时，同一个地址和 Key 按另外的协议各读一次模型列表的结果（docs/ui/custom-api.md §18）：
+ * models 有数表示这种协议读到了模型列表，界面给「改用」；baseUrl 是改用后该填的地址
+ */
+export interface ProtocolProbe {
+  protocol: 'gemini' | 'chat' | 'anthropic'
+  /** HTTP 状态；null 是没连上 */
+  status: number | null
+  models: number | null
+  baseUrl: string
+}
+
 export type ProviderTestResult =
   | { ok: true; status: number; model: string | null }
-  | { ok: false; problem: ProviderProblem; status: number | null; message: string }
+  | {
+      ok: false
+      problem: ProviderProblem
+      status: number | null
+      message: string
+      /** 这个协议自己的模型列表也是 404（地址通、路径不对）时才有 */
+      probe?: ProtocolProbe[]
+    }

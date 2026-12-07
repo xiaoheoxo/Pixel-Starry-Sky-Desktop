@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { isMac } from '@/features/layout/keybindings'
 import {
+  ENGINES,
   autoAudioInput,
   autoImageInput,
   officialModels,
@@ -40,6 +41,7 @@ import {
   useProviders,
 } from '@/features/account/providers'
 import type {
+  ProtocolProbe,
   ProviderAuth,
   ProviderInput,
   ProviderModel,
@@ -144,6 +146,9 @@ const PROTOCOLS = [
   path: string
   desc: string
 }>
+
+/** 协议的短名（Anthropic、OpenAI Chat…）：新手指导里也用 */
+export const protocolShort = (p: ProviderProtocol): string => PROTOCOLS.find(x => x.value === p)?.short ?? p
 
 export function CustomApiSettings() {
   useI18n()
@@ -398,15 +403,26 @@ const saveBox = (b: DialogBox): void => {
   }
 }
 
-function ProviderDialog({ provider, close }: { provider: ProviderView | null; close(): void }) {
+export function ProviderDialog({
+  provider,
+  close,
+  initialProtocol,
+}: {
+  provider: ProviderView | null
+  close(): void
+  /** 新建时先选好的协议（新手指导按默认引擎给）：按「自定义」开，地址留空，协议还能改 */
+  initialProtocol?: ProviderProtocol
+}) {
   useI18n()
   const providers = useProviders()
-  const [template, setTemplate] = useState<ProviderTemplate>(provider?.template ?? 'anthropic')
+  const [template, setTemplate] = useState<ProviderTemplate>(
+    provider?.template ?? (initialProtocol ? 'custom' : 'anthropic'),
+  )
   const [name, setName] = useState(provider?.name ?? '')
-  const [protocol, setProtocol] = useState<ProviderProtocol>(provider?.protocol ?? 'anthropic')
-  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? TEMPLATES.anthropic.baseUrl)
+  const [protocol, setProtocol] = useState<ProviderProtocol>(provider?.protocol ?? initialProtocol ?? 'anthropic')
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? (initialProtocol ? '' : TEMPLATES.anthropic.baseUrl))
   const [apiKey, setApiKey] = useState('')
-  const [auth, setAuth] = useState<ProviderAuth>(provider?.auth ?? 'x-api-key')
+  const [auth, setAuth] = useState<ProviderAuth>(provider?.auth ?? defaultAuth(initialProtocol ?? 'anthropic'))
   const [models, setModels] = useState<ProviderModel[]>(provider?.models ?? [])
   // 上下文长度填得不对的模型：有的话不能保存
   const [badContext, setBadContext] = useState<ReadonlySet<string>>(new Set())
@@ -518,6 +534,7 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
   const pickTemplate = (t: ProviderTemplate): void => {
     setTemplate(t)
     if (t === 'custom') return
+    setResult(null)
     setProtocol(TEMPLATES[t].protocol)
     setBaseUrl(TEMPLATES[t].baseUrl)
     setAuth(defaultAuth(TEMPLATES[t].protocol))
@@ -555,13 +572,14 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
     }
   }
 
-  const run = async (kind: 'save' | 'test' | 'models' | 'billing'): Promise<void> => {
+  // from：刚点「改用」换了协议和地址、状态还没更新时，用换好的那份草稿
+  const run = async (kind: 'save' | 'test' | 'models' | 'billing', from: ProviderDraft = draft): Promise<void> => {
     // 对话框开着时这个接口在别处（另一个设置窗口）改过：保存时这边没动的字段用最新的
     const latest = provider && providers.providers.find(p => p.id === provider.id)
     const data = input(
       kind === 'save' && latest && latest.updatedAt !== provider.updatedAt
         ? mergeLatest(initialDraft.current, draft, draftOf(latest))
-        : draft,
+        : from,
     )
     if (!data) return
     setBusy(kind)
@@ -583,12 +601,35 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
         const ids = await readProviderModels(data)
         setModels(current => [...current, ...ids.filter(id => !current.some(m => m.id === id)).map(id => ({ id }))])
         setReadCount(ids.length)
+        setResult({ ok: true, status: 200, model: null })
       }
     } catch (e) {
-      setError(translateMessage((e as Error).message))
+      // 读模型列表 404：按没填模型测一次，会带上「它其实是哪种接口」，显示在地址下面（别的错误不多发请求）
+      const diagnosis =
+        kind === 'models' && (e as Error).message.includes('404')
+          ? await testProvider({ ...data, models: [] }).catch(() => null)
+          : null
+      if (diagnosis && !diagnosis.ok && diagnosis.probe) setResult(diagnosis)
+      else setError(translateMessage((e as Error).message))
     } finally {
       setBusy(null)
     }
+  }
+
+  /** 探测到这个地址其实是另一种协议：换协议、地址、认证方式，顺手把模型读回来 */
+  const switchProtocol = (to: ProtocolProbe): void => {
+    setTemplate('custom')
+    setProtocol(to.protocol)
+    setBaseUrl(to.baseUrl)
+    setAuth(defaultAuth(to.protocol))
+    setResult(null)
+    void run('models', {
+      ...draft,
+      template: 'custom',
+      protocol: to.protocol,
+      baseUrl: to.baseUrl,
+      auth: defaultAuth(to.protocol),
+    })
   }
 
   // 一次能粘贴多个：逗号、空格、换行分隔
@@ -817,6 +858,8 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
                             disabled={protocolLocked && !selected}
                             onClick={() => {
                               if (protocolLocked || selected) return
+                              // 上一个协议的测试结果（含探测到的「改用」）不再作数
+                              setResult(null)
                               setProtocol(p.value)
                               setAuth(defaultAuth(p.value))
                             }}
@@ -864,7 +907,16 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
                         )}
                       </Button>
                     </div>
-                    {result && (
+                    {result && !result.ok && result.probe && (
+                      <ProbeBox
+                        probe={result.probe}
+                        protocol={protocol}
+                        locked={!!provider}
+                        busy={locked}
+                        onSwitch={switchProtocol}
+                      />
+                    )}
+                    {result && (result.ok || !result.probe) && (
                       <p
                         className={cn('flex items-start gap-1.5 text-meta', result.ok ? 'text-success' : 'text-danger')}
                       >
@@ -1177,6 +1229,85 @@ function ProviderDialog({ provider, close }: { provider: ProviderView | null; cl
       )}
     </div>,
     document.body,
+  )
+}
+
+const PROBE_PATH: Record<ProtocolProbe['protocol'], string> = {
+  gemini: 'GET /v1beta/models',
+  chat: 'GET /v1/models',
+  anthropic: 'GET /v1/models',
+}
+
+/**
+ * 测试连接 404 之后：这个地址按三种协议各读一次模型列表的结果（docs/ui/custom-api.md §18）。
+ * 别的协议读到了就给「改用」；都读不到时说下一步怎么办。OpenAI 兼容和 Anthropic 兼容的列表路径一样，两个都读到就都给
+ */
+function ProbeBox({
+  probe,
+  protocol,
+  locked,
+  busy,
+  onSwitch,
+}: {
+  probe: ProtocolProbe[]
+  protocol: ProviderProtocol
+  /** 保存过的接口不能换协议 */
+  locked: boolean
+  busy: boolean
+  onSwitch: (to: ProtocolProbe) => void
+}) {
+  const own = protocol === 'responses' ? 'chat' : protocol
+  const found = probe.filter(x => x.models !== null && x.protocol !== own)
+  const name = (p: ProtocolProbe['protocol']): string => (p === 'chat' ? tr('customApi.probeChat') : protocolShort(p))
+  return (
+    <div className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2.5 text-meta">
+      <p className="flex items-start gap-1.5 font-semibold text-warn-fg">
+        <AlertTriangle size={14} className="mt-px shrink-0" />
+        {found.length ? tr('customApi.probeTitle', { p0: protocolShort(protocol) }) : tr('customApi.probeNoneTitle')}
+      </p>
+      <div className="my-2 grid grid-cols-[auto_auto_1fr] items-center gap-x-2.5 gap-y-0.5">
+        {probe.map(x => (
+          <div key={x.protocol} className="contents">
+            <span className={x.models !== null ? 'font-bold text-success' : 'text-fg-faint'}>
+              {x.models !== null ? '✓' : '✕'}
+            </span>
+            <span>{name(x.protocol)}</span>
+            <span className="min-w-0 text-fg-muted">
+              <code className="font-mono text-label">{PROBE_PATH[x.protocol]}</code>
+              {' → '}
+              {x.models !== null
+                ? tr('customApi.probeRead', { n: x.models })
+                : x.status === null
+                  ? tr('customApi.probeUnreachable')
+                  : x.status === 200
+                    ? tr('customApi.probeNotList')
+                    : x.status}
+            </span>
+          </div>
+        ))}
+      </div>
+      {!found.length ? (
+        <p className="text-fg-secondary">{tr('customApi.probeNone')}</p>
+      ) : locked ? (
+        <p className="text-fg-secondary">{tr('customApi.probeLocked')}</p>
+      ) : (
+        found.map(x => (
+          <div key={x.protocol} className="mt-1.5 flex items-center gap-2.5">
+            <Button variant="primary" className="shrink-0" disabled={busy} onClick={() => onSwitch(x)}>
+              {tr('customApi.probeSwitch', { p0: protocolShort(x.protocol) })}
+            </Button>
+            <span className="min-w-0 text-fg-secondary">
+              {tr('customApi.probeSwitchNote', {
+                p0: x.baseUrl,
+                p1: protocolExecutors(x.protocol)
+                  .map(e => ENGINES[e].name)
+                  .join(' / '),
+              })}
+            </span>
+          </div>
+        ))
+      )}
+    </div>
   )
 }
 

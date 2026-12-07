@@ -204,6 +204,32 @@ export const customApiMessages = {
   'customApi.testing': { zh: '正在测试…', en: 'Testing…' },
   'customApi.testOk': { zh: '连接成功', en: 'Connected' },
   'customApi.testOkModel': { zh: '连接成功（{p0}）', en: 'Connected ({p0})' },
+  // 测试连接 404 后按另外的协议各读一次模型列表（docs/ui/custom-api.md §18）
+  'customApi.probeTitle': {
+    zh: '能连上这个地址，但它不是 {p0} 接口',
+    en: 'The address responds, but it isn’t a {p0} endpoint',
+  },
+  'customApi.probeNoneTitle': {
+    zh: '能连上这个地址，但读不到模型列表',
+    en: 'The address responds, but no model list could be read',
+  },
+  'customApi.probeChat': { zh: 'OpenAI 兼容', en: 'OpenAI-compatible' },
+  'customApi.probeRead': { zh: '读到 {n} 个模型', en: '{n} models found' },
+  'customApi.probeUnreachable': { zh: '没连上', en: 'no response' },
+  'customApi.probeNotList': { zh: '回的不是模型列表', en: 'not a model list' },
+  'customApi.probeSwitch': { zh: '改用 {p0}', en: 'Switch to {p0}' },
+  'customApi.probeSwitchNote': {
+    zh: '改用后地址是 {p0}，由 {p1} 执行。',
+    en: 'The URL becomes {p0}; {p1} will run it.',
+  },
+  'customApi.probeLocked': {
+    zh: '保存过的接口不能换协议：要换请新建一个接口。',
+    en: 'A saved endpoint can’t change protocol — add a new endpoint instead.',
+  },
+  'customApi.probeNone': {
+    zh: '可能这个接口不提供模型列表，或者地址少了一段路径（比如 /api）。先手动填一个模型名再点「测试连接」：会直接发一条最小的对话请求，通了就说明地址没问题。',
+    en: 'The endpoint may not offer a model list, or the URL may be missing a path segment (such as /api). Add a model name by hand and test again: a minimal chat request is sent, and if it works the URL is fine.',
+  },
   'customApi.save': { zh: '保存', en: 'Save' },
   'customApi.saving': { zh: '正在保存…', en: 'Saving…' },
   'customApi.cancel': { zh: '取消', en: 'Cancel' },

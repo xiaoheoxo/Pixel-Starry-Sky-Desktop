@@ -7,6 +7,7 @@ import { normalizeBaseUrl, ProviderStore } from './store'
 import {
   classifyStatus,
   fetchModels,
+  probeProtocols,
   providerHeaders,
   smallModelOf,
   testProvider,
@@ -281,6 +282,43 @@ describe('Gemini 协议（docs/ui/custom-api.md §15）', () => {
     expect(seen!.url).toBe('https://gemini.example.com/v1beta/models/gemini-3.1-pro:generateContent')
     expect(new Headers(seen!.init.headers).get('x-goog-api-key')).toBe(KEY)
     expect(JSON.parse(String(seen!.init.body))).toMatchObject({ generationConfig: { maxOutputTokens: 16 } })
+  })
+
+  // 用户反馈：本地 router 是 OpenAI 兼容接口，选了 Gemini 协议只得到「地址不对：404」
+  const router: Fetch = async (url, init) => {
+    const headers = new Headers(init.headers)
+    if (!url.includes('/v1/models')) return new Response('Not Found', { status: 404 })
+    if (headers.get('authorization') !== `Bearer ${KEY}`) return new Response('{}', { status: 401 })
+    return new Response(JSON.stringify({ data: [{ id: 'a' }, { id: 'b' }] }))
+  }
+  const probes = [
+    { protocol: 'gemini', status: 404, models: null, baseUrl: 'http://127.0.0.1:3065' },
+    { protocol: 'chat', status: 200, models: 2, baseUrl: 'http://127.0.0.1:3065/v1' },
+    { protocol: 'anthropic', status: 401, models: null, baseUrl: 'http://127.0.0.1:3065' },
+  ]
+  it('测试连接 404：按三种协议各读一次模型列表，告诉界面它其实是哪种接口', async () => {
+    const local = { ...g, baseUrl: 'http://127.0.0.1:3065' }
+    expect(await probeProtocols(local, router)).toEqual(probes)
+    // 没填模型（读模型列表 404）和填了模型（对话请求 404）都带上
+    expect(await testProvider({ ...local, models: [] }, router)).toMatchObject({ ok: false, probe: probes })
+    expect(await testProvider(local, router)).toMatchObject({
+      ok: false,
+      status: 404,
+      problem: 'not_found',
+      probe: probes,
+    })
+    // 原来填的是 OpenAI 协议的地址（带 /v1）：从同一个根上试，改用后的地址不重复加 /v1
+    expect((await probeProtocols({ ...local, baseUrl: 'http://127.0.0.1:3065/v1' }, router))[1]).toEqual(probes[1])
+  })
+  it('不是 404 不探测：Key 不对时原来的提示就够了；对任何路径都回网页的面板不算读到', async () => {
+    let sent = 0
+    const denied: Fetch = async () => (sent++, new Response('{}', { status: 401 }))
+    expect(await testProvider({ ...g, models: [] }, denied)).not.toHaveProperty('probe')
+    expect(await testProvider(g, denied)).not.toHaveProperty('probe')
+    // 各只发了原来那一个请求，没把 Key 再按别的协议发三遍
+    expect(sent).toBe(2)
+    const page: Fetch = async () => new Response('<!doctype html><title>panel</title>')
+    expect((await probeProtocols(g, page)).map(x => x.models)).toEqual([null, null, null])
   })
 })
 

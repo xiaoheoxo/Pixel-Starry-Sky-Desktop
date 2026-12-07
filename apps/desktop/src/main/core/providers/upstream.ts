@@ -1,5 +1,10 @@
 // 发往用户接口的请求（docs/ui/custom-api.md §4.1）：地址拼法、认证头、错误分类。网关、测试连接、读取模型共用
-import type { ProviderProblem, ProviderProtocol, ProviderTestResult } from '../../../shared/types/providers'
+import type {
+  ProtocolProbe,
+  ProviderProblem,
+  ProviderProtocol,
+  ProviderTestResult,
+} from '../../../shared/types/providers'
 import type { ResolvedProvider } from './store'
 
 /** 各协议的请求路径（本机网关和上游共用同一套）；Gemini 的路径带模型名，见 geminiPath */
@@ -149,6 +154,10 @@ export function classifyError(err: unknown, url: string): { problem: ProviderPro
 
 const TIMEOUT = 20_000
 
+/** 读模型列表被接口拒了：错误上带状态码，测试连接按它决定要不要探测别的协议 */
+const statusError = (status: number, body: string, p: ResolvedProvider): Error =>
+  Object.assign(new Error(classifyStatus(status, body, p, null).message), { status })
+
 /**
  * 从接口读取模型（GET /v1/models），按 id 去重排序。
  * Anthropic 协议、地址以 /anthropic 结尾时 404 了再去掉 /anthropic 取一次：DeepSeek、Kimi 等只在 /anthropic 下放对话接口，模型列表在根上
@@ -178,7 +187,7 @@ export async function fetchModels(p: ResolvedProvider, fetch: Fetch): Promise<st
     if (!retry?.res.ok) throw new Error('这个接口没有提供模型列表，请手动填写模型')
     ;({ res, body } = retry)
   }
-  if (!res.ok) throw new Error(classifyStatus(res.status, body, p, null).message)
+  if (!res.ok) throw statusError(res.status, body, p)
   let data: unknown
   try {
     data = (JSON.parse(body) as { data?: unknown }).data
@@ -214,7 +223,7 @@ async function fetchGeminiModels(p: ResolvedProvider, fetch: Fetch): Promise<str
       throw new Error(classifyError(err, url).message)
     }
     const body = await res.text()
-    if (!res.ok) throw new Error(classifyStatus(res.status, body, p, null).message)
+    if (!res.ok) throw statusError(res.status, body, p)
     let json: { models?: unknown; nextPageToken?: unknown }
     try {
       json = JSON.parse(body) as typeof json
@@ -235,6 +244,52 @@ async function fetchGeminiModels(p: ResolvedProvider, fetch: Fetch): Promise<str
   return [...new Set(ids)].sort().slice(0, 200)
 }
 
+/** 三种读模型列表的方法：路径、Key 放哪个头（providerHeaders 按协议和认证方式定）、列表在返回里的哪个字段、改用后地址补什么 */
+const PROBES = [
+  { protocol: 'gemini', auth: 'x-api-key', path: '/v1beta/models?pageSize=1000', field: 'models', suffix: '' },
+  { protocol: 'chat', auth: 'bearer', path: '/v1/models', field: 'data', suffix: '/v1' },
+  { protocol: 'anthropic', auth: 'x-api-key', path: '/v1/models', field: 'data', suffix: '' },
+] as const
+
+/**
+ * 同一个地址和 Key 按三种协议各读一次模型列表，看它其实是哪种接口（协议选错时只会得到 404，用户不知道该换哪个）。
+ * 读到了不等于对话接口一定通（OpenAI 兼容和 Anthropic 兼容的列表路径一样），所以只当建议，改不改由用户点
+ */
+export async function probeProtocols(p: ResolvedProvider, fetch: Fetch): Promise<ProtocolProbe[]> {
+  const root = p.baseUrl.replace(/\/v1(?:beta)?$/, '')
+  return Promise.all(
+    PROBES.map(async probe => {
+      let status: number | null = null
+      let models: number | null = null
+      try {
+        const res = await fetch(root + probe.path, {
+          method: 'GET',
+          headers: providerHeaders(
+            { ...p, protocol: probe.protocol, auth: probe.auth },
+            { accept: 'application/json' },
+          ),
+          redirect: 'error',
+          signal: AbortSignal.timeout(8_000),
+        })
+        status = res.status
+        // 管理面板常对任何路径都回 200 的网页：解析不出列表就不算读到
+        const list = res.ok ? (JSON.parse(await res.text()) as Record<string, unknown>)[probe.field] : null
+        if (Array.isArray(list)) models = list.length
+      } catch {
+        // 连不上、不是 JSON：这一种没读到
+      }
+      return { protocol: probe.protocol, status, models, baseUrl: root + probe.suffix }
+    }),
+  )
+}
+
+/** 这个协议自己的模型列表也是 404（地址通、路径不对）时才带上探测结果；Key 不对、连不上时原来的提示就够了 */
+async function probed(p: ResolvedProvider, fetch: Fetch): Promise<{ probe?: ProtocolProbe[] }> {
+  const probe = await probeProtocols(p, fetch)
+  const own = probe.find(x => x.protocol === (p.protocol === 'responses' ? 'chat' : p.protocol))
+  return own?.status === 404 ? { probe } : {}
+}
+
 /** 测试连接：用第一个模型发一个最小请求；没有模型时改为读取模型列表 */
 export async function testProvider(p: ResolvedProvider, fetch: Fetch): Promise<ProviderTestResult> {
   const model = p.models[0]?.id ?? null
@@ -243,7 +298,13 @@ export async function testProvider(p: ResolvedProvider, fetch: Fetch): Promise<P
       await fetchModels(p, fetch)
       return { ok: true, status: 200, model: null }
     } catch (err) {
-      return { ok: false, problem: 'other', status: null, message: (err as Error).message }
+      return {
+        ok: false,
+        problem: 'other',
+        status: null,
+        message: (err as Error).message,
+        ...((err as { status?: number }).status === 404 ? await probed(p, fetch) : {}),
+      }
     }
   const url = upstreamUrl(p, p.protocol === 'gemini' ? geminiPath(model, 'generateContent') : PROTOCOL_PATH[p.protocol])
   const body =
@@ -268,5 +329,11 @@ export async function testProvider(p: ResolvedProvider, fetch: Fetch): Promise<P
   }
   const text = await res.text().catch(() => '')
   if (res.ok) return { ok: true, status: res.status, model }
-  return { ok: false, status: res.status, ...classifyStatus(res.status, text, p, model) }
+  const failed = classifyStatus(res.status, text, p, model)
+  return {
+    ok: false,
+    status: res.status,
+    ...failed,
+    ...(failed.problem === 'not_found' ? await probed(p, fetch) : {}),
+  }
 }
