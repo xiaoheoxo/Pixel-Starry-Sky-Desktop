@@ -24,7 +24,13 @@ export const onboardingMessages = {
   'onboarding.retry': { zh: '重试', en: 'Try again' },
 
   // ---- 外框 ----
-  'onboarding.guide.step': { zh: '第 {n} / {total} 步', en: 'Step {n} of {total}' },
+  'onboarding.guide.steps': { zh: '步骤', en: 'Steps' },
+  'onboarding.guide.stepView': { zh: '打开方式', en: 'View' },
+  'onboarding.guide.stepEngine': { zh: '引擎', en: 'Engine' },
+  'onboarding.guide.stepSource': { zh: '模型', en: 'Models' },
+  'onboarding.guide.stepProject': { zh: '项目', en: 'Project' },
+  'onboarding.guide.stepStart': { zh: '开始', en: 'Start' },
+  'onboarding.guide.stepNotReady': { zh: '这一步还没准备好', en: 'This step isn’t ready yet' },
   'onboarding.guide.language': { zh: '界面语言', en: 'Language' },
   'onboarding.guide.later': { zh: '稍后再设置', en: 'Set up later' },
   'onboarding.guide.back': { zh: '上一步', en: 'Back' },
@@ -63,11 +69,29 @@ export const onboardingMessages = {
     zh: '新任务交给谁来做。在这台电脑上找到了这些：',
     en: 'Who handles new tasks. Here’s what we found on this computer:',
   },
-  'onboarding.guide.installed': { zh: '已安装 · {version}', en: 'Installed · {version}' },
-  'onboarding.guide.installedNoVersion': { zh: '已安装', en: 'Installed' },
-  'onboarding.guide.signedOut': { zh: '没登录', en: 'Not signed in' },
+  'onboarding.guide.whatClaude': {
+    zh: 'Anthropic 出的 · 用 Claude 订阅或接口',
+    en: 'By Anthropic · Claude plan or API',
+  },
+  'onboarding.guide.whatCodex': { zh: 'OpenAI 出的 · 用 ChatGPT 订阅或接口', en: 'By OpenAI · ChatGPT plan or API' },
+  'onboarding.guide.whatPixel': {
+    zh: '自带 · 配平台账号或自定义接口用',
+    en: 'Built in · works with the platform or a custom API',
+  },
+  'onboarding.guide.whatOmp': { zh: '开源命令行 · 模型自己配', en: 'Open-source CLI · bring your own models' },
+  'onboarding.guide.whatAntigravity': {
+    zh: 'Google 出的 · 用 Google 账号或 Gemini Key',
+    en: 'By Google · Google account or Gemini key',
+  },
+  'onboarding.guide.stSignedIn': { zh: '已登录', en: 'Signed in' },
+  'onboarding.guide.stInstalled': { zh: '已安装', en: 'Installed' },
+  'onboarding.guide.stSignedOut': { zh: '装了，还没登录', en: 'Installed, not signed in' },
+  'onboarding.guide.stMissing': { zh: '没装 · 点开安装', en: 'Not installed · click to install' },
+  'onboarding.guide.noneReady': {
+    zh: '都还没登录也没关系：下一步选模型来源时可以当场登录。',
+    en: 'Not signed in anywhere yet? That’s fine — you can sign in on the next step.',
+  },
   'onboarding.guide.builtIn': { zh: '自带，不用安装', en: 'Built in, nothing to install' },
-  'onboarding.guide.missing': { zh: '没找到 · 点开看安装', en: 'Not found · click to install' },
   'onboarding.guide.missingTitle': { zh: '{name} 还没装', en: '{name} isn’t installed' },
   'onboarding.guide.install': { zh: '安装', en: 'Install' },
   'onboarding.guide.installing': { zh: '正在安装…', en: 'Installing…' },
@@ -84,10 +108,18 @@ export const onboardingMessages = {
 
   // ---- 3 模型来源 ----
   'onboarding.guide.sourceTitle': { zh: '模型用谁的？', en: 'Where do models come from?' },
+  'onboarding.guide.sourceTitleFor': { zh: '给 {name} 用谁的模型？', en: 'Which models should {name} use?' },
   'onboarding.guide.sourceSub': {
-    zh: '引擎要连到模型才能干活。三种方式可以同时用，先选新任务最常用的。',
-    en: 'Engines need a model to work. You can use all three; pick the one new tasks use most.',
+    zh: '引擎要连到模型才能干活。三种方式可以同时用，每种下面写着现在能不能用。',
+    en: 'Engines need a model to work. You can use all three; each one shows whether it works right now.',
   },
+  'onboarding.guide.usable': { zh: '现在就能用', en: 'Ready now' },
+  'onboarding.guide.needEngine': { zh: '{name} 现在用不了', en: '{name} can’t run right now' },
+  'onboarding.guide.needLogin': { zh: '要先登录 {name}', en: 'Sign in to {name} first' },
+  'onboarding.guide.needSelf': { zh: '{name} 没有自己的登录', en: '{name} has no sign-in of its own' },
+  'onboarding.guide.needSignin': { zh: '要先登录平台账号', en: 'Sign in to the platform first' },
+  'onboarding.guide.needEmpty': { zh: '要先添加一个接口', en: 'Add an endpoint first' },
+  'onboarding.guide.needProtocol': { zh: '有接口，但 {name} 用不了', en: 'Endpoints exist, but {name} can’t use them' },
   'onboarding.guide.ownTitle': { zh: '用引擎自己的登录', en: 'Engine’s own sign-in' },
   'onboarding.guide.ownDesc': {
     zh: '已经在 Claude Code、Codex 里登录过就直接能用。',
@@ -111,14 +143,6 @@ export const onboardingMessages = {
   'onboarding.guide.chipRelay': { zh: '中转', en: 'Relay' },
   'onboarding.guide.ownSignedIn': { zh: '{name}：已登录', en: '{name}: signed in' },
   'onboarding.guide.ownSignedInPlan': { zh: '{name}：已登录（{plan}）', en: '{name}: signed in ({plan})' },
-  'onboarding.guide.ownSignedOut': {
-    zh: '{name}：没登录，用的时候会提示你登录。',
-    en: '{name}: not signed in — you’ll be asked when you use it.',
-  },
-  'onboarding.guide.ownNone': {
-    zh: '没找到 Claude Code 或 Codex。可以用 Pixel 引擎配合平台或自定义接口。',
-    en: 'Claude Code and Codex weren’t found. Use the Pixel engine with the platform or a custom API.',
-  },
   'onboarding.guide.ready': { zh: '可以直接用', en: 'Ready to use' },
   'onboarding.guide.platformSignIn': { zh: '登录像素星空账号', en: 'Sign in to Pixel Starry Sky' },
   'onboarding.guide.platformSignInDesc': {
@@ -128,11 +152,61 @@ export const onboardingMessages = {
   'onboarding.guide.signedInAs': { zh: '已登录：{email}', en: 'Signed in: {email}' },
   'onboarding.guide.signedIn': { zh: '登录好了', en: 'Signed in' },
   'onboarding.guide.cancel': { zh: '取消', en: 'Cancel' },
-  'onboarding.guide.customLater': { zh: '接口稍后在设置里填', en: 'Add the endpoint in Settings' },
-  'onboarding.guide.customLaterDesc': {
-    zh: '走完指导会打开「设置 › 模型通道」，填好地址、Key 和模型就能选。',
-    en: 'When you finish, Settings › Model channels opens so you can add the URL, key and models.',
+  'onboarding.guide.ownConfigured': { zh: '{name}：已经配好', en: '{name}: configured' },
+  'onboarding.guide.ownOkDesc': { zh: '新任务直接用它的额度。', en: 'New tasks use its quota directly.' },
+  'onboarding.guide.loginTitle': { zh: '{name} 还没登录', en: '{name} isn’t signed in' },
+  'onboarding.guide.loginDesc': {
+    zh: '点右边当场登录，登录好这一项会变绿。也可以先跳过，发第一条消息时再登录。',
+    en: 'Sign in right here and this turns green. Or skip it and sign in when you send your first message.',
   },
+  'onboarding.guide.loginButton': { zh: '登录 {name}', en: 'Sign in to {name}' },
+  'onboarding.guide.selfDesc': {
+    zh: '它用平台账号或自定义接口，选一个：',
+    en: 'It works with the platform or a custom API — pick one:',
+  },
+  'onboarding.guide.usePlatform': { zh: '用平台', en: 'Use the platform' },
+  'onboarding.guide.useCustom': { zh: '用自定义接口', en: 'Use a custom API' },
+  'onboarding.guide.engineBadDesc': {
+    zh: '回上一步换一个引擎，或者先把它装好。',
+    en: 'Go back and pick another engine, or install this one first.',
+  },
+  'onboarding.guide.customAddTitle': { zh: '添加一个接口', en: 'Add an endpoint' },
+  'onboarding.guide.customAddDesc': {
+    zh: '看接口地址长什么样，选对应的协议（{name} 只认 {protocols} 协议）：',
+    en: 'Match the protocol to what the URL looks like ({name} only speaks {protocols}):',
+  },
+  'onboarding.guide.hintChat': {
+    zh: '地址以 /v1 结尾，多数中转站和本地 router',
+    en: 'URL ends in /v1 — most relays and local routers',
+  },
+  'onboarding.guide.hintAnthropic': {
+    zh: '地址以 /anthropic 结尾，或 Anthropic 官方',
+    en: 'URL ends in /anthropic, or Anthropic itself',
+  },
+  'onboarding.guide.hintGemini': {
+    zh: 'Google AI Studio，或带 /v1beta 的 Gemini 中转',
+    en: 'Google AI Studio, or a Gemini relay with /v1beta',
+  },
+  'onboarding.guide.customAddNow': { zh: '现在添加接口', en: 'Add endpoint now' },
+  'onboarding.guide.customAddAnother': { zh: '再加一个接口', en: 'Add another endpoint' },
+  'onboarding.guide.customOkTitle': { zh: '{name} · {protocol} · {n} 个模型', en: '{name} · {protocol} · {n} models' },
+  'onboarding.guide.customOkDesc': {
+    zh: '新任务用这个接口。再加接口、改模型在「设置 › 模型通道」。',
+    en: 'New tasks use this endpoint. Add more or edit models in Settings › Model channels.',
+  },
+  'onboarding.guide.customMismatchTitle': {
+    zh: '{provider} 是 {protocol} 协议，{name} 用不了',
+    en: '{provider} speaks {protocol}, which {name} can’t use',
+  },
+  'onboarding.guide.customMismatchDesc': {
+    zh: '{name} 只认 {protocols} 协议的接口。',
+    en: '{name} only works with {protocols} endpoints.',
+  },
+  'onboarding.guide.customMismatchEngines': {
+    zh: '能用它的引擎：{engines}。',
+    en: 'Engines that can use it: {engines}.',
+  },
+  'onboarding.guide.customSwitchEngine': { zh: '默认引擎改成 {name}', en: 'Make {name} the default engine' },
 
   // ---- 4 第一个项目 ----
   'onboarding.guide.projectTitle': { zh: '打开第一个项目', en: 'Open your first project' },
@@ -149,25 +223,50 @@ export const onboardingMessages = {
     en: 'After opening, use “Resume a previous session” in the composer to continue earlier Claude Code / Codex chats.',
   },
 
-  // ---- 5 外观 ----
-  'onboarding.guide.lookTitle': { zh: '挑一个顺眼的样子', en: 'Pick a look' },
-  'onboarding.guide.lookSub': {
-    zh: '外观随时能在「设置 › 外观」里改。',
-    en: 'Change it any time in Settings › Appearance.',
+  // ---- 5 开始 ----
+  'onboarding.guide.finalReadyTitle': { zh: '都准备好了，可以开始', en: 'All set — ready to start' },
+  'onboarding.guide.finalReadySub': {
+    zh: '下面是你的选择，随时能在设置里改。',
+    en: 'Here’s what you picked. Change any of it in Settings.',
   },
+  'onboarding.guide.finalPendingTitle': { zh: '还差一项，也可以先开始', en: 'One thing left — or start anyway' },
+  'onboarding.guide.finalPendingSub': {
+    zh: '标黄的那一项没准备好：现在去解决，或者先开始，发第一条消息时会再提示。',
+    en: 'The highlighted item isn’t ready. Fix it now, or start and you’ll be reminded on your first message.',
+  },
+  'onboarding.guide.sumView': { zh: '新任务打开在', en: 'New tasks open in' },
+  'onboarding.guide.sumEngine': { zh: '默认引擎', en: 'Default engine' },
+  'onboarding.guide.sumSource': { zh: '模型', en: 'Models' },
+  'onboarding.guide.sumProject': { zh: '项目', en: 'Project' },
+  'onboarding.guide.noProject': { zh: '先不打开，之后从左边栏打开', en: 'Not yet — open one from the sidebar later' },
+  'onboarding.guide.rowEdit': { zh: '改', en: 'Change' },
+  'onboarding.guide.rowFix': { zh: '去解决', en: 'Fix' },
+  'onboarding.guide.rowPick': { zh: '去选', en: 'Choose' },
+  'onboarding.guide.starterTitle': {
+    zh: '先试一个任务（点一个，开始后会填进输入框，不会自动发）',
+    en: 'Try a first task (pick one — it’s placed in the composer, not sent)',
+  },
+  'onboarding.guide.starter1': {
+    zh: '这个项目是做什么的？带我过一遍目录结构',
+    en: 'What does this project do? Walk me through its layout.',
+  },
+  'onboarding.guide.starter2': {
+    zh: '找一个小问题修掉，改完告诉我改了哪些地方',
+    en: 'Find one small problem, fix it, and tell me what you changed.',
+  },
+  'onboarding.guide.starter3': {
+    zh: '给 README 补上「怎么在本地跑起来」',
+    en: 'Add a “how to run locally” section to the README.',
+  },
+  'onboarding.guide.starterNeedProject': {
+    zh: '还没选项目：选一个文件夹后，这里会给三个可以直接试的任务。',
+    en: 'No project yet: choose a folder and three ready-to-try tasks appear here.',
+  },
+  'onboarding.guide.lookLabel': { zh: '外观', en: 'Look' },
+  'onboarding.guide.lookLater': { zh: '之后在「设置 › 外观」里改', en: 'Change it later in Settings › Appearance' },
   'onboarding.guide.light': { zh: '浅色', en: 'Light' },
   'onboarding.guide.dark': { zh: '深色', en: 'Dark' },
   'onboarding.guide.system': { zh: '跟随系统', en: 'System' },
-  'onboarding.guide.default': { zh: '默认', en: 'Default' },
-  'onboarding.guide.accent': { zh: '强调色', en: 'Accent color' },
-  'onboarding.guide.summary': { zh: '就这些，确认一下', en: 'Here’s what you picked' },
-  'onboarding.guide.sumView': { zh: '新任务打开在', en: 'New tasks open in' },
-  'onboarding.guide.sumEngine': { zh: '默认引擎', en: 'Default engine' },
-  'onboarding.guide.sumPermission': { zh: '动手前', en: 'Before acting' },
-  'onboarding.guide.sumSource': { zh: '模型', en: 'Models' },
-  'onboarding.guide.sumProject': { zh: '项目', en: 'Project' },
-  'onboarding.guide.sumLook': { zh: '外观', en: 'Look' },
-  'onboarding.guide.noProject': { zh: '先不打开', en: 'Not yet' },
 
   // ---- 设置里重新打开 ----
   'onboarding.guide.settingTitle': { zh: '新手指导', en: 'Getting started guide' },

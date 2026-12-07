@@ -1,23 +1,27 @@
 // 新手指导（docs/ui/onboarding-guide.md，样稿 docs/ui/onboarding-guide-mockup.html）：第一次打开时占满窗口的五步向导，
 // 每一步选了就写进现有设置；设置 › 对话里能重新打开。出现条件和「看过」的记录见 firstLaunchLogic.ts
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeftRight, ChevronLeft, Languages, MessagesSquare, Monitor, Moon, Sun, Terminal } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeftRight, Check, ChevronLeft, Languages, MessagesSquare, Terminal } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
-import { tr } from '@/i18n/core'
+import { tr, type TranslationKey } from '@/i18n/core'
 import { Button, Kbd, Logo, Select, cn } from '@/ui'
-import { ENGINES } from '@pixelsky/protocol'
+import { ENGINES, isChatProject } from '@pixelsky/protocol'
 import { isDemo } from '@/data'
 import { demo } from '@/data/demo'
 import { useEngineState } from '@/features/engine'
+import { appendComposerDraft } from '@/features/engine/drafts'
 import { bridge } from '@/features/engine/store'
 import { useAccount } from '@/features/account'
-import { usePlatform } from '@/features/account/platform'
+import { engineProtocols } from '@/features/account/providers'
 import { useSettings } from '@/features/settings/SettingsProvider'
-import { AccentPicker, accentLabel } from '@/features/settings/AccentSettings'
-import { useAccent } from '@/features/appearance/accent'
+import { AccentPicker } from '@/features/settings/AccentSettings'
+import { ProviderDialog } from '@/features/settings/models/CustomApiSettings'
+import { useAuthDialog } from '@/features/model-channels/authDialogStore'
 import { useTheme, type ThemePreference } from '@/features/appearance/ThemeProvider'
 import { PERMISSION_INFO } from '@/features/engine/labels'
 import { setNewTaskView, useNewTaskView } from '@/features/session/newTaskView'
+import { composerTarget, focusComposer } from '@/features/session/composerTarget'
+import { paneActions } from '@/features/panes/store'
 import { LOCALE_OPTIONS, type Locale } from '../../../../shared/i18n/messages'
 import {
   GUIDE_STEPS,
@@ -29,7 +33,15 @@ import {
   type FirstLaunchDecision,
 } from './firstLaunchLogic'
 import { ChoiceCard, Note, Radio, StepTitle } from './GuideParts'
-import { EngineStep, ProjectStep, SourceStep, sourceLabel } from './GuideSteps'
+import {
+  EngineStep,
+  GuidePicksProvider,
+  ProjectStep,
+  SourceStep,
+  issueText,
+  sourceLabel,
+  useGuideReadiness,
+} from './GuideSteps'
 
 export function FirstLaunch() {
   useI18n()
@@ -61,34 +73,61 @@ export function FirstLaunch() {
 
   if (decision !== 'show') return null
   return (
-    <Guide
-      onDone={() => {
-        finishFirstLaunch()
-        setDecision('skip')
-      }}
-    />
+    <GuidePicksProvider>
+      <Guide
+        onDone={() => {
+          finishFirstLaunch()
+          setDecision('skip')
+        }}
+      />
+    </GuidePicksProvider>
   )
 }
+
+const STARTERS = ['onboarding.guide.starter1', 'onboarding.guide.starter2', 'onboarding.guide.starter3'] as const
 
 function Guide({ onDone }: { onDone: () => void }) {
   const { locale, setLocale } = useI18n()
   useFirstLaunchEngine()
   const [step, setStep] = useState(1)
+  // 走到过的最远一步：步骤条上这之前的都能点回去
+  const [seen, setSeen] = useState(1)
+  const [adding, setAdding] = useState(false)
+  const [starter, setStarter] = useState<number | null>(null)
   const { openSettings } = useSettings()
-  const engine = useEngineState(s => s.defaults?.engine) ?? 'claude'
-  const source = usePlatform(engine).source
+  const ready = useGuideReadiness()
+  const issue = ready.issueOf(ready.source)
+  const authOpen = useAuthDialog() !== null
   const last = step === GUIDE_STEPS
+  const goto = (n: number): void => {
+    setStep(n)
+    setSeen(s => Math.max(s, n))
+  }
   const next = (): void => {
-    if (!last) return setStep(step + 1)
+    if (!last) return goto(step + 1)
     onDone()
-    // 选了自定义接口：去填接口
-    if (source === 'custom') openSettings('models')
+    // 选的示例任务放进输入框，不发送。第一次打开时工作台还没有标签：先开一个新任务
+    // （auto：选了「新任务打开在终端」也留在界面里，终端里看不到草稿）
+    if (starter !== null) {
+      if (!composerTarget()) paneActions.open(null, { auto: true })
+      const target = composerTarget()
+      if (target) {
+        appendComposerDraft(target.key, tr(STARTERS[starter]))
+        focusComposer(target.key)
+      }
+    }
+    // 选了自定义接口却一个都还没加：去填接口
+    if (ready.source === 'custom' && issue === 'empty') openSettings('models')
   }
   const nextRef = useRef(next)
   nextRef.current = next
+  // 上面开着添加接口、引擎登录的对话框时，快捷键是它们的
+  const covered = adding || authOpen
+  const coveredRef = useRef(covered)
+  coveredRef.current = covered
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !coveredRef.current) {
         e.preventDefault()
         nextRef.current()
       }
@@ -102,7 +141,8 @@ function Guide({ onDone }: { onDone: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="guide-title"
-      className="fixed inset-0 z-[90] flex flex-col bg-app text-fg"
+      // 添加接口的对话框（z-50）和它的菜单要盖在指导上面：开着时把指导降下去
+      className={cn('fixed inset-0 flex flex-col bg-app text-fg', adding ? 'z-40' : 'z-[90]')}
     >
       {/* 窗口顶部可以拖动；右上角的窗口按钮在这一层上面（App 里最后渲染） */}
       <div className="drag h-12 shrink-0" />
@@ -122,13 +162,13 @@ function Guide({ onDone }: { onDone: () => void }) {
               />
             </span>
           </header>
-          <Progress step={step} />
+          <Stepper step={step} seen={seen} warn={issue && seen >= 3 ? 3 : null} onGo={goto} />
           <div className="min-h-0 flex-1 overflow-y-auto pb-4">
             {step === 1 && <ViewStep />}
             {step === 2 && <EngineStep />}
-            {step === 3 && <SourceStep />}
+            {step === 3 && <SourceStep onAddProvider={() => setAdding(true)} />}
             {step === 4 && <ProjectStep />}
-            {step === 5 && <LookStep />}
+            {step === 5 && <StartStep onGo={goto} starter={starter} onStarter={setStarter} />}
           </div>
           <footer className="flex items-center gap-2 border-t border-line-card py-4">
             <Button variant="ghost" onClick={onDone}>
@@ -148,28 +188,83 @@ function Guide({ onDone }: { onDone: () => void }) {
           </footer>
         </div>
       </div>
+      {adding && (
+        <ProviderDialog
+          provider={null}
+          initialProtocol={engineProtocols(ready.engine)[0]}
+          close={() => setAdding(false)}
+        />
+      )}
     </div>
   )
 }
 
-function Progress({ step }: { step: number }) {
+const STEP_NAMES: readonly TranslationKey[] = [
+  'onboarding.guide.stepView',
+  'onboarding.guide.stepEngine',
+  'onboarding.guide.stepSource',
+  'onboarding.guide.stepProject',
+  'onboarding.guide.stepStart',
+]
+
+/** 步骤条：每步写名字，走过的能点回去；warn 是还没准备好的那一步（数字换成「!」） */
+function Stepper({
+  step,
+  seen,
+  warn,
+  onGo,
+}: {
+  step: number
+  seen: number
+  warn: number | null
+  onGo: (step: number) => void
+}) {
   useI18n()
   return (
-    <div className="my-5 flex items-center gap-1.5">
-      {Array.from({ length: GUIDE_STEPS }, (_, i) => (
-        <i
-          key={i}
-          className={cn(
-            'h-[3px] rounded-full transition-all',
-            i + 1 === step ? 'w-10 bg-accent' : 'w-7',
-            i + 1 < step ? 'bg-accent-line' : i + 1 > step && 'bg-selected',
-          )}
-        />
-      ))}
-      <span className="ml-2 text-meta text-fg-muted">
-        {tr('onboarding.guide.step', { n: step, total: GUIDE_STEPS })}
-      </span>
-    </div>
+    <nav aria-label={tr('onboarding.guide.steps')} className="-ml-1 mb-4 mt-4 flex items-center gap-1 text-meta">
+      {STEP_NAMES.map((key, i) => {
+        const n = i + 1
+        const current = n === step
+        const reachable = n <= seen && !current
+        const bad = warn === n && !current
+        return (
+          <Fragment key={key}>
+            {i > 0 && <span aria-hidden className="h-px w-3.5 bg-line-strong" />}
+            <button
+              type="button"
+              disabled={!reachable}
+              aria-current={current ? 'step' : undefined}
+              title={bad ? tr('onboarding.guide.stepNotReady') : undefined}
+              onClick={() => onGo(n)}
+              className={cn(
+                'flex items-center gap-1.5 rounded-full py-0.5 pl-1 pr-2.5',
+                current
+                  ? 'bg-accent-soft font-semibold text-fg'
+                  : reachable
+                    ? 'text-fg-secondary hover:bg-hover'
+                    : 'text-fg-faint',
+              )}
+            >
+              <span
+                className={cn(
+                  'flex size-[18px] items-center justify-center rounded-full text-label font-bold',
+                  current
+                    ? 'bg-accent text-accent-on'
+                    : bad
+                      ? 'bg-warn/15 text-warn-fg'
+                      : reachable
+                        ? 'bg-accent-soft text-accent-fg'
+                        : 'bg-selected text-fg-muted',
+                )}
+              >
+                {bad ? '!' : reachable && n < step ? <Check size={11} strokeWidth={3} aria-hidden /> : n}
+              </span>
+              {tr(key)}
+            </button>
+          </Fragment>
+        )
+      })}
+    </nav>
   )
 }
 
@@ -277,84 +372,153 @@ function TerminalPreview() {
   )
 }
 
-// ---------- 5 外观 ----------
+// ---------- 5 开始：检查一遍、第一个任务、外观 ----------
 
-const THEMES: Array<{ value: ThemePreference; icon: typeof Sun; label: () => string }> = [
-  { value: 'light', icon: Sun, label: () => tr('onboarding.guide.light') },
-  { value: 'dark', icon: Moon, label: () => tr('onboarding.guide.dark') },
-  { value: 'system', icon: Monitor, label: () => tr('onboarding.guide.system') },
+const THEMES: Array<{ value: ThemePreference; label: () => string }> = [
+  { value: 'light', label: () => tr('onboarding.guide.light') },
+  { value: 'dark', label: () => tr('onboarding.guide.dark') },
+  { value: 'system', label: () => tr('onboarding.guide.system') },
 ]
 
-function LookStep() {
+function StartStep({
+  onGo,
+  starter,
+  onStarter,
+}: {
+  onGo: (step: number) => void
+  starter: number | null
+  onStarter: (index: number | null) => void
+}) {
   useI18n()
   const { preference, setPreference } = useTheme()
-  return (
-    <>
-      <StepTitle sub={tr('onboarding.guide.lookSub')}>{tr('onboarding.guide.lookTitle')}</StepTitle>
-      <div role="radiogroup" aria-label={tr('onboarding.guide.lookTitle')} className="grid grid-cols-3 gap-3">
-        {THEMES.map(({ value, icon: Icon, label }) => (
-          <ChoiceCard
-            key={value}
-            selected={preference === value}
-            onSelect={() => setPreference(value)}
-            preview={
-              <div className="flex h-full items-center justify-center text-fg-muted">
-                <Icon size={30} strokeWidth={1.4} aria-hidden />
-              </div>
-            }
-            previewHeight={84}
-          >
-            <div className="flex items-center gap-2 font-semibold">
-              {label()}
-              {value === 'system' && (
-                <span className="rounded-full bg-selected px-2 text-label font-semibold text-fg-muted">
-                  {tr('onboarding.guide.default')}
-                </span>
-              )}
-              <Radio on={preference === value} />
-            </div>
-          </ChoiceCard>
-        ))}
-      </div>
-      <div className="mb-2 mt-5 text-meta text-fg-muted">{tr('onboarding.guide.accent')}</div>
-      <AccentPicker />
-      <div className="mb-2 mt-5 text-meta text-fg-muted">{tr('onboarding.guide.summary')}</div>
-      <Summary />
-    </>
-  )
-}
-
-function Summary() {
-  useI18n()
   const view = useNewTaskView()
   const defaults = useEngineState(s => s.defaults)
   const liveConfig = useEngineState(s => s.config)
   const config = isDemo ? demo().engines.config : liveConfig
-  const project = useEngineState(s => s.projects.find(p => p.id === s.currentProjectId))
-  const engine = defaults?.engine ?? 'claude'
-  const source = usePlatform(engine).source
-  const { preference } = useTheme()
-  const accent = useAccent()
+  const project = useEngineState(s => s.projects.find(p => p.id === s.currentProjectId && !isChatProject(p.id)))
+  const ready = useGuideReadiness()
+  const { engine, source } = ready
+  const issue = ready.issueOf(source)
   const mode = config?.[engine]?.defaults.permissionMode ?? defaults?.permissionMode
-  const rows: Array<[string, ReactNode]> = [
-    [tr('onboarding.guide.sumView'), tr(view === 'chat' ? 'newTaskView.chat' : 'newTaskView.terminal')],
-    [tr('onboarding.guide.sumEngine'), ENGINES[engine].name],
-    [tr('onboarding.guide.sumPermission'), mode ? PERMISSION_INFO[mode].label : '—'],
-    [tr('onboarding.guide.sumSource'), sourceLabel(source)],
-    [tr('onboarding.guide.sumProject'), project?.name ?? tr('onboarding.guide.noProject')],
-    [
-      tr('onboarding.guide.sumLook'),
-      `${THEMES.find(t => t.value === preference)?.label() ?? ''} · ${accentLabel(accent)}`,
-    ],
+  // ok：true 好了 / false 没准备好（标黄）/ null 可以不选
+  const rows: Array<{ ok: boolean | null; label: string; value: ReactNode; step: number; action: TranslationKey }> = [
+    {
+      ok: true,
+      label: tr('onboarding.guide.sumEngine'),
+      value: [ENGINES[engine].name, mode ? PERMISSION_INFO[mode].label : null].filter(Boolean).join(' · '),
+      step: 2,
+      action: 'onboarding.guide.rowEdit',
+    },
+    {
+      ok: !issue,
+      label: tr('onboarding.guide.sumSource'),
+      value: issue ? `${sourceLabel(source)} · ${issueText(issue, engine)}` : sourceLabel(source),
+      step: 3,
+      action: issue ? 'onboarding.guide.rowFix' : 'onboarding.guide.rowEdit',
+    },
+    {
+      ok: project ? true : null,
+      label: tr('onboarding.guide.sumProject'),
+      value: project?.path ?? tr('onboarding.guide.noProject'),
+      step: 4,
+      action: project ? 'onboarding.guide.rowEdit' : 'onboarding.guide.rowPick',
+    },
+    {
+      ok: true,
+      label: tr('onboarding.guide.sumView'),
+      value: tr(view === 'chat' ? 'newTaskView.chat' : 'newTaskView.terminal'),
+      step: 1,
+      action: 'onboarding.guide.rowEdit',
+    },
   ]
+  const label = 'mb-2 mt-4 text-meta text-fg-muted'
   return (
-    <div className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-[10px] bg-subtle px-4 py-3.5 text-meta">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex min-w-0 items-center gap-1">
-          <span className="shrink-0 text-fg-muted">{k}：</span>
-          <span className="truncate">{v}</span>
+    <>
+      <StepTitle sub={tr(issue ? 'onboarding.guide.finalPendingSub' : 'onboarding.guide.finalReadySub')}>
+        {tr(issue ? 'onboarding.guide.finalPendingTitle' : 'onboarding.guide.finalReadyTitle')}
+      </StepTitle>
+      <div className="overflow-hidden rounded-[10px] border border-line-card text-meta">
+        {rows.map((row, i) => (
+          <div
+            key={row.step}
+            className={cn(
+              'flex items-center gap-2.5 px-3.5 py-2',
+              i > 0 && 'border-t border-line-card',
+              row.ok === false && 'bg-warn/10',
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                'w-4 shrink-0 text-center font-bold',
+                row.ok ? 'text-success' : row.ok === false ? 'text-warn-fg' : 'text-fg-faint',
+              )}
+            >
+              {row.ok ? '✓' : row.ok === false ? '!' : '–'}
+            </span>
+            <span className="w-24 shrink-0 text-fg-muted">{row.label}</span>
+            <span className="min-w-0 flex-1 truncate">{row.value}</span>
+            <button type="button" className="shrink-0 text-accent-fg hover:underline" onClick={() => onGo(row.step)}>
+              {tr(row.action)}
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className={label}>{tr('onboarding.guide.starterTitle')}</div>
+      {project ? (
+        <div className="grid grid-cols-3 gap-2">
+          {STARTERS.map((key, i) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={starter === i}
+              onClick={() => onStarter(starter === i ? null : i)}
+              className={cn(
+                'rounded-[10px] border px-3 py-2 text-left text-meta',
+                starter === i ? 'border-accent-line bg-accent-soft' : 'border-line-card hover:border-line-strong',
+              )}
+            >
+              {tr(key)}
+            </button>
+          ))}
         </div>
-      ))}
-    </div>
+      ) : (
+        <p className="m-0 text-meta text-fg-muted">
+          {tr('onboarding.guide.starterNeedProject')}{' '}
+          <button type="button" className="text-accent-fg hover:underline" onClick={() => onGo(4)}>
+            {tr('onboarding.guide.rowPick')}
+          </button>
+        </p>
+      )}
+
+      <div className={label}>
+        {tr('onboarding.guide.lookLabel')} · {tr('onboarding.guide.lookLater')}
+      </div>
+      <div className="flex flex-wrap items-center gap-3.5 text-meta text-fg-muted">
+        <div
+          role="radiogroup"
+          aria-label={tr('onboarding.guide.lookLabel')}
+          className="flex rounded-lg bg-subtle p-0.5"
+        >
+          {THEMES.map(({ value, label: text }) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={preference === value}
+              onClick={() => setPreference(value)}
+              className={cn(
+                'rounded-md px-3 py-1',
+                preference === value ? 'bg-surface text-fg shadow-sm' : 'hover:text-fg',
+              )}
+            >
+              {text()}
+            </button>
+          ))}
+        </div>
+        <AccentPicker />
+      </div>
+    </>
   )
 }

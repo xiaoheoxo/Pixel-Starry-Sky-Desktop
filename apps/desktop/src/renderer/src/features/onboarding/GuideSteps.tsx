@@ -1,13 +1,15 @@
 // 新手指导第 2～4 步：默认引擎和权限、模型来源（含平台登录）、第一个项目（docs/ui/onboarding-guide.md §2）
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { Fragment, createContext, useContext, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { Clock, ExternalLink, FolderOpen, Info, Undo2, WifiOff, X } from 'lucide-react'
 import { ENGINES, isChatProject, type EngineId, type EngineInfo, type PermissionMode } from '@pixelsky/protocol'
+import type { TranslationKey } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '@/i18n/core'
 import { Button, EngineIcon, Spinner, cn, useToast } from '@/ui'
 import { isDemo } from '@/data'
 import { demo } from '@/data/demo'
 import { useEngineState } from '@/features/engine'
+import { useEngineCatalog } from '@/features/engine/catalog'
 import {
   addProject,
   addProjectPaths,
@@ -19,16 +21,25 @@ import {
 import { PERMISSION_HINTS, PERMISSION_INFO } from '@/features/engine/labels'
 import { useAccount, type UseAccountResult } from '@/features/account'
 import { cleanIpcError } from '@/features/account/useStore'
-import { setDefaultSource, usePlatform, type CreditSource } from '@/features/account/platform'
+import { setDefaultCustom, setDefaultSource, usePlatform, type CreditSource } from '@/features/account/platform'
+import { engineProtocols, providersFor, useProviders } from '@/features/account/providers'
+import { engineRunnable, protocolExecutors, selfSourceReady } from '@/features/model-channels/channelModel'
+import { openAuthDialog } from '@/features/model-channels/authDialogStore'
+import { protocolShort } from '@/features/settings/models/CustomApiSettings'
+import type { ProviderView } from '../../../../shared/types/providers'
 import type { ProjectImportCandidate } from '../../../../shared/types/project-import'
 import { ChoiceCard, Note, Radio, StepTitle } from './GuideParts'
 import {
+  GUIDE_LOGIN,
   LOGIN_WAIT_MS,
   firstLaunchView,
   guideEngines,
   guideFoundProjects,
   installed,
   loginRemaining,
+  recommendedEngine,
+  sourceIssue,
+  type SourceIssue,
 } from './firstLaunchLogic'
 
 const errorText = (err: unknown): string => translateMessage(cleanIpcError(err, ''))
@@ -40,15 +51,105 @@ export function useGuideEngines(): EngineInfo[] {
   return demo().engines.status.map(e => ({ ...e, short: ENGINES[e.id].short, caps: ENGINES[e.id].caps }) as EngineInfo)
 }
 
+/**
+ * 这次指导里点过的引擎和模型来源：点了马上生效在各步上（宿主改完广播回来之前、演示模式没有宿主），
+ * 步骤条、第 3 步、最后一步的「能不能用」都按它算
+ */
+interface GuidePicks {
+  engine: EngineId | null
+  /** 来源按引擎各存一份：换了引擎就不算数 */
+  source: { engine: EngineId; value: CreditSource } | null
+}
+const PicksContext = createContext<{ picks: GuidePicks; pick: (p: Partial<GuidePicks>) => void }>({
+  picks: { engine: null, source: null },
+  pick: () => undefined,
+})
+export function GuidePicksProvider({ children }: { children: ReactNode }) {
+  const [picks, setPicks] = useState<GuidePicks>({ engine: null, source: null })
+  return (
+    <PicksContext.Provider value={{ picks, pick: p => setPicks(current => ({ ...current, ...p })) }}>
+      {children}
+    </PicksContext.Provider>
+  )
+}
+
+export interface GuideReadiness {
+  engine: EngineId
+  info: EngineInfo | undefined
+  source: CreditSource
+  /** 这种来源现在为什么用不了；null 能用（firstLaunchLogic.ts sourceIssue） */
+  issueOf: (source: CreditSource) => SourceIssue | null
+  providers: ProviderView[]
+  /** 这个引擎能用的自定义接口 */
+  usable: ProviderView[]
+}
+
+/** 默认引擎、它的模型来源、三种来源现在能不能用 */
+export function useGuideReadiness(): GuideReadiness {
+  const { picks } = useContext(PicksContext)
+  const saved = useEngineState(s => s.defaults?.engine)
+  const engine = picks.engine ?? saved ?? 'claude'
+  const info = useGuideEngines().find(e => e.id === engine)
+  const platform = usePlatform(engine)
+  const { providers } = useProviders()
+  // 只有像素星空的自有要看模型目录（命令行配没配 Key），别的引擎不读
+  const pixelSelf = selfSourceReady('pixel', useEngineCatalog('pixel', engine === 'pixel'))
+  const issueOf = (source: CreditSource): SourceIssue | null =>
+    sourceIssue({
+      engine: info,
+      source,
+      platformEmail: platform.email,
+      protocols: providers.map(p => p.protocol),
+      engineProtocols: engineProtocols(engine),
+      pixelSelf,
+    })
+  return {
+    engine,
+    info,
+    source: picks.source?.engine === engine ? picks.source.value : platform.source,
+    issueOf,
+    providers,
+    usable: providersFor(providers, engine),
+  }
+}
+
 // ---------- 2 默认引擎和权限 ----------
 
-function engineStatus(e: EngineInfo): string {
-  if (!installed(e)) return tr('onboarding.guide.missing')
-  if (e.id === 'pixel') return tr('onboarding.guide.builtIn')
-  const version = e.version
-    ? tr('onboarding.guide.installed', { version: e.version })
-    : tr('onboarding.guide.installedNoVersion')
-  return e.status === 'unauthenticated' ? `${version} · ${tr('onboarding.guide.signedOut')}` : version
+const WHAT: Partial<Record<EngineId, TranslationKey>> = {
+  claude: 'onboarding.guide.whatClaude',
+  codex: 'onboarding.guide.whatCodex',
+  pixel: 'onboarding.guide.whatPixel',
+  omp: 'onboarding.guide.whatOmp',
+  antigravity: 'onboarding.guide.whatAntigravity',
+}
+
+/** 状态一行：圆点颜色（绿能用 / 黄装了但要处理 / 灰没装）和文字 */
+function engineStatus(e: EngineInfo): { tone: 'ok' | 'warn' | 'off'; text: string } {
+  if (!installed(e)) return { tone: 'off', text: tr('onboarding.guide.stMissing') }
+  if (e.id === 'pixel') return { tone: 'ok', text: tr('onboarding.guide.builtIn') }
+  const ready = e.status === 'ready'
+  const head =
+    e.status === 'unauthenticated'
+      ? tr('onboarding.guide.stSignedOut')
+      : ready && GUIDE_LOGIN[e.id]
+        ? tr('onboarding.guide.stSignedIn')
+        : tr('onboarding.guide.stInstalled')
+  return {
+    tone: ready ? 'ok' : 'warn',
+    text: [head, ready ? e.account?.plan : null, e.version].filter(Boolean).join(' · '),
+  }
+}
+
+function Dot({ tone }: { tone: 'ok' | 'warn' | 'off' }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'mr-1.5 inline-block size-[7px] shrink-0 rounded-full',
+        tone === 'ok' ? 'bg-success' : tone === 'warn' ? 'bg-warn' : 'bg-fg-faint',
+      )}
+    />
+  )
 }
 
 export function EngineStep() {
@@ -58,9 +159,9 @@ export function EngineStep() {
   const defaults = useEngineState(s => s.defaults)
   const liveConfig = useEngineState(s => s.config)
   const config = isDemo ? demo().engines.config : liveConfig
-  // 点了马上显示选中（宿主改完广播回来之前、演示模式没有宿主）
-  const [picked, setPicked] = useState<EngineId | null>(null)
-  const current = picked ?? defaults?.engine ?? 'claude'
+  const { picks, pick } = useContext(PicksContext)
+  const current = picks.engine ?? defaults?.engine ?? 'claude'
+  const best = recommendedEngine(engines)
   const [missing, setMissing] = useState<EngineId | null>(null)
   const [installing, setInstalling] = useState(false)
   const [modePick, setModePick] = useState<{ engine: EngineId; mode: PermissionMode } | null>(null)
@@ -68,7 +169,7 @@ export function EngineStep() {
   const choose = (e: EngineInfo): void => {
     if (!installed(e)) return setMissing(e.id)
     setMissing(null)
-    setPicked(e.id)
+    pick({ engine: e.id })
     if (bridge)
       void bridge
         .setDefaultEngine(e.id)
@@ -107,23 +208,35 @@ export function EngineStep() {
     <>
       <StepTitle sub={tr('onboarding.guide.engineSub')}>{tr('onboarding.guide.engineTitle')}</StepTitle>
       <div role="radiogroup" aria-label={tr('onboarding.guide.engineTitle')} className="grid grid-cols-3 gap-2.5">
-        {engines.map(e => (
-          <ChoiceCard key={e.id} selected={e.id === current} dim={!installed(e)} onSelect={() => choose(e)}>
-            <div className="flex items-center gap-2.5">
-              <span className="flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-subtle">
-                <EngineIcon engine={e.id} size={17} />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate font-semibold">{e.name}</span>
-                <span className={cn('block truncate text-label', installed(e) ? 'text-fg-muted' : 'text-warn-fg')}>
-                  {engineStatus(e)}
+        {engines.map(e => {
+          const status = engineStatus(e)
+          const what = WHAT[e.id]
+          return (
+            <ChoiceCard key={e.id} selected={e.id === current} dim={!installed(e)} onSelect={() => choose(e)}>
+              <div className="flex items-center gap-2.5">
+                <span className="flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-subtle">
+                  <EngineIcon engine={e.id} size={17} />
                 </span>
-              </span>
-              <Radio on={e.id === current} />
-            </div>
-          </ChoiceCard>
-        ))}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-semibold">{e.name}</span>
+                  {e.id === best && (
+                    <span className="shrink-0 rounded-full bg-accent-soft px-2 text-label font-semibold text-accent-fg">
+                      {tr('onboarding.guide.recommended')}
+                    </span>
+                  )}
+                </span>
+                <Radio on={e.id === current} />
+              </div>
+              {what && <div className="mt-1.5 truncate text-label text-fg-muted">{tr(what)}</div>}
+              <div className="mt-1 flex items-center text-label text-fg-secondary">
+                <Dot tone={status.tone} />
+                <span className="truncate">{status.text}</span>
+              </div>
+            </ChoiceCard>
+          )
+        })}
       </div>
+      {!best && !missingInfo && <Note icon={Info}>{tr('onboarding.guide.noneReady')}</Note>}
       {missingInfo && (
         <div className="mt-2.5 flex items-center gap-3 rounded-lg bg-subtle px-3 py-2 text-meta">
           <span className="min-w-0 flex-1">
@@ -208,81 +321,274 @@ const SOURCES: Array<{ value: CreditSource; desc: () => string; chips: () => str
   },
 ]
 
-export function SourceStep() {
+const ISSUE_TEXT: Record<SourceIssue, TranslationKey> = {
+  engine: 'onboarding.guide.needEngine',
+  login: 'onboarding.guide.needLogin',
+  self: 'onboarding.guide.needSelf',
+  signin: 'onboarding.guide.needSignin',
+  empty: 'onboarding.guide.needEmpty',
+  protocol: 'onboarding.guide.needProtocol',
+}
+/** 用不了的原因，一句话（来源卡片下面、最后一步的清单里用） */
+export const issueText = (issue: SourceIssue, engine: EngineId): string =>
+  tr(ISSUE_TEXT[issue], { name: ENGINES[engine].name })
+
+export function SourceStep({ onAddProvider }: { onAddProvider: () => void }) {
   useI18n()
-  const engine = useEngineState(s => s.defaults?.engine) ?? 'claude'
-  const platform = usePlatform(engine)
-  const [picked, setPicked] = useState<CreditSource | null>(null)
-  const source = picked ?? platform.source
+  const ready = useGuideReadiness()
+  const { pick } = useContext(PicksContext)
+  const { engine, source } = ready
   const choose = (next: CreditSource): void => {
-    setPicked(next)
+    pick({ source: { engine, value: next } })
     setDefaultSource(next, engine)
   }
   return (
     <>
-      <StepTitle sub={tr('onboarding.guide.sourceSub')}>{tr('onboarding.guide.sourceTitle')}</StepTitle>
+      <StepTitle sub={tr('onboarding.guide.sourceSub')}>
+        {tr('onboarding.guide.sourceTitleFor', { name: ENGINES[engine].name })}
+      </StepTitle>
       <div role="radiogroup" aria-label={tr('onboarding.guide.sourceTitle')} className="grid grid-cols-3 gap-3">
-        {SOURCES.map(s => (
-          <ChoiceCard
-            key={s.value}
-            selected={source === s.value}
-            onSelect={() => choose(s.value)}
-            previewHeight={86}
-            preview={
-              <div className="flex flex-wrap content-start gap-1.5">
-                {s.chips().map(c => (
-                  <span
-                    key={c}
-                    className="rounded-md border border-line-card bg-surface px-2 text-label leading-5 text-fg-secondary"
-                  >
-                    {c}
-                  </span>
-                ))}
+        {SOURCES.map(s => {
+          const issue = ready.issueOf(s.value)
+          return (
+            <ChoiceCard
+              key={s.value}
+              selected={source === s.value}
+              onSelect={() => choose(s.value)}
+              previewHeight={76}
+              preview={
+                <div className="flex flex-wrap content-start gap-1.5">
+                  {s.chips().map(c => (
+                    <span
+                      key={c}
+                      className="rounded-md border border-line-card bg-surface px-2 text-label leading-5 text-fg-secondary"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              }
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                {sourceLabel(s.value)}
+                <Radio on={source === s.value} />
               </div>
-            }
-          >
-            <div className="flex items-center gap-2 font-semibold">
-              {sourceLabel(s.value)}
-              <Radio on={source === s.value} />
-            </div>
-            <p className="mt-1 text-meta text-fg-muted">{s.desc()}</p>
-          </ChoiceCard>
-        ))}
+              <p className="mt-1 text-meta text-fg-muted">{s.desc()}</p>
+              <div
+                className={cn(
+                  'mt-2 flex items-center text-label font-semibold',
+                  issue ? 'text-warn-fg' : 'text-success',
+                )}
+              >
+                <Dot tone={issue ? 'warn' : 'ok'} />
+                {issue ? issueText(issue, engine) : tr('onboarding.guide.usable')}
+              </div>
+            </ChoiceCard>
+          )
+        })}
       </div>
-      <div className="mt-3.5 rounded-[10px] border border-line-card px-4 py-3.5">
-        {source === 'self' && <OwnStatus />}
-        {source === 'platform' && <PlatformLogin />}
-        {source === 'custom' && (
-          <>
-            <div className="font-semibold">{tr('onboarding.guide.customLater')}</div>
-            <div className="text-meta text-fg-muted">{tr('onboarding.guide.customLaterDesc')}</div>
-          </>
-        )}
-      </div>
+      <SourcePanel ready={ready} choose={choose} onAddProvider={onAddProvider} />
     </>
   )
 }
 
-/** 用引擎自己的登录：Claude Code、Codex 装了的各一行登录状态 */
-function OwnStatus() {
-  useI18n()
-  const engines = useGuideEngines().filter(e => (e.id === 'claude' || e.id === 'codex') && installed(e))
-  if (!engines.length) return <div className="text-meta text-fg-muted">{tr('onboarding.guide.ownNone')}</div>
-  const ready = engines.some(e => e.status === 'ready')
+/** 来源卡片下面的一块：能用是绿的，用不了是黄的并给出路 */
+function Panel({
+  tone,
+  title,
+  desc,
+  children,
+}: {
+  tone?: 'ok' | 'warn'
+  title: ReactNode
+  desc?: ReactNode
+  children?: ReactNode
+}) {
   return (
-    <div className="flex items-center gap-4">
-      <div className="min-w-0 flex-1 space-y-0.5 text-meta">
-        {engines.map(e => (
-          <div key={e.id} className={e.status === 'ready' ? 'font-semibold' : 'text-fg-muted'}>
-            {e.status !== 'ready'
-              ? tr('onboarding.guide.ownSignedOut', { name: e.name })
-              : e.account?.plan
-                ? tr('onboarding.guide.ownSignedInPlan', { name: e.name, plan: e.account.plan })
-                : tr('onboarding.guide.ownSignedIn', { name: e.name })}
-          </div>
-        ))}
+    <div
+      className={cn(
+        'mt-3.5 flex items-center gap-4 rounded-[10px] border px-4 py-3.5',
+        tone === 'ok'
+          ? 'border-accent-line bg-accent-soft'
+          : tone === 'warn'
+            ? 'border-warn/40 bg-warn/10'
+            : 'border-line-card',
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold">{title}</div>
+        {desc && <div className="text-meta text-fg-muted">{desc}</div>}
       </div>
-      {ready && <span className="shrink-0 text-meta font-semibold text-success">✓ {tr('onboarding.guide.ready')}</span>}
+      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+    </div>
+  )
+}
+
+const Usable = () => (
+  <span className="shrink-0 text-meta font-semibold text-success">✓ {tr('onboarding.guide.ready')}</span>
+)
+
+function SourcePanel({
+  ready,
+  choose,
+  onAddProvider,
+}: {
+  ready: GuideReadiness
+  choose: (source: CreditSource) => void
+  onAddProvider: () => void
+}) {
+  const { engine, info, source } = ready
+  const name = ENGINES[engine].name
+  const issue = ready.issueOf(source)
+  if (issue === 'engine')
+    return (
+      <Panel
+        tone="warn"
+        title={issueText(issue, engine)}
+        desc={info?.message ? translateMessage(info.message) : tr('onboarding.guide.engineBadDesc')}
+      />
+    )
+  if (source === 'platform')
+    return (
+      <div className="mt-3.5 rounded-[10px] border border-line-card px-4 py-3.5">
+        <PlatformLogin />
+      </div>
+    )
+  if (source === 'custom') return <CustomPanel ready={ready} onAddProvider={onAddProvider} />
+  if (!issue)
+    return (
+      <Panel
+        tone="ok"
+        title={
+          info?.account?.plan
+            ? tr('onboarding.guide.ownSignedInPlan', { name, plan: info.account.plan })
+            : tr(GUIDE_LOGIN[engine] ? 'onboarding.guide.ownSignedIn' : 'onboarding.guide.ownConfigured', { name })
+        }
+        desc={tr('onboarding.guide.ownOkDesc')}
+      >
+        <Usable />
+      </Panel>
+    )
+  const channel = GUIDE_LOGIN[engine]
+  if (issue === 'login' && channel)
+    return (
+      <Panel tone="warn" title={tr('onboarding.guide.loginTitle', { name })} desc={tr('onboarding.guide.loginDesc')}>
+        {/* 设置里现成的授权弹窗；登录好引擎状态变了，这一块自己变绿 */}
+        <Button variant="primary" onClick={() => openAuthDialog(channel)}>
+          {tr('onboarding.guide.loginButton', { name })}
+        </Button>
+      </Panel>
+    )
+  return (
+    <Panel tone="warn" title={issueText('self', engine)} desc={tr('onboarding.guide.selfDesc')}>
+      <Button onClick={() => choose('platform')}>{tr('onboarding.guide.usePlatform')}</Button>
+      <Button onClick={() => choose('custom')}>{tr('onboarding.guide.useCustom')}</Button>
+    </Panel>
+  )
+}
+
+const HINTS = [
+  ['onboarding.guide.hintChat', 'chat'],
+  ['onboarding.guide.hintAnthropic', 'anthropic'],
+  ['onboarding.guide.hintGemini', 'gemini'],
+] as const
+
+/** 自定义接口：没有接口时教怎么选协议并当场添加；有接口但这个引擎用不了时提示换引擎 */
+function CustomPanel({ ready, onAddProvider }: { ready: GuideReadiness; onAddProvider: () => void }) {
+  const toast = useToast()
+  const { pick } = useContext(PicksContext)
+  const engines = useGuideEngines()
+  const { engine, usable, providers } = ready
+  const name = ENGINES[engine].name
+  const saved = usePlatform(engine).providerId
+  const protocols = engineProtocols(engine).map(protocolShort).join(' / ')
+  // 有能用的接口、默认还没指到其中一个：指到第一个，免得进了输入框还要再选一次
+  const chosen = usable.find(p => p.id === saved) ?? usable[0]
+  useEffect(() => {
+    if (chosen && chosen.id !== saved) setDefaultCustom(chosen.id, chosen.models[0]?.id ?? null, engine)
+  }, [chosen, saved, engine])
+
+  if (chosen)
+    return (
+      <Panel
+        tone="ok"
+        title={tr('onboarding.guide.customOkTitle', {
+          name: chosen.name,
+          protocol: protocolShort(chosen.protocol),
+          n: chosen.models.length,
+        })}
+        desc={tr('onboarding.guide.customOkDesc')}
+      >
+        <Usable />
+      </Panel>
+    )
+  // 最近加的那个接口对不上：看哪个装了的引擎能用它
+  const other = providers.at(-1)
+  if (other) {
+    const able = protocolExecutors(other.protocol).filter(
+      id =>
+        id !== engine &&
+        engineRunnable(
+          engines.find(e => e.id === id),
+          'custom',
+        ),
+    )
+    const target = able[0]
+    const switchEngine = (): void => {
+      if (!target) return
+      pick({ engine: target, source: { engine: target, value: 'custom' } })
+      setDefaultCustom(other.id, other.models[0]?.id ?? null, target)
+      if (bridge)
+        void bridge
+          .setDefaultEngine(target)
+          .then(() => refreshDefaults())
+          .catch(err => toast(errorText(err)))
+    }
+    return (
+      <Panel
+        tone="warn"
+        title={tr('onboarding.guide.customMismatchTitle', {
+          provider: other.name,
+          protocol: protocolShort(other.protocol),
+          name,
+        })}
+        desc={
+          <>
+            {tr('onboarding.guide.customMismatchDesc', { name, protocols })}
+            {able.length > 0 &&
+              tr('onboarding.guide.customMismatchEngines', { engines: able.map(id => ENGINES[id].name).join(' / ') })}
+          </>
+        }
+      >
+        {target && (
+          <Button variant="primary" onClick={switchEngine}>
+            {tr('onboarding.guide.customSwitchEngine', { name: ENGINES[target].name })}
+          </Button>
+        )}
+        <Button onClick={onAddProvider}>{tr('onboarding.guide.customAddAnother')}</Button>
+      </Panel>
+    )
+  }
+  return (
+    <div className="mt-3.5 flex items-center gap-4 rounded-[10px] border border-line-card px-4 py-3.5">
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold">{tr('onboarding.guide.customAddTitle')}</div>
+        <div className="text-meta text-fg-muted">{tr('onboarding.guide.customAddDesc', { name, protocols })}</div>
+        <div className="mt-2 grid grid-cols-[auto_auto_1fr] items-center gap-x-2 gap-y-1 text-meta text-fg-secondary">
+          {HINTS.map(([key, protocol]) => (
+            <Fragment key={key}>
+              <span>{tr(key)}</span>
+              <span aria-hidden className="text-fg-faint">
+                →
+              </span>
+              <span className="font-semibold">{protocolShort(protocol)}</span>
+            </Fragment>
+          ))}
+        </div>
+      </div>
+      <Button variant="primary" className="shrink-0" onClick={onAddProvider}>
+        {tr('onboarding.guide.customAddNow')}
+      </Button>
     </div>
   )
 }
@@ -430,8 +736,10 @@ export function ProjectStep() {
       live = false
     }
   }, [])
-  const pick = (): void => void addProject().catch(err => toast(errorText(err)))
-  const addPaths = (paths: string[]): void => void addProjectPaths(paths).catch(err => toast(errorText(err)))
+  // quiet：不弹「这个项目有会话可以接着聊」（会盖住步骤条；下面的说明和打开后的新任务页都会提）
+  const pick = (): void => void addProject({ quiet: true }).catch(err => toast(errorText(err)))
+  const addPaths = (paths: string[]): void =>
+    void addProjectPaths(paths, { quiet: true }).catch(err => toast(errorText(err)))
   const drop = (e: DragEvent): void => {
     e.preventDefault()
     setOver(false)

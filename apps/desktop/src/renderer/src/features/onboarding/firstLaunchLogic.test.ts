@@ -11,6 +11,8 @@ import {
   guideEngines,
   guideFoundProjects,
   loginRemaining,
+  recommendedEngine,
+  sourceIssue,
 } from './firstLaunchLogic'
 
 const base = { demo: false, done: false, engineReady: true, projects: 0, sessions: 0, account: 'signed-out' as const }
@@ -125,5 +127,61 @@ describe('看过的记录', () => {
       },
     })
     expect(firstLaunchDone()).toBe(true)
+  })
+})
+
+describe('sourceIssue：所选引擎 + 模型来源现在能不能用', () => {
+  const claude = { id: 'claude' as const, status: 'unauthenticated' as const }
+  const input = {
+    engine: claude,
+    source: 'self' as const,
+    platformEmail: null,
+    protocols: [] as string[],
+    engineProtocols: ['anthropic'],
+    pixelSelf: false,
+  }
+  it('引擎自己的登录：登录了能用；没登录的 Claude Code / Codex / Antigravity 能当场登录，oh-my-pi 不能', () => {
+    expect(sourceIssue({ ...input, engine: { id: 'claude', status: 'ready' } })).toBeNull()
+    expect(sourceIssue(input)).toBe('login')
+    expect(sourceIssue({ ...input, engine: { id: 'antigravity', status: 'unauthenticated' } })).toBe('login')
+    expect(sourceIssue({ ...input, engine: { id: 'omp', status: 'unauthenticated' } })).toBe('self')
+  })
+  it('像素星空的自有看命令行配没配 Key，不看引擎状态', () => {
+    const pixel = { id: 'pixel' as const, status: 'ready' as const }
+    expect(sourceIssue({ ...input, engine: pixel })).toBe('self')
+    expect(sourceIssue({ ...input, engine: pixel, pixelSelf: true })).toBeNull()
+  })
+  it('平台：登录了就算能用，引擎自己没登录不碍事', () => {
+    expect(sourceIssue({ ...input, source: 'platform' })).toBe('signin')
+    expect(sourceIssue({ ...input, source: 'platform', platformEmail: 'a@b.c' })).toBeNull()
+  })
+  it('自定义接口：没有接口、有接口但协议对不上、对得上', () => {
+    expect(sourceIssue({ ...input, source: 'custom' })).toBe('empty')
+    expect(sourceIssue({ ...input, source: 'custom', protocols: ['chat', 'gemini'] })).toBe('protocol')
+    expect(sourceIssue({ ...input, source: 'custom', protocols: ['chat', 'anthropic'] })).toBeNull()
+  })
+  it('引擎没装、起不来：哪种来源都用不了', () => {
+    for (const source of ['self', 'platform', 'custom'] as const)
+      expect(
+        sourceIssue({
+          ...input,
+          source,
+          engine: { id: 'codex', status: 'missing' },
+          platformEmail: 'a@b.c',
+          protocols: ['responses'],
+          engineProtocols: ['responses'],
+        }),
+      ).toBe('engine')
+    expect(sourceIssue({ ...input, engine: undefined })).toBe('engine')
+  })
+})
+
+describe('recommendedEngine', () => {
+  it('按顺序第一个现在就能用的；都用不了时不推荐', () => {
+    const list = (...s: EngineInfo['status'][]) =>
+      (['claude', 'codex', 'pixel'] as const).map((id, i) => ({ id, status: s[i] }))
+    expect(recommendedEngine(list('unauthenticated', 'ready', 'ready'))).toBe('codex')
+    expect(recommendedEngine(list('unauthenticated', 'missing', 'ready'))).toBe('pixel')
+    expect(recommendedEngine(list('unauthenticated', 'missing', 'error'))).toBeNull()
   })
 })

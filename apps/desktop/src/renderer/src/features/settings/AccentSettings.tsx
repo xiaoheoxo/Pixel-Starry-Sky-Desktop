@@ -60,5 +60,3 @@ export function AccentPicker() {
     </div>
   )
 }
-
-export const accentLabel = (value: Accent): string => tr(LABEL_KEYS[value])

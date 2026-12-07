@@ -462,10 +462,10 @@ function remotePicker(): boolean {
 }
 
 /** 添加项目（选文件夹对话框里可以一次选几个）；成功后设为当前项目 */
-export async function addProject(): Promise<string | null> {
+export async function addProject(opts: { quiet?: boolean } = {}): Promise<string | null> {
   if (!bridge || remotePicker()) return null
   const result = await bridge.addProject()
-  return result ? applyAdded(result) : null
+  return result ? applyAdded(result, opts.quiet) : null
 }
 
 /**
