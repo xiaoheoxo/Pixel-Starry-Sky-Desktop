@@ -14,6 +14,15 @@ export const notificationMessages = {
     en: 'Notify when a reply ends with an error. The notification shows a short summary.',
   },
   'notifications.waiting.title': { zh: '等你处理', en: 'Needs you' },
+  'notifications.quotaReminder.title': { zh: '额度快恢复还剩很多', en: 'Unused quota before reset' },
+  'notifications.quotaReminder.desc': {
+    zh: 'Claude、ChatGPT 等账号的周额度恢复前 1 天还剩一半以上时提醒一次。5 小时额度不提醒。',
+    en: 'Notify once when a weekly Claude, ChatGPT or similar quota resets within a day and more than half is left. 5-hour limits are not included.',
+  },
+  'notifications.quotaReminder.body': {
+    zh: '{name} 的周额度 {when} 恢复，上次读到还剩 {left}%。恢复后不累积，有大任务可以趁现在做。',
+    en: 'The {name} weekly quota resets {when}; {left}% was left at the last reading. Unused quota does not carry over.',
+  },
   'notifications.waiting.desc': {
     zh: 'AI 需要你批准或回答时提醒，同一个请求只提醒一次。',
     en: 'Notify when the AI needs your approval or an answer. Each request notifies once.',

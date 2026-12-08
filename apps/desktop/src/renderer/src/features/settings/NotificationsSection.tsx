@@ -34,7 +34,7 @@ export function NotificationsSection() {
       minute: '2-digit',
       ...(new Date(at).toDateString() === new Date(now).toDateString() ? {} : { month: 'numeric', day: 'numeric' }),
     }).format(at)
-  const row = (key: 'completed' | 'failed' | 'waiting') => (
+  const row = (key: 'completed' | 'failed' | 'waiting' | 'quotaReminder') => (
     <SettingRow
       title={tr(`notifications.${key}.title`)}
       description={tr(`notifications.${key}.desc`)}
@@ -72,6 +72,7 @@ export function NotificationsSection() {
         {row('completed')}
         {row('failed')}
         {row('waiting')}
+        {row('quotaReminder')}
       </SettingGroup>
 
       <SettingGroup title={tr('notifications.when')}>

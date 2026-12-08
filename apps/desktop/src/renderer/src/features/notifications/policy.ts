@@ -19,6 +19,8 @@ export interface NotificationPrefs {
   completed: boolean
   failed: boolean
   waiting: boolean
+  /** 周额度快恢复、还剩一半以上时提醒一次（docs/magpie-learn.md 第 2 条） */
+  quotaReminder: boolean
   /** 只在窗口不在前台时通知 */
   unfocusedOnly: boolean
   /** 提示音总开关 */
@@ -38,6 +40,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   completed: true,
   failed: true,
   waiting: true,
+  quotaReminder: true,
   unfocusedOnly: true,
   sound: true,
   sounds: { completed: 'crisp', failed: 'dingdong', waiting: 'triple' },
@@ -79,6 +82,7 @@ export function sanitizeNotificationPrefs(raw: unknown): NotificationPrefs {
     completed: bool('completed', d.completed),
     failed: bool('failed', d.failed),
     waiting: bool('waiting', d.waiting),
+    quotaReminder: bool('quotaReminder', d.quotaReminder),
     unfocusedOnly: bool('unfocusedOnly', d.unfocusedOnly),
     sound: bool('sound', d.sound),
     sounds: { completed: soundOf('completed'), failed: soundOf('failed'), waiting: soundOf('waiting') },

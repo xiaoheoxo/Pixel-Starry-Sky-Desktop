@@ -18,12 +18,19 @@ import {
   chimes,
   createDeliveryState,
   decide,
+  isQuiet,
   notificationFor,
   recoveredIntents,
   settledIntent,
   type NotificationIntent,
 } from './policy'
 import { ring } from './sounds'
+import { CHECK_EVERY_MS, markReminderSent, quotaReminderFor, sentReminders } from './quotaReminder'
+import { resetClock } from '@/features/session/quota/quotaModel'
+
+const QUOTA_NAMES = { claude: 'Claude', chatgpt: 'ChatGPT', google: 'Antigravity' } as const
+/** 额度推送很频繁（每轮对话都有）：由它触发的检查至少隔这么久 */
+const QUOTA_EVENT_GAP_MS = 5 * 60_000
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
@@ -192,6 +199,59 @@ export function NotificationDispatcher() {
       offRecovered?.()
       offClicks()
       for (const timer of settling.values()) clearTimeout(timer)
+    }
+  }, [])
+  // 周额度快恢复、还剩很多时提醒一次（docs/magpie-learn.md 第 2 条）：只读主进程缓存的快照，不发请求
+  useEffect(() => {
+    const bridge = window.pixelsky
+    if (!bridge || bridge.demo || !bridge.quota) return
+    let busy = false
+    let last = 0
+    const check = async (): Promise<void> => {
+      if (busy) return
+      busy = true
+      last = Date.now()
+      try {
+        for (const provider of ['claude', 'chatgpt', 'google'] as const) {
+          const prefs = getNotificationPrefs()
+          const now = Date.now()
+          // 勿扰时先不提醒、也不记下：下次检查再说
+          if (!prefs.quotaReminder || isQuiet(prefs, new Date(now))) return
+          const quota = await bridge.quota.get(provider).catch(() => null)
+          const due = quota ? quotaReminderFor(quota, now) : null
+          if (!due || sentReminders().includes(due.key)) continue
+          markReminderSent(due.key)
+          const body = tr('notifications.quotaReminder.body', {
+            name: QUOTA_NAMES[provider],
+            when: resetClock(due.resetsAt, now),
+            left: due.left,
+          })
+          if (document.hasFocus()) void import('@/features/panes/store').then(m => m.notify(body))
+          else
+            void bridge.notifications
+              .show({
+                id: `quota-${due.key}`,
+                title: tr('notifications.quotaReminder.title'),
+                body: clip(body, 300),
+                sessionId: null,
+                sound: ring(prefs, 'completed', true),
+                attention: false,
+              })
+              .catch(() => {})
+        }
+      } finally {
+        busy = false
+      }
+    }
+    const first = setTimeout(() => void check(), 60_000)
+    const timer = setInterval(() => void check(), CHECK_EVERY_MS)
+    const off = bridge.quota.onChange(() => {
+      if (Date.now() - last >= QUOTA_EVENT_GAP_MS) void check()
+    })
+    return () => {
+      clearTimeout(first)
+      clearInterval(timer)
+      off()
     }
   }, [])
   return null
