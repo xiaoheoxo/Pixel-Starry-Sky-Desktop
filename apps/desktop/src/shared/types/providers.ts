@@ -16,6 +16,15 @@ export interface ProviderModel {
   images?: boolean | null
   /** Codex 能不能给它发音频：不填按模型名自动判断（protocol 的 autoAudioInput，docs/ui/codex-audio-input.md §2） */
   audio?: boolean | null
+  /** 模型资料（docs/magpie-learn.md 第 1 条）：主进程从 models.dev / OpenRouter 补的；看图、听音频没填时先按它，上下文只当对话框里的建议 */
+  info?: ModelInfo | null
+}
+
+/** 公开模型目录里查到的能力；查不到的字段不写 */
+export interface ModelInfo {
+  context?: number
+  images?: boolean
+  audio?: boolean
 }
 
 /** 给设置页看的接口：Key 只剩末 4 位，请求头只给名字 */
@@ -59,6 +68,27 @@ export interface ProviderInput {
   apiKey?: string
   /** 附加请求头：值为 MASKED_SECRET 表示不改；不在这里的旧请求头删掉 */
   headers?: Record<string, string>
+}
+
+/** CC Switch 里找到的一个接口（docs/magpie-learn.md 第 3 条）：Key 只给末 4 位 */
+export interface CcSwitchItem {
+  ref: string
+  app: 'claude' | 'codex' | 'gemini'
+  name: string
+  protocol: ProviderProtocol
+  baseUrl: string
+  keyHint: string | null
+  models: string[]
+  /** 像素星空里已经有同协议、同地址的接口：跳过 */
+  exists: boolean
+  /** 导入不了的原因（地址不合规等）；能导入为 null */
+  problem: string | null
+}
+
+/** 没装 CC Switch 时 found 为 false */
+export interface CcSwitchScan {
+  found: boolean
+  items: CcSwitchItem[]
 }
 
 export interface ProvidersState {

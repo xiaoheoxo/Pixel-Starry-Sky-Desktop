@@ -854,6 +854,8 @@ export const IPC_CONTRACT = {
   'reviews:changed': { kind: 'push', route: 'push', trust: 'none' },
   'providers:billing': { kind: 'invoke', route: 'local', trust: 'sender' },
   'providers:changed': { kind: 'push', route: 'push', trust: 'none' },
+  'providers:ccSwitch': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'providers:ccSwitchImport': { kind: 'invoke', route: 'local', trust: 'sender' },
   'providers:list': { kind: 'invoke', route: 'local', trust: 'sender' },
   'providers:models': { kind: 'invoke', route: 'local', trust: 'sender' },
   'providers:remove': { kind: 'invoke', route: 'local', trust: 'sender' },

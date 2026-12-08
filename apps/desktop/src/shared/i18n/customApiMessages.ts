@@ -96,6 +96,31 @@ export const customApiMessages = {
     zh: '内置模型表里没有，OpenAI Chat 协议默认只收文字；能看图的话请选「支持」',
     en: 'Not in the built-in model list; OpenAI Chat accepts text only by default. Choose "Supported" if it can read images',
   },
+  'customApi.imagesWhy.info': {
+    zh: '模型资料（models.dev / OpenRouter）里写着：{p0}',
+    en: 'From the model catalog (models.dev / OpenRouter): {p0}',
+  },
+  'ccSwitch.open': { zh: '从 CC Switch 导入…', en: 'Import from CC Switch…' },
+  'ccSwitch.title': { zh: '从 CC Switch 导入', en: 'Import from CC Switch' },
+  'ccSwitch.intro': {
+    zh: '在 CC Switch 里找到 {n} 个接口。导入后 Key 加密存在本机，CC Switch 那边不改。',
+    en: 'Found {n} endpoints in CC Switch. Imported keys are encrypted on this computer; CC Switch is not changed.',
+  },
+  'ccSwitch.none': {
+    zh: 'CC Switch 里没有能导入的接口（用官方登录的不算）。',
+    en: 'No endpoints to import from CC Switch (official sign-ins are skipped).',
+  },
+  'ccSwitch.note': {
+    zh: '已有的（协议和地址相同）会跳过。导入后可以在这里改名、读取模型。',
+    en: 'Endpoints that already exist (same protocol and URL) are skipped. Rename or read models here after importing.',
+  },
+  'ccSwitch.confirm': { zh: '导入 {n} 个', en: 'Import {n}' },
+  'ccSwitch.exists': { zh: '已有，跳过', en: 'Already added' },
+  'ccSwitch.done': { zh: '已从 CC Switch 导入 {n} 个接口', en: 'Imported {n} endpoints from CC Switch' },
+  'ccSwitch.app.claude': { zh: 'Claude', en: 'Claude' },
+  'ccSwitch.app.codex': { zh: 'Codex', en: 'Codex' },
+  'ccSwitch.app.gemini': { zh: 'Gemini', en: 'Gemini' },
+  'customApi.contextInfo': { zh: '建议 {p0}', en: 'Suggested {p0}' },
   'customApi.imagesWhy.manualYes': { zh: '已手动指定：能看图', en: 'Set manually: images allowed' },
   'customApi.imagesWhy.manualNo': {
     zh: '已手动指定：只收文字，附的图片会被拦下',
@@ -107,6 +132,10 @@ export const customApiMessages = {
   'customApi.audioWhy.auto': {
     zh: '按名字判断：Gemini 2.5 及以后、名字带 audio 的算能听，{p0}',
     en: 'Guessed from the name (Gemini 2.5+ or names with "audio" can hear audio): {p0}',
+  },
+  'customApi.audioWhy.info': {
+    zh: '模型资料（models.dev / OpenRouter）里写着：{p0}',
+    en: 'From the model catalog (models.dev / OpenRouter): {p0}',
   },
   'customApi.audioWhy.manualYes': {
     zh: '已手动指定：能听音频，Codex 会把附的音频直接发给它',

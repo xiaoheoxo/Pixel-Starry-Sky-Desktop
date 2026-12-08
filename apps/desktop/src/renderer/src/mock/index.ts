@@ -37,6 +37,7 @@ import {
   demoEngineStatus,
   demoPlatformGroups,
   demoPlatformKeys,
+  demoCcSwitch,
   demoProviders,
 } from './platform'
 import {
@@ -68,6 +69,7 @@ export const demoSource: DemoSource = {
   platformGroups: demoPlatformGroups,
   platformKeys: demoPlatformKeys,
   providers: demoProviders,
+  ccSwitch: demoCcSwitch,
   engines: {
     status: demoEngineStatus,
     catalog: demoEngineCatalog,

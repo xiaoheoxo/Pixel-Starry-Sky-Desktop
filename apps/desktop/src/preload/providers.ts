@@ -1,4 +1,5 @@
 import type {
+  CcSwitchScan,
   ProviderInput,
   ProvidersState,
   ProviderTestResult,
@@ -16,5 +17,9 @@ export interface ProvidersBridge {
   models(input: ProviderInput): Promise<string[]>
   /** 从中转站读取费用倍率（sub2api / new-api） */
   billing(input: ProviderInput): Promise<RelayBilling>
+  /** 本机 CC Switch 里的接口（docs/magpie-learn.md 第 3 条） */
+  ccSwitch(): Promise<CcSwitchScan>
+  /** 导入选中的（按 ref）；返回导入了几个 */
+  ccSwitchImport(refs: string[]): Promise<number>
   onChange(callback: (state: ProvidersState) => void): () => void
 }

@@ -30,7 +30,7 @@ import {
 import { closePayWindow, openPayWindow } from '../account/pay-window'
 import { logger } from '@pixelsky/engine'
 import { initPlatform, platformFallbackRoute, validateQueuedInput } from '../platform/platform'
-import { initProviders } from '../providers/providers'
+import { initProviders, refreshModelInfo } from '../providers/providers'
 import { initSubagents } from '../subagents/ipc'
 import { initVoice } from '../voice/voice'
 import { initAi } from '../ai/ipc'
@@ -174,6 +174,8 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     onQuota: quota => ctx.events.broadcast('quota:changed', quota),
   })
   ctx.engine = h
+  // 自定义接口的模型资料：启动后查一次公开模型目录（docs/magpie-learn.md 第 1 条），别和启动抢网络
+  setTimeout(() => refreshModelInfo(ctx), 20_000).unref()
   // 闲置多久关引擎进程（docs/engine-idle-release.md）：只管本机，值的校验在宿主里
   ipc.handle('engine:idleRelease', () => h.idleRelease())
   ipc.handle('engine:setIdleRelease', (_event, minutes: unknown) => h.setIdleRelease(minutes))

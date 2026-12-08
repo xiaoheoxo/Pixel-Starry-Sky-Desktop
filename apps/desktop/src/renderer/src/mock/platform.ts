@@ -2,7 +2,7 @@
 import { ENGINES, type EngineCatalog, type EngineConfig, type EngineLocalConfig } from '@pixelsky/protocol'
 import type { EngineLite } from '@/data/types'
 import type { PlatformGroupInfo, PlatformGroupKey, PlatformKeyMode } from '../../../shared/types/platform-catalog'
-import type { ProvidersState } from '../../../shared/types/providers'
+import type { CcSwitchScan, ProvidersState } from '../../../shared/types/providers'
 
 export const demoPlatformGroups: PlatformGroupInfo[] = [
   {
@@ -368,6 +368,57 @@ export const demoProviders: ProvidersState = {
       insecure: false,
       createdAt: 1_760_000_000_000,
       updatedAt: 1_760_000_000_000,
+    },
+  ],
+}
+
+/** CC Switch 里找到的接口：一条和演示里已有的地址相同（标「已有」），一条地址不合规 */
+export const demoCcSwitch: CcSwitchScan = {
+  found: true,
+  items: [
+    {
+      ref: 'claude:relay-a',
+      app: 'claude',
+      name: '某中转站 A',
+      protocol: 'anthropic',
+      baseUrl: 'https://api.relay-a.example',
+      keyHint: '3f9a',
+      models: ['claude-sonnet-5-5', 'claude-opus-5-5'],
+      exists: false,
+      problem: null,
+    },
+    {
+      ref: 'claude:deepseek',
+      app: 'claude',
+      name: 'DeepSeek',
+      protocol: 'anthropic',
+      baseUrl: 'https://api.deepseek.com/anthropic',
+      keyHint: '88c1',
+      models: ['deepseek-v4-pro'],
+      exists: true,
+      problem: null,
+    },
+    {
+      ref: 'codex:relay-b',
+      app: 'codex',
+      name: '某中转站 B',
+      protocol: 'responses',
+      baseUrl: 'https://relay-b.example/v1',
+      keyHint: 'a02e',
+      models: ['gpt-6.2-sol'],
+      exists: false,
+      problem: null,
+    },
+    {
+      ref: 'claude:plain',
+      app: 'claude',
+      name: '公司内网（明文）',
+      protocol: 'anthropic',
+      baseUrl: 'http://relay.example.com',
+      keyHint: '71d0',
+      models: [],
+      exists: false,
+      problem: '只有本机和内网地址可以用 http://，其他地址请用 https://',
     },
   ],
 }

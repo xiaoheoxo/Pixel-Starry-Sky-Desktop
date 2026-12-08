@@ -17,6 +17,18 @@ const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 const validPrice = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1_000_000
 
+const validContext = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1000 && v <= 100_000_000
+
+/** 上下文长度和输入类型（docs/magpie-learn.md 第 1 条）：认不出的字段不写，界面照旧按名字猜 */
+export function capabilities(context: unknown, modalities: unknown): Pick<CloudModelReference, 'context' | 'input'> {
+  const kinds = Array.isArray(modalities) ? modalities.filter((m): m is string => typeof m === 'string') : null
+  return {
+    ...(validContext(context) ? { context } : {}),
+    ...(kinds?.includes('text') ? { input: { image: kinds.includes('image'), audio: kinds.includes('audio') } } : {}),
+  }
+}
+
 interface Prices {
   byProvider: Map<Provider, Map<string, CloudModelReference>>
 }
@@ -48,10 +60,13 @@ export function crossCheckCatalogs(modelsDev: unknown, openRouter: unknown): Pri
       if ((raw.id !== undefined && raw.id !== id) || !/^[a-z0-9][a-z0-9.-]{0,199}$/.test(id)) continue
       const { input, output } = obj(raw.cost)
       const description = descriptions.get(`${author}/${id}`)
+      // 只有能力、没有价格和说明的不收：「有这一条」在别处当作有参考价（模型菜单、计价参照的回退）
       if (!description && (!validPrice(input) || !validPrice(output))) continue
+      const caps = capabilities(obj(raw.limit).context, obj(raw.modalities).input)
       models.set(id, {
         ...(validPrice(input) && validPrice(output) ? { price: { currency: 'USD', input, output } } : {}),
         ...(description ? { description } : {}),
+        ...caps,
       })
     }
     if (models.size) catalog.byProvider.set(provider, models)
@@ -105,6 +120,7 @@ export function displayCatalog(router: unknown, verified: Prices, now: number): 
           ? { price: { currency: 'USD', input, output }, priceExpiresAt: now + 86_400_000 }
           : {}),
         ...(description ? { description } : {}),
+        ...capabilities(row.context_length, obj(row.architecture).input_modalities),
       })
     }
   }
@@ -211,7 +227,9 @@ export class CloudModelMetadata {
         const found = matchDisplayModel(this.display, id)
         if (!found) return []
         if (currentCloudModelPrice(found, this.clock())) return [[id, found]]
-        return found.description ? [[id, { description: found.description }]] : []
+        // 价格过期了：有说明才给（带上上下文、输入类型）；只剩能力的不给，免得挡住按计价参照找价格的回退
+        const { price: _price, priceExpiresAt: _expires, ...rest } = found
+        return found.description ? [[id, rest]] : []
       }),
     )
   }

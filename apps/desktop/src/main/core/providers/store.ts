@@ -8,6 +8,7 @@ import { MASKED_SECRET } from '@pixelsky/engine'
 import { PROVIDER_ID } from '@pixelsky/protocol'
 import type {
   ProviderAuth,
+  ModelInfo,
   ProviderInput,
   ProviderModel,
   ProviderProtocol,
@@ -112,6 +113,40 @@ function keptSmallModel(value: unknown, models: ProviderModel[]): string | null 
   return typeof value === 'string' && value && models.some(m => m.id === value) ? value : null
 }
 
+const validWindow = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 1000 && n <= 100_000_000
+
+/** 模型资料（docs/magpie-learn.md 第 1 条）：是主进程自己补的，格式不对就丢掉，不报错 */
+export function parseModelInfo(raw: unknown): ModelInfo | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { context, images, audio } = raw as Record<string, unknown>
+  const info: ModelInfo = {
+    ...(validWindow(context) ? { context } : {}),
+    ...(typeof images === 'boolean' ? { images } : {}),
+    ...(typeof audio === 'boolean' ? { audio } : {}),
+  }
+  return Object.keys(info).length ? info : null
+}
+
+const sameInfo = (a: ModelInfo | null | undefined, b: ModelInfo | null | undefined): boolean =>
+  (a?.context ?? null) === (b?.context ?? null) &&
+  (a?.images ?? null) === (b?.images ?? null) &&
+  (a?.audio ?? null) === (b?.audio ?? null)
+
+/**
+ * 运行时用的模型：用户没填的看图、听音频先按资料。上下文长度不补：填了的窗口会盖过 Codex 自己报的
+ * （codexContextConfig），资料里的总窗口可能比引擎实际能用的大，只在对话框里当建议
+ */
+export function withModelInfo(m: ProviderModel): ProviderModel {
+  const { info, ...rest } = m
+  if (!info) return rest
+  return {
+    ...rest,
+    images: m.images ?? info.images ?? null,
+    audio: m.audio ?? info.audio ?? null,
+  }
+}
+
 function parseModels(value: unknown): ProviderModel[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value) || value.length > MAX_MODELS) throw new Error(`模型最多 ${MAX_MODELS} 个`)
@@ -125,8 +160,7 @@ function parseModels(value: unknown): ProviderModel[] {
     const out: ProviderModel = { id }
     if (raw.contextWindow !== undefined && raw.contextWindow !== null) {
       const n = raw.contextWindow
-      if (typeof n !== 'number' || !Number.isInteger(n) || n < 1000 || n > 100_000_000)
-        throw new Error(`模型 ${id} 的上下文长度不对`)
+      if (!validWindow(n)) throw new Error(`模型 ${id} 的上下文长度不对`)
       out.contextWindow = n
     }
     if (typeof raw.priceRef === 'string' && raw.priceRef.trim()) out.priceRef = text(raw.priceRef, '计价参照', 200)
@@ -136,6 +170,8 @@ function parseModels(value: unknown): ProviderModel[] {
     else if (raw.images !== undefined && raw.images !== null) throw new Error(`模型 ${id} 的看图设置不对`)
     if (typeof raw.audio === 'boolean') out.audio = raw.audio
     else if (raw.audio !== undefined && raw.audio !== null) throw new Error(`模型 ${id} 的听音频设置不对`)
+    const info = parseModelInfo(raw.info)
+    if (info) out.info = info
     return [out]
   })
 }
@@ -249,7 +285,34 @@ export class ProviderStore {
       const value = saved['header:' + name]
       if (value !== undefined) headers[name] = value
     }
-    return { ...p, apiKey: saved.key ?? null, headers }
+    return { ...p, models: p.models.map(withModelInfo), apiKey: saved.key ?? null, headers }
+  }
+
+  /** 资料还没查过的模型名（fillModelInfo 用） */
+  modelIds(): string[] {
+    return [...new Set(this.providers.flatMap(p => p.models.map(m => m.id)))]
+  }
+
+  /**
+   * 写回查到的模型资料：按模型名对上；这次没查到的保留原来的（离线、联网目录关着时不清掉）。
+   * 在 await 之后调用，所以按当时的列表改，期间删掉的接口、模型不会回来。有变化才写盘，返回是否变了
+   */
+  setModelInfo(found: Readonly<Record<string, ModelInfo>>): boolean {
+    let changed = false
+    this.providers = this.providers.map(p => {
+      let touched = false
+      const models = p.models.map(m => {
+        const info = found[m.id]
+        if (!info || sameInfo(info, m.info)) return m
+        touched = true
+        return { ...m, info }
+      })
+      if (!touched) return p
+      changed = true
+      return { ...p, models }
+    })
+    if (changed) this.persist()
+    return changed
   }
 
   /** 新建或修改。Key 留空不改；请求头值为 MASKED_SECRET 不改，没列出的删掉 */

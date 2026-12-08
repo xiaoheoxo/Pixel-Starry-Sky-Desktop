@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CloudModelMetadata, crossCheckCatalogs, pickCloudReference } from '../src/host/cloud-model-metadata'
+import {
+  CloudModelMetadata,
+  capabilities,
+  crossCheckCatalogs,
+  pickCloudReference,
+} from '../src/host/cloud-model-metadata'
 
 describe('public model metadata', () => {
   it('cross-checks the exact public model identity and never substitutes a relay or another version', () => {
@@ -150,5 +155,56 @@ describe('automatic model display', () => {
     expect(await metadata.displayReferences(['brand/model-1'], true)).toEqual({
       'brand/model-1': { description: 'Description' },
     })
+  })
+})
+
+describe('model capabilities (docs/magpie-learn.md #1)', () => {
+  it('reads context and input kinds, ignoring malformed values', () => {
+    expect(capabilities(128_000, ['text', 'image'])).toEqual({ context: 128_000, input: { image: true, audio: false } })
+    expect(capabilities(12.5, ['image'])).toEqual({})
+    expect(capabilities('64000', 'text')).toEqual({})
+  })
+
+  it('takes Models.dev over OpenRouter; capability-only entries stay hidden so price fallbacks still work', async () => {
+    const fetcher = vi.fn<typeof fetch>(async url =>
+      Response.json(
+        String(url).includes('models.dev')
+          ? {
+              deepseek: {
+                models: {
+                  'deepseek-v9': {
+                    cost: { input: 1, output: 2 },
+                    limit: { context: 128_000 },
+                    modalities: { input: ['text'] },
+                  },
+                  'deepseek-bare': { limit: { context: 64_000 }, modalities: { input: ['text'] } },
+                },
+              },
+            }
+          : {
+              data: [
+                {
+                  id: 'deepseek/deepseek-v9',
+                  context_length: 64_000,
+                  architecture: { input_modalities: ['text', 'image'] },
+                },
+                {
+                  id: 'qwen/qwen9-omni',
+                  pricing: { prompt: '0.000001', completion: '0.000002' },
+                  context_length: 65_536,
+                  architecture: { input_modalities: ['text', 'image', 'audio'] },
+                },
+              ],
+            },
+      ),
+    )
+    const metadata = new CloudModelMetadata(fetcher, () => 0)
+    const refs = await metadata.displayReferences(['deepseek-v9', 'qwen9-omni', 'deepseek-bare', 'my-router-mix'])
+    expect(refs['deepseek-v9']).toMatchObject({ context: 128_000, input: { image: false, audio: false } })
+    expect(refs['qwen9-omni']).toMatchObject({ context: 65_536, input: { image: true, audio: true } })
+    // 只有能力的不给：模型菜单靠「这个模型没有参考」去找计价参照的价格
+    expect(refs['deepseek-bare']).toBeUndefined()
+    expect(metadata.get('deepseek', 'deepseek-bare')).toBeUndefined()
+    expect(refs['my-router-mix']).toBeUndefined()
   })
 })

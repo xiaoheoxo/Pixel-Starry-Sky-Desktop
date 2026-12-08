@@ -778,6 +778,8 @@ contextBridge.exposeInMainWorld('pixelsky', {
     test: input => call('providers:test', input),
     models: input => call('providers:models', input),
     billing: input => call('providers:billing', input),
+    ccSwitch: () => call('providers:ccSwitch'),
+    ccSwitchImport: refs => call('providers:ccSwitchImport', refs),
     onChange: callback => {
       const listener = (_e: Electron.IpcRendererEvent, state: import('../shared/types/providers').ProvidersState) =>
         callback(state)

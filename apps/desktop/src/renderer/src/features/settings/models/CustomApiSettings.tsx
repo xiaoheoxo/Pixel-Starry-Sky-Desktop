@@ -24,8 +24,10 @@ import {
   autoImageInput,
   officialModels,
   officialPrice,
+  type CloudModelReference,
   type ImageInputReason,
 } from '@pixelsky/protocol'
+import { bridge, useEngineState } from '@/features/engine'
 import { Button, EngineIcon, IconButton, Select, Spinner, Switch, cn } from '@/ui'
 import { formatMultiplier } from '@/features/account/platform'
 import { protocolExecutors } from '@/features/model-channels/channelModel'
@@ -41,6 +43,7 @@ import {
   useProviders,
 } from '@/features/account/providers'
 import type {
+  ModelInfo,
   ProtocolProbe,
   ProviderAuth,
   ProviderInput,
@@ -53,6 +56,8 @@ import type {
 } from '../../../../../shared/types/providers'
 import { FIELD } from '../engines/parts'
 import { ContextWindowInput } from './ContextWindowInput'
+import { CcSwitchImportButton } from './CcSwitchImport'
+import { formatTokens } from './tokenCount'
 import {
   mergeLatest,
   parseDialogBox,
@@ -71,10 +76,26 @@ const MASKED = '••••••••'
 /** 模型的「看图」：自动按协议和模型名判断（protocol 的 autoImageInput），或者用户指定 */
 type ImagesChoice = 'auto' | 'yes' | 'no'
 
+/** 公开模型目录查到的（docs/magpie-learn.md 第 1 条）→ 存进模型的资料；没有可用字段给 null */
+function infoOf(ref: CloudModelReference | undefined): ModelInfo | null {
+  if (!ref) return null
+  const info: ModelInfo = {
+    ...(ref.context ? { context: ref.context } : {}),
+    ...(ref.input ? { images: ref.input.image, audio: ref.input.audio } : {}),
+  }
+  return Object.keys(info).length ? info : null
+}
+
 /** 模型行下面那行小字：为什么能 / 不能看图 */
-function imagesWhy(m: ProviderModel, guess: { images: boolean; reason: ImageInputReason }): string {
+function imagesWhy(
+  m: ProviderModel,
+  guess: { images: boolean; reason: ImageInputReason },
+  info: ModelInfo | null,
+): string {
   if (m.images === true) return tr('customApi.imagesWhy.manualYes')
   if (m.images === false) return tr('customApi.imagesWhy.manualNo')
+  if (info?.images !== undefined)
+    return tr('customApi.imagesWhy.info', { p0: tr(info.images ? 'customApi.imagesCan' : 'customApi.imagesCannot') })
   const can = tr(guess.images ? 'customApi.imagesCan' : 'customApi.imagesCannot')
   if (guess.reason === 'builtin') return tr('customApi.imagesWhy.builtin', { p0: can })
   if (guess.reason === 'prefix') return tr('customApi.imagesWhy.prefix', { p0: can, p1: m.id.split('/')[0] + '/' })
@@ -83,9 +104,11 @@ function imagesWhy(m: ProviderModel, guess: { images: boolean; reason: ImageInpu
 }
 
 /** 模型行下面那行小字：为什么能 / 不能听音频（docs/ui/codex-audio-input.md §2） */
-function audioWhy(m: ProviderModel): string {
+function audioWhy(m: ProviderModel, info: ModelInfo | null): string {
   if (m.audio === true) return tr('customApi.audioWhy.manualYes')
   if (m.audio === false) return tr('customApi.audioWhy.manualNo')
+  if (info?.audio !== undefined)
+    return tr('customApi.audioWhy.info', { p0: tr(info.audio ? 'customApi.audioCan' : 'customApi.audioCannot') })
   return tr('customApi.audioWhy.auto', {
     p0: tr(autoAudioInput(m.id) ? 'customApi.audioCan' : 'customApi.audioCannot'),
   })
@@ -162,9 +185,14 @@ export function CustomApiSettings() {
     <div data-setting-title={tr('settings.models.ModelsSection.customApi')} className="mt-3 scroll-mt-4">
       <div className="mb-2 flex items-start justify-between gap-3">
         <p className="text-meta text-fg-muted">{tr('customApi.intro')}</p>
-        <Button variant="outline" icon={Plus} onClick={() => setEditing('new')}>
-          {tr('customApi.add')}
-        </Button>
+        <span className="flex shrink-0 items-center gap-2">
+          <CcSwitchImportButton
+            onDone={n => void import('@/features/panes/store').then(m => m.notify(tr('ccSwitch.done', { n })))}
+          />
+          <Button variant="outline" icon={Plus} onClick={() => setEditing('new')}>
+            {tr('customApi.add')}
+          </Button>
+        </span>
       </div>
       {(!providers.persistent || providers.warning) && (
         <p className="mb-2 flex items-center gap-1.5 text-meta text-warn">
@@ -441,6 +469,30 @@ export function ProviderDialog({
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ProviderTestResult | null>(null)
   const [readCount, setReadCount] = useState<number | null>(null)
+  // 公开模型目录里查到的资料（docs/magpie-learn.md 第 1 条）：「自动」先按它；保存时一起存，主进程之后也会补
+  const cloudCatalog = useEngineState(s => s.cloudModelCatalog)
+  const [lookedUp, setLookedUp] = useState<Record<string, ModelInfo>>({})
+  const lookupKey = models.map(m => m.id).join('|')
+  useEffect(() => {
+    if (!cloudCatalog || !lookupKey || !bridge?.modelDisplayReferences) return
+    let cancelled = false
+    void bridge
+      .modelDisplayReferences(lookupKey.split('|'))
+      .then(refs => {
+        if (cancelled) return
+        const found: Record<string, ModelInfo> = {}
+        for (const [id, ref] of Object.entries(refs ?? {})) {
+          const info = infoOf(ref)
+          if (info) found[id] = info
+        }
+        setLookedUp(prev => ({ ...prev, ...found }))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [cloudCatalog, lookupKey])
+  const infoFor = (m: ProviderModel): ModelInfo | null => lookedUp[m.id] ?? m.info ?? null
   const official = useMemo(
     () => officialModels(protocol === 'anthropic' ? 'anthropic' : protocol === 'gemini' ? 'google' : 'openai'),
     [protocol],
@@ -561,7 +613,7 @@ export function ProviderDialog({
       protocol: d.protocol,
       baseUrl: d.baseUrl,
       auth: d.auth,
-      models: d.models,
+      models: d.models.map(m => (lookedUp[m.id] ? { ...m, info: lookedUp[m.id] } : m)),
       // 只发还在模型列表里的后台小模型
       smallModel:
         d.protocol === 'anthropic' && d.smallModel && d.models.some(m => m.id === d.smallModel) ? d.smallModel : null,
@@ -1016,6 +1068,7 @@ export function ProviderDialog({
                       {shownModels.map(m => {
                         const auto = officialPrice(m.id)
                         const guess = protocol === 'gemini' ? null : autoImageInput(m.id, protocol)
+                        const info = infoFor(m)
                         return (
                           <tr key={m.id} className="group hover:bg-hover">
                             <td className={cn(TD, 'max-w-64 truncate font-mono text-list text-fg')} title={m.id}>
@@ -1025,7 +1078,11 @@ export function ProviderDialog({
                               <ContextWindowInput
                                 value={m.contextWindow ?? null}
                                 label={tr('customApi.contextWindow')}
-                                placeholder={tr('contextWindow.auto')}
+                                placeholder={
+                                  info?.context
+                                    ? tr('customApi.contextInfo', { p0: formatTokens(info.context) })
+                                    : tr('contextWindow.auto')
+                                }
                                 onChange={contextWindow => patchModel(m.id, { contextWindow })}
                                 onDraftDirty={dirty =>
                                   setDirtyContext(prev => {
@@ -1069,8 +1126,8 @@ export function ProviderDialog({
                                 <Capability
                                   kind="images"
                                   value={m.images}
-                                  autoCan={guess.images}
-                                  why={imagesWhy(m, guess)}
+                                  autoCan={info?.images ?? guess.images}
+                                  why={imagesWhy(m, guess, info)}
                                   onChange={images => patchModel(m.id, { images })}
                                 />
                               ) : (
@@ -1082,8 +1139,8 @@ export function ProviderDialog({
                                 <Capability
                                   kind="audio"
                                   value={m.audio}
-                                  autoCan={autoAudioInput(m.id)}
-                                  why={audioWhy(m)}
+                                  autoCan={info?.audio ?? autoAudioInput(m.id)}
+                                  why={audioWhy(m, info)}
                                   onChange={audio => patchModel(m.id, { audio })}
                                 />
                               ) : (

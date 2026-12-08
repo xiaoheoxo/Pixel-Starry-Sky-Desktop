@@ -580,11 +580,15 @@ export function Composer({
   const withAudio = textFiles.some(file => file.audio)
   const audioEngine = !!live?.engine?.caps.audioInput
   const audioModel = live?.model ?? null
+  const audioProviderModel = providers.providers
+    .find(p => p.id === live?.providerId)
+    ?.models.find(m => m.id === audioModel)
   const audioOk = hearsAudio({
     engineAudio: audioEngine,
     source: live?.source ?? 'self',
     model: audioModel,
-    explicit: providers.providers.find(p => p.id === live?.providerId)?.models.find(m => m.id === audioModel)?.audio,
+    // 没手动指定时先按模型资料（docs/magpie-learn.md 第 1 条），和主进程写进 Codex 目录的一致
+    explicit: audioProviderModel?.audio ?? audioProviderModel?.info?.audio,
   })
   const audioNote: AudioNote | null = !withAudio
     ? null

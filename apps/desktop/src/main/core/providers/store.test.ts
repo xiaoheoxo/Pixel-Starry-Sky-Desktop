@@ -52,6 +52,44 @@ describe('自定义 API 配置存储（docs/ui/custom-api.md §4.2）', () => {
     expect(() => store.save({ ...input, models: [{ id: 'x', images: 'yes' as never }] })).toThrow('看图设置不对')
   })
 
+  it('模型资料（docs/magpie-learn.md 第 1 条）：运行时补上没填的项，手填的优先；查不到的保留，删掉的模型不复活', () => {
+    const store = new ProviderStore(dir, cipher())
+    const view = store.save({
+      ...input,
+      protocol: 'responses',
+      baseUrl: 'https://api.example.com/v1',
+      models: [{ id: 'omni', audio: false }, { id: 'plain' }, { id: 'gone' }],
+    })
+    // 查询期间用户删了 gone
+    store.save({
+      ...input,
+      id: view.id,
+      protocol: 'responses',
+      baseUrl: 'https://api.example.com/v1',
+      models: [{ id: 'omni', audio: false }, { id: 'plain' }],
+    })
+    expect(store.setModelInfo({ omni: { context: 64_000, images: true, audio: true }, gone: { context: 8000 } })).toBe(
+      true,
+    )
+    const models = store.resolve(view.id)!.models
+    expect(models.map(m => m.id)).toEqual(['omni', 'plain'])
+    expect(models[0]).toMatchObject({ images: true, audio: false })
+    expect(models[0].contextWindow).toBeUndefined()
+    expect(models[0].info).toBeUndefined()
+    expect(models[1]).toEqual({ id: 'plain' })
+    // 没查到不清掉；同样的资料不重写；读回保留，坏格式丢掉不报错
+    expect(store.setModelInfo({})).toBe(false)
+    expect(store.setModelInfo({ omni: { context: 64_000, images: true, audio: true } })).toBe(false)
+    expect(new ProviderStore(dir, cipher()).get(view.id)?.models[0].info).toEqual({
+      context: 64_000,
+      images: true,
+      audio: true,
+    })
+    expect(store.save({ ...input, models: [{ id: 'x', info: { context: 'big' } as never }] }).models[0]).toEqual({
+      id: 'x',
+    })
+  })
+
   it('费用倍率：0 到 10（0 = 免费分组）；1 和空存成 null；编辑时不给就沿用；读回保留', () => {
     const store = new ProviderStore(dir, cipher())
     const view = store.save({ ...input, costMultiplier: 0.3 })

@@ -27,7 +27,7 @@ import type { AccountInfo, StoreCatalog } from '../../../shared/types/account'
 import type { AccountBridge } from '../../../preload/account'
 import type { ArtifactPreview } from '../../../shared/types/artifacts'
 import type { PlatformGroupInfo, PlatformGroupKey, PlatformKeyMode } from '../../../shared/types/platform-catalog'
-import type { ProvidersState } from '../../../shared/types/providers'
+import type { CcSwitchScan, ProvidersState } from '../../../shared/types/providers'
 import type { BrowserIssueEntry, BrowserState } from '../../../shared/types/project-browser'
 import type { ReviewFinding } from '../../../shared/types/ai'
 import type {
@@ -135,6 +135,8 @@ export interface DemoSource {
   platformKeys(mode: PlatformKeyMode): Record<string, PlatformGroupKey>
   /** 自定义 API 的两条假接口 */
   providers: ProvidersState
+  /** 「从 CC Switch 导入」里找到的假接口（docs/magpie-learn.md 第 3 条） */
+  ccSwitch: CcSwitchScan
   engines: {
     status: EngineLite[]
     catalog: EngineCatalog

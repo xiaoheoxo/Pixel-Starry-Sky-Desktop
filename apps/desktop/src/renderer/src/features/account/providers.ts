@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { EngineId } from '@pixelsky/protocol'
 import type {
+  CcSwitchScan,
   ProviderInput,
   ProviderProtocol,
   ProvidersState,
@@ -125,6 +126,28 @@ export async function testProvider(input: ProviderInput): Promise<ProviderTestRe
 export async function readRelayBilling(input: ProviderInput): Promise<RelayBilling> {
   if (window.pixelsky?.demo) return { kind: 'sub2api', multiplier: 0.6, base: 0.6, peak: null }
   return window.pixelsky!.providers.billing(input)
+}
+
+/** 本机 CC Switch 里的接口（docs/magpie-learn.md 第 3 条）；老预加载没有这个方法当作没装 */
+export async function scanCcSwitch(): Promise<CcSwitchScan> {
+  if (window.pixelsky?.demo) return structuredClone(demo().ccSwitch)
+  return (await window.pixelsky?.providers.ccSwitch?.()) ?? { found: false, items: [] }
+}
+
+/** 导入选中的；Key 由主进程直接从 CC Switch 读，不经过界面。返回导入了几个 */
+export async function importCcSwitch(refs: string[]): Promise<number> {
+  if (window.pixelsky?.demo) {
+    const picked = demo().ccSwitch.items.filter(i => refs.includes(i.ref) && !i.exists && !i.problem)
+    for (const i of picked)
+      await saveProvider({
+        name: i.name,
+        protocol: i.protocol,
+        baseUrl: i.baseUrl,
+        models: i.models.map(id => ({ id })),
+      })
+    return picked.length
+  }
+  return window.pixelsky!.providers.ccSwitchImport(refs)
 }
 
 export async function readProviderModels(input: ProviderInput): Promise<string[]> {

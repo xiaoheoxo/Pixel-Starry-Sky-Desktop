@@ -11,6 +11,10 @@ export interface CloudModelReference {
   priceExpiresAt?: number
   /** OpenRouter copy, present only when the provider/model ID also exists in Models.dev. */
   description?: string
+  /** 上下文长度（token）：Models.dev 的 limit.context 或 OpenRouter 的 context_length（docs/magpie-learn.md 第 1 条） */
+  context?: number
+  /** 输入收不收图片、音频：Models.dev 的 modalities.input 或 OpenRouter 的 architecture.input_modalities */
+  input?: { image: boolean; audio: boolean }
 }
 export function currentCloudModelPrice(
   reference: CloudModelReference | undefined,
