@@ -51,6 +51,11 @@ export interface AgentRun {
   state: string
   /** 毫秒时间戳；不知道时为 0 */
   startedAt: number
+  /**
+   * 最近一次有动静（进度、回复、调工具、拿到工具结果）的时间，毫秒；运行中才有意义，用来提示「N 分钟没动静」
+   * （docs/ui/subagent-list-nav.md §2.3）。只有 Claude 填，引擎最多每 5 秒更新一次
+   */
+  lastAt?: number
   durationMs: number
   tokens: number
   toolCalls: number
@@ -71,6 +76,16 @@ export interface SubagentUsage {
   output: number
   cacheRead: number
   cacheWrite: number
+  /** 最后一次请求（docs/ui/subagent-list-nav.md §2.5）：at 是记录里这条回复最后一行的时间，ms 从它前面那一行算起，算不出为 null */
+  last?: {
+    at: number
+    model: string
+    input: number
+    output: number
+    cacheRead: number
+    cacheWrite: number
+    ms: number | null
+  }
 }
 
 /** 一次多智能体编排（Workflow） */

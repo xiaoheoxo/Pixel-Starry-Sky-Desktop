@@ -6,12 +6,16 @@ import { tr, type TranslationKey } from '../../../i18n/core'
 // 会话主区右侧的抽屉。总览：每个多智能体编排一节（按阶段折叠，阶段一行带圆点，docs/ui/agent-trace-phases.md），
 // 再加「子智能体（Agent 工具）」一节（每个下面一行「正在做什么」）；
 // 点一个智能体进入它的会话（只读），还在运行时每 2.5 秒刷新。
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft,
+  ArrowUp,
   Bot,
   Check,
+  ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  List,
   CircleCheck,
   CircleDashed,
   History,
@@ -21,7 +25,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import type { AgentRun, AgentRuns, Item, SubagentUsage, WorkflowRun } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, Item, SubagentUsage, TurnUsage, WorkflowRun } from '@pixelsky/protocol'
 import { IconButton, ResizeHandle, Spinner, cn } from '@/ui'
 import { bridge, effortLabel, toChangedFiles, useEngineState } from '@/features/engine'
 import { isDemo } from '@/data'
@@ -59,10 +63,18 @@ import { agentFileCount, filesByAgent } from './changeBlocks'
 import type { ResizeDir } from './traceWindow'
 import { ago, endedAt, partitionRuns, turnToolUseIds, type TraceEntry } from './traceHistory'
 import { clearHistory, markSeen, restoreHistory, setOnlyTurn, useTraceHistoryState } from './traceHistoryStore'
+import { navGroups, navNeighbor, type NavGroup, type NavGroupKey } from './traceNav'
+import { LastActivity, sinceLast } from './lastActivity'
+import { TurnStats } from '../TurnStats'
+import { replyStatParts } from '../turnStatsData'
+import { useReplyStats } from '@/features/settings/replyStats'
+import { fullDateTime, shortDateTime } from '@/features/settings/messageTime'
 
 /** 会话顶部栏高度（top-12）和面板标题栏高度（h-11） */
 const SESSION_HEADER = 48
 const PANEL_HEADER = 44
+/** 面板至少这么宽时子智能体列表常驻左栏（docs/ui/subagent-list-nav.md §2.2） */
+const RAIL_MIN_WIDTH = 720
 
 /** 浮动时的 8 个缩放把手：四条边和四个角 */
 const FLOAT_HANDLES: Record<ResizeDir, string> = {
@@ -734,11 +746,106 @@ function UsageBlock({ usage }: { usage: SubagentUsage }) {
   )
 }
 
+const NAV_LABEL: Record<NavGroupKey, TranslationKey> = {
+  running: 'trace.history.sectionRunning',
+  attention: 'trace.history.sectionAttention',
+  history: 'trace.history.sectionHistory',
+}
+const NAV_ROW = 'flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-meta hover:bg-hover'
+
+/** 子智能体列表（docs/ui/subagent-list-nav.md §2.2）：详情的下拉和宽面板的左栏共用；null 是回总览 */
+function NavList({
+  groups,
+  current,
+  now,
+  onPick,
+}: {
+  groups: readonly NavGroup[]
+  current: string
+  now: number
+  onPick: (id: string | null) => void
+}) {
+  useI18n()
+  return (
+    <div data-trace-nav className="flex flex-col">
+      <button type="button" onClick={() => onPick(null)} className={NAV_ROW}>
+        <List size={13} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
+        <span className="min-w-0 flex-1 truncate text-fg">{tr('subagentNav.all')}</span>
+      </button>
+      {groups.map(g => (
+        <Fragment key={g.key}>
+          <div className="px-2 pt-2 pb-0.5 text-label font-medium text-fg-faint tabular-nums">
+            {tr(NAV_LABEL[g.key])} {g.agents.length}
+          </div>
+          {g.agents.map(a => (
+            <button
+              key={a.id}
+              type="button"
+              aria-current={a.id === current || undefined}
+              title={a.label || a.id}
+              onClick={() => onPick(a.id)}
+              className={cn(NAV_ROW, a.id === current && 'bg-accent-soft hover:bg-accent-soft')}
+            >
+              <StateIcon state={a.state} />
+              <span className="min-w-0 flex-1 truncate text-fg">{a.label || a.id}</span>
+              <span className="shrink-0 text-label text-fg-faint tabular-nums">
+                {sinceLast(a, now) !== null ? (
+                  <LastActivity run={a} now={now} bare />
+                ) : (
+                  formatDuration(elapsed(a, runState(a.state), now))
+                )}
+              </span>
+            </button>
+          ))}
+        </Fragment>
+      ))}
+    </div>
+  )
+}
+
+/** 详情最下面「最后一次请求」（docs/ui/subagent-list-nav.md §2.5）：时间一直写，其余项跟 设置 › 回复统计 走 */
+function LastRequest({ last }: { last: NonNullable<SubagentUsage['last']> }) {
+  useI18n()
+  const selected = useReplyStats()
+  const { at, ms, ...counts } = last
+  const usage: TurnUsage = {
+    estimate: 'official',
+    // 算不出用时就不写这一项（统计行跳过不是有限数的用时）
+    durationMs: ms ?? Number.NaN,
+    models: {
+      [counts.model || '—']: {
+        input: counts.input,
+        output: counts.output,
+        cacheRead: counts.cacheRead,
+        cacheWrite: counts.cacheWrite,
+        costUsd: agentCost(counts).usd,
+        requests: 1,
+      },
+    },
+  }
+  // 时间后面还有统计项时才加「·」
+  const more = replyStatParts(usage).parts.some(p => selected.includes(p.key))
+  return (
+    <TurnStats
+      usage={usage}
+      className="border-t border-dashed border-line-subtle pt-2"
+      leading={
+        <span data-last-request className="text-fg-muted">
+          {tr('subagentNav.lastRequest')} <span title={fullDateTime(at)}>{shortDateTime(at)}</span>
+          {more && <span aria-hidden> ·</span>}
+        </span>
+      }
+    />
+  )
+}
+
 /** 智能体详情的滚动：打开到最新；停在底部时新内容跟着走，往上翻了就不动（docs/ui/agent-trace-fold.md） */
 function useFollowBottom(active: string | null) {
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const [away, setAway] = useState(false)
+  // 往下翻过一屏：多一个「回到顶部」（docs/ui/subagent-list-nav.md §2.4）
+  const [deep, setDeep] = useState(false)
   useEffect(() => {
     const el = scroller.current
     const content = el?.firstElementChild
@@ -747,10 +854,12 @@ function useFollowBottom(active: string | null) {
     const follow = (): void => {
       if (stick.current) el.scrollTop = el.scrollHeight
       setAway(!nearBottom(el))
+      setDeep(el.scrollTop > el.clientHeight)
     }
     const onScroll = (): void => {
       stick.current = nearBottom(el)
       setAway(!stick.current)
+      setDeep(el.scrollTop > el.clientHeight)
     }
     // 内容变高（取到对话、新的一步、图片排好）都从这里跟
     const observer = new ResizeObserver(follow)
@@ -761,11 +870,17 @@ function useFollowBottom(active: string | null) {
       el.removeEventListener('scroll', onScroll)
       // 下一个智能体打开时按钮不先闪一下
       setAway(false)
+      setDeep(false)
     }
   }, [active])
   return {
     scroller,
     away: !!active && away,
+    deep: !!active && deep,
+    top: useCallback(() => {
+      stick.current = false
+      scroller.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    }, []),
     /** 点开了一组：留在原地看，不被顶到底 */
     release: useCallback(() => {
       stick.current = false
@@ -785,14 +900,15 @@ function AgentFocus({
   agent,
   run,
   now,
-  onBack,
+  nav,
   onExpand,
 }: {
   sessionId: string
   agent: AgentRun
   run: WorkflowRun | null
   now: number
-  onBack: () => void
+  /** 子智能体列表、上一个 / 下一个（docs/ui/subagent-list-nav.md §2.2） */
+  nav: TraceNav
   /** 点开了一组过程 */
   onExpand: () => void
 }) {
@@ -800,6 +916,18 @@ function AgentFocus({
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
+  const [usageOpen, setUsageOpen] = useState(false)
+  // 列表下拉开着时点别处就收起
+  const switcher = useRef<HTMLDivElement>(null)
+  const { listOpen, setListOpen } = nav
+  useEffect(() => {
+    if (!listOpen) return
+    const onDown = (e: PointerEvent): void => {
+      if (!switcher.current?.contains(e.target as Node)) setListOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    return () => document.removeEventListener('pointerdown', onDown, true)
+  }, [listOpen, setListOpen])
   const usage = useContext(UsageContext)[agent.id]
   const s = runState(agent.state)
   const live = s === 'running'
@@ -858,44 +986,99 @@ function AgentFocus({
   )
   const target = useMemo(() => ({ sessionId }), [sessionId])
 
+  const pick = (id: string | null): void => {
+    setListOpen(false)
+    nav.onPick(id)
+  }
   return (
     <div className="flex flex-col gap-3">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex w-fit items-center gap-1.5 rounded-md px-1.5 py-1 text-meta text-fg-muted hover:bg-hover hover:text-fg"
+      {/* 名字和这一行粘在顶上：往下翻也看得到状态、最后动作、花费，用量就地展开（docs/ui/subagent-list-nav.md §2.4）。
+          滚动区有上内边距，粘住的位置要减掉它（-top-4），不然上面空一截 */}
+      <div
+        data-trace-head
+        className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-col gap-1.5 border-b border-line-subtle bg-surface px-4 pt-3 pb-2"
       >
-        <ArrowLeft size={14} strokeWidth={1.5} />
-        {tr('session.live.AgentTracePanel.backToList')}{' '}
-      </button>
-      <div>
-        <div className="flex items-center gap-2">
-          <StateIcon state={agent.state} />
-          <span className="min-w-0 truncate text-section font-semibold text-fg">{agent.label || agent.id}</span>
-        </div>
-        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 pl-6 text-meta text-fg-muted tabular-nums">
-          {run && <span>{run.name || run.description}</span>}
-          {[agent.type, shortModel(agent.model)].filter(Boolean).length > 0 && (
-            <span title={agent.model || undefined}>
-              {[
-                agent.type,
-                shortModel(agent.model),
-                agent.effort ? effortLabel(agent.effort) : '',
-                agent.modelSource === 'chosen' && tr('subagent.box.chosen'),
-                agent.outsideGroup && tr('subagent.box.outsideGroup'),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+        <div ref={switcher} className="relative flex items-center gap-1">
+          {!nav.rail && (
+            <button
+              type="button"
+              aria-haspopup="true"
+              aria-expanded={listOpen}
+              title={tr('subagentNav.listTip')}
+              onClick={() => setListOpen(!listOpen)}
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-line px-2 text-meta text-fg-secondary hover:bg-hover hover:text-fg"
+            >
+              <List size={13} strokeWidth={1.5} />
+              {tr('subagentNav.list')}
+              <ChevronDown size={12} strokeWidth={1.5} className="text-fg-faint" />
+            </button>
           )}
-          <AgnesModelBadge source={agent.modelSource} />
-          <span>{RUN_STATE_LABEL[s]}</span>
-          <span>{formatDuration(elapsed(agent, s, now))}</span>
-          <span>{formatCount(agent.tokens)} tokens</span>
-          <span>{toolCallsText(agent.toolCalls)}</span>
+          <IconButton
+            icon={ChevronLeft}
+            label={tr('subagentNav.prev')}
+            size={24}
+            iconSize={14}
+            disabled={!nav.prev}
+            onClick={() => nav.prev && pick(nav.prev)}
+          />
+          <IconButton
+            icon={ChevronRight}
+            label={tr('subagentNav.next')}
+            size={24}
+            iconSize={14}
+            disabled={!nav.next}
+            onClick={() => nav.next && pick(nav.next)}
+          />
+          {listOpen && !nav.rail && (
+            <div className="absolute top-full left-0 z-20 mt-1 max-h-80 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-line bg-popover p-1 shadow-popover">
+              <NavList groups={nav.groups} current={agent.id} now={now} onPick={pick} />
+            </div>
+          )}
         </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <StateIcon state={agent.state} />
+            <span className="min-w-0 truncate text-section font-semibold text-fg">{agent.label || agent.id}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 pl-6 text-meta text-fg-muted tabular-nums">
+            {run && <span>{run.name || run.description}</span>}
+            {[agent.type, shortModel(agent.model)].filter(Boolean).length > 0 && (
+              <span title={agent.model || undefined}>
+                {[
+                  agent.type,
+                  shortModel(agent.model),
+                  agent.effort ? effortLabel(agent.effort) : '',
+                  agent.modelSource === 'chosen' && tr('subagent.box.chosen'),
+                  agent.outsideGroup && tr('subagent.box.outsideGroup'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            )}
+            <AgnesModelBadge source={agent.modelSource} />
+            <span>{RUN_STATE_LABEL[s]}</span>
+            <LastActivity run={agent} now={now} />
+            <span>{formatDuration(elapsed(agent, s, now))}</span>
+            <span>{formatCount(agent.tokens)} tokens</span>
+            <span>{toolCallsText(agent.toolCalls)}</span>
+            {usage && (
+              <>
+                <span className="text-fg">≈ {costText(agentCost(usage).usd)}</span>
+                <button
+                  type="button"
+                  aria-expanded={usageOpen}
+                  onClick={() => setUsageOpen(v => !v)}
+                  className="-mx-1 inline-flex items-center gap-0.5 rounded px-1 text-accent-fg hover:bg-hover"
+                >
+                  {tr('subagentNav.usage')}
+                  {usageOpen ? <ChevronUp size={12} strokeWidth={1.5} /> : <ChevronDown size={12} strokeWidth={1.5} />}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        {usage && usageOpen && <UsageBlock usage={usage} />}
       </div>
-      {usage && <UsageBlock usage={usage} />}
       {task && (
         <section className="rounded-lg border border-line bg-surface">
           <button
@@ -955,8 +1138,20 @@ function AgentFocus({
           </RowModeContext.Provider>
         )}
       </div>
+      {usage?.last && <LastRequest last={usage.last} />}
     </div>
   )
+}
+
+interface TraceNav {
+  groups: readonly NavGroup[]
+  prev: string | null
+  next: string | null
+  /** 宽面板：列表常驻左栏，不要下拉 */
+  rail: boolean
+  listOpen: boolean
+  setListOpen: (open: boolean) => void
+  onPick: (id: string | null) => void
 }
 
 export interface AgentTracePanelProps {
@@ -1054,6 +1249,46 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
   })
   const cancelDrag = win.cancelDrag
   const follow = useFollowBottom(focused?.agent.id ?? null)
+
+  // 详情里的子智能体列表、上一个 / 下一个（docs/ui/subagent-list-nav.md §2.2）；面板拉到 720px 以上列表常驻左栏
+  const groups = useMemo(() => navGroups(part), [part])
+  const [listOpen, setListOpen] = useState(false)
+  const listOpenRef = useRef(false)
+  listOpenRef.current = listOpen
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setWide(el.clientWidth >= RAIL_MIN_WIDTH))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const focusId = focused?.agent.id ?? null
+  const nav = useMemo<TraceNav | null>(
+    () =>
+      focusId
+        ? {
+            groups,
+            prev: navNeighbor(groups, focusId, -1),
+            next: navNeighbor(groups, focusId, 1),
+            rail: wide,
+            listOpen,
+            setListOpen,
+            onPick: onFocus,
+          }
+        : null,
+    [focusId, groups, wide, listOpen, onFocus],
+  )
+  const onNavKey = (e: React.KeyboardEvent): void => {
+    if (!nav || (e.key !== '[' && e.key !== ']') || e.metaKey || e.ctrlKey || e.altKey) return
+    const t = e.target as HTMLElement
+    if (t.closest('input, textarea, [contenteditable="true"]')) return
+    const to = e.key === '[' ? nav.prev : nav.next
+    if (!to) return
+    e.preventDefault()
+    setListOpen(false)
+    onFocus(to)
+  }
   const usage = useSubagentUsage(sessionId, running, `${runs.agents.length}:${runs.workflows.length}`)
   const totalCost = useMemo(
     () =>
@@ -1082,6 +1317,12 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
       if (!idle && !(root.parentElement ?? root).contains(target)) return
       if (document.documentElement.dataset.layoutResize) return
       e.preventDefault()
+      // 列表下拉开着：Esc 先关它（只管自己会话的面板，和关面板同样的范围）
+      if (listOpenRef.current) {
+        e.stopPropagation()
+        setListOpen(false)
+        return
+      }
       onClose()
     }
     window.addEventListener('keydown', onKey, true)
@@ -1116,6 +1357,7 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
           : { width: `min(${win.dockWidth}px, 90%)` }
       }
       aria-label={tr('session.live.AgentTracePanel.agentActivity')}
+      onKeyDown={onNavKey}
     >
       {rect ? (
         (Object.keys(FLOAT_HANDLES) as ResizeDir[]).map(dir => (
@@ -1181,132 +1423,153 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
         {floatToggle}
         <IconButton icon={X} label={tr('session.live.AgentTracePanel.closeEsc')} onClick={onClose} />
       </header>
-      <div ref={follow.scroller} className="selectable @container min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <UsageContext.Provider value={usage}>
-          {focus && focused ? (
-            <AgentFocus
-              key={focused.agent.id}
-              sessionId={sessionId}
-              agent={focused.agent}
-              run={focused.run}
-              now={now}
-              onBack={() => onFocus(null)}
-              onExpand={follow.release}
-            />
-          ) : empty ? (
-            <div className="flex flex-col items-center px-6 pt-16 text-center">
-              <Bot size={28} strokeWidth={1.25} className="text-fg-faint" />
-              <div className="mt-3 text-ui text-fg">{tr('session.live.AgentTracePanel.noSubagentsRunningYet')}</div>
-              <p className="mt-1.5 max-w-80 text-meta text-fg-muted">
-                {tr('session.live.AgentTracePanel.enableUltracodeOrAsk')}
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {runningCount > 0 && (
-                <>
-                  <div className="px-0.5 text-label font-medium text-fg-muted">
-                    {tr('trace.history.sectionRunning')}
-                  </div>
-                  {part.running.workflows.map(w => (
-                    <WorkflowSection
-                      key={w.id}
-                      run={w}
-                      open={open[w.id] ?? true}
-                      onToggle={() => setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? true) }))}
-                      now={now}
-                      onPick={onFocus}
-                    />
-                  ))}
-                  {part.running.agents.length > 0 && (
-                    <section className="rounded-xl border border-line bg-surface px-1.5 pt-2.5 pb-1.5 shadow-sm">
-                      <div className="px-2 pb-2 text-ui font-medium text-fg">
-                        {tr('session.live.AgentTracePanel.subagentsAgentTool')}
-                      </div>
-                      <ColumnHead />
-                      {part.running.agents.map(a => (
-                        <AgentRow
-                          key={a.id}
-                          a={a}
-                          now={now}
-                          files={agentFileCount(fileCounts, a.toolUseId, a.label)}
-                          line={agentLines.get(a.id)}
-                          seen={stepSeen}
-                          onPick={onFocus}
-                        />
-                      ))}
-                    </section>
-                  )}
-                </>
-              )}
-              {part.attention.length > 0 && (
-                <>
-                  <div className="px-0.5 text-label font-medium text-fg-muted">
-                    {tr('trace.history.sectionAttention')}
-                  </div>
-                  {part.attention.map(e =>
-                    e.kind === 'workflow' ? (
+      <div className="flex min-h-0 flex-1">
+        {nav?.rail && (
+          <nav
+            aria-label={tr('subagentNav.listTip')}
+            className="w-[200px] shrink-0 overflow-y-auto border-r border-line-subtle p-1.5"
+          >
+            <NavList groups={groups} current={focusId ?? ''} now={now} onPick={onFocus} />
+          </nav>
+        )}
+        <div ref={follow.scroller} className="selectable @container min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4">
+          <UsageContext.Provider value={usage}>
+            {focus && focused && nav ? (
+              <AgentFocus
+                key={focused.agent.id}
+                sessionId={sessionId}
+                agent={focused.agent}
+                run={focused.run}
+                now={now}
+                nav={nav}
+                onExpand={follow.release}
+              />
+            ) : empty ? (
+              <div className="flex flex-col items-center px-6 pt-16 text-center">
+                <Bot size={28} strokeWidth={1.25} className="text-fg-faint" />
+                <div className="mt-3 text-ui text-fg">{tr('session.live.AgentTracePanel.noSubagentsRunningYet')}</div>
+                <p className="mt-1.5 max-w-80 text-meta text-fg-muted">
+                  {tr('session.live.AgentTracePanel.enableUltracodeOrAsk')}
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {runningCount > 0 && (
+                  <>
+                    <div className="px-0.5 text-label font-medium text-fg-muted">
+                      {tr('trace.history.sectionRunning')}
+                    </div>
+                    {part.running.workflows.map(w => (
                       <WorkflowSection
-                        key={`w-${e.run.id}`}
-                        run={e.run}
-                        unseen
-                        open={open[e.run.id] ?? false}
-                        onToggle={() => {
-                          const w = e.run
-                          // 展开时留在原地；收起就放走，已记为看过的这时才挪进历史
-                          setHeld(h => {
-                            const next = new Set(h)
-                            if (open[w.id] ?? false) next.delete(w.id)
-                            else next.add(w.id)
-                            return next
-                          })
-                          setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? false) }))
-                        }}
+                        key={w.id}
+                        run={w}
+                        open={open[w.id] ?? true}
+                        onToggle={() => setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? true) }))}
                         now={now}
                         onPick={onFocus}
                       />
-                    ) : (
-                      <section
-                        key={`a-${e.run.id}`}
-                        className="flex items-center gap-1 rounded-xl border border-warn/35 bg-surface px-1.5 py-1 shadow-sm"
-                      >
-                        <div className="min-w-0 flex-1">
+                    ))}
+                    {part.running.agents.length > 0 && (
+                      <section className="rounded-xl border border-line bg-surface px-1.5 pt-2.5 pb-1.5 shadow-sm">
+                        <div className="px-2 pb-2 text-ui font-medium text-fg">
+                          {tr('session.live.AgentTracePanel.subagentsAgentTool')}
+                        </div>
+                        <ColumnHead />
+                        {part.running.agents.map(a => (
                           <AgentRow
-                            a={e.run}
+                            key={a.id}
+                            a={a}
                             now={now}
-                            files={agentFileCount(fileCounts, e.run.toolUseId, e.run.label)}
-                            line={agentLines.get(e.run.id)}
+                            files={agentFileCount(fileCounts, a.toolUseId, a.label)}
+                            line={agentLines.get(a.id)}
                             seen={stepSeen}
                             onPick={onFocus}
                           />
-                        </div>
-                        <UnseenTag />
+                        ))}
                       </section>
-                    ),
-                  )}
-                </>
-              )}
-              {allDone && (
-                <div className="flex flex-col items-center px-6 py-6 text-center">
-                  <CircleCheck size={26} strokeWidth={1.5} className="text-success" />
-                  <div className="mt-2 text-ui text-fg">{tr('trace.history.allDone')}</div>
-                  <p className="mt-1 text-meta text-fg-muted">{tr('trace.history.allDoneDetail')}</p>
-                </div>
-              )}
-              {showHistory && (
-                <TraceHistory
-                  sessionId={sessionId}
-                  entries={part.history}
-                  clearedCount={part.clearedCount}
-                  onlyTurn={hist.onlyTurn}
-                  now={now}
-                  onPick={onFocus}
-                />
-              )}
-            </div>
-          )}
-        </UsageContext.Provider>
+                    )}
+                  </>
+                )}
+                {part.attention.length > 0 && (
+                  <>
+                    <div className="px-0.5 text-label font-medium text-fg-muted">
+                      {tr('trace.history.sectionAttention')}
+                    </div>
+                    {part.attention.map(e =>
+                      e.kind === 'workflow' ? (
+                        <WorkflowSection
+                          key={`w-${e.run.id}`}
+                          run={e.run}
+                          unseen
+                          open={open[e.run.id] ?? false}
+                          onToggle={() => {
+                            const w = e.run
+                            // 展开时留在原地；收起就放走，已记为看过的这时才挪进历史
+                            setHeld(h => {
+                              const next = new Set(h)
+                              if (open[w.id] ?? false) next.delete(w.id)
+                              else next.add(w.id)
+                              return next
+                            })
+                            setOpen(o => ({ ...o, [w.id]: !(o[w.id] ?? false) }))
+                          }}
+                          now={now}
+                          onPick={onFocus}
+                        />
+                      ) : (
+                        <section
+                          key={`a-${e.run.id}`}
+                          className="flex items-center gap-1 rounded-xl border border-warn/35 bg-surface px-1.5 py-1 shadow-sm"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <AgentRow
+                              a={e.run}
+                              now={now}
+                              files={agentFileCount(fileCounts, e.run.toolUseId, e.run.label)}
+                              line={agentLines.get(e.run.id)}
+                              seen={stepSeen}
+                              onPick={onFocus}
+                            />
+                          </div>
+                          <UnseenTag />
+                        </section>
+                      ),
+                    )}
+                  </>
+                )}
+                {allDone && (
+                  <div className="flex flex-col items-center px-6 py-6 text-center">
+                    <CircleCheck size={26} strokeWidth={1.5} className="text-success" />
+                    <div className="mt-2 text-ui text-fg">{tr('trace.history.allDone')}</div>
+                    <p className="mt-1 text-meta text-fg-muted">{tr('trace.history.allDoneDetail')}</p>
+                  </div>
+                )}
+                {showHistory && (
+                  <TraceHistory
+                    sessionId={sessionId}
+                    entries={part.history}
+                    clearedCount={part.clearedCount}
+                    onlyTurn={hist.onlyTurn}
+                    now={now}
+                    onPick={onFocus}
+                  />
+                )}
+              </div>
+            )}
+          </UsageContext.Provider>
+        </div>
       </div>
+      {follow.deep && (
+        <button
+          type="button"
+          onClick={follow.top}
+          aria-label={tr('subagentNav.toTop')}
+          title={tr('subagentNav.toTop')}
+          className="press pop-in absolute right-4 bottom-3 z-10 inline-flex size-8 items-center justify-center rounded-full border border-line bg-surface text-fg-secondary shadow-popover hover:text-fg"
+        >
+          <ArrowUp size={14} strokeWidth={1.75} />
+        </button>
+      )}
       {follow.away && <JumpToLatest unseen={false} onClick={follow.jump} />}
     </aside>
   )

@@ -465,6 +465,8 @@ export class ClaudeTranslator {
    */
   private onSubagentFrame(msg: Msg, parent: string): void {
     const label = str(this.toolInputs.get(parent)?.description) || '子智能体'
+    // 最近动作的时间（docs/ui/subagent-list-nav.md §2.3）
+    if (this.runs.touch(parent)) this.emitRuns()
     const content = obj(msg.message).content
     if (!Array.isArray(content)) return
     if (msg.type === 'assistant') {

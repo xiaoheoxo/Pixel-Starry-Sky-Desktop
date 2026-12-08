@@ -84,6 +84,9 @@ function readRows(file: string, keep?: (line: string) => boolean): Msg[] {
   }
 }
 
+/** 子智能体的帧最多隔这么久才更新一次 lastAt 并推快照 */
+const TOUCH_GAP = 5_000
+
 export class Runs {
   private workflows: WorkflowRun[] = []
   private agents: AgentRun[] = []
@@ -129,6 +132,7 @@ export class Runs {
         type: str(frame.subagent_type),
         state: 'running',
         startedAt: Date.now(),
+        lastAt: Date.now(),
         prompt: str(frame.prompt),
         toolUseId: toolUseId ?? before,
       })
@@ -152,6 +156,7 @@ export class Runs {
     }
     const a = this.agents.find(x => x.id === id)
     if (a) {
+      a.lastAt = Date.now()
       a.tokens = num(usage.total_tokens) || a.tokens
       a.toolCalls = num(usage.tool_uses) || a.toolCalls
       a.durationMs = num(usage.duration_ms) || a.durationMs
@@ -159,6 +164,17 @@ export class Runs {
       return true
     }
     return false
+  }
+
+  /**
+   * 子智能体流出的一帧（回复、工具调用、工具结果）：记下最近有动静的时间。
+   * 每帧都推快照太密，离上次记下不到 TOUCH_GAP 的只返回 false，不推
+   */
+  touch(toolUseId: string, now = Date.now()): boolean {
+    const a = toolUseId ? this.agents.find(x => x.toolUseId === toolUseId && x.state === 'running') : undefined
+    if (!a || now - (a.lastAt ?? 0) < TOUCH_GAP) return false
+    a.lastAt = now
+    return true
   }
 
   /** task_notification：结束 */
@@ -464,8 +480,11 @@ function summarizeAgentFile(file: string): AgentFileSummary | null {
   let last = 0
   let activeMs = 0
   let done = false
+  // 最后一次请求：同一条回复（message.id 相同）分几行写时取最后一行；用时从它前面那一行算起
+  let lastReq = null as { id: string; start: number; at: number; model: string; usage: Msg } | null
   for (const row of rows) {
     const at = Date.parse(str(row.timestamp)) || 0
+    const before = last
     if (at) {
       if (!startedAt) startedAt = at
       if (last && at - last < IDLE_GAP) activeMs += at - last
@@ -481,8 +500,24 @@ function summarizeAgentFile(file: string): AgentFileSummary | null {
     done = blocks.some(b => b.type === 'text') && !blocks.some(b => b.type === 'tool_use')
     const model = str(message.model)
     if (model && model !== '<synthetic>') usage.model = model
-    if (message.usage) perMessage.set(str(message.id) || `row-${perMessage.size}`, obj(message.usage))
+    if (message.usage) {
+      const id = str(message.id) || `row-${perMessage.size}`
+      perMessage.set(id, obj(message.usage))
+      if (lastReq?.id === id) Object.assign(lastReq, { at: at || lastReq.at, usage: obj(message.usage) })
+      else lastReq = { id, start: before, at, model: '', usage: obj(message.usage) }
+      if (model && model !== '<synthetic>') lastReq.model = model
+    }
   }
+  if (lastReq && lastReq.at)
+    usage.last = {
+      at: lastReq.at,
+      model: lastReq.model || usage.model,
+      input: num(lastReq.usage.input_tokens),
+      output: num(lastReq.usage.output_tokens),
+      cacheRead: num(lastReq.usage.cache_read_input_tokens),
+      cacheWrite: num(lastReq.usage.cache_creation_input_tokens),
+      ms: lastReq.start && lastReq.at >= lastReq.start ? lastReq.at - lastReq.start : null,
+    }
   for (const u of perMessage.values()) {
     usage.input += num(u.input_tokens)
     usage.output += num(u.output_tokens)

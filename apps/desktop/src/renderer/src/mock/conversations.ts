@@ -2528,8 +2528,9 @@ const subagentStop = snapshot(
     runs: {
       workflows: [],
       agents: [
-        stopAgentRun(STOP_AGENTS[0]),
-        stopAgentRun(STOP_AGENTS[1], { type: 'Explore' }),
+        // 最后动作（docs/ui/subagent-list-nav.md §2.3）：一个刚有动静，一个 3 分钟没动静
+        stopAgentRun(STOP_AGENTS[0], { lastAt: T0 - 8_000, tokens: 182_400, toolCalls: 23 }),
+        stopAgentRun(STOP_AGENTS[1], { type: 'Explore', lastAt: T0 - 3 * MIN, tokens: 21_300, toolCalls: 4 }),
         stopAgentRun(STOP_DONE, { state: 'stopped', durationMs: 31_000 }),
       ],
     },
@@ -2747,10 +2748,27 @@ export function showcaseSubagentTranscript(_sessionId: string, agentId: string):
   return items
 }
 
-/** 追踪面板的花费（docs/ui/agent-trace-usage.md）：只给两个子智能体，其余显示「—」 */
+/** 追踪面板的花费（docs/ui/agent-trace-usage.md）：只给三个子智能体，其余显示「—」 */
 export function showcaseSubagentUsage(): Record<string, import('@pixelsky/protocol').SubagentUsage> {
   return {
     'agent-explore': { model: 'claude-haiku-4-5', input: 42, output: 1_860, cacheRead: 96_400, cacheWrite: 14_200 },
+    // 带最后一次请求（docs/ui/subagent-list-nav.md §2.5）
+    'agent-stop-form': {
+      model: 'claude-sonnet-4-6',
+      input: 120,
+      output: 9_400,
+      cacheRead: 1_620_000,
+      cacheWrite: 88_000,
+      last: {
+        at: T0 - 8_000,
+        model: 'claude-sonnet-4-6',
+        input: 12,
+        output: 860,
+        cacheRead: 151_000,
+        cacheWrite: 2_100,
+        ms: 8_200,
+      },
+    },
     'agent-tests': { model: 'claude-opus-4-5', input: 18, output: 41_200, cacheRead: 2_910_000, cacheWrite: 214_000 },
   }
 }
@@ -2778,6 +2796,29 @@ for (const a of [STOP_AGENTS[0], STOP_AGENTS[1], STOP_DONE]) {
   SUBAGENT_ITEMS[a.id] = [user(`${a.id}-u`, a.label, 2), assistant(`${a.id}-a`, '进行中。')]
   TASK_OUTPUT[a.id] = { output: `${a.label}：进行中`, truncated: false }
 }
+// 第一个在跑的子智能体对话长一点：看详情顶部粘住的摘要、回到顶部（docs/ui/subagent-list-nav.md §2.4）
+SUBAGENT_ITEMS[STOP_AGENTS[0].id] = [
+  user(`${STOP_AGENTS[0].id}-u`, STOP_AGENTS[0].label, 2),
+  ...[
+    'src/settings/Form.jsx',
+    'src/settings/fields.js',
+    'src/settings/legacy/OldForm.jsx',
+    'src/settings/index.js',
+  ].flatMap((path, i): Item[] => [
+    assistant(`${STOP_AGENTS[0].id}-a${i}`, `看一下 ${path} 里还在用旧表单的地方。`),
+    {
+      kind: 'command',
+      id: `${STOP_AGENTS[0].id}-c${i}`,
+      command: `grep -n "OldForm\|legacyField" ${path}`,
+      description: '',
+      output: `${path}:12: import { OldForm } from './legacy/OldForm'
+${path}:48:   <OldForm fields={legacyField} />`,
+      exitCode: 0,
+      status: 'completed',
+    },
+  ]),
+  assistant(`${STOP_AGENTS[0].id}-a9`, '旧表单还剩 3 处引用，接着看字段定义。'),
+]
 for (const [id, label] of [
   ['agent-keep-form', '查设置页的旧表单'],
   ['agent-keep-test', '跑一遍设置页测试'],

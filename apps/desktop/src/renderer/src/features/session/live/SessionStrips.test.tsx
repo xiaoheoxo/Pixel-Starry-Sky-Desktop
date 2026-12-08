@@ -61,11 +61,80 @@ describe('TaskStrip 打开追踪', () => {
       </I18nProvider>,
     )
   it('子智能体、编排行是按钮，后台命令行不是；没有追踪面板时都不是', () => {
-    for (const bare of [false, true]) {
-      const on = html(() => {}, bare)
-      expect(on.split('group/main').length - 1).toBe(2)
-      expect(on).toContain(`title="${tr('session.live.SessionStrips.viewSubagentConversation')}"`)
-      expect(html(null, bare)).not.toContain('group/main')
+    // 对话里的任务条默认收起，展开了才有逐行（docs/ui/subagent-list-nav.md §2.1）
+    vi.stubGlobal('localStorage', { getItem: () => '0', setItem: () => undefined })
+    try {
+      for (const bare of [false, true]) {
+        const on = html(() => {}, bare)
+        expect(on.split('group/main').length - 1).toBe(2)
+        expect(on).toContain(`title="${tr('session.live.SessionStrips.viewSubagentConversation')}"`)
+        expect(html(null, bare)).not.toContain('group/main')
+      }
+    } finally {
+      vi.unstubAllGlobals()
     }
+  })
+})
+
+// docs/ui/subagent-list-nav.md §2.1
+describe('TaskStrip 收起、列表、每行时间', () => {
+  const now = Date.now()
+  const run = (id: string, lastAt: number) => ({
+    id,
+    label: id,
+    type: '',
+    model: '',
+    state: 'running',
+    startedAt: now - 90_000,
+    lastAt,
+    durationMs: 0,
+    tokens: 182_000,
+    toolCalls: 3,
+    phase: null,
+    prompt: '',
+    result: '',
+    toolUseId: null,
+  })
+  const rows = [
+    { id: 'a1', kind: 'local_agent', description: 'Rebuild staged world', message: null },
+    { id: 'a2', kind: 'local_agent', description: 'Lower slope', message: null },
+    ...tasks,
+  ]
+  const runs = { workflows: [], agents: [run('a1', now - 5_000), run('a2', now - 3 * 60_000)] }
+  const render = (props: Partial<Parameters<typeof TaskStrip>[0]>): string =>
+    renderToStaticMarkup(
+      <I18nProvider>
+        <TaskStrip sessionId="s" tasks={rows} runs={runs} onOpenList={() => {}} {...props} />
+      </I18nProvider>,
+    )
+
+  it('2 个以上默认收成一行：种类计数、没动静的个数、列表、全部停止；没有逐行', () => {
+    const html = render({})
+    expect(html).toContain('data-task-summary')
+    expect(html).toContain(`${tr('engine.labels.subagent')} 2 · ${tr('engine.labels.backgroundCommand')} 1`)
+    expect(html).toContain(tr('subagentNav.stripQuiet', { n: 1 }))
+    expect(html).toContain(tr('subagentNav.list'))
+    expect(html).toContain(tr('subagentStop.stopAll'))
+    expect(html).not.toContain('Rebuild staged world')
+  })
+
+  it('展开后逐行带用时 · 最后动作 · tokens，没动静的标出来；后台命令没有这些', () => {
+    vi.stubGlobal('localStorage', { getItem: () => '0', setItem: () => undefined })
+    try {
+      const html = render({})
+      expect(html).toContain('Rebuild staged world')
+      expect(html.split('data-task-meta').length - 1).toBe(2)
+      expect(html).toContain('182k')
+      expect(html).toContain('data-quiet')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('只有 1 个任务不收，列表按钮跟在行上', () => {
+    const html = render({ tasks: [rows[0]] })
+    expect(html).not.toContain('data-task-summary')
+    expect(html).toContain('Rebuild staged world')
+    expect(html).toContain(tr('subagentNav.list'))
   })
 })

@@ -768,7 +768,8 @@ function LiveSessionView({
                         className="conversation-inset conversation-reading conversation-reading-strips shrink-0 pt-3"
                       >
                         <div className="conversation-message flex flex-col gap-2">
-                          {traceInStrips && (
+                          {/* 有任务条时「☰ 列表」在条上（docs/ui/subagent-list-nav.md §2.1） */}
+                          {traceInStrips && tasks.length === 0 && (
                             <div className="flex justify-end">
                               <button
                                 type="button"
@@ -783,6 +784,8 @@ function LiveSessionView({
                           <TaskStrip
                             sessionId={sessionId}
                             tasks={tasks}
+                            runs={runs}
+                            onOpenList={hasRuns ? () => openTrace() : undefined}
                             onOpenPort={
                               machineOf(sessionId) === 'local'
                                 ? port => openSessionPage(sessionId, portUrl(port))

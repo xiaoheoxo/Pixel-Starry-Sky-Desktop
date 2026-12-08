@@ -542,12 +542,28 @@ export function ProgressCard({
           <div className="conversation-message flex h-9 items-center gap-2 rounded-lg border border-line-card bg-popover pr-1.5 pl-3 whitespace-nowrap">
             <span className="text-list font-medium text-fg">{tr('session.progress.title')}</span>
             {/* 有当前步骤时，特别窄就让给它（conversation.css）；没有时这一句是唯一的信息，一直留着 */}
-            <span
-              data-progress-sum={step ? '' : undefined}
-              className={cn('min-w-0 truncate text-meta tabular-nums', allDone ? 'text-success' : 'text-fg-muted')}
-            >
-              {summary(plan, agents, allDone)}
-            </span>
+            {/* 有子智能体时这一句能点：打开子智能体列表（docs/ui/subagent-list-nav.md §2.1） */}
+            {onOpenTrace && agents.length > 0 ? (
+              <button
+                type="button"
+                data-progress-sum={step ? '' : undefined}
+                title={tr('subagentNav.listTip')}
+                onClick={onOpenTrace}
+                className={cn(
+                  'min-w-0 truncate rounded-sm text-left text-meta tabular-nums underline decoration-dotted underline-offset-[3px] hover:text-fg',
+                  allDone ? 'text-success' : 'text-fg-muted',
+                )}
+              >
+                {summary(plan, agents, allDone)}
+              </button>
+            ) : (
+              <span
+                data-progress-sum={step ? '' : undefined}
+                className={cn('min-w-0 truncate text-meta tabular-nums', allDone ? 'text-success' : 'text-fg-muted')}
+              >
+                {summary(plan, agents, allDone)}
+              </span>
+            )}
             {/* 卡片展开着（窄的时候盖在这一条下面）：当前步骤卡片里有，这里不重复 */}
             {step && !open ? (
               <div className="flex min-w-0 flex-1 items-start gap-1.5 text-list font-semibold text-fg">

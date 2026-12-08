@@ -1056,10 +1056,6 @@ export const catalog = {
     zh: '还没有派出智能体',
     en: 'No agents dispatched yet',
   },
-  'session.live.AgentTracePanel.backToList': {
-    zh: '返回列表',
-    en: 'Back to list',
-  },
   'session.live.AgentTracePanel.task': {
     zh: '任务',
     en: 'Task',
