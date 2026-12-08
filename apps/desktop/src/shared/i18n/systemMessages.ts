@@ -1298,6 +1298,10 @@ export const systemMessages = {
     zh: '有这个引擎的任务正在运行，等它们结束后再更新',
     en: 'Tasks are running on this engine. Update after they finish',
   },
+  'system.agyUpdateLocked': {
+    zh: 'Antigravity CLI 正在后台自己更新，等一两分钟再点检查更新',
+    en: 'Antigravity CLI is updating itself in the background. Wait a minute or two, then check for updates again',
+  },
   'system.codexNotNpmInstall': {
     zh: '这个 Codex 不是用 npm 全局安装的，请用原来安装它的方式更新',
     en: 'This Codex was not installed globally with npm. Update it the way you installed it',

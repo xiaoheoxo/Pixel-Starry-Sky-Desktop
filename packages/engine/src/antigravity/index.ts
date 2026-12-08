@@ -21,6 +21,7 @@ import { fetchAgyUsage } from './quota'
 import { SIDE_TIMEOUT_MS } from '../pixel/side'
 import type { AgyProcessOps } from './background'
 import { AntigravitySession, type AgyLaunch } from './session'
+import { agyBgUpdaters, waitBgUpdaters } from './updater'
 import { agyNativeSessions, agyProjectDirs, agyReadNative } from './native'
 import type { ListOptions, NativeRead, NativeSessionList, ReadOptions } from '../native/types'
 
@@ -50,6 +51,8 @@ export interface AntigravityAdapterOptions {
   processOps?: AgyProcessOps
   /** 测试用：后台任务日志与存活巡检间隔（毫秒） */
   bgPollMs?: number
+  /** 测试用：替换查找 agy 自己的后台更新进程 */
+  bgUpdaters?: (env: NodeJS.ProcessEnv) => Promise<number[]>
 }
 
 export class AntigravityAdapter implements EngineAdapter {
@@ -321,8 +324,16 @@ export class AntigravityAdapter implements EngineAdapter {
   async update(onLine: (line: string) => void = () => undefined): Promise<EngineUpdateResult> {
     const launcher = this.cached?.launcher ?? (await this.info(true), this.cached?.launcher)
     if (!launcher) throw new Error('没找到 Antigravity CLI')
-    const r = await runStream(launcher, ['update'], this.env(), 10 * 60_000, onLine)
-    return { ok: r.ok, output: outputTail(r), version: null }
+    const env = this.env()
+    // agy 自己的后台更新占着更新锁：先等它结束
+    const pids = await (this.opts.bgUpdaters ?? agyBgUpdaters)(env)
+    await waitBgUpdaters(pids, onLine, { isAlive: this.opts.processOps?.isAlive })
+    const r = await runStream(launcher, ['update'], env, 10 * 60_000, onLine)
+    const output = outputTail(r)
+    // 等满了还没结束、或刚好又起了一个：界面把最后一行当原因显示，补一句中文
+    const locked = /update already in progress/i.test(output)
+    const hint = locked ? '\nAntigravity CLI 正在后台自己更新，等一两分钟再点检查更新' : ''
+    return { ok: r.ok && !locked, output: output + hint, version: null }
   }
 
   /** 官方安装器（install.ps1 / install.sh）：放到 %LOCALAPPDATA%\agy\bin 或 ~/.local/bin，检测本来就会找那里 */
