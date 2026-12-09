@@ -133,15 +133,21 @@ export function ompTuiArgs(
   sessionFile: string,
   launchArgs: readonly string[],
 ): string[] {
-  const args = [...launchArgs, `--resume=${sessionFile}`]
-  if (record.model) {
-    // 经网关的只能用网关扩展注册的 pixelsky/<id>，不能落到同名的内置模型（会用本机账号直连厂商）
-    const bare = record.model.replace(new RegExp(`^${GATEWAY_PROVIDER}/`), '')
-    args.push(`--model=${viaGateway(record) ? `${GATEWAY_PROVIDER}/${bare}` : record.model}`)
-  }
+  const args = [...launchArgs, `--resume=${sessionFile}`, ...ompModelArg(record)]
   if (record.effort) args.push(`--thinking=${piThinkingLevel(record.effort)}`)
   args.push(`--service-tier=${record.fast ? 'priority' : 'none'}`)
   return args
+}
+
+/**
+ * 启动时指定会话的模型。带会话文件启动（终端、有目标的会话进程）时 omp 会恢复文件里记的上一个模型，
+ * 换过线路或模型后那个模型已经没注册，没有 --model 就直接报 SessionModelRestoreError 退出（实测 omp 19.x）。
+ * 经网关的只能用网关扩展注册的 pixelsky/<id>，不能落到同名的内置模型（会用本机账号直连厂商）
+ */
+export function ompModelArg(record: Pick<SessionRecord, 'model' | 'platform' | 'provider'>): string[] {
+  if (!record.model) return []
+  const bare = record.model.replace(new RegExp(`^${GATEWAY_PROVIDER}/`), '')
+  return [`--model=${viaGateway(record) ? `${GATEWAY_PROVIDER}/${bare}` : record.model}`]
 }
 
 /**

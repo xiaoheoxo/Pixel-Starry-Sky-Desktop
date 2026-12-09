@@ -58,6 +58,7 @@ import { PixelProcess, array, object, string, type Message, type PixelResponse }
 import { ompRunsFromSession } from '../omp/agents'
 import { OMP_SUB_STATUS } from '../omp/subagent-ext'
 import { ompDropGoal, ompForkFile, ompHasGoal } from '../omp/branch'
+import { ompModelArg } from '../omp/launch'
 import { OMP_CONTEXT_COMMAND, ompContext, ompNoContext } from '../omp/context'
 import { ompGoal, ompOutput, sameGoal } from '../omp/goal'
 import { ompCwd } from '../omp/native'
@@ -555,9 +556,9 @@ export class PixelSession implements EngineSession {
     const environment = launch.env,
       args = ['--mode', 'rpc', ...launch.args]
     // 会话里有过目标：启动时就打开这个文件，进行中的目标读回来是暂停的；switch_session 切过去的话，
-    // omp 不等用户发消息就接着做（实测）
+    // omp 不等用户发消息就接着做（实测）。同时带上现在的模型：不然 omp 恢复文件里记的旧模型，换过模型就起不来
     if (this.omp && record.engineSessionId && ompHasGoal(record.engineSessionId))
-      args.push('--session', record.engineSessionId)
+      args.push('--session', record.engineSessionId, ...ompModelArg(record))
     if (this.omp) this.launchedApproval = args[args.indexOf('--approval-mode') + 1] ?? null
     // 命令 id 每个进程从头数：上个进程没等到的标记不能吞掉这个进程的结束
     this.marking.clear()

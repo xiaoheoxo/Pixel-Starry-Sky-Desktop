@@ -7,6 +7,7 @@ import type { HostEvent } from '@pixelsky/protocol'
 import { EngineHost } from '../src'
 import { OmpAdapter } from '../src/omp'
 import { ompGoal, ompOutput } from '../src/omp/goal'
+import { ompModelArg } from '../src/omp/launch'
 import { makeTmp, removeTmp } from './helpers/tmp'
 
 const FAKE = fileURLToPath(new URL('./fakes/fake-omp.mjs', import.meta.url))
@@ -164,7 +165,11 @@ describe('oh-my-pi 目标', () => {
     await host!.send(id, '接着')
     await wait(() => texts(id).length > before + 2)
     expect(texts(id)[before]).toBe('好的')
-    expect(rows('argv.jsonl').at(-1).argv).toContain('--session')
+    const argv: string[] = rows('argv.jsonl').at(-1).argv
+    expect(argv).toContain('--session')
+    // 带会话文件启动时要带上现在的模型：不然 omp 恢复文件里记的旧模型，换过模型就报 SessionModelRestoreError 起不来
+    expect(snap(id).record.model).toBeTruthy()
+    expect(argv).toContain(ompModelArg(snap(id).record)[0])
     expect(snap(id).record.goalHeldAt ?? null).toBeNull()
     await host!.interrupt(id)
     await wait(() => idle(id))
