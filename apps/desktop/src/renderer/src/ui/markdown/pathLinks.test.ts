@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepLocalPaths, linkPathText, maybePath } from './pathLinks'
+import { absolutePathText, keepLocalPaths, linkPathText, maybePath } from './pathLinks'
 
 describe('maybePath', () => {
   it('像文件路径的行内代码才去查', () => {
@@ -16,6 +16,22 @@ describe('maybePath', () => {
     expect(maybePath('useState')).toBe(false)
     expect(maybePath('1.2.3')).toBe(false)
     expect(maybePath('a'.repeat(300) + '.ts')).toBe(false)
+  })
+})
+
+describe('absolutePathText', () => {
+  it('整段是完整路径（带空格也算）时按链接规则查', () => {
+    expect(absolutePathText(String.raw`E:\Pixel Skyblock Server\backups\recipe-book-mock\vanilla_book.html`)).toBe(true)
+    expect(absolutePathText('D:/PixelSky/docs/ui/')).toBe(true)
+    expect(absolutePathText('/home/me/My Notes/a.md')).toBe(true)
+  })
+
+  it('相对路径、命令、网络路径、多行不算', () => {
+    expect(absolutePathText('src/a.ts')).toBe(false)
+    expect(absolutePathText('npm install')).toBe(false)
+    expect(absolutePathText('//host/share/a.txt')).toBe(false)
+    expect(absolutePathText('D:\\a.ts\nD:\\b.ts')).toBe(false)
+    expect(absolutePathText('/')).toBe(false)
   })
 })
 

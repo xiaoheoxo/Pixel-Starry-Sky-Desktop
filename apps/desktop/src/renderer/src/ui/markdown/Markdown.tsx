@@ -100,7 +100,8 @@ const PROSE = [
   '[&_strong]:font-semibold [&_strong]:text-fg',
   '[&_a]:text-accent-fg [&_a]:underline [&_a]:underline-offset-2',
   '[&_:not(pre)>code]:rounded-sm [&_:not(pre)>code]:bg-code-inline-bg [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.9em] [&_:not(pre)>code]:text-code-inline',
-  '[&_code[data-path]]:text-code-path [&_code[data-path]]:underline [&_code[data-path]]:decoration-dotted [&_code[data-path]]:underline-offset-2',
+  // 可点的路径（项目里的文件、文件夹、项目外的路径都是 role=link）
+  '[&_code[role=link]]:text-code-path [&_code[role=link]]:underline [&_code[role=link]]:decoration-dotted [&_code[role=link]]:underline-offset-2',
   '[&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_blockquote]:text-fg-muted',
   '[&_table]:w-full [&_table]:border-collapse [&_table]:text-list [&_table]:tabular-nums',
   '[&_th]:border-b [&_th]:border-line [&_th]:bg-subtle [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:text-fg-secondary',

@@ -156,15 +156,29 @@ export const pathData = (t: PathTarget): Record<string, string | undefined> => (
 
 const targetTitle = (t: PathTarget): string => t.path + (t.line ? `:${t.line}` : '') + (t.column ? `:${t.column}` : '')
 
-/** Markdown 的行内代码：是项目里的文件时变成可点击的路径 */
+/**
+ * 整段是完整路径（盘符或 / 开头、只有一行）：`E:\Pixel Skyblock Server\a.html` 这种带空格的、文件夹、项目外的，
+ * 按 Markdown 链接的规则认（resolveLink，会查盘确认存在）；其余照旧只认项目里带扩展名的文件
+ */
+export function absolutePathText(text: string): boolean {
+  const t = text.trim()
+  return t.length > 3 && t.length <= 1024 && !/[\r\n]/.test(t) && (DRIVE.test(t) || /^\/(?!\/)\S/.test(t))
+}
+
+/** Markdown 的行内代码：是存在的文件（完整路径时还有文件夹、项目外的路径）时变成可点击的路径 */
 export function InlineCode({ children, className }: { children?: ReactNode; className?: string }) {
+  const links = useContext(PathLinksContext)
   const text = typeof children === 'string' ? children : null
-  const target = usePathTarget(text)
-  const click = usePathClick(target)
-  if (!click || !target) return <code className={className}>{children}</code>
+  const absolute = text !== null && absolutePathText(text)
+  // 两种都查：a.ts(10,5) 这种行列写法只有项目文件那套认；带空格的那套才认（maybePath 不查有空白的）
+  const file = usePathTarget(text)
+  const link = useLinkTarget(absolute ? text.trim() : null)
+  const target: LinkTarget | null = link ?? (file && { kind: 'file', ...file })
+  const click = links && target ? linkClick(links, target) : null
+  if (!click) return <code className={className}>{children}</code>
   return (
     <code
-      {...pathData(target)}
+      {...click.data}
       role="link"
       tabIndex={0}
       title={click.title}
