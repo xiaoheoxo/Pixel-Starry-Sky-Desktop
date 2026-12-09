@@ -1,8 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { AgentRun, AgentRuns, EngineEvent } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, EngineEvent, SubagentUsage } from '@pixelsky/protocol'
 import { object, string } from './process'
-import { CodexTranslator, interruptedAgent } from './translate'
+import { CodexTranslator, interruptedAgent, tokenCounts } from './translate'
 
 const DAY = 86_400_000
 
@@ -83,4 +83,148 @@ export function loadCodexRuns(codexHome: string, threadId: string): AgentRuns {
     workflows: [],
     agents: [...agents.values()].map(interruptedAgent),
   }
+}
+
+/** 找过的 rollout 文件：目录树大，按线程记下，隔一会儿才重找（接着跑的线程会多出新的一段） */
+const rolloutLists = new Map<string, { at: number; files: string[] }>()
+const ROLLOUT_RESCAN_MS = 60_000
+const LIST_CACHE = 512
+
+function rolloutsOf(codexHome: string, threadId: string, now = Date.now()): string[] {
+  const key = codexHome + '|' + threadId
+  const hit = rolloutLists.get(key)
+  if (hit && hit.files.length && now - hit.at < ROLLOUT_RESCAN_MS) return hit.files
+  const files = findCodexRollouts(codexHome, threadId)
+  rolloutLists.delete(key)
+  rolloutLists.set(key, { at: now, files })
+  while (rolloutLists.size > LIST_CACHE) rolloutLists.delete(rolloutLists.keys().next().value!)
+  return files
+}
+
+/** 读过的文件：大小和修改时间没变就用上次的结果 */
+const parsed = new Map<string, { size: number; mtimeMs: number; value: unknown }>()
+const PARSED_CACHE = 2048
+
+function cachedRead<T>(file: string, read: (text: string) => T): T | null {
+  let stat: { size: number; mtimeMs: number }
+  try {
+    stat = statSync(file)
+  } catch {
+    return null
+  }
+  const hit = parsed.get(file)
+  if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.value as T
+  let value: T
+  try {
+    value = read(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+  parsed.delete(file)
+  parsed.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, value })
+  while (parsed.size > PARSED_CACHE) parsed.delete(parsed.keys().next().value!)
+  return value
+}
+
+/** rollout 里的用量字段是 snake_case，换成 app-server 的写法再交给 tokenCounts（输入减掉缓存读写，四项互不包含） */
+function rolloutCounts(raw: unknown): ReturnType<typeof tokenCounts> {
+  const u = object(raw)
+  return tokenCounts({
+    inputTokens: u.input_tokens,
+    cachedInputTokens: u.cached_input_tokens,
+    cacheWriteInputTokens: u.cache_write_input_tokens,
+    outputTokens: u.output_tokens,
+    totalTokens: u.total_tokens,
+  })
+}
+
+/** 主线程 rollout 里派过的子智能体：子线程 id → 派它时报的模型 */
+function childThreads(text: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const line of text.split('\n')) {
+    if (!line.includes('SubAgentActivity')) continue
+    try {
+      const item = object(object(object(JSON.parse(line)).payload).item)
+      const id = string(item.agent_thread_id)
+      if (id && item.type === 'SubAgentActivity') out.set(id, string(item.model) || out.get(id) || '')
+    } catch {
+      // 半行（正在写）
+    }
+  }
+  return out
+}
+
+/**
+ * 一个子线程 rollout 的用量（docs/ui/subagent-all-engines.md §3）：最后一条 token_count 的累计值，
+ * 「最后一次请求」是累计值最后一次变化时的 last_token_usage（工具结果后面还会再报一条累计没变的，不算），
+ * 用时从它之前最后一条输入（工具结果、用户消息）算起；模型取最近的 turn_context
+ */
+export function codexChildUsage(text: string, fallbackModel = ''): SubagentUsage | null {
+  let total: unknown = null
+  let totalKey = ''
+  let last: { raw: unknown; at: number; start: number } | null = null
+  let model = ''
+  let inputAt = 0
+  for (const line of text.split('\n')) {
+    if (!line) continue
+    const token = line.includes('"token_count"'),
+      context = line.includes('"turn_context"'),
+      input = line.includes('_call_output"') || line.includes('"role":"user"')
+    if (!token && !context && !input) continue
+    try {
+      const entry = object(JSON.parse(line)),
+        payload = object(entry.payload),
+        at = Date.parse(string(entry.timestamp)) || 0
+      if (entry.type === 'turn_context' && string(payload.model)) model = string(payload.model)
+      else if (entry.type === 'response_item' && input) inputAt = at || inputAt
+      else if (entry.type === 'event_msg' && payload.type === 'token_count') {
+        const info = object(payload.info)
+        const key = JSON.stringify(info.total_token_usage ?? null)
+        if (info.total_token_usage && key !== totalKey) {
+          total = info.total_token_usage
+          totalKey = key
+          last = { raw: info.last_token_usage, at, start: inputAt }
+        }
+      }
+    } catch {
+      // 半行（正在写）
+    }
+  }
+  if (!total) return null
+  const sum = rolloutCounts(total),
+    name = model || fallbackModel
+  const usage: SubagentUsage = {
+    model: name,
+    input: sum.input,
+    output: sum.output,
+    cacheRead: sum.cacheRead,
+    cacheWrite: sum.cacheWrite,
+  }
+  if (last?.at && last.raw) {
+    const one = rolloutCounts(last.raw)
+    usage.last = {
+      at: last.at,
+      model: name,
+      input: one.input,
+      output: one.output,
+      cacheRead: one.cacheRead,
+      cacheWrite: one.cacheWrite,
+      ms: last.start && last.at >= last.start ? last.at - last.start : null,
+    }
+  }
+  return usage
+}
+
+/** 每个子智能体（子线程）花掉的量，键是子线程 id（AgentRun.id）；追踪面板算花费用。接着跑过的子线程按最后一段的累计 */
+export function loadCodexSubagentUsage(codexHome: string, threadId: string): Record<string, SubagentUsage> {
+  const children = new Map<string, string>()
+  for (const file of rolloutsOf(codexHome, threadId))
+    for (const [id, model] of cachedRead(file, childThreads) ?? []) children.set(id, model || children.get(id) || '')
+  const out: Record<string, SubagentUsage> = {}
+  for (const [id, model] of children) {
+    let best: SubagentUsage | null = null
+    for (const file of rolloutsOf(codexHome, id)) best = cachedRead(file, text => codexChildUsage(text, model)) ?? best
+    if (best) out[id] = best
+  }
+  return out
 }

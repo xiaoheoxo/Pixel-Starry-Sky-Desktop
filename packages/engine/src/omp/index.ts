@@ -6,6 +6,7 @@ import { delimiter, dirname, isAbsolute, join, parse } from 'node:path'
 import {
   codedError,
   viaGateway,
+  type AgentRun,
   type AgentRuns,
   type EngineCatalog,
   type EngineInfo,
@@ -13,6 +14,7 @@ import {
   type ExtensionLaunch,
   type Item,
   type SessionRecord,
+  type SubagentUsage,
   type TuiMark,
 } from '@pixelsky/protocol'
 import type { EngineAdapter, EngineSession, Launcher, RewindAnchor, SessionContext, TuiLaunch } from '../adapter'
@@ -25,6 +27,7 @@ import { pixelCatalog } from '../pixel/catalog'
 import { PixelProcess, object, string } from '../pixel/process'
 import { PixelSession, negotiateOmp, ompStartupHint, type PixelLaunchOptions } from '../pixel/session'
 import { transcriptItems } from '../pixel/transcript'
+import { sessionFileUsage } from '../pixel/agents'
 import { ompAgentFile, ompRunsFromSession } from './agents'
 import { ompAnchor } from './branch'
 import { customOmp, discoverOmp, ompInstaller } from './discover'
@@ -228,6 +231,19 @@ export class OmpAdapter implements EngineAdapter {
     const file = ompAgentFile(record.engineSessionId ?? '', agentId)
     if (!file) throw new Error('这个子智能体还没有对话记录')
     return transcriptItems(file, record.cwd)
+  }
+
+  /** 每个子智能体花掉的量（docs/ui/subagent-all-engines.md §3）：各自的会话文件（<主会话>/<id>.jsonl），在跑的也能读 */
+  subagentUsage(record: SessionRecord, agents: readonly AgentRun[]): Record<string, SubagentUsage> {
+    const main = record.engineSessionId
+    if (!main || !isAbsolute(main)) return {}
+    const out: Record<string, SubagentUsage> = {}
+    for (const agent of agents) {
+      const file = ompAgentFile(main, agent.id)
+      const usage = file ? sessionFileUsage(file, agent.model) : null
+      if (usage) out[agent.id] = usage
+    }
+    return out
   }
 
   /** omp 自己的 HTML 导出：一条命令读会话文件写出来，不起会话、不花钱；写到临时目录再读回（远程机器也一样） */

@@ -1,14 +1,16 @@
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import {
   codedError,
+  type AgentRun,
   type AgentRuns,
   type EngineCatalog,
   type EngineInfo,
   type Item,
   type ExtensionLaunch,
   type SessionRecord,
+  type SubagentUsage,
   type TuiMark,
   viaGateway,
 } from '@pixelsky/protocol'
@@ -19,7 +21,7 @@ import type { NodeRuntime } from '../npm'
 import { engineEnv, systemProxyEnv } from '../env'
 import { resolveCommand, startupReason, removeTree } from '../exec'
 import { engineBase } from '../registry'
-import { runsFromSession } from './agents'
+import { runsFromSession, sessionFileUsage } from './agents'
 import { customPixel, discoverPixel, pixelEnvironment, pixelShell } from './discover'
 import { pixelCatalog } from './catalog'
 import { PixelProcess, object, string } from './process'
@@ -167,6 +169,32 @@ export class PixelAdapter implements EngineAdapter {
     const run = runsFromSession(record.engineSessionId ?? '').find(r => r.id === agentId)
     if (!run?.sessionFile) throw new Error('Subagent transcript not found')
     return transcriptItems(run.sessionFile, record.cwd)
+  }
+  /**
+   * 每个子智能体花掉的量（docs/ui/subagent-all-engines.md §3）：子智能体的会话文件在主会话旁边的 subagents/ 里，
+   * 文件名是「时间_会话 id.jsonl」，会话 id 就是子智能体 id；在跑的也能读（不用等主会话记下结果）
+   */
+  subagentUsage(record: SessionRecord, agents: readonly AgentRun[]): Record<string, SubagentUsage> {
+    const main = record.engineSessionId
+    if (!main || !isAbsolute(main) || !agents.length) return {}
+    let names: string[]
+    try {
+      names = readdirSync(join(dirname(main), 'subagents'))
+    } catch {
+      return {}
+    }
+    const files = new Map<string, string>()
+    for (const name of names) {
+      const id = /_([^_]+)\.jsonl$/.exec(name)?.[1]
+      if (id) files.set(id, join(dirname(main), 'subagents', name))
+    }
+    const out: Record<string, SubagentUsage> = {}
+    for (const agent of agents) {
+      const file = files.get(agent.id)
+      const usage = file ? sessionFileUsage(file, agent.model) : null
+      if (usage) out[agent.id] = usage
+    }
+    return out
   }
 
   createSession(ctx: SessionContext): EngineSession {

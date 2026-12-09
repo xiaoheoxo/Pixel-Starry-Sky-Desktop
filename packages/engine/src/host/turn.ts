@@ -550,7 +550,7 @@ export class HostTurn {
   }
 
   subagentUsage(id: string): Record<string, SubagentUsage> {
-    const record = this.ctx.m.sessions.runtime(id).snapshot.record
-    return this.ctx.adapters[record.engine]?.subagentUsage?.(record) ?? {}
+    const { record, runs } = this.ctx.m.sessions.runtime(id).snapshot
+    return this.ctx.adapters[record.engine]?.subagentUsage?.(record, runs.agents) ?? {}
   }
 }

@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { EngineEvent } from '@pixelsky/protocol'
 import { PixelAdapter } from '../src'
 import { entries, runsFromSession, subagentItemId, subagentRun, subagentTotals } from '../src/pixel/agents'
@@ -343,5 +343,82 @@ describe('读 Pi 的会话文件（长会话的文件可能超过 512 MB）', ()
     const file = join(root, 'huge-line.jsonl')
     writeFileSync(file, `{"type":"message","text":"${'y'.repeat(LINE_MAX + 10)}"}\n{"type":"custom","id":"after"}`)
     expect(entries(file).map(e => e.id)).toEqual(['after'])
+  })
+})
+
+describe('子智能体花费、最后一次请求、最后动作（docs/ui/subagent-all-engines.md）', () => {
+  const reply = (at: string, model: string, input: number, output: number, cacheRead = 0) => ({
+    type: 'message',
+    timestamp: at,
+    message: { role: 'assistant', model, content: [], usage: { input, output, cacheRead, cacheWrite: 0 } },
+  })
+  it('从 subagents/ 里「时间_子智能体 id.jsonl」读：合计、用得最多的模型、最后一次回复和它前面那一行到它的用时', () => {
+    const dir = join(root, 'usage-project')
+    mkdirSync(join(dir, 'subagents'), { recursive: true })
+    const parent = join(dir, '2026-12-09T00-00-00-000Z_parent.jsonl')
+    writeFileSync(parent, jsonl([{ type: 'session', id: 'parent' }]))
+    writeFileSync(
+      join(dir, 'subagents', '2026-12-09T00-00-01-000Z_child-1.jsonl'),
+      jsonl([
+        { type: 'session', id: 'child-1', timestamp: '2026-12-09T00:00:01.000Z' },
+        { type: 'message', timestamp: '2026-12-09T00:00:01.000Z', message: { role: 'user', content: [] } },
+        reply('2026-12-09T00:00:03.000Z', 'big', 1000, 100, 500),
+        {
+          type: 'message',
+          timestamp: '2026-12-09T00:00:04.000Z',
+          message: { role: 'toolResult', toolCallId: 'k', content: [] },
+        },
+        reply('2026-12-09T00:00:06.500Z', 'small', 10, 5),
+      ]),
+    )
+    const adapter = new PixelAdapter({})
+    const record = { engineSessionId: parent, cwd: '/proj' } as never
+    const agents = [subagentRun(progress(), 'c1'), subagentRun(progress({ agentId: 'no-file' }), 'c2')]
+    expect(adapter.subagentUsage(record, agents)).toEqual({
+      'child-1': {
+        model: 'big',
+        input: 1010,
+        output: 105,
+        cacheRead: 500,
+        cacheWrite: 0,
+        last: {
+          at: Date.parse('2026-12-09T00:00:06.500Z'),
+          model: 'small',
+          input: 10,
+          output: 5,
+          cacheRead: 0,
+          cacheWrite: 0,
+          ms: 2500,
+        },
+      },
+    })
+    expect(adapter.subagentUsage({ cwd: '/proj' } as never, agents)).toEqual({})
+  })
+  it('进度重复报（用时在涨）不算动静；工具次数、最后一个工具变了才记最后动作时间', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(10_000)
+      const events: EngineEvent[] = []
+      const t = new PixelTranslator(e => events.push(e), { cwd: '/proj' })
+      const update = (extra: Record<string, unknown>) =>
+        t.event({
+          type: 'tool_execution_update',
+          toolCallId: 'c1',
+          toolName: 'task',
+          partialResult: { details: progress(extra) },
+        })
+      const lastAt = () =>
+        (events.filter(e => e.type === 'runs').pop() as Extract<EngineEvent, { type: 'runs' }>).runs.agents[0].lastAt
+      t.beginTurn()
+      update({})
+      expect(lastAt()).toBe(10_000)
+      vi.setSystemTime(20_000)
+      update({ durationMs: 10_050 })
+      expect(lastAt()).toBe(10_000)
+      update({ toolCalls: 3, lastTool: 'read' })
+      expect(lastAt()).toBe(20_000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

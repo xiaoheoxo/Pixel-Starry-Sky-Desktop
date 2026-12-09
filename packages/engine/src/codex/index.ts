@@ -22,6 +22,7 @@ import {
   type Item,
   type ResetCreditOutcome,
   type SessionRecord,
+  type SubagentUsage,
   viaGateway,
 } from '@pixelsky/protocol'
 import { engineEnv, systemProxyEnv } from '../env'
@@ -43,7 +44,7 @@ import { CodexSession, codexLaunchConfig, reservedCodexArg, tomlValue, type Code
 import { CodexReader } from './reader'
 import { codexThreadExists, liveCodexThreads, listCodexThreads, newerCodexTurns, readCodexThread } from './native'
 import { CodexTranslator, interruptedAgent } from './translate'
-import { loadCodexRuns } from './runs'
+import { loadCodexRuns, loadCodexSubagentUsage } from './runs'
 import { CODEX_NPM_PACKAGE, installCodexWithNpm, updateCodexWithNpm } from './update'
 import { array } from './process'
 import { codexViewedImage } from './images'
@@ -713,5 +714,10 @@ export class CodexAdapter implements EngineAdapter {
   loadRuns(record: SessionRecord): AgentRuns {
     if (!record.engineSessionId) return { workflows: [], agents: [] }
     return loadCodexRuns(this.codexHome(record), record.engineSessionId)
+  }
+  /** 每个子智能体花掉的量（子线程 rollout 里的 token_count），追踪面板算花费用（docs/ui/subagent-all-engines.md） */
+  subagentUsage(record: SessionRecord): Record<string, SubagentUsage> {
+    if (!record.engineSessionId) return {}
+    return loadCodexSubagentUsage(this.codexHome(record), record.engineSessionId)
   }
 }

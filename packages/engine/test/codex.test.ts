@@ -33,7 +33,7 @@ import {
 } from '../src/codex/session'
 import { CODEX_MIN_VERSION, codexVersionStatus } from '../src/codex/discover'
 import { CodexTranslator, tokenCounts } from '../src/codex/translate'
-import { loadCodexRuns } from '../src/codex/runs'
+import { loadCodexRuns, loadCodexSubagentUsage } from '../src/codex/runs'
 import { makeTmp, removeTmp } from './helpers/tmp'
 import { NATIVE_TEXT } from '../src/native/text'
 let root: string, host: EngineHost | undefined
@@ -1136,6 +1136,109 @@ describe('Codex app-server adapter', () => {
     const agents = loadCodexRuns(root, thread).agents
     expect(agents.find(a => a.id === 'child-a')).toMatchObject({ state: 'interrupted', toolUseId: 'cx-s1' })
     expect(agents.find(a => a.id === 'child-b')).toMatchObject({ state: 'completed', durationMs: 3000 })
+  })
+  it('子智能体用量：从子线程 rollout 读累计和最后一次请求（累计没变的 token_count 不算），键是子线程 id', () => {
+    const thread = '01a14092-744d-7183-a67e-8a03c58f3579',
+      child = '01a14092-7450-7183-a67e-8a03c58f3580',
+      at = parseInt(thread.replace(/-/g, '').slice(0, 12), 16),
+      date = new Date(at),
+      dir = join(
+        root,
+        'sessions',
+        String(date.getFullYear()),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+      ),
+      iso = (ms: number) => new Date(at + ms).toISOString(),
+      usage = (input: number, cached: number, output: number) => ({
+        input_tokens: input,
+        cached_input_tokens: cached,
+        output_tokens: output,
+        total_tokens: input + output,
+      }),
+      tokens = (ms: number, total: object, last: object) =>
+        JSON.stringify({
+          timestamp: iso(ms),
+          type: 'event_msg',
+          payload: { type: 'token_count', info: { total_token_usage: total, last_token_usage: last } },
+        })
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, `rollout-2026-10-16T01-18-22-${thread}.jsonl`),
+      JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: { type: 'SubAgentActivity', id: 's1', kind: 'started', agent_thread_id: child, model: 'gpt-x' },
+        },
+      }),
+    )
+    writeFileSync(
+      join(dir, `rollout-2026-10-16T01-18-23-${child}.jsonl`),
+      [
+        JSON.stringify({ timestamp: iso(0), type: 'turn_context', payload: { model: 'gpt-child' } }),
+        JSON.stringify({
+          timestamp: iso(100),
+          type: 'response_item',
+          payload: { type: 'message', role: 'user', content: [] },
+        }),
+        tokens(1100, usage(1000, 600, 50), usage(1000, 600, 50)),
+        JSON.stringify({
+          timestamp: iso(2000),
+          type: 'response_item',
+          payload: { type: 'function_call_output', call_id: 'c1', output: 'ok' },
+        }),
+        tokens(4500, usage(2500, 1800, 80), usage(1500, 1200, 30)),
+        // 工具结果后面再报一条累计没变的：不算新的请求
+        tokens(4600, usage(2500, 1800, 80), usage(1500, 1200, 30)),
+        '{"timestamp":"半行',
+      ].join('\n'),
+    )
+    expect(loadCodexSubagentUsage(root, thread)).toEqual({
+      [child]: {
+        model: 'gpt-child',
+        input: 700,
+        output: 80,
+        cacheRead: 1800,
+        cacheWrite: 0,
+        last: { at: at + 4500, model: 'gpt-child', input: 300, output: 30, cacheRead: 1200, cacheWrite: 0, ms: 2500 },
+      },
+    })
+    expect(loadCodexSubagentUsage(root, 'not-a-uuid')).toEqual({})
+  })
+  it('子线程有动静就记最后动作时间：只有时间在变时最多每 5 秒推一次', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1_000_000)
+      const agents = new Map<string, AgentRun>(),
+        events: unknown[] = [],
+        translator = new CodexTranslator(e => events.push(e), undefined, agents)
+      translator.item(
+        {
+          type: 'collabAgentToolCall',
+          id: 'spawn',
+          tool: 'spawnAgent',
+          status: 'completed',
+          prompt: '干活',
+          receiverThreadIds: ['child-1'],
+          agentsStates: { 'child-1': { status: 'running', message: null } },
+        },
+        true,
+      )
+      translator.child('child-1', 'item/started', { item: { type: 'reasoning' } })
+      expect(agents.get('child-1')?.lastAt).toBe(1_000_000)
+      const pushed = events.length
+      vi.setSystemTime(1_002_000)
+      translator.child('child-1', 'item/started', { item: { type: 'reasoning' } })
+      expect(events.length).toBe(pushed)
+      translator.child('child-1', 'item/completed', { item: { type: 'commandExecution' } })
+      expect(agents.get('child-1')).toMatchObject({ lastAt: 1_002_000, toolCalls: 1 })
+      vi.setSystemTime(1_007_500)
+      translator.child('child-1', 'item/started', { item: { type: 'reasoning' } })
+      expect(agents.get('child-1')?.lastAt).toBe(1_007_500)
+    } finally {
+      vi.useRealTimers()
+    }
   })
   it('collab 调用只有派出（spawnAgent）认领子智能体；等待 / 关闭沿用派出时的卡片，状态跟着子智能体', () => {
     const agents = new Map<string, AgentRun>(),

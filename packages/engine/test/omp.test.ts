@@ -406,6 +406,11 @@ describe('oh-my-pi 适配器', () => {
     const { session, messages } = setup()
     void host!.send(session.id, '并发')
     await wait(() => snap(session.id).subagents.length === 1)
+    // 顶部任务条：在跑、排队的都列出来，id 是子智能体 id（docs/ui/subagent-all-engines.md 第二批）
+    expect(snap(session.id).tasks.map(t => [t.id, t.kind, t.description])).toEqual([
+      ['Alpha', 'local_agent', 'Alpha'],
+      ['Beta', 'local_agent', 'Beta'],
+    ])
     await host!.interrupt(session.id)
     expect(messages().some(m => m.type === 'cancel_subagent')).toBe(false)
     expect(snap(session.id).background).toBe(2)
@@ -415,6 +420,7 @@ describe('oh-my-pi 适配器', () => {
     await wait(() => snap(session.id).subagents[0]?.id === 'Beta')
     await host!.stopTask(session.id, 'Beta')
     await wait(() => snap(session.id).background === 0)
+    expect(snap(session.id).tasks).toEqual([])
     await host!.stopTask(session.id, 'Alpha')
   })
   it('子智能体停不掉：到时间结束进程，记成已停止，下一条消息再起', async () => {
@@ -617,6 +623,57 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
     expect(ompAgentFile(main, 'B')).toBeNull()
     for (const id of ['../main', '..\\main', 'main/A', '..', '', 'C:x']) expect(ompAgentFile(main, id)).toBeNull()
     expect(ompRunsFromSession(main)).toMatchObject([{ id: 'A', label: 'A', state: 'stopped', prompt: '查' }])
+  })
+  it('子智能体花费：读各自的会话文件（<主会话>/<id>.jsonl），omp 自己的辅助请求算进合计、不算最后一次请求', () => {
+    const line = (o: unknown) => JSON.stringify(o) + '\n'
+    const main = join(root, 'spend.jsonl')
+    writeFileSync(main, line({ type: 'session' }))
+    mkdirSync(join(root, 'spend'))
+    writeFileSync(
+      join(root, 'spend', 'A.jsonl'),
+      line({ type: 'session', timestamp: '2026-12-09T00:00:00.000Z' }) +
+        line({ type: 'message', timestamp: '2026-12-09T00:00:01.000Z', message: { role: 'user', content: [] } }) +
+        line({
+          type: 'message',
+          timestamp: '2026-12-09T00:00:02.200Z',
+          message: {
+            role: 'assistant',
+            model: 'm1',
+            responseModel: 'm1-2026',
+            content: [],
+            usage: { input: 100, output: 20, cacheRead: 300, cacheWrite: 10 },
+          },
+        }) +
+        line({
+          type: 'model_usage',
+          timestamp: '2026-12-09T00:00:03.000Z',
+          model: 'helper',
+          usage: { input: 5, output: 1, cacheRead: 0, cacheWrite: 0 },
+        }),
+    )
+    const adapter = new OmpAdapter({ launcher: { command: process.execPath, args: [FAKE] } })
+    const agent = { id: 'A', model: '' } as never
+    expect(adapter.subagentUsage({ engineSessionId: main } as never, [agent, { id: 'B', model: '' } as never])).toEqual(
+      {
+        A: {
+          model: 'm1-2026',
+          input: 105,
+          output: 21,
+          cacheRead: 300,
+          cacheWrite: 10,
+          last: {
+            at: Date.parse('2026-12-09T00:00:02.200Z'),
+            model: 'm1-2026',
+            input: 100,
+            output: 20,
+            cacheRead: 300,
+            cacheWrite: 10,
+            ms: 1200,
+          },
+        },
+      },
+    )
+    expect(adapter.subagentUsage({ engineSessionId: 'not-a-path' } as never, [agent])).toEqual({})
   })
   it('旁聊副本换会话 id：同样长、只改文件头那一行；认不出文件头不改', () => {
     const file = join(root, 'copy.jsonl')

@@ -42,6 +42,8 @@ const REVIEW_STATUS: Record<string, ItemReview['status']> = {
   timedOut: 'timedOut',
   aborted: 'aborted',
 }
+/** 子智能体线程的动静：最后动作最多隔这么久才单独推一次（docs/ui/subagent-all-engines.md §3 ③） */
+const CHILD_TOUCH_GAP = 5_000
 const REVIEW_RISKS = ['low', 'medium', 'high', 'critical'] as const
 /** 自动审核通知里的 review（schema 标着 UNSTABLE）：看不懂的状态不显示 */
 export function codexReview(raw: unknown): ItemReview | null {
@@ -413,6 +415,9 @@ export class CodexTranslator {
         next = { ...agent, toolCalls: agent.toolCalls + 1 }
     } else if (method === 'thread/tokenUsage/updated')
       next = { ...agent, tokens: tokenCounts(object(params.tokenUsage).total).total }
+    // 最后动作（docs/ui/subagent-all-engines.md §3 ③）：子线程有动静就记时间，单独推最多每 5 秒一次（同 Claude）
+    const now = Date.now()
+    if (next !== agent || now - (agent.lastAt ?? 0) >= CHILD_TOUCH_GAP) next = { ...next, lastAt: now }
     if (next === agent) return
     this.agents.set(threadId, next)
     this.emitRuns()

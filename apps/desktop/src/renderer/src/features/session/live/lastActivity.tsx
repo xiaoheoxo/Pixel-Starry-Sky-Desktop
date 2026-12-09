@@ -1,5 +1,5 @@
 // 子智能体最后一次动作的时间、「N 分钟没动静」（docs/ui/subagent-list-nav.md §2.3）。
-// lastAt 只有 Claude 的引擎填；没填、不在跑的不显示
+// lastAt 由 Claude、Codex、像素星空、oh-my-pi 的引擎填（docs/ui/subagent-all-engines.md）；没填、不在跑的不显示
 import type { AgentRun } from '@pixelsky/protocol'
 import { tr } from '@/i18n/core'
 import { cn } from '@/ui'

@@ -1,8 +1,13 @@
 // 像素星空的子智能体（命令行的 task 工具，packages/cli/src/tools/subagent.ts）→ 智能体追踪。
 // 运行中：task 工具的 tool_execution_update / end 带 details（SubagentProgress），变成 AgentRun；
 // 重新打开会话：从 Pi 主会话文件里的 pixelsky-subagent 条目读回来；子智能体的对话见 transcript.ts。
-import { closeSync, existsSync, openSync, readSync } from 'node:fs'
-import { subagentEffort, type AgentRun, type SubagentStatus } from '@pixelsky/protocol'
+import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs'
+import {
+  subagentEffort,
+  type AgentRun,
+  type SubagentStatus,
+  type SubagentUsage as AgentUsage,
+} from '@pixelsky/protocol'
 import { LINE_MAX } from '../jsonl'
 import { array, number, object, string, type Message } from './process'
 
@@ -259,4 +264,60 @@ export function ompSubagentRuns(
       lastTool: string(p.currentTool) || null,
     }
   })
+}
+
+/** 读过的子智能体会话文件：大小和修改时间没变就用上次的结果（追踪面板有在跑的每 5 秒取一次） */
+const fileUsage = new Map<string, { size: number; mtimeMs: number; usage: AgentUsage | null }>()
+const FILE_USAGE_CACHE = 1024
+
+/**
+ * Pi 格式的子智能体会话文件（像素星空、oh-my-pi 都是）里花掉的量（docs/ui/subagent-all-engines.md §3）：
+ * 四项合计（含 omp 自己的辅助请求 model_usage），模型取用得最多的；最后一次请求是最后一条带用量的回复，
+ * 用时从它前面那一行（工具结果、用户消息）算起
+ */
+export function sessionFileUsage(file: string, fallbackModel = ''): AgentUsage | null {
+  let stat: { size: number; mtimeMs: number }
+  try {
+    stat = statSync(file)
+  } catch {
+    return null
+  }
+  const hit = fileUsage.get(file)
+  if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.usage
+  const sum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const byModel = new Map<string, number>()
+  let last: AgentUsage['last']
+  let prev = 0
+  for (const e of entries(file)) {
+    const at = Date.parse(string(e.timestamp)) || 0
+    const reply = e.type === 'message' && object(e.message).role === 'assistant'
+    const m = e.type === 'message' ? object(e.message) : e
+    if ((reply || e.type === 'model_usage') && m.usage) {
+      const u = object(m.usage)
+      const counts = {
+        input: number(u.input),
+        output: number(u.output),
+        cacheRead: number(u.cacheRead),
+        cacheWrite: number(u.cacheWrite),
+      }
+      const total = counts.input + counts.output + counts.cacheRead + counts.cacheWrite
+      if (total) {
+        const model = string(m.responseModel) || string(m.model)
+        for (const key of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) sum[key] += counts[key]
+        if (model) byModel.set(model, (byModel.get(model) ?? 0) + total)
+        if (reply && at)
+          last = { at, model: model || fallbackModel, ...counts, ms: prev && at >= prev ? at - prev : null }
+      }
+    }
+    if (at) prev = at
+  }
+  const top = [...byModel].sort((a, b) => b[1] - a[1])[0]?.[0]
+  const usage: AgentUsage | null =
+    sum.input + sum.output + sum.cacheRead + sum.cacheWrite
+      ? { model: top || fallbackModel, ...sum, ...(last ? { last } : {}) }
+      : null
+  fileUsage.delete(file)
+  fileUsage.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, usage })
+  while (fileUsage.size > FILE_USAGE_CACHE) fileUsage.delete(fileUsage.keys().next().value!)
+  return usage
 }

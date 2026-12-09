@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { isAbsolute, resolve } from 'node:path'
 import type {
   AgentRun,
+  BackgroundTask,
   ApprovalRequest,
   ContextDiagnostic,
   EngineEvent,
@@ -374,6 +375,21 @@ export interface Totals {
   cost: number
 }
 
+/**
+ * 最后动作（docs/ui/subagent-all-engines.md §3 ③）：工具次数、token、最后一个工具、状态有变才记时间；
+ * 进度会定时报（用时在涨），每条都算有动静就看不出卡住
+ */
+function touched(run: AgentRun, prior: AgentRun | undefined, tool: string | null, priorTool?: string | null): AgentRun {
+  const moved =
+    !prior ||
+    prior.state !== run.state ||
+    prior.toolCalls !== run.toolCalls ||
+    prior.tokens !== run.tokens ||
+    tool !== (priorTool ?? null)
+  const lastAt = moved ? Date.now() : prior.lastAt
+  return lastAt ? { ...run, lastAt } : run
+}
+
 /** 一个会话的条目转换。生命周期和 PixelSession 相同；每轮开头 beginTurn() */
 export class PixelTranslator {
   readonly items = new Map<string, Item>()
@@ -701,8 +717,9 @@ export class PixelTranslator {
     // 工具出错（子智能体失败）时 details 是空的：状态和原因从工具结果里拿（结果还是之前的进度）
     if (final && raw.isError === true && run.state === 'running')
       run = { ...run, state: 'failed', result: resultText(object(raw.result)).slice(0, 500) || run.result }
-    this.agents.set(call, run)
-    this.agentTools.set(call, string(details.lastTool) || this.agentTools.get(call) || null)
+    const tool = string(details.lastTool) || this.agentTools.get(call) || null
+    this.agents.set(call, touched(run, prior, tool, this.agentTools.get(call)))
+    this.agentTools.set(call, tool)
     this.emitRuns()
     this.addSubagentUsage(call, details)
   }
@@ -762,13 +779,19 @@ export class PixelTranslator {
     for (const { run, lastTool } of ompSubagentRuns(details, call, started)) {
       const key = `${call}:${run.id}`
       const ended = final && !details.async && run.state === 'running'
-      const next = {
-        ...run,
-        ...this.ompUses.get(run.id),
-        ...(ended ? { state: failed ? 'failed' : 'completed' } : {}),
-      }
+      const tool = lastTool ?? this.agentTools.get(key) ?? null
+      const next = touched(
+        {
+          ...run,
+          ...this.ompUses.get(run.id),
+          ...(ended ? { state: failed ? 'failed' : 'completed' } : {}),
+        },
+        this.agents.get(key),
+        tool,
+        this.agentTools.get(key),
+      )
       this.agents.set(key, next)
-      this.agentTools.set(key, lastTool ?? this.agentTools.get(key) ?? null)
+      this.agentTools.set(key, tool)
       if (next.state !== 'running' && next.state !== 'queued') this.ompUsage(next)
     }
     this.emitRuns()
@@ -841,6 +864,27 @@ export class PixelTranslator {
   }
 
   private liveCount = 0
+  private tasksKey = '[]'
+  /**
+   * 顶部任务条（docs/ui/subagent-all-engines.md 第二批）：omp 的子智能体都能单独停（PixelSession.stopTask 的 cancel_subagent），
+   * 和 Claude 的后台子智能体一样按 local_agent 列出来，id 是子智能体 id（追踪里对得上）；没变不发
+   */
+  private emitOmpTasks(): void {
+    const tasks = new Map<string, BackgroundTask>()
+    for (const [key, run] of this.agents)
+      if (run.state === 'running' || run.state === 'queued')
+        tasks.set(run.id, {
+          id: run.id,
+          kind: 'local_agent',
+          description: run.label,
+          message: this.agentTools.get(key) ?? null,
+        })
+    const list = [...tasks.values()]
+    const key = JSON.stringify(list)
+    if (key === this.tasksKey) return
+    this.tasksKey = key
+    this.emit({ type: 'tasks', tasks: list })
+  }
   /** omp 还没结束的子智能体（在跑、排队） */
   ompLive(): AgentRun[] {
     return [...this.agents.values()].filter(r => r.state === 'running' || r.state === 'queued')
@@ -881,6 +925,7 @@ export class PixelTranslator {
         })),
     })
     if (!this.options.sessionFile) return
+    this.emitOmpTasks()
     // 还在跑、排队的个数：会话列表显示后台还在跑，宿主不按空闲关进程、换来源前先提醒（host/events.ts）
     const count = this.ompLive().length
     if (count === this.liveCount) return
