@@ -218,6 +218,32 @@ describe('EngineHost 补充表征', () => {
     expect(() => host.setDefaults({ fast: 'yes' as never })).toThrow('默认设置 fast 的值不对')
   })
 
+  it('一轮结束后后台子智能体来问：回答完回到空闲，等着的消息接着发（不挂着「等你」）', async () => {
+    const { host, adapter } = setup()
+    const project = host.addProject(root)
+    const record = host.createSession({ projectId: project.id, model: 'alpha' })
+    const id = record.id
+    await host.send(id, { text: 'a', clientMessageId: 'a' })
+    await until(() => !!adapter.sessions[0]?.active)
+    const session = adapter.sessions[0]
+    session.finish('completed', usage)
+    await until(() => host.open(id).state === 'idle')
+
+    session.ctx.emit({
+      type: 'approval_request',
+      request: { requestId: 'bg1', itemId: null, kind: 'command', title: '运行命令', command: 'ls', alwaysScopes: [] },
+    })
+    expect(host.open(id).state).toBe('waiting')
+    await host.send(id, { text: 'b', clientMessageId: 'b' })
+    await new Promise(r => setTimeout(r, 20))
+    expect(session.inputs).toEqual(['a'])
+
+    host.answer(id, 'bg1', { type: 'allow' })
+    await until(() => session.inputs.length === 2)
+    expect(session.inputs).toEqual(['a', 'b'])
+    expect(host.open(id).pending).toEqual([])
+  })
+
   it('usageCsv / record / executionRecord / platformRequestContext', async () => {
     const { host, adapter } = setup()
     const project = host.addProject(root)

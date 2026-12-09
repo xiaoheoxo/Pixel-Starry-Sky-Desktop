@@ -351,6 +351,17 @@ export class HostEvents {
         break
       case 'approval_resolved':
         if (rt.snapshot.turnId && rt.snapshot.pending.length === 0) this.apply(id, { type: 'status', state: 'running' })
+        // 这一轮已经结束、后台子智能体来问的处理完了：回到空闲（不然一直挂着「等你」，队列也不派发），照一轮结束接着派发；
+        // 来问时正在派发下一条、或在等引导被采纳（原来是「启动中」）：回到启动中，由派发 / 引导那边接着收尾
+        else if (!rt.snapshot.turnId && rt.snapshot.pending.length === 0 && rt.snapshot.state === 'waiting') {
+          const starting =
+            rt.pumping || !!rt.turn || !!rt.activeId || rt.snapshot.queue.some(q => q.status === 'delivering')
+          this.apply(id, { type: 'status', state: starting ? 'starting' : 'idle' })
+          if (!starting) {
+            queueMicrotask(() => void m.turn.pump(id))
+            if (!nextQueued(rt.snapshot)) this.armIdle(id)
+          }
+        }
         // 状态没变时也要广播：会话列表里的 pending 是第一个待批准的，处理掉一个就换成下一个
         else this.broadcastSessions()
         break
