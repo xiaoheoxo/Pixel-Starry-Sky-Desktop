@@ -75,6 +75,7 @@ import { connectorsMessages } from '../../../shared/i18n/connectorsMessages'
 import { accountMessages } from '../../../shared/i18n/accountMessages'
 import { progressLineMessages } from '../../../shared/i18n/progressLineMessages'
 import { subagentNavMessages } from '../../../shared/i18n/subagentNavMessages'
+import { usageCostCardMessages } from '../../../shared/i18n/usageCostCardMessages'
 import { traceHistoryMessages } from '../../../shared/i18n/traceHistoryMessages'
 import { extensionCenterMessages } from '../../../shared/i18n/extensionCenterMessages'
 import { glassMessages } from '../../../shared/i18n/glassMessages'
@@ -184,6 +185,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   accountMessages,
   progressLineMessages,
   subagentNavMessages,
+  usageCostCardMessages,
   traceHistoryMessages,
   extensionCenterMessages,
   glassMessages,

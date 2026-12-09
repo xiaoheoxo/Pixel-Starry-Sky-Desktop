@@ -3,7 +3,15 @@ import type { RemoteCall } from '@pixelsky/protocol'
 import { averageFirstToken, emptyTotals, heatmapDays, outputSpeed, successRate, summarize } from './aggregate'
 import { metricValue } from './chartGeometry'
 import { parseChartPrefs } from './chartStyle'
-import { formatCount, formatFirstToken, formatRecordCost, formatShortCost } from './format'
+import {
+  costMark,
+  formatCount,
+  formatExactCost,
+  formatFirstToken,
+  formatKpiCost,
+  formatRecordCost,
+  formatShortCost,
+} from './format'
 import { COMPACT_WEEKS, compactStart, heatLevels, heatStats, monthLabels } from './heatmap'
 import { callSpeed, callTiming, remoteDays, withCallTiming } from './remoteSummary'
 import type { UsageBucket, UsageRecord } from './types'
@@ -119,6 +127,21 @@ describe('数字格式', () => {
     expect(formatShortCost({ costUsd: 425.123456, costKnown: 3, records: 3 })).toBe('≈ $425.12')
     expect(formatShortCost({ costUsd: 1.5, costKnown: 1, records: 2 })).toBe('≥ $1.50')
     expect(formatShortCost({ costUsd: 0, costKnown: 0, records: 2 })).toBe('—')
+  })
+
+  it('费用卡：满 100 美元不写美分、加千分位，「≥ / ≈」挪成标签旁的小字（docs/ui/usage-cost-card.md）', () => {
+    expect(formatKpiCost({ costUsd: 1045.58, costKnown: 3, records: 27 })).toBe('$1,046')
+    expect(formatKpiCost({ costUsd: 12346.07, costKnown: 3, records: 3 })).toBe('$12,346')
+    expect(formatKpiCost({ costUsd: 99.994, costKnown: 3, records: 3 })).toBe('$99.99')
+    expect(formatKpiCost({ costUsd: 86.3, costKnown: 3, records: 3 })).toBe('$86.30')
+    expect(formatKpiCost({ costUsd: 0.0123, costKnown: 1, records: 1 })).toBe('$0.0123')
+    expect(formatKpiCost({ costUsd: 0, costKnown: 0, records: 2 })).toBe('—')
+    expect(formatExactCost({ costUsd: 1045.58, costKnown: 3, records: 27 })).toBe('≥ $1,045.58')
+    expect(formatExactCost({ costUsd: 0.123456, costKnown: 1, records: 1 })).toBe('≈ $0.123456')
+    expect(costMark({ costUsd: 5, costKnown: 1, records: 2 })).toBe('atLeast')
+    expect(costMark({ costUsd: 5, costKnown: 2, records: 2, costActual: 1 })).toBe('estimate')
+    expect(costMark({ costUsd: 5, costKnown: 2, records: 2, costActual: 2 })).toBeNull()
+    expect(costMark({ costUsd: 0, costKnown: 0, records: 2 })).toBeNull()
   })
 
   it('对不上价格的写未定价，别的原因还是「—」', () => {

@@ -160,7 +160,10 @@ export function Popover({
       // 输入法选字时的 Esc 是关候选框，不关菜单
       if (e.isComposing) return
       if (e.key === 'Escape') {
-        if (kids.current === 0) onClose()
+        if (kids.current > 0) return
+        // 标成已处理：外面的弹窗（设置窗口等）看到 defaultPrevented 就不再跟着关
+        e.preventDefault()
+        onClose()
       } else if (!e.defaultPrevented && ref.current && kids.current === 0 && !isTypingTarget(document.activeElement))
         pickByDigit(e, [...ref.current.querySelectorAll<HTMLElement>('[data-menu-item]:not(:disabled)')])
     }

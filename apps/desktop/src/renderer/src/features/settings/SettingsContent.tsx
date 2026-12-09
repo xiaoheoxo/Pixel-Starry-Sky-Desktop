@@ -451,7 +451,8 @@ export function SettingsContent({
         searchRef.current?.select()
         return
       }
-      if (e.key !== 'Escape' || e.isComposing) return
+      // 页面里的弹层（菜单、费用明细）已经用这次 Esc 关了自己
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
       // 搜索结果盖着整页：有字时不管焦点在哪都先清空
       if (query.trim()) {
         setQuery('')

@@ -107,6 +107,34 @@ export function formatCardCost(t: CostTotals): string {
   return `${costPrefix(t)}$${t.costUsd.toFixed(2)}`
 }
 
+/**
+ * 用量页费用卡的大数字（docs/ui/usage-cost-card.md）：「≥ / ≈」不写在数字里（标签旁的小字，见 costMark）；
+ * 满 100 美元不写美分、加千分位（$1,046），1–100 两位小数，不到 1 照合计的精度。精确合计在点开的明细里
+ */
+export function formatKpiCost(t: CostTotals): string {
+  if (t.costKnown === 0) return '—'
+  if (t.costUsd >= 100) return '$' + Math.round(t.costUsd).toLocaleString('en-US')
+  if (t.costUsd >= 1) return '$' + t.costUsd.toFixed(2)
+  return actualMoney(t.costUsd)
+}
+
+/** 两位小数加千分位：$1,045.58（费用明细里用） */
+export const formatMoney = (usd: number): string =>
+  '$' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** 费用明细的合计：写到美分、加千分位，带「≥ / ≈」；不到 1 美元照合计的精度 */
+export function formatExactCost(t: CostTotals): string {
+  if (t.costKnown === 0 || t.costUsd < 1) return formatTotalCost(t)
+  return costPrefix(t) + formatMoney(t.costUsd)
+}
+
+/** 费用卡标签旁的小字：有记录没有费用 → atLeast（「至少」），有估算 → estimate，全是实扣或一条都没有 → null */
+export function costMark(t: CostTotals): 'atLeast' | 'estimate' | null {
+  if (t.costKnown === 0) return null
+  if (t.costKnown < t.records) return 'atLeast'
+  return t.costActual === t.costKnown ? null : 'estimate'
+}
+
 /** 分布表、今天的费用：放不下 6 位小数，满 1 美分留 2 位；完整金额放悬停提示 */
 export function formatShortCost(t: CostTotals): string {
   if (t.costKnown === 0 || t.costUsd < 0.01) return formatTotalCost(t)

@@ -81,6 +81,8 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const [range, setRange] = useState<UsageRangeId>('7d')
   const [filter, setFilter] = useState<UsageFilter>({})
   const [dim, setDim] = useState<UsageDimension>('model')
+  /** 费用明细「按模型分布 ›」滚到分布表 */
+  const distRef = useRef<HTMLDivElement>(null)
   const [offset, setOffset] = useState(0)
   const [mode, setMode] = useState<'local' | 'account'>('local')
   const [accountOffset, setAccountOffset] = useState(0)
@@ -288,6 +290,12 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
               prev={summary.prevTotals}
               buckets={summary.buckets}
               routes={summary.groups.route}
+              models={summary.groups.model}
+              bucket={summary.bucket}
+              onByModel={() => {
+                setDim('model')
+                distRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
               // 没有费用的记录：只看这些，分布表按原因分开（GitHub #22）；旧版远端电脑没有这个维度，不能点
               onShowMissing={
                 summary.groups.cost
@@ -307,7 +315,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
             <Panel>
               <UsageChart buckets={summary.buckets} bucket={summary.bucket} metric={metric} />
             </Panel>
-            <Panel>
+            <Panel ref={distRef}>
               <Distribution
                 dim={dim}
                 onDim={setDim}
@@ -401,6 +409,8 @@ function AccountModeBody({
             prev={summary.prevTotals}
             buckets={summary.buckets}
             account={{ models: summary.groups.model.length }}
+            models={summary.groups.model}
+            bucket={summary.bucket}
           />
           {metricRow}
           {days && (
@@ -441,9 +451,13 @@ function ErrorLine({ children }: { children: React.ReactNode }) {
   return <p className="mb-4 rounded-xl bg-surface px-4 py-2.5 text-meta text-danger shadow-sm">{children}</p>
 }
 
-function Panel({ children }: { children: React.ReactNode }) {
+function Panel({ children, ref }: { children: React.ReactNode; ref?: React.Ref<HTMLDivElement> }) {
   useI18n()
-  return <div className="overflow-hidden rounded-xl bg-surface p-5 shadow-sm">{children}</div>
+  return (
+    <div ref={ref} className="scroll-mt-4 overflow-hidden rounded-xl bg-surface p-5 shadow-sm">
+      {children}
+    </div>
+  )
 }
 
 function EmptyState({ filtered }: { filtered: boolean }) {

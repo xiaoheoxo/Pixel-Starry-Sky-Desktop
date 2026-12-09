@@ -1,11 +1,15 @@
+import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useI18n } from '@/i18n/I18nProvider'
+import { Popover } from '@/ui/Popover'
+import { cn } from '@/ui/cn'
 import { tr } from '../../../i18n/core'
 import { cacheHitRate, outputSpeed, successRate, totalTokens } from '@/features/usage/aggregate'
 import { metricValue, type UsageMetric } from '@/features/usage/chartGeometry'
 import {
+  costMark,
   costSubtitle,
-  formatCardCost,
   formatDelta,
+  formatKpiCost,
   formatPercent,
   formatTokens,
   formatTotalCost,
@@ -13,12 +17,14 @@ import {
 import { TokenMix } from '@/features/usage/TokenMix'
 import { TOKEN_KINDS } from '@/features/usage/tokenKinds'
 import type { UsageBucket, UsageGroupRow, UsageTotals } from '@/features/usage/types'
+import { CostDetails } from './CostDetails'
 
 /**
  * 4 个统计卡：调用轮次、Token、缓存命中、费用；都和上一个同样长度的时间段比较，大数字右边一条这段时间的走势线。
  * 下面一张「Token 构成」：四类 Token 的分段条和数值（和「本次对话用量」弹层同一套），加上速度、成功率。
  * 账号调用（account）没有轮次，第一张卡改成调用次数，副标题是用到的模型数。
  * 有没有费用的记录时，费用卡副标题「N 条没有费用 ›」可以点：只看这些记录、分布表按原因分开（docs/ui/usage.md §12）。
+ * 费用卡（docs/ui/usage-cost-card.md）：大数字短写（$1,046），「≥ / ≈」挪成标签旁的「至少 / 估算」；点卡片弹出明细。
  */
 export function KpiCards({
   totals,
@@ -27,6 +33,9 @@ export function KpiCards({
   account,
   routes,
   onShowMissing,
+  models,
+  bucket,
+  onByModel,
 }: {
   totals: UsageTotals
   prev: UsageTotals
@@ -36,8 +45,17 @@ export function KpiCards({
   /** 按线路的分组：有费用的全是自定义 API 时，副标题写「按官方模型定价估算」而不是「引擎报告的估算值」 */
   routes?: UsageGroupRow[]
   onShowMissing?: () => void
+  /** 按模型的分组：费用明细里列花得最多的 3 个 */
+  models?: UsageGroupRow[]
+  /** 按天统计时明细里写日均（今天按小时，不写） */
+  bucket?: 'hour' | 'day'
+  /** 明细里「按模型分布 ›」：分布表切到按模型 */
+  onByModel?: () => void
 }) {
   useI18n()
+  const costRef = useRef<HTMLDivElement>(null)
+  const [costOpen, setCostOpen] = useState(false)
+  const mark = costMark(totals)
   const hit = cacheHitRate(totals)
   const prevHit = cacheHitRate(prev)
   const hitDelta = hit !== null && prevHit !== null ? Math.round((hit - prevHit) * 100) : null
@@ -99,8 +117,25 @@ export function KpiCards({
         />
         <Card
           label={tr('settings.replyStats.cost')}
-          value={formatCardCost(totals)}
+          value={formatKpiCost(totals)}
           valueTitle={formatTotalCost(totals)}
+          badge={
+            mark === 'atLeast' ? (
+              <span
+                className="rounded bg-warn/12 px-1 text-warn-fg"
+                title={tr('usageCostCard.atLeastTip', { n: missingCost })}
+              >
+                {tr('usageCostCard.atLeast')}
+              </span>
+            ) : mark === 'estimate' ? (
+              <span className="rounded bg-subtle px-1 text-fg-muted" title={tr('usageCostCard.estimateTip')}>
+                {tr('usageCostCard.estimate')}
+              </span>
+            ) : null
+          }
+          cardRef={costRef}
+          onOpen={totals.costKnown > 0 ? () => setCostOpen(v => !v) : undefined}
+          open={costOpen}
           sub={
             costSub === 'missing'
               ? tr('settings.usage.KpiCards.missingCost', { p0: missingCost })
@@ -115,6 +150,25 @@ export function KpiCards({
           delta={totals.costKnown > 0 && prev.costKnown > 0 ? formatDelta(totals.costUsd, prev.costUsd) : null}
           trend={trend('cost')}
         />
+        <Popover
+          open={costOpen}
+          onClose={() => setCostOpen(false)}
+          anchor={costRef}
+          align="end"
+          layer="dialog"
+          role="dialog"
+          aria-label={tr('usageCostCard.title')}
+          bare
+        >
+          <CostDetails
+            totals={totals}
+            models={models}
+            days={bucket === 'day' ? buckets.length : undefined}
+            onShowMissing={onShowMissing}
+            onByModel={onByModel}
+            onDone={() => setCostOpen(false)}
+          />
+        </Popover>
       </div>
       <div className="mt-4 rounded-xl bg-surface px-5 py-4 shadow-sm">
         <h4 className="mb-3 text-ui font-medium text-fg">{tr('usageColumns.mixTitle')}</h4>
@@ -197,6 +251,10 @@ function Card({
   trend,
   onSub,
   subTitle,
+  badge,
+  cardRef,
+  onOpen,
+  open,
 }: {
   label: string
   value: string
@@ -209,12 +267,43 @@ function Card({
   /** 副标题可以点（没有费用的记录 → 只看这些） */
   onSub?: () => void
   subTitle?: string
+  /** 标签右边的小字（费用卡的「至少 / 估算」） */
+  badge?: ReactNode
+  cardRef?: RefObject<HTMLDivElement | null>
+  /** 整张卡可以点（费用卡：弹出明细） */
+  onOpen?: () => void
+  open?: boolean
 }) {
   useI18n()
   return (
-    <div className="min-w-0 rounded-xl bg-surface px-4 py-3.5 shadow-sm">
+    <div
+      ref={cardRef}
+      className={cn(
+        // cn 不合并类名：bg-surface 和 bg-hover 同时在时 CSS 里排后面的 bg-surface 赢，开着时只能二选一
+        'min-w-0 rounded-xl px-4 py-3.5 shadow-sm',
+        open ? 'bg-hover' : 'bg-surface',
+        onOpen &&
+          'cursor-pointer transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-fg-muted',
+      )}
+      {...(onOpen && {
+        role: 'button',
+        tabIndex: 0,
+        title: tr('usageCostCard.open'),
+        'aria-haspopup': 'dialog' as const,
+        'aria-expanded': open,
+        onClick: onOpen,
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+          e.preventDefault()
+          onOpen()
+        },
+      })}
+    >
       <div className="flex items-baseline justify-between gap-2 text-meta text-fg-muted">
-        <span className="truncate">{label}</span>
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <span className="truncate">{label}</span>
+          {badge && <span className="shrink-0 text-[calc(11px*var(--font-scale,1))]">{badge}</span>}
+        </span>
         {delta && (
           <span className="shrink-0 tabular-nums" title={tr('settings.usage.KpiCards.comparedWithPreviousPeriod')}>
             {delta.text}
@@ -236,7 +325,11 @@ function Card({
       {onSub ? (
         <button
           type="button"
-          onClick={onSub}
+          onClick={e => {
+            // 卡片本身点了是弹出明细：副标题自己的动作不连带
+            e.stopPropagation()
+            onSub()
+          }}
           title={subTitle}
           className="mt-1 block max-w-full truncate text-left text-meta text-fg-muted tabular-nums hover:text-fg"
         >

@@ -68,6 +68,7 @@ import { connectorsMessages } from './connectorsMessages'
 import { accountMessages } from './accountMessages'
 import { progressLineMessages } from './progressLineMessages'
 import { subagentNavMessages } from './subagentNavMessages'
+import { usageCostCardMessages } from './usageCostCardMessages'
 import { traceHistoryMessages } from './traceHistoryMessages'
 import { wslMessages } from './wslMessages'
 import { extensionCenterMessages } from './extensionCenterMessages'
@@ -179,6 +180,7 @@ export const allMessages = {
   ...accountMessages,
   ...progressLineMessages,
   ...subagentNavMessages,
+  ...usageCostCardMessages,
   ...traceHistoryMessages,
   ...extensionCenterMessages,
   ...glassMessages,
