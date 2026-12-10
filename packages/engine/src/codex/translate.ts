@@ -1,11 +1,54 @@
 import { stripAgnesTag, type AgnesAttribution } from './agnes-attribution'
 import { plainCodexMcpName } from '../mcp'
-import type { AgentRun, EngineEvent, FileChange, Item, ItemReview, ItemStatus, Question } from '@pixelsky/protocol'
+import {
+  blankText,
+  type AgentRun,
+  type EngineEvent,
+  type FileChange,
+  type Item,
+  type ItemReview,
+  type ItemStatus,
+  type Question,
+} from '@pixelsky/protocol'
+import { logger } from '../log'
 import { array, object, string, number, type Message } from './process'
 import { diffAdded } from '../diff'
 import { MAX_OUTPUT, clip } from '../output'
 import { codexCommandParts } from './command'
 import { codexGeneratedImage, codexGenerationFailure, codexViewedImage } from './images'
+
+const log = logger('engine.codex')
+
+/** 看不见或少见的字符：格式控制、私用、未分配、组合符号、普通空格以外的空白 */
+const ODD = /[\p{Cf}\p{Co}\p{Cn}\p{M}\p{Zs}]/u
+
+/**
+ * 对话里偶尔多出空行的排查：Codex 的一段文字结束时只有看不见的字、结束时没给文字（沿用推过来的），
+ * 或者短文字里有少见的字符，返回写进日志的原因和字符样子（字母记 L、数字记 N、空格记 _，其余记码位，不带原文）；正常的返回 null
+ */
+export function oddAgentText(final: string, streamed: string): { reason: string; shape: string } | null {
+  let reason: string | null = null
+  if (!final) reason = streamed ? '结束时没给文字，沿用推过来的' : null
+  else if (blankText(final)) reason = final.trim() ? '只有看不见的字' : null
+  // 跟在字母、符号后面的组合符号和格式字符是正常的（emoji 的变体选择符、ZWJ 连接），不算
+  else if (final.length <= 80 && ODD.test(final.replace(/ /g, '').replace(/([\p{L}\p{S}])[\p{M}\p{Cf}]+/gu, '$1')))
+    reason = '短文字里有少见的字符'
+  if (!reason) return null
+  const chars = [...(final || streamed)]
+  const shape = chars
+    .slice(0, 60)
+    .map(c =>
+      /\p{L}/u.test(c)
+        ? 'L'
+        : /\p{N}/u.test(c)
+          ? 'N'
+          : c === ' '
+            ? '_'
+            : 'U+' + c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0'),
+    )
+    .join(' ')
+  return { reason, shape: chars.length > 60 ? `${shape} …` : shape }
+}
 
 export function codexChanges(value: unknown): FileChange[] {
   return array(value)
@@ -186,6 +229,12 @@ export class CodexTranslator {
     this.lastAt = now
     let item: Item | null = null
     if (type === 'agentMessage' || type === 'plan') {
+      // 只看实时的：冷读的历史一次性倒进来，旧消息不再记
+      const odd =
+        complete && timed && type === 'agentMessage'
+          ? oddAgentText(string(raw.text), prior?.kind === 'assistant' ? prior.text : '')
+          : null
+      if (odd) log.warn('Codex 的文字看不见', { itemId: id, ...odd })
       const parsed = type === 'agentMessage' && this.askQuestions ? codexAsyncQuestions(raw.questions) : []
       const questions = parsed.length ? parsed : prior?.kind === 'assistant' ? prior.questions : undefined
       item = {

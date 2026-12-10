@@ -35,13 +35,15 @@ bool truthy(Object? value) => switch (value) {
 final _edges = RegExp(r'^\s+|\s+$');
 String jsTrim(String s) => s.replaceAll(_edges, '');
 
-/// 同 TS 的 blankText（turnFold.ts）：只有空白、零宽字符、软连字符、&nbsp; 实体时算没有字
-final _invisible = RegExp(
-  r'[\s\u00ad\u200b-\u200d\u2060\ufeff]|&(?:nbsp|zerowidthspace|#0*160|#x0*a0|#0*8203|#x0*200b);',
+final _hidden = RegExp(
+  r'&(?:nbsp|zerowidthspace|zwj|zwnj|lrm|rlm|shy|#0*160|#x0*a0|#0*8203|#x0*200b);|[\u115f\u1160\u2800\u3164\uffa0]',
   caseSensitive: false,
   unicode: true,
 );
-bool jsBlank(String s) => s.replaceAll(_invisible, '').isEmpty;
+final _visible = RegExp(r'[\p{L}\p{N}\p{P}\p{S}]', unicode: true);
+
+/// 同 TS 的 blankText（turnFold.ts）：没有字母、数字、标点、符号就算空
+bool jsBlank(String s) => !_visible.hasMatch(s.replaceAll(_hidden, ''));
 
 /// 同 TS 的 JSON.stringify 比较（顺序敏感）；没有这个键时为 null（JSON.stringify(undefined) 是 undefined）
 String? stringifyField(Json map, String key) =>

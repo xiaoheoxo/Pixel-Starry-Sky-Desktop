@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentRun, EngineEvent } from '@pixelsky/protocol'
 import { agnesTag } from '../src/codex/agnes-attribution'
-import { CodexTranslator, codexAsyncQuestions, codexReview } from '../src/codex/translate'
+import { CodexTranslator, codexAsyncQuestions, codexReview, oddAgentText } from '../src/codex/translate'
 
 describe('自动审核的审查结果', () => {
   it('状态和风险按协议转，看不懂的不显示', () => {
@@ -319,5 +319,21 @@ describe('Codex 异步提问（request_user_input_async）转换', () => {
       text: '请问用什么方案？',
       status: 'completed',
     })
+  })
+})
+
+describe('oddAgentText：对话里多出空行的排查日志', () => {
+  const cp = (...codes: number[]): string => String.fromCodePoint(...codes)
+  it('只有看不见的字、结束时没给文字、短文字里有少见的字符：记字符样子，不带原文', () => {
+    expect(oddAgentText(cp(0x200b, 0x200e), '')).toEqual({ reason: '只有看不见的字', shape: 'U+200B U+200E' })
+    expect(oddAgentText('', 'ab')).toEqual({ reason: '结束时没给文字，沿用推过来的', shape: 'L L' })
+    expect(oddAgentText('好 1' + cp(0x200e), '')).toEqual({ reason: '短文字里有少见的字符', shape: 'L _ N U+200E' })
+  })
+  it('正常的文字、空白、没有内容不记', () => {
+    expect(oddAgentText('', '')).toBeNull()
+    expect(oddAgentText('   ', '')).toBeNull()
+    expect(oddAgentText('正常的一段话，带 English 和 123。', '正常')).toBeNull()
+    // emoji 里的变体选择符、ZWJ 是正常的
+    expect(oddAgentText(cp(0x26a0, 0xfe0f) + ' 注意，' + cp(0x1f468, 0x200d, 0x1f4bb), '')).toBeNull()
   })
 })

@@ -483,6 +483,8 @@ function handFoldItems(): Item[][] {
       { kind: 'assistant', id: 'z', text: '​', status: 'completed' },
       read('r2'),
       { kind: 'assistant', id: 'n', text: '&nbsp;\n', status: 'completed' },
+      // 没列出来的看不见的字符：方向标记、变体选择符、单独的组合符号
+      { kind: 'assistant', id: 'm', text: '\u200e\ufe0f\u0301', status: 'completed' },
       say('好了'),
       { kind: 'assistant', id: 'end', text: ' ⁠', status: 'completed' },
       stats('s'),

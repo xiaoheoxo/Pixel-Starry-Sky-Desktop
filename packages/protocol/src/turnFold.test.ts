@@ -307,7 +307,20 @@ describe('子智能体：box / inline', () => {
 describe('blankText：看不见的字不算有字', () => {
   it('空白、零宽字符、软连字符、&nbsp; 实体都算空；有一个看得见的字就不算', () => {
     for (const t of ['', ' \n\t', '​', '‌‍⁠﻿', '­', '&nbsp;', '&NBSP; &#160;&#xA0;']) expect(blankText(t)).toBe(true)
-    for (const t of ['a', ' . ', '&amp;', '&nbsp;x', '​好']) expect(blankText(t)).toBe(false)
+    for (const t of ['a', ' . ', '&amp;', '&nbsp;x', '​好', '😀', '1', '—']) expect(blankText(t)).toBe(false)
+  })
+  it('没列出来的看不见的字符也算空：方向标记、变体选择符、单独的组合符号、填充字符、Tag 字符', () => {
+    for (const t of [
+      '\u200e\u200f',
+      '\u202a\u202e\u2066\u2069',
+      '\ufe0f',
+      '\u0301',
+      '\u3164',
+      '\u2800',
+      '\u{e0041}',
+      '&lrm;&zwj;',
+    ])
+      expect(blankText(t)).toBe(true)
   })
 })
 

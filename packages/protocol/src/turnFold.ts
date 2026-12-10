@@ -7,12 +7,17 @@ export type TurnEntry =
   /** running：这一轮还在进行（只有最后一轮可能为真） */
   | { type: 'process'; key: string; items: Item[]; running: boolean; durationMs: number | null }
 
+/** 写成实体的看不见的字（模型偶尔原样输出），和算字母、画出来却是空白的填充字符（韩文填充、盲文空格） */
+const HIDDEN =
+  /&(?:nbsp|zerowidthspace|zwj|zwnj|lrm|rlm|shy|#0*160|#x0*a0|#0*8203|#x0*200b);|[\u115f\u1160\u2800\u3164\uffa0]/gi
+/** 看得见的字：字母、数字、标点、符号（含 emoji）。空白、零宽和方向控制、变体选择符、单独的组合符号都不算 */
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
+
 /**
- * 文字里没有看得见的字：空白、零宽字符、软连字符、写成实体的不换行空格（&nbsp;）。
+ * 文字里没有看得见的字。不逐个列看不见的字符：没有字母、数字、标点、符号就算空。
  * 模型偶尔在两步之间发一段只有这些的「过渡话」：渲染出来是一行空白，当成有字的回复还会把执行块拆开
  */
-const INVISIBLE = /[\s\u00ad\u200b-\u200d\u2060\ufeff]|&(?:nbsp|zerowidthspace|#0*160|#x0*a0|#0*8203|#x0*200b);/gi
-export const blankText = (text: string): boolean => !text.replace(INVISIBLE, '')
+export const blankText = (text: string): boolean => !VISIBLE.test(text.replace(HIDDEN, ''))
 
 const isTool = (item: Item): boolean => item.kind === 'command' || item.kind === 'file_change' || item.kind === 'tool'
 
