@@ -476,6 +476,17 @@ function handFoldItems(): Item[][] {
     [user('u'), read('r1'), image('g', 'imageGeneration'), read('r2'), say('好了'), stats('s')],
     [user('u'), say('a'), stats('s'), image('c', 'cloudImage')],
     [user('u'), read('r1'), image('g', 'imageGeneration')],
+    // 只有零宽字符、&nbsp; 的过渡话算没有字（blankText）：不当回复、不拆执行块
+    [
+      user('u'),
+      read('r1'),
+      { kind: 'assistant', id: 'z', text: '​', status: 'completed' },
+      read('r2'),
+      { kind: 'assistant', id: 'n', text: '&nbsp;\n', status: 'completed' },
+      say('好了'),
+      { kind: 'assistant', id: 'end', text: ' ⁠', status: 'completed' },
+      stats('s'),
+    ],
   ]
 }
 

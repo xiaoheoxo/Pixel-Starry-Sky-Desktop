@@ -7,6 +7,13 @@ export type TurnEntry =
   /** running：这一轮还在进行（只有最后一轮可能为真） */
   | { type: 'process'; key: string; items: Item[]; running: boolean; durationMs: number | null }
 
+/**
+ * 文字里没有看得见的字：空白、零宽字符、软连字符、写成实体的不换行空格（&nbsp;）。
+ * 模型偶尔在两步之间发一段只有这些的「过渡话」：渲染出来是一行空白，当成有字的回复还会把执行块拆开
+ */
+const INVISIBLE = /[\s\u00ad\u200b-\u200d\u2060\ufeff]|&(?:nbsp|zerowidthspace|#0*160|#x0*a0|#0*8203|#x0*200b);/gi
+export const blankText = (text: string): boolean => !text.replace(INVISIBLE, '')
+
 const isTool = (item: Item): boolean => item.kind === 'command' || item.kind === 'file_change' || item.kind === 'tool'
 
 /**
@@ -55,14 +62,14 @@ function alwaysVisible(item: Item, box: boolean): boolean {
 function trailing(item: Item, box: boolean): boolean {
   if (alwaysVisible(item, box) || item.kind === 'reasoning') return true
   if (item.kind === 'notice') return item.level === 'info'
-  return item.kind === 'assistant' && !item.text.trim()
+  return item.kind === 'assistant' && blankText(item.text)
 }
 
 /** 最后的回复在这一轮里的位置：最后一段有字的助手文字，后面只剩一直显示的内容、思考和信息提示；没有时 -1 */
 function replyIndex(turn: Item[], box: boolean): number {
   for (let i = turn.length - 1; i >= 0; i--) {
     const item = turn[i]
-    if (item.kind === 'assistant' && item.text.trim()) return i
+    if (item.kind === 'assistant' && !blankText(item.text)) return i
     if (!trailing(item, box)) return -1
   }
   return -1
@@ -89,7 +96,7 @@ function foldTurn(turn: Item[], running: boolean, box: boolean, interleave: bool
     const before = turn.slice(0, reply).some(item => !alwaysVisible(item, box))
     if (before) reply = -1
   }
-  const said = (item: Item): boolean => interleave && item.kind === 'assistant' && !!item.text.trim()
+  const said = (item: Item): boolean => interleave && item.kind === 'assistant' && !blankText(item.text)
   const shown = (item: Item, i: number): boolean => i === reply || alwaysVisible(item, box) || said(item)
   const process = turn.filter((item, i) => !shown(item, i))
   // 没有工具调用、只有一条（只有一段思考、一条信息提示）：照原样显示

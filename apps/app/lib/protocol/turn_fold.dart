@@ -68,14 +68,14 @@ bool _alwaysVisible(Item item, bool box) {
 bool _trailing(Item item, bool box) {
   if (_alwaysVisible(item, box) || item.kind == 'reasoning') return true;
   if (item.kind == 'notice') return item.level == 'info';
-  return item.kind == 'assistant' && jsTrim(item.text).isEmpty;
+  return item.kind == 'assistant' && jsBlank(item.text);
 }
 
 /// 最后的回复在这一轮里的位置；没有时 -1
 int _replyIndex(List<Item> turn, bool box) {
   for (var i = turn.length - 1; i >= 0; i--) {
     final item = turn[i];
-    if (item.kind == 'assistant' && jsTrim(item.text).isNotEmpty) return i;
+    if (item.kind == 'assistant' && !jsBlank(item.text)) return i;
     if (!_trailing(item, box)) return -1;
   }
   return -1;
@@ -121,7 +121,7 @@ List<TurnEntry> _foldTurn(
     if (before) reply = -1;
   }
   bool said(Item item) =>
-      interleave && item.kind == 'assistant' && jsTrim(item.text).isNotEmpty;
+      interleave && item.kind == 'assistant' && !jsBlank(item.text);
   bool shown(Item item, int i) =>
       i == reply || _alwaysVisible(item, box) || said(item);
 

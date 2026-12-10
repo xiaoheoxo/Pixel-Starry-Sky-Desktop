@@ -283,7 +283,7 @@ class ItemView extends StatelessWidget {
           onLongPress: menu == null ? null : () => menu(item),
         );
       case 'assistant':
-        if (jsTrim(item.text).isEmpty) return const SizedBox();
+        if (jsBlank(item.text)) return const SizedBox();
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: MarkdownImages.scoped(
@@ -1184,7 +1184,7 @@ class _ProcessBlockState extends State<ProcessBlock> {
     for (final i in widget.entry.items.reversed) {
       if (i.kind == 'reasoning' ||
           (i.kind == 'notice' && i.level == 'info') ||
-          (i.kind == 'assistant' && jsTrim(i.text).isEmpty)) {
+          (i.kind == 'assistant' && jsBlank(i.text))) {
         continue;
       }
       return i.kind == 'assistant' ? i : null;
@@ -1203,7 +1203,7 @@ class _ProcessBlockState extends State<ProcessBlock> {
         if (i.isToolLike ||
             (i.kind == 'reasoning' && jsTrim(i.text).isNotEmpty) ||
             (i.kind == 'assistant' &&
-                jsTrim(i.text).isNotEmpty &&
+                !jsBlank(i.text) &&
                 !identical(i, reply)) ||
             i.kind == 'compaction')
           i,

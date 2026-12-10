@@ -1,7 +1,7 @@
 // 每轮的过程收成「执行」一行（docs/ui/conversation-concise.md §3）
 import { describe, expect, it } from 'vitest'
 import type { Item } from './types'
-import { foldTurns, summarizeProcess, turnReplies, type TurnEntry } from './turnFold'
+import { blankText, foldTurns, summarizeProcess, turnReplies, type TurnEntry } from './turnFold'
 
 const user = (id: string, mode?: 'guidance'): Item => ({ kind: 'user', id, text: id, createdAt: 0, mode })
 const say = (id: string, status: 'completed' | 'running' | 'interrupted' = 'completed'): Item => ({
@@ -304,8 +304,25 @@ describe('子智能体：box / inline', () => {
   })
 })
 
+describe('blankText：看不见的字不算有字', () => {
+  it('空白、零宽字符、软连字符、&nbsp; 实体都算空；有一个看得见的字就不算', () => {
+    for (const t of ['', ' \n\t', '​', '‌‍⁠﻿', '­', '&nbsp;', '&NBSP; &#160;&#xA0;']) expect(blankText(t)).toBe(true)
+    for (const t of ['a', ' . ', '&amp;', '&nbsp;x', '​好']) expect(blankText(t)).toBe(false)
+  })
+})
+
 describe('穿插：中间的回复直接显示（docs/ui/codex-flow-slash-feedback.md A，D276）', () => {
   const on = { interleave: true }
+
+  it('只有零宽字符、&nbsp; 的过渡话不拆开执行块，也不当最后的回复', () => {
+    const blank = (id: string, text: string): Item => ({ kind: 'assistant', id, text, status: 'completed' })
+    const entries = foldTurns(
+      [user('u1'), run('c1'), blank('z', '​'), edit('e1', 'x.ts'), blank('n', '&nbsp;'), say('a1'), stats('s')],
+      false,
+      on,
+    )
+    expect(shape(entries)).toEqual(['u1', ['c1', 'z', 'e1', 'n'], 'a1', 's'])
+  })
 
   it('有字的回复都在外面，两段回复之间的工具各成一段；最后一段带用时', () => {
     const items = [

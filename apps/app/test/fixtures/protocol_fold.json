@@ -34502,6 +34502,374 @@
     "failed": 0,
     "blocked": 0
    }
+  },
+  {
+   "items": [
+    {
+     "kind": "user",
+     "id": "u",
+     "text": "u",
+     "createdAt": 0
+    },
+    {
+     "kind": "tool",
+     "id": "r1",
+     "tool": "read",
+     "name": "Read",
+     "title": "r1",
+     "output": "",
+     "status": "completed"
+    },
+    {
+     "kind": "assistant",
+     "id": "z",
+     "text": "​",
+     "status": "completed"
+    },
+    {
+     "kind": "tool",
+     "id": "r2",
+     "tool": "read",
+     "name": "Read",
+     "title": "r2",
+     "output": "",
+     "status": "completed"
+    },
+    {
+     "kind": "assistant",
+     "id": "n",
+     "text": "&nbsp;\n",
+     "status": "completed"
+    },
+    {
+     "kind": "assistant",
+     "id": "好了",
+     "text": "好了",
+     "status": "completed"
+    },
+    {
+     "kind": "assistant",
+     "id": "end",
+     "text": " ⁠",
+     "status": "completed"
+    },
+    {
+     "kind": "turn_stats",
+     "id": "s",
+     "turnId": "s",
+     "outcome": "completed",
+     "usage": {
+      "durationMs": 1234,
+      "models": {}
+     }
+    }
+   ],
+   "splitTurns": [
+    [
+     "u",
+     "r1",
+     "z",
+     "r2",
+     "n",
+     "好了",
+     "end",
+     "s"
+    ]
+   ],
+   "fold": [
+    {
+     "options": "default",
+     "running": false,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n",
+        "end"
+       ],
+       "running": false,
+       "durationMs": 1234
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    },
+    {
+     "options": "default",
+     "running": true,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n",
+        "end"
+       ],
+       "running": true,
+       "durationMs": 1234
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    },
+    {
+     "options": "box",
+     "running": false,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n",
+        "end"
+       ],
+       "running": false,
+       "durationMs": 1234
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    },
+    {
+     "options": "box",
+     "running": true,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n",
+        "end"
+       ],
+       "running": true,
+       "durationMs": 1234
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    },
+    {
+     "options": "interleave",
+     "running": false,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n"
+       ],
+       "running": false,
+       "durationMs": null
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "end"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    },
+    {
+     "options": "interleave",
+     "running": true,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n"
+       ],
+       "running": false,
+       "durationMs": null
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "end"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    },
+    {
+     "options": "box+interleave",
+     "running": false,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n"
+       ],
+       "running": false,
+       "durationMs": null
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "end"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    },
+    {
+     "options": "box+interleave",
+     "running": true,
+     "entries": [
+      {
+       "type": "item",
+       "id": "u"
+      },
+      {
+       "type": "process",
+       "key": "process-r1",
+       "ids": [
+        "r1",
+        "z",
+        "r2",
+        "n"
+       ],
+       "running": false,
+       "durationMs": null
+      },
+      {
+       "type": "item",
+       "id": "好了"
+      },
+      {
+       "type": "item",
+       "id": "end"
+      },
+      {
+       "type": "item",
+       "id": "s"
+      }
+     ]
+    }
+   ],
+   "replies": [
+    {
+     "options": "default",
+     "map": [
+      {
+       "statsId": "s",
+       "text": "好了"
+      }
+     ]
+    },
+    {
+     "options": "box",
+     "map": [
+      {
+       "statsId": "s",
+       "text": "好了"
+      }
+     ]
+    }
+   ],
+   "summary": {
+    "commands": 0,
+    "edits": 0,
+    "reads": 2,
+    "searches": 0,
+    "web": 0,
+    "mcp": 0,
+    "agents": 0,
+    "other": 0,
+    "failed": 0,
+    "blocked": 0
+   }
   }
  ]
 }

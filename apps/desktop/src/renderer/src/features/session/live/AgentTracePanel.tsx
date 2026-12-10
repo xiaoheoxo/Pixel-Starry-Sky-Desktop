@@ -25,7 +25,15 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import type { AgentRun, AgentRuns, Item, SubagentUsage, TurnUsage, WorkflowRun } from '@pixelsky/protocol'
+import {
+  blankText,
+  type AgentRun,
+  type AgentRuns,
+  type Item,
+  type SubagentUsage,
+  type TurnUsage,
+  type WorkflowRun,
+} from '@pixelsky/protocol'
 import { IconButton, ResizeHandle, Spinner, cn } from '@/ui'
 import { bridge, effortLabel, toChangedFiles, useEngineState } from '@/features/engine'
 import { isDemo } from '@/data'
@@ -666,7 +674,7 @@ function TranscriptItem({ item }: { item: Item }) {
     case 'user':
       return <UserBubble item={item} />
     case 'assistant':
-      return <Markdown text={item.text} />
+      return blankText(item.text) ? null : <Markdown text={item.text} />
     case 'reasoning':
       return <ReasoningBlock item={item} />
     case 'command':

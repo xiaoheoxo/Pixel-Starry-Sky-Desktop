@@ -42,7 +42,14 @@ import {
   type TranscriptPlace,
 } from './transcriptPlaces'
 import { useLightweight } from '@/features/recovery/lightweight'
-import { isSubagentCall, isSubagentWork, viaGateway, type Item, type SessionSnapshot } from '@pixelsky/protocol'
+import {
+  blankText,
+  isSubagentCall,
+  isSubagentWork,
+  viaGateway,
+  type Item,
+  type SessionSnapshot,
+} from '@pixelsky/protocol'
 import { Spinner, cn } from '@/ui'
 import type { ChangedFiles } from '@/data'
 import { ChangedFilesCard } from '../ChangedFilesCard'
@@ -153,7 +160,8 @@ const ItemView = memo(function ItemView({
         )
       return <UserBubble item={item} actions={<UserMessageActions item={item} />} />
     case 'assistant':
-      if (!item.text) return null
+      // 只有空白、零宽字符的过渡话不画：画出来是一行空白（外层 :empty 时不占位）
+      if (blankText(item.text)) return null
       return (
         <>
           <Markdown text={item.text} streaming={item.status === 'running'} />

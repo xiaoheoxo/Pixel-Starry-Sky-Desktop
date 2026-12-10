@@ -373,6 +373,7 @@ export { LOCKFILE_NAMES, detectPackageManager, scriptCommand } from './package-m
 export type { LogEntry, LogLevel, LogQuery, LogSettings } from './log'
 export { LOG_LEVEL_RANK, formatLogLine, logTime, matchesLogQuery, parseLogLine } from './log'
 export {
+  blankText,
   foldTurns,
   turnReplies,
   splitTurns,

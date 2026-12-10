@@ -35,6 +35,14 @@ bool truthy(Object? value) => switch (value) {
 final _edges = RegExp(r'^\s+|\s+$');
 String jsTrim(String s) => s.replaceAll(_edges, '');
 
+/// 同 TS 的 blankText（turnFold.ts）：只有空白、零宽字符、软连字符、&nbsp; 实体时算没有字
+final _invisible = RegExp(
+  r'[\s\u00ad\u200b-\u200d\u2060\ufeff]|&(?:nbsp|zerowidthspace|#0*160|#x0*a0|#0*8203|#x0*200b);',
+  caseSensitive: false,
+  unicode: true,
+);
+bool jsBlank(String s) => s.replaceAll(_invisible, '').isEmpty;
+
 /// 同 TS 的 JSON.stringify 比较（顺序敏感）；没有这个键时为 null（JSON.stringify(undefined) 是 undefined）
 String? stringifyField(Json map, String key) =>
     map.containsKey(key) ? jsonEncode(map[key]) : null;
