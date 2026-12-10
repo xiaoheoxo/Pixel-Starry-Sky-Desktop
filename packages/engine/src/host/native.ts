@@ -195,21 +195,23 @@ export class HostNative {
     const projectless = new Set(assignments.projectless ?? [])
     for (const session of list.sessions) {
       let projectId = CHAT_PROJECT_ID
-      if (!projectless.has(session.id)) {
-        const roots = assignments.projectRoots?.[session.id]
-        const assigned = roots
-          ? (
-              await Promise.all(
-                projects.map(async project =>
-                  (await Promise.all(roots.map(root => matchCwd(project.path, root, false)))).some(Boolean)
-                    ? project
-                    : null,
-                ),
-              )
-            ).filter(project => project !== null)
-          : projects
-        if (roots && assigned.length) projectId = assigned[0].id
-        for (const project of assigned) {
+      const roots = assignments.projectRoots?.[session.id]
+      const assigned = roots
+        ? (
+            await Promise.all(
+              projects.map(async project =>
+                (await Promise.all(roots.map(root => matchCwd(project.path, root, false)))).some(Boolean)
+                  ? project
+                  : null,
+              ),
+            )
+          ).filter(project => project !== null)
+        : []
+      // Codex 里归了项目、而且那个项目在这边登记了：跟它走（工作树不在根目录下也算）。归属的项目这边对不上
+      // （Codex 项目的文件夹改名、搬走了）时不当成项目外，照工作目录找；明确标了项目外、又没有归属的才放进「对话」
+      if (assigned.length) projectId = assigned[0].id
+      if (assigned.length || !projectless.has(session.id)) {
+        for (const project of assigned.length ? assigned : projects) {
           if (session.cwd && (await matchCwd(project.path, session.cwd, true))) {
             projectId = project.id
             break

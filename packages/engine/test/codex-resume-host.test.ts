@@ -322,6 +322,19 @@ describe('批量登记并读取 Codex 会话', { timeout: 30_000 }, () => {
     expect(records.find(r => r.imported?.sessionId === assigned)?.cwd).toBe(worktree)
   })
 
+  it('Codex 归属的项目文件夹这边对不上（改名、搬走）时按工作目录找项目，不放进对话；归了项目的不再被项目外标记盖掉', async () => {
+    const t = setup()
+    const renamed = addThread(96, t.cwd)
+    const both = addThread(97, t.cwd)
+    await t.host.importCodexSessions({
+      projectless: [both],
+      projectRoots: { [renamed]: [join(root, '改名前的文件夹')], [both]: [t.cwd] },
+    })
+    const records = t.host.sessions().map(s => s.record)
+    expect(records.find(r => r.imported?.sessionId === renamed)?.projectId).toBe(t.project.id)
+    expect(records.find(r => r.imported?.sessionId === both)?.projectId).toBe(t.project.id)
+  })
+
   it('项目、嵌套项目和项目外会话一起登记；活跃及旧格式会话也能读取，来源不写入', async () => {
     const t = setup()
     const nested = join(t.cwd, 'nested')
