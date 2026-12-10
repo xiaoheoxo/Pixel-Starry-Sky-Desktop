@@ -130,7 +130,7 @@ function parseAttachment(v: unknown): FeedbackAttachmentMeta | null {
   const size = int(v.size)
   return {
     id: v.id,
-    kind: v.kind === 'log' ? 'log' : 'image',
+    kind: v.kind === 'log' || v.kind === 'file' ? v.kind : 'image',
     name: str(v.name),
     mediaType: str(v.media_type),
     size,
@@ -183,7 +183,7 @@ export interface WireClient {
 }
 
 export interface WireAttachment {
-  kind: 'log' | 'image'
+  kind: 'log' | 'image' | 'file'
   name: string
   media_type: string
   encoding: 'gzip' | ''

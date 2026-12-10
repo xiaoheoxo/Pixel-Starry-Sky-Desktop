@@ -1,7 +1,7 @@
 import type { ClipboardEvent, DragEvent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useFeedbackImages, type FeedbackImages } from './ImageField'
+import { fileProblem, useFeedbackImages, type FeedbackImages } from './ImageField'
 import { readImage } from '@/features/session/attachments/images'
 import { FEEDBACK_LIMITS } from '../../../../shared/types/feedback'
 
@@ -110,5 +110,24 @@ describe('反馈图片拖放', () => {
     expect(readImage).toHaveBeenCalledOnce()
     expect(vi.mocked(readImage).mock.calls[0][0]).toBe(file)
     expect(event.preventDefault).toHaveBeenCalledOnce()
+  })
+})
+
+// 文件（docs/ui/feedback-files.md）：可执行文件、超过个数、超过大小当场说明
+describe('fileProblem', () => {
+  const f = (name: string, size = 1) => ({ name, size })
+  it('可执行文件、超过 3 个、超过 5 MB 都给原因，普通文件没问题', () => {
+    expect(fileProblem([f('config.json'), f('a.zip')], 0)).toBeNull()
+    expect(fileProblem([f('Setup.EXE')], 0)).toMatch(/Setup\.EXE/)
+    expect(fileProblem([f('run.ps1. ')], 0)).toMatch(/run\.ps1/)
+    expect(fileProblem([f('a'), f('b')], 2)).toMatch(String(FEEDBACK_LIMITS.files))
+    expect(fileProblem([f('big.bin', FEEDBACK_LIMITS.fileBytes + 1)], 0)).toMatch(/big\.bin/)
+    expect(fileProblem([f('ok.bin', FEEDBACK_LIMITS.fileBytes)], 0)).toBeNull()
+  })
+
+  it('拖进来的非图片文件不交给截图读取器', () => {
+    const state = images()
+    state.onDrop(drop([new File(['{}'], 'config.json')]))
+    expect(readImage).not.toHaveBeenCalled()
   })
 })

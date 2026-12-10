@@ -71,7 +71,8 @@ export interface FeedbackErrorSnippet {
 
 export interface FeedbackAttachmentMeta {
   id: number
-  kind: 'log' | 'image'
+  /** file：用户附带的文件（docs/ui/feedback-files.md），对话串里只显示名字和大小 */
+  kind: 'log' | 'image' | 'file'
   name: string
   mediaType: string
   /** 存储大小（日志是压缩后的） */
@@ -135,12 +136,21 @@ export interface FeedbackImageInput {
   data: string
 }
 
+/** 用户附带的文件：渲染层读好内容，主进程压缩后发送（不按原样脱敏） */
+export interface FeedbackFileInput {
+  name: string
+  /** base64，原文 */
+  data: string
+}
+
 /** 新反馈和补充都能带的附件 */
 export interface FeedbackAttachInput {
   diagnostics: boolean
   /** 预览里显示过的日志原文；主进程再清洗一遍后压缩发送 */
   logs: string | null
   images: FeedbackImageInput[]
+  /** 手机不带（省略时当作没有） */
+  files?: FeedbackFileInput[]
   error: FeedbackErrorSnippet | null
 }
 
@@ -188,7 +198,18 @@ export const FEEDBACK_LIMITS = {
   logBytes: 1024 * 1024,
   /** 日志压缩后上限 */
   logPackedBytes: 512 * 1024,
+  files: 3,
+  /** 每个文件原文的上限 */
+  fileBytes: 5 * 1024 * 1024,
+  /** 整个请求的上限 */
+  requestBytes: 24 * 1024 * 1024,
 } as const
+
+/** 不收的文件：双击就能运行的程序和脚本（和云端 validate.go 的 executableExts 一致） */
+const BLOCKED_FILE = /\.(exe|msi|bat|cmd|ps1|sh|dll|com|scr)$/i
+
+/** 文件名是不是可执行文件（末尾的点和空格 Windows 会忽略，一起去掉再看） */
+export const blockedFeedbackFile = (name: string): boolean => BLOCKED_FILE.test(name.replace(/[. ]+$/, ''))
 
 // ---------------------------------------------------------------------------
 // 手机经电脑网关用反馈（docs/mobile-app.md §8.5）：令牌不离开电脑，手机看不到邮箱

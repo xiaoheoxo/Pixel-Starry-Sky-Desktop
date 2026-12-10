@@ -107,6 +107,12 @@ export const feedbackMessages = {
     en: 'The description (including steps) can be at most {p0} characters',
   },
   'feedback.limit.images': { zh: '最多 {p0} 张截图', en: 'At most {p0} screenshots' },
+  'feedback.limit.files': { zh: '最多 {p0} 个文件', en: 'At most {p0} files' },
+  'feedback.limit.fileSize': { zh: '{p0} 超过 {p1} MB', en: '{p0} is larger than {p1} MB' },
+  'feedback.limit.fileBlocked': {
+    zh: '不能附带可执行文件：{p0}',
+    en: 'Executable files can’t be attached: {p0}',
+  },
   'feedback.limit.preparing': { zh: '正在准备附带信息…', en: 'Preparing attachments…' },
   'feedback.limit.previewFailed': {
     zh: '附带信息准备失败，请重试或取消勾选',
@@ -156,6 +162,18 @@ export const feedbackMessages = {
     en: 'Up to {p0}. Paste or drop them here; click an image to annotate',
   },
   'feedback.attach.addImage': { zh: '添加截图', en: 'Add screenshot' },
+  'feedback.attach.files': { zh: '文件', en: 'Files' },
+  'feedback.attach.filesHint': {
+    zh: '最多 {p0} 个，每个不超过 {p1} MB，按原样发送；可执行文件不收',
+    en: 'Up to {p0}, {p1} MB each, sent as they are. Executables are not accepted',
+  },
+  'feedback.attach.addFile': { zh: '添加文件', en: 'Add file' },
+  'feedback.attach.readFailed': {
+    zh: '读不了 {p0}（文件夹或打不开的文件）',
+    en: 'Could not read {p0} (a folder or unreadable file)',
+  },
+  'feedback.attach.removeFile': { zh: '移除 {p0}', en: 'Remove {p0}' },
+  'feedback.attach.imagesFiles': { zh: '截图和文件', en: 'Images & files' },
 
   'feedback.thread.resolved': { zh: '问题已解决，关闭', en: 'Solved, close' },
   'feedback.thread.closedBanner': {
@@ -191,6 +209,7 @@ export const feedbackMessages = {
     en: 'Sending a follow-up reopens this feedback',
   },
   'feedback.thread.log': { zh: '日志 {p0}', en: 'Log {p0}' },
+  'feedback.thread.file': { zh: '{p0} · {p1}', en: '{p0} · {p1}' },
   'feedback.thread.errorSnippet': { zh: '出错片段', en: 'Error snippet' },
   'feedback.thread.expired': { zh: '已过期', en: 'Expired' },
   'feedback.thread.loadFailed': { zh: '读取失败：{p0}', en: 'Could not load: {p0}' },

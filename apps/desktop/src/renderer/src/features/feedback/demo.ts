@@ -252,7 +252,7 @@ export function createDemoFeedback(now: () => number = Date.now): FeedbackBridge
     return entry
   }
 
-  /** 把提交的日志、图片收进这条消息，返回附件信息 */
+  /** 把提交的日志、图片、文件收进这条消息，返回附件信息 */
   const attach = (entry: Entry, input: FeedbackCreateInput | FeedbackReplyInput): FeedbackAttachmentMeta[] => {
     const metas: FeedbackAttachmentMeta[] = []
     let id = Math.max(0, ...entry.blobs.keys()) + 1
@@ -273,6 +273,19 @@ export function createDemoFeedback(now: () => number = Date.now): FeedbackBridge
         available: true,
       })
       entry.blobs.set(id++, { kind: 'image', mediaType: image.mediaType, data: image.data })
+    }
+    // 文件只记名字和大小（对话串里不下载）
+    for (const file of input.files ?? []) {
+      const size = Math.floor((file.data.length * 3) / 4)
+      metas.push({
+        id: id++,
+        kind: 'file',
+        name: file.name,
+        mediaType: 'application/octet-stream',
+        size,
+        rawSize: size,
+        available: true,
+      })
     }
     return metas
   }

@@ -339,11 +339,16 @@ class _Bubble extends StatelessWidget {
                     _Chip(
                       icon: a.kind == 'image'
                           ? Icons.image_outlined
+                          : a.kind == 'file'
+                          ? Icons.attach_file
                           : Icons.description_outlined,
                       text: a.kind == 'image'
                           ? L('截图', 'Screenshot')
+                          : a.kind == 'file'
+                          ? '${a.name} · ${fileSize(a.rawSize)}'
                           : '${L('日志', 'Logs')} ${fileSize(a.rawSize)}',
-                      onTap: a.available
+                      // 附带的文件（docs/ui/feedback-files.md）只显示名字和大小，手机上不打开
+                      onTap: a.available && a.kind != 'file'
                           ? () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => _AttachmentPage(

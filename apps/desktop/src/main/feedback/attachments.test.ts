@@ -9,6 +9,7 @@ import {
   buildLogs,
   checkErrorSnippet,
   packLogs,
+  prepareFiles,
   prepareImages,
   sanitizeLogText,
   phoneInput,
@@ -198,6 +199,50 @@ describe('checkErrorSnippet / buildAttachFields', () => {
     expect(on.attachments).toEqual([
       expect.objectContaining({ kind: 'log', encoding: 'gzip', media_type: 'text/plain' }),
     ])
+  })
+})
+
+// 文件（docs/ui/feedback-files.md）：原样压缩，名字去掉路径，可执行文件、超限的不收
+describe('prepareFiles', () => {
+  const file = (name: string, bytes: Buffer | string) => ({
+    name,
+    data: Buffer.from(bytes).toString('base64'),
+  })
+  it('压缩后发送，解开和原文一样；名字只留文件名', () => {
+    const raw = randomBytes(1000)
+    const [out] = prepareFiles([file('C:/work/config.json', raw)])
+    expect(out).toMatchObject({ kind: 'file', name: 'config.json', encoding: 'gzip' })
+    expect(gunzipSync(Buffer.from(out.data_base64, 'base64')).equals(raw)).toBe(true)
+    expect(prepareFiles(undefined)).toEqual([])
+  })
+  it('可执行文件、超过 5 MB、超过 3 个都报错', () => {
+    expect(() => prepareFiles([file('setup.EXE', 'MZ')])).toThrow(/可执行/)
+    expect(() => prepareFiles([file('run.ps1. ', 'x')])).toThrow(/可执行/)
+    expect(() => prepareFiles([file('big.bin', Buffer.alloc(FEEDBACK_LIMITS.fileBytes + 1))])).toThrow(/5 MB/)
+    expect(() => prepareFiles([file('a', '1'), file('b', '2'), file('c', '3'), file('d', '4')])).toThrow(/最多/)
+    expect(prepareFiles([file('big.bin', Buffer.alloc(FEEDBACK_LIMITS.fileBytes))])).toHaveLength(1)
+  })
+  it('附件加起来超过请求上限时报错', async () => {
+    const deps = {
+      diagnostics: async () => {
+        throw new Error('不该取')
+      },
+      client: () => ({ app_version: '1', channel: 'dev', os: 'o', arch: 'a', locale: 'zh' }),
+      shrink: () => null,
+    }
+    const big = () => file('r.bin', randomBytes(FEEDBACK_LIMITS.fileBytes))
+    // 三个压不动的 5 MB 文件约 20 MB，再加两张 2 MB 的截图就超了
+    const shot = () => ({
+      name: 's.png',
+      mediaType: 'image/png',
+      data: randomBytes(FEEDBACK_LIMITS.imageBytes).toString('base64'),
+    })
+    await expect(
+      buildAttachFields(
+        { diagnostics: false, logs: null, images: [shot(), shot()], files: [big(), big(), big()], error: null },
+        deps,
+      ),
+    ).rejects.toThrow(/加起来太大/)
   })
 })
 

@@ -7,7 +7,9 @@ import { redact } from '@pixelsky/engine'
 import type { AppInfo } from '../../shared/types/app-info'
 import {
   FEEDBACK_LIMITS,
+  blockedFeedbackFile,
   type FeedbackDiagnostics,
+  type FeedbackFileInput,
   type FeedbackAttachInput,
   type FeedbackErrorSnippet,
   type FeedbackImageInput,
@@ -222,6 +224,40 @@ export function prepareImages(images: readonly FeedbackImageInput[], shrink: Shr
 }
 
 // ---------------------------------------------------------------------------
+// 文件（docs/ui/feedback-files.md）：内容按原样发送，只压缩
+// ---------------------------------------------------------------------------
+
+const MB = 1024 * 1024
+
+/** 只留文件名：去掉路径、控制字符，最多 200 字 */
+function fileName(name: unknown): string {
+  const base = ((typeof name === 'string' ? name : '').split(/[\\/]/).pop() ?? '').replace(/\p{Cc}/gu, '').trim()
+  return [...base].slice(0, 200).join('') || 'file'
+}
+
+/** 校验并压缩文件：最多 files 个、每个原文不超过 fileBytes，可执行文件不收 */
+export function prepareFiles(files: readonly FeedbackFileInput[] | undefined): WireAttachment[] {
+  if (files === undefined) return []
+  if (!Array.isArray(files)) throw new Error('文件参数不对')
+  if (files.length > FEEDBACK_LIMITS.files) throw new Error(`最多附 ${FEEDBACK_LIMITS.files} 个文件`)
+  return files.map((file, index) => {
+    if (!file || typeof file !== 'object' || typeof file.data !== 'string')
+      throw new Error(`第 ${index + 1} 个文件没有内容`)
+    const name = fileName(file.name)
+    if (blockedFeedbackFile(name)) throw new Error(`不能附带可执行文件：${name}`)
+    const raw = Buffer.from(file.data, 'base64')
+    if (raw.length > FEEDBACK_LIMITS.fileBytes) throw new Error(`${name} 超过 ${FEEDBACK_LIMITS.fileBytes / MB} MB`)
+    return {
+      kind: 'file',
+      name,
+      media_type: 'application/octet-stream',
+      encoding: 'gzip',
+      data_base64: gzipSync(raw).toString('base64'),
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
 // 报错片段
 // ---------------------------------------------------------------------------
 
@@ -257,6 +293,11 @@ export async function buildAttachFields(
   const attachments: WireAttachment[] = []
   if (input.logs !== null && input.logs.trim()) attachments.push(logAttachment(input.logs, deps.sanitize))
   attachments.push(...prepareImages(input.images ?? [], deps.shrink))
+  attachments.push(...prepareFiles(input.files))
+  // 整个请求云端最多 24 MB：附件之外留 1 MB 给正文、诊断这些
+  const bytes = attachments.reduce((sum, a) => sum + a.data_base64.length, 0)
+  if (bytes > FEEDBACK_LIMITS.requestBytes - MB)
+    throw new Error(`附件加起来太大（超过 ${FEEDBACK_LIMITS.requestBytes / MB - 1} MB），请去掉一些截图或文件`)
   const error = input.error ? checkErrorSnippet(input.error) : null
   return {
     client: deps.client(),

@@ -72,7 +72,22 @@ export function saveDraft(
   }
 }
 
-// localStorage 放不下图片：按账号放在内存里，关掉表单再打开还在
+/** 附带的文件：读好的内容（base64）跟草稿一起放内存 */
+export interface DraftFile {
+  id: string
+  name: string
+  size: number
+  data: string
+}
+
+// localStorage 放不下图片和文件：按账号放在内存里，关掉表单再打开还在
+const draftFiles = new Map<string, DraftFile[]>()
+export const loadDraftFiles = (email: string): DraftFile[] => draftFiles.get(email) ?? []
+export function saveDraftFiles(email: string, files: DraftFile[]): void {
+  if (files.length) draftFiles.set(email, files)
+  else draftFiles.delete(email)
+}
+
 const draftImages = new Map<string, ImageAttachment[]>()
 export const loadDraftImages = (email: string): ImageAttachment[] => draftImages.get(email) ?? []
 export function saveDraftImages(email: string, images: ImageAttachment[]): void {
@@ -82,6 +97,7 @@ export function saveDraftImages(email: string, images: ImageAttachment[]): void 
 
 export function clearDraft(email: string, storage: Pick<Storage, 'removeItem'> = localStorage): void {
   draftImages.delete(email)
+  draftFiles.delete(email)
   try {
     storage.removeItem(draftKey(email))
   } catch {

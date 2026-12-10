@@ -18,7 +18,7 @@ import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import type { FeedbackAttachmentMeta, FeedbackDetail, FeedbackMessage } from '../../../../shared/types/feedback'
 import { AttachmentOptions, TextBox, type AttachmentValue } from './AttachmentOptions'
 import { reasonText } from './FeedbackForm'
-import { ImageField, toImageInputs, useFeedbackImages } from './ImageField'
+import { ImageField, toFileInputs, toImageInputs, useFeedbackImages } from './ImageField'
 import { checkReply, diagnosticsLines, errorText, isAuthExpired, sizeText, type LimitReason } from './logic'
 import { Crumbs, SEND_HINT, StatusWord, TypeChip, TypeIcon, formatTime } from './parts'
 import { feedbackApi, getFeedbackSnapshot, useFeedback } from './store'
@@ -284,6 +284,7 @@ function Chips({ threadId, message }: { threadId: string; message: FeedbackMessa
   const toggle = (value: Exclude<Open, null>): void => setOpen(current => (current === value ? null : value))
   const images = message.attachments.filter(a => a.kind === 'image')
   const logs = message.attachments.filter(a => a.kind === 'log')
+  const files = message.attachments.filter(a => a.kind === 'file')
   return (
     <div className="mt-2.5">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -304,6 +305,24 @@ function Chips({ threadId, message }: { threadId: string; message: FeedbackMessa
             {tr('feedback.thread.errorSnippet')}
           </ChipButton>
         )}
+        {/* 附带的文件只显示名字和大小（用户手上有原文件） */}
+        {files.map(a => (
+          <span
+            key={a.id}
+            data-feedback-file
+            title={a.name}
+            className={cn(
+              'inline-flex h-6 max-w-64 items-center gap-1 rounded-md border border-line bg-surface px-2 text-label text-fg-secondary',
+              !a.available && 'opacity-45',
+            )}
+          >
+            <Paperclip size={12} strokeWidth={1.5} className="shrink-0" />
+            <span className="min-w-0 truncate">
+              {tr('feedback.thread.file', { p0: a.name, p1: sizeText(a.rawSize) })}
+              {!a.available && ` · ${tr('feedback.thread.expired')}`}
+            </span>
+          </span>
+        ))}
         {images.map(a => (
           <ImageThumb key={a.id} threadId={threadId} meta={a} />
         ))}
@@ -488,7 +507,8 @@ function ReplyBox({
   const images = useFeedbackImages()
   const preview = useFeedbackPreview(value.logs, value.range, null)
   // 已经有图片（粘贴进来的）就一直展开
-  const showImages = imagesOpen || images.images.length > 0
+  const attached = images.images.length + images.files.length
+  const showImages = imagesOpen || attached > 0
 
   let reason: LimitReason | null = checkReply({ body, images: images.images.length })
   if (!reason && value.logs && preview.loading) reason = { code: 'previewing' }
@@ -504,6 +524,7 @@ function ReplyBox({
         diagnostics: value.diagnostics,
         logs: value.logs ? preview.data?.logs?.text || null : null,
         images: toImageInputs(images.images),
+        files: toFileInputs(images.files),
         error: null,
       })
       setBody('')
@@ -600,10 +621,8 @@ function ReplyBox({
         >
           {tr('feedback.attach.diagnostics')}
         </ToggleChip>
-        <ToggleChip icon={ImageIcon} on={showImages} onClick={() => !images.images.length && setImagesOpen(o => !o)}>
-          {images.images.length
-            ? `${tr('feedback.attach.images')} ${images.images.length}`
-            : tr('feedback.attach.images')}
+        <ToggleChip icon={ImageIcon} on={showImages} onClick={() => !attached && setImagesOpen(o => !o)}>
+          {attached ? `${tr('feedback.attach.imagesFiles')} ${attached}` : tr('feedback.attach.imagesFiles')}
         </ToggleChip>
         <span className="min-w-0 flex-1" />
         {reason && body.trim() !== '' && !busy && (

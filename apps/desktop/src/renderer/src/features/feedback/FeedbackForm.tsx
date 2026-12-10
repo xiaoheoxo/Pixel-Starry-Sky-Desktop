@@ -13,7 +13,7 @@ import {
 import { AttachmentOptions } from './AttachmentOptions'
 import { clearDraft, isEmptyDraft, loadDraft, saveDraft, type LogWindow } from './draft'
 import type { FeedbackPrefill } from './focus'
-import { ImageField, toImageInputs, useFeedbackImages } from './ImageField'
+import { ImageField, toFileInputs, toImageInputs, useFeedbackImages } from './ImageField'
 import { checkCreate, clipErrorText, composeBody, errorText, isAuthExpired, type LimitReason } from './logic'
 import { SEND_HINT, TYPE_ICON } from './parts'
 import { feedbackApi } from './store'
@@ -108,7 +108,8 @@ export function FeedbackForm({
   const images = useFeedbackImages(email, busy)
   // 打开时有上次没提交的草稿（文字或图片）就在顶部说一句；只看打开那一刻
   const [restoredList] = useState(images.images)
-  const restored = initial.restored || restoredList.length > 0
+  const [restoredFiles] = useState(images.files.length)
+  const restored = initial.restored || restoredList.length > 0 || restoredFiles > 0
   // 图片动过以后不再写张数，免得和下面的对不上
   const restoredImages = images.images === restoredList ? restoredList.length : 0
 
@@ -164,6 +165,7 @@ export function FeedbackForm({
         diagnostics,
         logs: logsOn ? preview.data?.logs?.text || null : null,
         images: toImageInputs(images.images),
+        files: toFileInputs(images.files),
         error: error && includeError ? { ...error, text: clipErrorText(error.text) } : null,
       })
       clearDraft(email)
