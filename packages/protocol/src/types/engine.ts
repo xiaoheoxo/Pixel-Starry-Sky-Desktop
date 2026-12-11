@@ -26,6 +26,11 @@ export interface EngineCaps {
   rewindCode?: boolean
   /** 从某条用户消息之前分叉出新会话 */
   fork?: boolean
+  /**
+   * 回退、分叉怎么接上引擎：不写 = 引擎原生截断；'handoff' = 引擎没有截断接口（Antigravity），
+   * 应用截掉自己的对话、换一个新的引擎会话，下一条消息带交接材料（docs/ui/antigravity-rewind.md）
+   */
+  rewindVia?: 'handoff'
   /** 旁聊：带着上下文单独问一次，不进主对话 */
   sideChat?: boolean
   /** 改模型 / 强度当轮生效（否则下一轮生效） */

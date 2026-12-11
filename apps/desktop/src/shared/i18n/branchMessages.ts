@@ -58,6 +58,10 @@ export const branchMessages = {
     zh: '文件太大（超过 20 MiB），还原后不能撤销代码。',
     en: 'The files are too large (over 20 MiB); restoring the code cannot be undone.',
   },
+  'rewind.handoffNote': {
+    zh: '{engine} 没有回退接口：会开一个新的 {engine} 会话，保留下来的对话整理成交接带过去，模型看到的细节会比原来少。',
+    en: '{engine} cannot rewind its own session: a new {engine} session starts and the kept conversation is carried over as a handoff summary, so the model sees less detail than before.',
+  },
   'rewind.undoHint': {
     zh: '回退后可以撤销，直到发出下一条消息。',
     en: 'You can undo until you send the next message.',

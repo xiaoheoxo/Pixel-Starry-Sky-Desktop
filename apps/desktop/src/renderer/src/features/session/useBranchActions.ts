@@ -40,7 +40,8 @@ export function useBranchActions(
 ) {
   const comingSoon = useComingSoon()
   const toast = useToast()
-  const caps = snapshot ? ENGINES[snapshot.record.engine]?.caps : undefined
+  const engine = snapshot ? ENGINES[snapshot.record.engine] : undefined
+  const caps = engine?.caps
   const busy =
     !!snapshot &&
     (snapshot.state !== 'idle' || snapshot.queue.some(q => ['dispatching', 'running', 'delivering'].includes(q.status)))
@@ -123,6 +124,8 @@ export function useBranchActions(
     if (!sessionId || (!bridge && !isDemo) || !caps?.rewind) return null
     return {
       rewindDisabledReason: busy ? tr('session.message.rewindBusy') : null,
+      // 引擎没有截断接口（Antigravity）：回退对话靠新会话 + 交接（docs/ui/antigravity-rewind.md）
+      rewindNote: caps.rewindVia === 'handoff' && engine ? tr('rewind.handoffNote', { engine: engine.name }) : null,
       rewindCode: item => caps.rewindCode === true || !!checkpointTurns?.some(t => t.itemId === item.id),
       rewindPreview: async item => {
         if (bridge) return bridge.rewindPreview(sessionId, item.id)
@@ -151,7 +154,7 @@ export function useBranchActions(
           ? item => (bridge ? openBranchDialog(sessionId, item.id) : comingSoon(tr('branch.message.fromHere')))
           : null,
     }
-  }, [sessionId, caps, busy, firstUserId, title, comingSoon, checkpointTurns, rewind, readOnly])
+  }, [sessionId, engine, caps, busy, firstUserId, title, comingSoon, checkpointTurns, rewind, readOnly])
 
   const undoRewind = async (): Promise<void> => {
     if (!sessionId || !undo) return

@@ -149,8 +149,10 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       resume: true,
       // agy 运行中再发一条就引导当前这一轮，但 P0 没录过、还没接：先走宿主排队（docs/antigravity-engine.md §11）
       steer: false,
-      rewind: false,
-      fork: false,
+      // ACP 没有回退 / 分叉接口：应用截掉对话、换新的 agy 会话，下一条消息带交接（docs/ui/antigravity-rewind.md）
+      rewind: true,
+      fork: true,
+      rewindVia: 'handoff',
       // 旁聊：宿主把对话整理成文字，临时 agy 问一次（docs/antigravity-engine.md §19）
       sideChat: true,
       // 模型、思考档位、模式都是会话选项，运行中改实时生效

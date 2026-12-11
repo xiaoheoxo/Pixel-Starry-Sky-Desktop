@@ -62,6 +62,9 @@ type RewindState = Pick<
   'engineSessionId' | 'pendingRewind' | 'pendingFork' | 'engineSessions' | 'nextEngine' | 'lastReply'
 >
 
+/** 引擎没有截断接口，回退 / 分叉靠新会话 + 交接（docs/ui/antigravity-rewind.md） */
+const handoffBranch = (engine: EngineId): boolean => ENGINES[engine].caps.rewindVia === 'handoff'
+
 const rewindState = (record: SessionRecord): RewindState => ({
   engineSessionId: record.engineSessionId,
   pendingRewind: record.pendingRewind ?? null,
@@ -377,7 +380,9 @@ export class HostBranch {
           kind: 'notice',
           id: randomUUID(),
           level: 'info',
-          text: `无法在 ${ENGINES[record.engine].name} 记录中回退到这条消息，已开始新的引擎会话，下一条消息会带上之前对话的交接`,
+          text: handoffBranch(record.engine)
+            ? `${ENGINES[record.engine].name} 不能在原会话里回退：已开始新的 ${ENGINES[record.engine].name} 会话，下一条消息会把保留下来的对话整理成交接带过去`
+            : `无法在 ${ENGINES[record.engine].name} 记录中回退到这条消息，已开始新的引擎会话，下一条消息会带上之前对话的交接`,
         },
       })
     m.events.dropContext(id)
@@ -524,12 +529,19 @@ export class HostBranch {
     const notice: Item[] =
       !anchorAt && thread && items.length > 0
         ? [
-            {
-              kind: 'notice',
-              id: randomUUID(),
-              level: 'warn',
-              text: `无法在 ${ENGINES[source.engine].name} 记录中找到这条消息，分叉出的会话是新的引擎会话，第一条消息会带上之前对话的交接`,
-            },
+            handoffBranch(source.engine)
+              ? {
+                  kind: 'notice',
+                  id: randomUUID(),
+                  level: 'info',
+                  text: `${ENGINES[source.engine].name} 不能从原会话分叉：这是新的 ${ENGINES[source.engine].name} 会话，第一条消息会把之前的对话整理成交接带过去`,
+                }
+              : {
+                  kind: 'notice',
+                  id: randomUUID(),
+                  level: 'warn',
+                  text: `无法在 ${ENGINES[source.engine].name} 记录中找到这条消息，分叉出的会话是新的引擎会话，第一条消息会带上之前对话的交接`,
+                },
           ]
         : []
     ctx.records.set(record.id, record)

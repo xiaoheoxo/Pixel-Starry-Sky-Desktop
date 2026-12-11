@@ -123,7 +123,7 @@ const engines = <String, EngineDescriptor>{
     thinkingSummaries: false,
     liveModelSwitch: true,
     livePermissionSwitch: true,
-    rewind: false,
+    rewind: true,
     sideChat: true,
   ),
   'dot': EngineDescriptor(

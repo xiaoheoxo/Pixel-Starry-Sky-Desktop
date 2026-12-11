@@ -15,6 +15,8 @@ type UserItem = Extract<Item, { kind: 'user' }>
 /** 由会话视图提供：能不能回退 / 分叉、为什么不能、执行 */
 export interface MessageActionsValue {
   rewindDisabledReason: string | null
+  /** 回退对话不是原样截断（新会话 + 交接）时的说明，对话框里选了回退对话就显示 */
+  rewindNote: string | null
   /** 回退这条消息时能恢复代码：引擎自己能，或者有对话检查点（docs/ui/undo-changes.md） */
   rewindCode(item: UserItem): boolean
   rewindPreview(item: UserItem): Promise<RewindPreview>
@@ -300,6 +302,11 @@ function RewindDialog({
         description={
           <div className="flex flex-col gap-3">
             <p>{tr('session.message.rewindDesc')}</p>
+            {actions.rewindNote && (
+              <p className="text-meta text-fg-muted" data-rewind-note>
+                {actions.rewindNote}
+              </p>
+            )}
             <SkipBox checked={skip} onChange={setSkip} label={tr('session.message.rewindSkip')} />
           </div>
         }
@@ -375,6 +382,11 @@ function RewindDialog({
                 : null
             }
           />
+          {actions.rewindNote && choice !== 'code' && (
+            <p className="text-meta text-fg-muted" data-rewind-note>
+              {actions.rewindNote}
+            </p>
+          )}
           {choice === 'conversation' ? (
             <SkipBox checked={skip} onChange={setSkip} label={tr('rewind.skip')} />
           ) : (
