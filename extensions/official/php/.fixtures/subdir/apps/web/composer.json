@@ -1,6 +1,6 @@
 {
     "name": "acme/web",
-    "require": { "php": "^8.2", "laravel/framework": "^11.0" },
+    "require": { "php": "^8.2", "laravel/framework": "^12.0" },
     "scripts": {
         "post-root-package-install": [
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
