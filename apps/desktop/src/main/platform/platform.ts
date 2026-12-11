@@ -168,6 +168,17 @@ export function groupKey(value: unknown): PlatformGroupKey | null {
   return typeof name === 'string' && name && typeof own === 'boolean' ? { name, own } : null
 }
 
+const BADGES = new Set<unknown>(['recommended', 'new', 'beta'])
+
+/** 线路的说明和角标（docs/ui/route-intro.md）：不是字符串、空白、认不出的角标都当作没设 */
+export function groupExtras(value: { note?: unknown; badge?: unknown }): Pick<PlatformGroupInfo, 'note' | 'badge'> {
+  const note = typeof value.note === 'string' ? value.note.trim() : ''
+  return {
+    note: note || undefined,
+    badge: BADGES.has(value.badge) ? (value.badge as PlatformGroupInfo['badge']) : undefined,
+  }
+}
+
 export async function platformGroups(): Promise<PlatformGroupInfo[]> {
   const data = await jsonRequest('/v1/platform/groups')
   if (!Array.isArray(data)) throw new Error('平台分组数据格式异常')
@@ -184,7 +195,7 @@ export async function platformGroups(): Promise<PlatformGroupInfo[]> {
         Array.isArray(g.models) &&
         g.models.every((m: unknown) => typeof m === 'string'),
     )
-    .map(g => ({ ...g, key: groupKey(g.key) }))
+    .map(g => ({ ...g, key: groupKey(g.key), ...groupExtras(g) }))
   rememberGroups(groups)
   for (const g of groups) groupModels.set(g.id, g.models)
   return groups

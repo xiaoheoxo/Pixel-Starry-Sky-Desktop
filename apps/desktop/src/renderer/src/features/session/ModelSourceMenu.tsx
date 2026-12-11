@@ -2,6 +2,7 @@ import { scrollInPane } from '@/ui/scrollInPane'
 import { translateMessage } from '../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
+import type { PlatformGroupBadge } from '../../../../shared/types/platform-catalog'
 // 输入框的模型菜单（docs/ui/model-channels.md §2.3、§2.5）：上面一个跨通道的搜索框，下面按通道分标签页（默认）
 // 或两栏（设置里换，窗格放不下时按标签页），没设置的通道收进「＋」。能换执行者的行右边有下拉。
 // 平台模型的线路在子页里，按倍率从低到高排（docs/ui/source-switch.md §3.2）。
@@ -1604,7 +1605,10 @@ function RoutesPage({
             }}
             title={
               <span className="flex items-baseline gap-2">
-                <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                <span className="flex min-w-0 flex-1 items-baseline">
+                  <span className="truncate">{g.name}</span>
+                  {g.badge && <RouteBadge badge={g.badge} />}
+                </span>
                 <span className="shrink-0 text-fg-secondary tabular-nums">{formatMultiplier(g.rate_multiplier)}</span>
               </span>
             }
@@ -1613,8 +1617,8 @@ function RoutesPage({
                 {billingLabel(g)}
                 {lowBalance
                   ? tr('session.ModelSourceMenu.insufficientBalance')
-                  : g.description
-                    ? ` · ${g.description}`
+                  : g.note || g.description
+                    ? ` · ${g.note || g.description}`
                     : ''}
               </span>
             }
@@ -1625,5 +1629,20 @@ function RoutesPage({
         {tr('session.ModelSourceMenu.onlyRoutesSupportingThis')}
       </p>
     </div>
+  )
+}
+
+/** 线路角标（docs/ui/route-intro.md）：推荐用强调色，内测用提醒色，新用中性色 */
+const BADGE_TONE: Record<PlatformGroupBadge, string> = {
+  recommended: 'bg-accent-soft text-accent-fg',
+  new: 'bg-subtle text-fg-secondary',
+  beta: 'bg-warn-soft text-warn',
+}
+
+function RouteBadge({ badge }: { badge: PlatformGroupBadge }) {
+  return (
+    <span className={cn('ml-1.5 shrink-0 rounded-full px-1.5 text-label whitespace-nowrap', BADGE_TONE[badge])}>
+      {tr(`session.ModelSourceMenu.badge.${badge}`)}
+    </span>
   )
 }

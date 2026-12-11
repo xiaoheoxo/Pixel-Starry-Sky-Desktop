@@ -16,7 +16,14 @@ export interface PlatformGroupInfo {
    * 旧云端没有（docs/ui/image-gen.md §6.5）
    */
   image_prices?: { '1k': number; '2k': number; '4k': number }
+  /** 管理员给线路写的一句话说明（≤ 60 字），线路菜单有它就不显示分组描述；旧云端、没设时没有（docs/ui/route-intro.md） */
+  note?: string
+  /** 线路角标；旧云端、没设时没有 */
+  badge?: PlatformGroupBadge
 }
+
+/** 线路角标：推荐 / 新 / 内测（云端 published_groups.badge） */
+export type PlatformGroupBadge = 'recommended' | 'new' | 'beta'
 
 /** 线路当前扣费的 Key：own 为 true 是用户自己在网站上建的，否则是客户端专用的托管 Key */
 export interface PlatformGroupKey {

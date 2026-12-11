@@ -12,6 +12,7 @@ export const demoPlatformGroups: PlatformGroupInfo[] = [
     platform: 'anthropic',
     rate_multiplier: 1,
     billing_source: 'balance_only',
+    badge: 'new',
     models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5'],
   },
   {
@@ -21,6 +22,7 @@ export const demoPlatformGroups: PlatformGroupInfo[] = [
     platform: 'anthropic',
     rate_multiplier: 1,
     billing_source: 'plan_only',
+    badge: 'beta',
     models: ['claude-opus-5-5', 'claude-sonnet-5-5'],
   },
   {
@@ -30,6 +32,8 @@ export const demoPlatformGroups: PlatformGroupInfo[] = [
     platform: 'anthropic',
     rate_multiplier: 0.6,
     billing_source: 'balance_only',
+    note: '满血 Claude，按量扣余额，最划算；高峰期可能排队',
+    badge: 'recommended',
     models: ['claude-sonnet-5-5', 'claude-haiku-4-5'],
   },
 ]

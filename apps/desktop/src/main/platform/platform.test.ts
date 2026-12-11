@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '', on: () => undefined } }))
 vi.mock('../app/data-dir', () => ({ dataRoot: () => '', localRoot: () => '' }))
 
-const { clearGatewaySettings, groupKey } = await import('./platform')
+const { clearGatewaySettings, groupExtras, groupKey } = await import('./platform')
 
 let root: string | undefined
 afterEach(() => {
@@ -81,6 +81,18 @@ describe('分组目录存到磁盘：重启后续接的会话按它选协议', (
     writeFileSync(file, '{not json')
     expect(() => loadGroupCache(file)).not.toThrow()
     expect(() => loadGroupCache(join(root!, 'missing.json'))).not.toThrow()
+  })
+})
+
+describe('线路的说明和角标', () => {
+  it('说明去掉首尾空白，角标只认推荐 / 新 / 内测，其余当作没设', () => {
+    expect(groupExtras({ note: ' 最便宜的 GPT 线路 ', badge: 'recommended' })).toEqual({
+      note: '最便宜的 GPT 线路',
+      badge: 'recommended',
+    })
+    expect(groupExtras({})).toEqual({ note: undefined, badge: undefined })
+    expect(groupExtras({ note: '  ', badge: 'hot' })).toEqual({ note: undefined, badge: undefined })
+    expect(groupExtras({ note: 3, badge: ['new'] })).toEqual({ note: undefined, badge: undefined })
   })
 })
 

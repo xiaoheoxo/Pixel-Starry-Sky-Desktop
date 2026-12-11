@@ -1464,6 +1464,18 @@ export const catalog = {
     zh: '可用）',
     en: 'available)',
   },
+  'session.ModelSourceMenu.badge.recommended': {
+    zh: '推荐',
+    en: 'Recommended',
+  },
+  'session.ModelSourceMenu.badge.new': {
+    zh: '新',
+    en: 'New',
+  },
+  'session.ModelSourceMenu.badge.beta': {
+    zh: '内测',
+    en: 'Beta',
+  },
   'session.ModelSourceMenu.insufficientBalance': {
     zh: '· 余额不足',
     en: '· Insufficient balance',
