@@ -29,6 +29,8 @@ import {
   type ProjectGroup,
 } from '@/features/appearance/sidebar'
 import { cardsOf, lanesOf } from './runFilter'
+import { LANE_LABEL, LANE_TONE } from './RunStatusPill'
+import type { SessionLane } from '@/features/board/sessionLanes'
 import { SessionItem } from './SessionItem'
 import { useChannels } from '@/features/channels/store'
 import { ProjectRow } from './ProjectRow'
@@ -44,6 +46,7 @@ import {
   needsYou,
   nextBatchCount,
   projectCounts,
+  projectPreview,
   projectFolders,
   visibleArchived,
   type ExpandedScopeState,
@@ -338,6 +341,8 @@ export function ProjectTree({
       />
     )
     const folders = projectFolders(p).map(f => f.name)
+    // 收起时名字下面露最该看的那个对话（docs/ui/sidebar-project-preview.md）
+    const latest = open ? null : projectPreview(p.sessions, lanes)
     return (
       <div
         key={p.id}
@@ -358,7 +363,10 @@ export function ProjectTree({
           groupActions={top ? [] : groupActions(p)}
           onDragStart={top ? undefined : dragStart(p)}
           pinned={top}
-          trailing={<ProjectStatus project={p} open={open} running={running} waiting={waiting} />}
+          trailing={
+            <ProjectStatus project={p} open={open} running={running} waiting={waiting} time={latest?.session.time} />
+          }
+          preview={latest && <ProjectPreview title={latest.session.title} lane={latest.lane} />}
         />
         {open && folders.length > 0 && (
           <div
@@ -731,26 +739,47 @@ function StatusPills({ running, waiting }: { running: number; waiting: number })
   )
 }
 
-/** 项目行右边：在跑 / 等你的数目；都没有时，收起或没对话就写「N 个对话 · 时间」/「还没有对话」 */
+/** 收起的项目第二行：状态（等你 / 出错 / 新回复 / 运行中…）+ 那个对话的标题 */
+function ProjectPreview({ title, lane }: { title: string; lane?: SessionLane }) {
+  return (
+    <span data-project-preview className="-mt-1 flex h-[18px] min-w-0 items-center gap-1.5 text-meta text-fg-muted">
+      {lane && (
+        <span className={cn('shrink-0 font-semibold', lane === 'running' ? 'text-active' : LANE_TONE[lane])}>
+          {tr(LANE_LABEL[lane])}
+        </span>
+      )}
+      <span className="min-w-0 truncate">{title}</span>
+    </span>
+  )
+}
+
+/** 项目行右边：在跑 / 等你的数目；都没有时，收起写第二行那个对话的时间（悬停写全「N 个对话 · 时间」），没对话写「还没有对话」 */
 function ProjectStatus({
   project,
   open,
   running,
   waiting,
+  time,
 }: {
   project: Project
   open: boolean
   running: number
   waiting: number
+  /** 收起时第二行那个对话的时间 */
+  time?: string
 }) {
   if (running || waiting) return <StatusPills running={running} waiting={waiting} />
   if (!project.sessions.length)
     return <span className="shrink-0 pr-1 text-meta text-fg-faint">{tr('sidebar.tree.empty')}</span>
   if (open) return null
-  const time = project.sessions[0]?.time
+  const count = project.sessions.length
+  const latest = project.sessions[0]?.time
   return (
-    <span className="shrink-0 pr-1 text-meta text-fg-faint">
-      {time ? tr('sidebar.tree.summary', { count: project.sessions.length, time }) : project.sessions.length}
+    <span
+      title={latest ? tr('sidebar.tree.summary', { count, time: latest }) : undefined}
+      className="shrink-0 pr-1 text-meta text-fg-faint tabular-nums"
+    >
+      {time ?? count}
     </span>
   )
 }

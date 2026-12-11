@@ -6,6 +6,7 @@ import {
   foldChannels,
   nextBatchCount,
   projectCounts,
+  projectPreview,
   projectFolders,
   reconcileExpandedScope,
   sessionOwnerScope,
@@ -14,6 +15,30 @@ import {
 } from './projectTreeModel'
 
 const session = (id: string, status: 'idle' | 'running' | 'unread' = 'idle') => ({ id, title: id, status })
+
+describe('收起的项目露哪个对话', () => {
+  it('要你处理的排最前，同一类取靠前（最新）的', () => {
+    const lanes = new Map<string, SessionLane>([
+      ['a', 'running'],
+      ['b', 'unread'],
+      ['c', 'failed'],
+      ['d', 'failed'],
+    ])
+    const got = projectPreview([session('a', 'running'), session('b'), session('c'), session('d')], lanes)
+    expect(got?.session.id).toBe('c')
+    expect(got?.lane).toBe('failed')
+  })
+  it('没进看板分类但状态是 running 的算在跑', () => {
+    expect(projectPreview([session('a'), session('b', 'running')], new Map())).toMatchObject({
+      session: { id: 'b' },
+      lane: 'running',
+    })
+  })
+  it('都没状态取最新的，没有对话返回 null', () => {
+    expect(projectPreview([session('a'), session('b')], new Map())).toEqual({ session: session('a') })
+    expect(projectPreview([], new Map())).toBeNull()
+  })
+})
 
 describe('项目标题的状态数', () => {
   it('等你批准 / 出错 / 暂停算等你，在跑算运行，新回复都不算', () => {

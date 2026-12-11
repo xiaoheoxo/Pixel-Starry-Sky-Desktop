@@ -48,13 +48,16 @@ export function ProjectRow({
   groupActions = [],
   onDragStart,
   pinned = false,
+  preview,
 }: {
   project: Project
   open: boolean
   /** 点项目行：普通点击展开 / 收起，按住 Ctrl / Shift 是多选（ProjectTree 判断） */
   onToggle: (event: React.MouseEvent<HTMLButtonElement>) => void
-  /** 右边：在跑 / 等你的数目，收起时没有状态就写对话数和最近时间 */
+  /** 右边：在跑 / 等你的数目，收起时没有状态就写最近时间 */
   trailing?: ReactNode
+  /** 收起时名字下面第二行：最该看的那个对话（docs/ui/sidebar-project-preview.md） */
+  preview?: ReactNode
   /** Ctrl / Shift 选中了（准备组成分区） */
   picked?: boolean
   /** 菜单里的分区操作（新建分区、加入「X」、移出分区），docs/ui/sidebar-groups.md */
@@ -212,7 +215,8 @@ export function ProjectRow({
         }
       }}
       className={cn(
-        'group/project relative flex h-8 min-w-0 shrink-0 items-center rounded-md text-list text-fg transition-colors',
+        'group/project relative flex min-w-0 shrink-0 rounded-md text-list text-fg transition-colors',
+        preview ? 'items-stretch pt-0.5 pb-1' : 'h-8 items-center',
         picked ? 'bg-accent-soft ring-1 ring-accent-line ring-inset' : 'hover:bg-hover',
       )}
     >
@@ -226,21 +230,34 @@ export function ProjectRow({
         }
         aria-expanded={open}
         onClick={onToggle}
-        className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-      >
-        {pinned ? (
-          <Pin data-project-pinned size={16} strokeWidth={1.5} className="shrink-0 text-fg-secondary" />
-        ) : open ? (
-          <FolderOpen size={16} strokeWidth={1.5} className="shrink-0 text-fg-secondary" />
-        ) : (
-          <Folder size={16} strokeWidth={1.5} className="shrink-0 text-fg-secondary" />
+        className={cn(
+          'flex min-w-0 flex-1 gap-2 overflow-hidden rounded-md pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',
+          preview ? 'items-start' : 'h-full items-center',
         )}
-        <span className="min-w-0 flex-1 truncate">{project.name}</span>
+      >
+        <span className="flex h-7 shrink-0 items-center">
+          {pinned ? (
+            <Pin data-project-pinned size={16} strokeWidth={1.5} className="shrink-0 text-fg-secondary" />
+          ) : open ? (
+            <FolderOpen size={16} strokeWidth={1.5} className="shrink-0 text-fg-secondary" />
+          ) : (
+            <Folder size={16} strokeWidth={1.5} className="shrink-0 text-fg-secondary" />
+          )}
+        </span>
+        {preview ? (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="h-7 truncate leading-7">{project.name}</span>
+            {preview}
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+        )}
       </button>
       {/* 悬停时右边放 ⋯ 和 +：这一块变宽只是项目名更早截断，行高和左边的图标、名字位置都不动 */}
       <div
         className={cn(
-          'relative flex h-full min-w-6 shrink-0 items-center justify-end pr-1',
+          'relative flex min-w-6 shrink-0 items-center justify-end pr-1',
+          preview ? 'h-7' : 'h-full',
           'group-hover/project:min-w-[56px] group-focus-within/project:min-w-[56px]',
           position && 'min-w-[56px]',
         )}

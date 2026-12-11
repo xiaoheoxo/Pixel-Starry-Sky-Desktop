@@ -1,7 +1,7 @@
 // 侧栏项目 → 对话两层（docs/ui/sidebar-hierarchy.md）：标题上的状态数、先列哪几个对话、分批展开与手风琴自动收缩、多文件夹项目的文件夹。纯函数，不依赖 window。
 import { folderLabel } from '@/features/files/extraFolderPaths'
 import type { Project, Session } from '@/data'
-import type { SessionLane } from '@/features/board/sessionLanes'
+import { LANE_ORDER, type SessionLane } from '@/features/board/sessionLanes'
 
 /** 「等你」一类：等你批准 / 回答、出错、已暂停（新回复单独用蓝点） */
 export type NeedsYouLane = 'waiting' | 'failed' | 'paused'
@@ -21,6 +21,23 @@ export function projectCounts(
     else if (lane === 'running' || s.status === 'running') running++
   }
   return { running, waiting }
+}
+
+/**
+ * 收起的项目第二行露哪个对话（docs/ui/sidebar-project-preview.md）：
+ * 要你处理的（等你 > 出错 > 暂停）、新回复、在跑的排前面，同一类取最新；都没有就取最新的那个
+ */
+export function projectPreview<S extends Pick<Session, 'id' | 'status'>>(
+  sessions: readonly S[],
+  lanes: ReadonlyMap<string, SessionLane>,
+): { session: S; lane?: SessionLane } | null {
+  let best: { session: S; lane: SessionLane } | null = null
+  for (const session of sessions) {
+    const lane = lanes.get(session.id) ?? (session.status === 'running' ? 'running' : undefined)
+    if (lane && (!best || LANE_ORDER.indexOf(lane) < LANE_ORDER.indexOf(best.lane))) best = { session, lane }
+  }
+  if (best) return best
+  return sessions[0] ? { session: sessions[0] } : null
 }
 
 /** 每个项目先列这么多个对话 */
