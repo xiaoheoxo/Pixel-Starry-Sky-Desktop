@@ -2386,6 +2386,10 @@ export const catalog = {
     zh: '按名过滤…',
     en: 'Filter by name…',
   },
+  'files.FileTree.search': {
+    zh: '搜索文件（也可以在文件树里直接打字）',
+    en: 'Search files (or just start typing in the tree)',
+  },
   'files.FileTree.clearFileFilter': {
     zh: '清空文件筛选',
     en: 'Clear file filter',

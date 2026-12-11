@@ -28,6 +28,8 @@ import { IconButton, Spinner, cn, useToast } from '@/ui'
 import { useEngineState } from '@/features/engine'
 import { isDemo, projects as demoProjects } from '@/data'
 import { useActiveWorkspace } from '@/features/editor/target'
+import { FIND_IN_CONVERSATION } from '@/features/layout/shortcuts'
+import { fromTextInput, typedSearchChar } from './treeSearchKeys'
 import {
   FILE_SAVED_EVENT,
   OPEN_FILES_EVENT,
@@ -371,9 +373,11 @@ export function FileTree({
   useI18n()
   const projects = useEngineState(s => s.projects),
     active = useActiveWorkspace()
-  // 极简模式下不写标题时，新建 / 刷新 / 折叠这排按钮并进过滤框那一行（docs/ui/minimal-mode.md §9）
+  // 不写标题时（右侧「文件」标签、代码页左栏），新建 / 刷新 / 折叠这排按钮并进过滤框那一行（docs/ui/minimal-mode.md §9）
   const merged = !heading
   const [query, setQuery] = useState(''),
+    // 搜索框平时收成工具栏上的放大镜：点它、Ctrl+F、在树里直接打字才展开（docs/orca-learn.md 第四轮 14）
+    [searchOpen, setSearchOpen] = useState(false),
     [revision, setRevision] = useState(0),
     [collapsed, setCollapsed] = useState(0),
     [expandAll, setExpandAll] = useState(false),
@@ -749,6 +753,27 @@ export function FileTree({
   }, [dragging])
   // 工具按钮并进过滤框这一排；放不下时收进「⋯」
   const filterRow = useRef<HTMLDivElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const [focusSearch, setFocusSearch] = useState(0)
+  const showFilter = searchOpen || !!query
+  useEffect(() => {
+    if (!focusSearch) return
+    const input = searchInput.current
+    if (!input) return
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+  }, [focusSearch])
+  /** 展开搜索并把光标放进去；typed 是在树里打的第一个字 */
+  const openSearch = (typed?: string) => {
+    setSearchOpen(true)
+    if (typed !== undefined) setQuery(typed)
+    setFocusSearch(n => n + 1)
+  }
+  const closeSearch = () => {
+    setQuery('')
+    setSearchOpen(false)
+    scroller.current?.querySelector<HTMLElement>('button')?.focus()
+  }
   useEffect(() => {
     const row = filterRow.current
     if (!row || !merged) return
@@ -785,6 +810,18 @@ export function FileTree({
   ]
   const actions = (
     <>
+      {!(merged && showFilter) && (
+        <IconButton
+          icon={Search}
+          size={26}
+          iconSize={14}
+          label={tr('files.FileTree.search')}
+          aria-pressed={showFilter}
+          // 不抢搜索框的焦点：否则空搜索框先因失焦收起，这一下点击又把它打开
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => (showFilter ? closeSearch() : openSearch())}
+        />
+      )}
       {!tight &&
         tools.map(tool => (
           <IconButton key={tool.label} icon={tool.icon} size={26} iconSize={14} label={tool.label} onClick={tool.run} />
@@ -809,6 +846,13 @@ export function FileTree({
         <TreeOps.Provider value={treeOps}>
           <div
             data-file-tree
+            onKeyDown={e => {
+              // 和对话里的「查找」同一个快捷键（默认 Ctrl+F，可在快捷键设置里改）；对话区自己的只管对话里的按键
+              if (!FIND_IN_CONVERSATION.match(e.nativeEvent)) return
+              e.preventDefault()
+              e.stopPropagation()
+              openSearch()
+            }}
             className={cn(
               'flex min-h-0 flex-1 flex-col',
               compact && 'w-52 shrink-0 flex-none border-r border-line-layout',
@@ -822,36 +866,56 @@ export function FileTree({
                 </span>
               </div>
             )}
-            <div ref={filterRow} className={cn('mx-2 mb-2 flex shrink-0 items-center gap-1', merged && 'mt-2')}>
-              <label
-                data-file-tree-filter
-                className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line bg-subtle px-2"
+            {(merged || showFilter) && (
+              <div
+                ref={filterRow}
+                className={cn('mx-2 mb-2 flex min-h-8 shrink-0 items-center gap-1', merged && 'mt-2')}
               >
-                <Search size={14} className="shrink-0 text-fg-muted" />
-                <input
-                  aria-label={tr('files.FileTree.filterFilesByName')}
-                  placeholder={tr('files.FileTree.filterFilesByName2')}
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    aria-label={tr('files.FileTree.clearFileFilter')}
-                    onClick={() => setQuery('')}
-                    className="text-meta text-fg-muted"
+                {!showFilter && <span className="flex-1" />}
+                {showFilter && (
+                  <label
+                    data-file-tree-filter
+                    className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line bg-subtle px-2"
                   >
-                    {tr('files.FileTree.clear')}
-                  </button>
+                    <Search size={14} className="shrink-0 text-fg-muted" />
+                    <input
+                      ref={searchInput}
+                      aria-label={tr('files.FileTree.filterFilesByName')}
+                      placeholder={tr('files.FileTree.filterFilesByName2')}
+                      value={query}
+                      onChange={e => {
+                        setQuery(e.target.value)
+                      }}
+                      onKeyDown={e => {
+                        if (e.key !== 'Escape') return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        closeSearch()
+                      }}
+                      onBlur={() => {
+                        if (!query) setSearchOpen(false)
+                      }}
+                      className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none"
+                    />
+                    {query && (
+                      <button
+                        type="button"
+                        aria-label={tr('files.FileTree.clearFileFilter')}
+                        onClick={() => setQuery('')}
+                        className="text-meta text-fg-muted"
+                      >
+                        {tr('files.FileTree.clear')}
+                      </button>
+                    )}
+                  </label>
                 )}
-              </label>
-              {merged && (
-                <span data-file-tree-actions className="flex shrink-0 items-center gap-0.5">
-                  {actions}
-                </span>
-              )}
-            </div>
+                {merged && (
+                  <span data-file-tree-actions className="flex shrink-0 items-center gap-0.5">
+                    {actions}
+                  </span>
+                )}
+              </div>
+            )}
             {opError && !deleting && !importing && (
               <p role="alert" className="mx-3 mb-2 text-label text-danger">
                 {translateMessage(opError)}
@@ -861,6 +925,13 @@ export function FileTree({
               ref={scroller}
               data-file-tree-scroll
               {...blankDrop}
+              onKeyDown={e => {
+                if (fromTextInput(e.target)) return
+                const typed = typedSearchChar(e.nativeEvent)
+                if (typed === null) return
+                e.preventDefault()
+                openSearch(showFilter ? query + typed : typed)
+              }}
               onDragEnter={e => {
                 blankDrop.onDragEnter(e)
                 if (!drag && e.dataTransfer.types.includes('Files')) setExternal(true)
