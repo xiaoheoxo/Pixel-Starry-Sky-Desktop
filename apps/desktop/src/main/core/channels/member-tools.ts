@@ -1,7 +1,9 @@
 // 频道成员工具（docs/ui/channels-member-tools.md）：member_list / member_update / member_remove 的纯函数。
 // 发卡、点卡在 service.ts（toolMembers 等、memberChange），这里只管文字、校验和比对
 import { ENGINES, type Effort } from '@pixelsky/protocol'
-import type { AgentConfig, AgentInput, ChannelMemberChange, MemberChangeFields } from '../../../shared/types/channels'
+import type { AgentConfig, ChannelMemberChange, MemberChangeFields } from '../../../shared/types/channels'
+
+export { inputWith } from '../../../shared/channels/memberInput'
 
 /** 一个成员在一个频道里开着（没处理）的成员卡最多几张（§3） */
 export const MEMBER_CARDS_OPEN_MAX = 3
@@ -172,22 +174,3 @@ export function changedFields(m: AgentConfig, expect: MemberChangeFields | undef
 }
 
 export const fieldNames = (keys: (keyof MemberChangeFields)[]): string => keys.map(k => FIELD_NAME[k]).join('、')
-
-/** 把这几项合进成员现有的配置，给 saveMember（它每次从头重建，其它字段原样带上） */
-export function inputWith(m: AgentConfig, fields: MemberChangeFields): AgentInput {
-  const { createdAt: _c, sharedSessionId: _s, machineId: _m, ...rest } = m
-  const settings = { ...m.settings }
-  if ('model' in fields) {
-    if (fields.model) settings.model = fields.model
-    else delete settings.model
-  }
-  if ('effort' in fields) {
-    if (fields.effort) settings.effort = fields.effort
-    else delete settings.effort
-  }
-  return {
-    ...rest,
-    settings,
-    ...(fields.instructions !== undefined ? { instructions: fields.instructions } : {}),
-  }
-}

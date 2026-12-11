@@ -72,6 +72,8 @@ const ALERT_LABEL: Record<ChannelAlertAction, TranslationKey> = {
   reassign: 'alerts.action.reassign',
   cancel: 'alerts.action.cancel',
   dismiss: 'alerts.action.dismiss',
+  lift: 'alerts.action.lift',
+  member: 'alerts.action.member',
 }
 
 const GONE_LABEL: Record<NeedGone, TranslationKey> = {

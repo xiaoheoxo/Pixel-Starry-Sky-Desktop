@@ -8,8 +8,15 @@ const listeners = new Set<() => void>()
 
 export const getPage = (): Page => page
 
+/** 离开当前页前的拦截（成员整页有没保存的改动）：返回 true 是拦下了，用户答完它自己再调 go */
+let guard: ((go: () => void) => boolean) | null = null
+export function setPageGuard(next: ((go: () => void) => boolean) | null): void {
+  guard = next
+}
+
 export function setPage(next: Page): void {
   if (next === page) return
+  if (guard?.(() => setPage(next))) return
   page = next
   for (const listener of listeners) listener()
 }

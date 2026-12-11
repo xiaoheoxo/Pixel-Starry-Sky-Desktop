@@ -97,7 +97,7 @@ export function channelNeeds(
             kind: 'alert',
             rule: m.alert.rule,
             sig: 'open',
-            memberId: null,
+            memberId: m.alert.memberId ?? null,
             messageId: m.id,
             taskId: m.alert.taskId ?? null,
             sessionId: (m.alert.taskId && taskSession(list, m.alert.taskId)) || null,

@@ -2,8 +2,11 @@
 // 主进程判断什么时候提醒，界面照这里显示按钮
 import type { ChannelAlertRule } from '../types/channels'
 
+/** 频道里能开关的规则；花费提醒（costWarn / costCap）跟着成员的守则走，不在频道里开关 */
+export type ChannelToggleRule = Exclude<ChannelAlertRule, 'costWarn' | 'costCap'>
+
 /** 频道里每条规则开没开；没设过按默认 */
-export type ChannelAlertRules = Record<ChannelAlertRule, boolean>
+export type ChannelAlertRules = Record<ChannelToggleRule, boolean>
 
 export const DEFAULT_ALERT_RULES: Readonly<ChannelAlertRules> = {
   conflict: true,
@@ -13,7 +16,7 @@ export const DEFAULT_ALERT_RULES: Readonly<ChannelAlertRules> = {
   digest: false,
 }
 
-export const ALERT_RULES: readonly ChannelAlertRule[] = ['conflict', 'waiting', 'stalled', 'unclaimed', 'digest']
+export const ALERT_RULES: readonly ChannelToggleRule[] = ['conflict', 'waiting', 'stalled', 'unclaimed', 'digest']
 
 /** 等你回答多久、多久没进展、排队多久没人接（分钟） */
 export const WAITING_MINUTES = 10
@@ -52,8 +55,20 @@ export function cleanDigestHour(raw: unknown): number {
   return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= 23 ? raw : DIGEST_HOUR
 }
 
-/** 提醒上的按钮：hold 先暂停它 / continue 照常继续 / open 打开会话 / stop 停止 / reassign 换人 / cancel 取消 / dismiss 知道了 */
-export type ChannelAlertAction = 'hold' | 'continue' | 'open' | 'stop' | 'reassign' | 'cancel' | 'dismiss'
+/**
+ * 提醒上的按钮：hold 先暂停它 / continue 照常继续 / open 打开会话 / stop 停止 / reassign 换人 / cancel 取消 / dismiss 知道了 /
+ * lift 今天放开（花费上限）/ member 打开成员设置页改上限（只在界面里，不发给主进程）
+ */
+export type ChannelAlertAction =
+  | 'hold'
+  | 'continue'
+  | 'open'
+  | 'stop'
+  | 'reassign'
+  | 'cancel'
+  | 'dismiss'
+  | 'lift'
+  | 'member'
 
 const ACTIONS: Record<ChannelAlertRule, ChannelAlertAction[]> = {
   conflict: ['hold', 'continue'],
@@ -61,6 +76,8 @@ const ACTIONS: Record<ChannelAlertRule, ChannelAlertAction[]> = {
   stalled: ['open', 'stop'],
   unclaimed: ['reassign', 'cancel'],
   digest: ['dismiss'],
+  costWarn: ['member', 'dismiss'],
+  costCap: ['lift', 'member'],
 }
 
 export function alertActions(rule: ChannelAlertRule): ChannelAlertAction[] {

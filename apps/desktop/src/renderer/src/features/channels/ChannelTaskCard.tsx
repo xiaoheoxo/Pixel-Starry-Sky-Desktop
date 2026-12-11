@@ -306,6 +306,11 @@ export function ChannelTaskCard({
           {tr('channels.task.autoQueued')}
         </p>
       )}
+      {task.capWait && task.status === 'queued' && (
+        <p data-task-cap-wait className="mt-1 text-meta text-warn">
+          {tr('channels.task.capWait', { name: assignee?.name ?? '?' })}
+        </p>
+      )}
       {task.reused && (
         <p data-task-reused className="mt-1 text-meta text-fg-faint">
           {task.reused.context === null

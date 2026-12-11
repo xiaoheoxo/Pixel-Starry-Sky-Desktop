@@ -62,7 +62,17 @@ const ACTIONS = new Set<ChannelTaskAction>([
   'copyNow',
 ])
 const QUEUE_ACTIONS = new Set<ChannelQueueAction>(['up', 'down', 'first'])
-const ALERT_ACTIONS = new Set<ChannelAlertAction>(['hold', 'continue', 'open', 'stop', 'reassign', 'cancel', 'dismiss'])
+// member（打开成员设置页）只在界面里，不发过来
+const ALERT_ACTIONS = new Set<ChannelAlertAction>([
+  'hold',
+  'continue',
+  'open',
+  'stop',
+  'reassign',
+  'cancel',
+  'dismiss',
+  'lift',
+])
 const INVITE_ROLES = new Set<Exclude<TeamRole, 'owner'>>(['member', 'observer'])
 const POLICIES = new Set<AgentPolicy>(['owner', 'approve', 'listed', 'team'])
 /** 「指定的人直接派」最多指定几个人（和云端 MaxAllow 一致） */
@@ -441,6 +451,7 @@ export async function initChannels(ctx: AppContext): Promise<void> {
     channels.removeMember(str(channelId, '频道'), str(memberId, '成员')),
   )
   ipc.handle('channels:deleteMember', (_e, memberId) => channels.deleteMember(str(memberId, '成员')))
+  ipc.handle('channels:liftCap', (_e, memberId) => channels.liftCap(str(memberId, '成员')))
   // 把已有会话加入频道 / 退出频道（docs/ui/import-collab.md 第 5 项②）
   ipc.handle('channels:joinSession', (_e, input) => channels.joinSession((input ?? {}) as JoinSessionInput))
   ipc.handle('channels:leaveSession', (_e, sessionId, channelId) =>

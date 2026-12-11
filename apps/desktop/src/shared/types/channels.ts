@@ -178,7 +178,19 @@ export interface AgentConfig {
   tools?: AgentTools | null
   /** 头像（docs/ui/channels-side-panels.md §3.1）；没写是引擎图标 */
   avatar?: AgentAvatar
+  /** 花费守则（docs/ui/member-page.md §2.3）；没写是不限 */
+  limits?: AgentLimits
+  /** 「今天放开」那天（本机日期 YYYY-MM-DD）：这天不再按每天上限拦；只由 liftCap 写，saveMember 不收 */
+  capLiftedOn?: string
   createdAt: number
+}
+
+/** 成员的花费守则（docs/ui/member-page.md §2.3）。只管本机成员；不报花费的引擎走平台线路才管（shared/channels/memberLimits.ts） */
+export interface AgentLimits {
+  /** 每天花费上限（美元，本机时间 0:00 分天）：到了以后手上这项做完，后面的排着，第二天 0:00 自动开始 */
+  dailyUsd?: number
+  /** 花到上限的 80% 时在它干活的频道里提醒一次；没写是开 */
+  warnAt80?: boolean
 }
 
 export type SameDirPolicy = 'queue' | 'copy' | 'together'
@@ -783,7 +795,7 @@ export type FlowAction =
 export const SYSTEM_AUTHOR = 'system'
 
 /** 主动提醒的规则（§6）：可能删掉别人的改动、等你回答太久、很久没进展、@ 了没人接、每日简报 */
-export type ChannelAlertRule = 'conflict' | 'waiting' | 'stalled' | 'unclaimed' | 'digest'
+export type ChannelAlertRule = 'conflict' | 'waiting' | 'stalled' | 'unclaimed' | 'digest' | 'costWarn' | 'costCap'
 
 /** 一条主动提醒：open 还等你处理，done 处理过了（点了按钮或情况已经变了） */
 export interface ChannelAlert {
@@ -792,6 +804,8 @@ export interface ChannelAlert {
   taskId?: string | null
   /** conflict：被先暂停的那项活 */
   heldTaskId?: string | null
+  /** costWarn / costCap：哪个 AI 成员花到了（docs/ui/member-page.md §2.3） */
+  memberId?: string | null
   /** 同一件事只提醒一次：规则 + 任务 + 这个（审批请求 id、轮次等） */
   sig?: string
 }
@@ -926,6 +940,8 @@ export interface ChannelTask extends ChannelMessageBase {
   reused?: { context: number | null } | null
   /** 自动派出的活同时开工数满了，排着等空位 */
   autoQueued?: boolean
+  /** 成员今天的花费到了每天上限（docs/ui/member-page.md §2.3），排着等第二天 0:00 或「今天放开」 */
+  capWait?: boolean
   /**
    * 队友派来的活在主人这边的限制（docs/multica-learn.md §11.4，只有主人看得到）：capped 是被降级前的权限，
    * copy 是这件活自己的副本分支
@@ -1417,7 +1433,10 @@ export interface JoinSessionInput {
 
 /** machineId 由主进程按 projectId 推出来 */
 /** avatar：没写沿用原来的，null 清掉（回到引擎图标） */
-export type AgentInput = Omit<AgentConfig, 'id' | 'createdAt' | 'sharedSessionId' | 'machineId' | 'avatar'> & {
+export type AgentInput = Omit<
+  AgentConfig,
+  'id' | 'createdAt' | 'sharedSessionId' | 'machineId' | 'avatar' | 'capLiftedOn'
+> & {
   id?: string
   avatar?: AgentAvatar | null
 }

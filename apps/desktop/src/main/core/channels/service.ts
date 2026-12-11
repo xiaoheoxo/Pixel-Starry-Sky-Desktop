@@ -118,6 +118,7 @@ import {
 } from '../../../shared/types/channels'
 import { countsUnread, threadMessages, threadRootOf } from '../../../shared/channels/threads'
 import { cleanAvatar } from '../../../shared/channels/avatar'
+import { cleanMemberLimits, dailyState, dayKey } from '../../../shared/channels/memberLimits'
 import { cleanFolders, cleanRoles, samePath, workspaceText } from '../../../shared/channels/workspace'
 import { addFlowReviewer, removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
@@ -1426,6 +1427,7 @@ export class Channels {
         credit(existing.settings) !== credit(settings))
     // 没带头像（编辑对话框、预设）沿用原来的；null 或校验不过就清掉，回到引擎图标
     const avatar = raw.avatar === undefined ? existing?.avatar : cleanAvatar(raw.avatar)
+    const limits = cleanMemberLimits(raw.limits)
     const config: AgentConfig = {
       id: existing?.id ?? randomUUID(),
       name,
@@ -1445,6 +1447,9 @@ export class Channels {
       ...(existing?.bound && !moved && raw.mode === 'shared' ? { bound: true } : {}),
       ...(toolsOf(raw.tools) ? { tools: toolsOf(raw.tools) } : {}),
       ...(avatar ? { avatar } : {}),
+      ...(limits ? { limits } : {}),
+      // 「今天放开」只留当天的
+      ...(existing?.capLiftedOn === dayKey(this.now()) ? { capLiftedOn: existing.capLiftedOn } : {}),
       createdAt: existing?.createdAt ?? this.now(),
     }
     this.store.members = existing
@@ -1460,8 +1465,28 @@ export class Channels {
         .call('engine:updateSession', [config.sharedSessionId, Object.fromEntries(panel.map(k => [k, settings[k]]))])
         .catch(e => this.deps.log?.('同步成员会话设置失败', e))
     if (channelId) await this.addMember(channelId, config.id)
+    // 调了上限：排着等上限的活可能能开始了
+    if (existing && JSON.stringify(existing.limits ?? null) !== JSON.stringify(limits ?? null))
+      void this.pump(config.id)
     this.changed()
     return config.id
+  }
+
+  /** 「今天放开」（docs/ui/member-page.md §2.3）：今天不再按每天上限拦这个成员，排着的活接着开始；关掉它的花费提醒 */
+  async liftCap(memberId: string): Promise<void> {
+    const member = this.member(memberId)
+    if (!member) throw new Error('成员不存在')
+    const day = dayKey(this.now())
+    if (member.capLiftedOn !== day) {
+      this.store.members = this.store.members.map(m => (m.id === memberId ? { ...m, capLiftedOn: day } : m))
+      await this.store.saveMembers()
+    }
+    for (const list of [...this.store.messages.values()])
+      for (const m of list)
+        if (m.kind === 'message' && m.alert?.memberId === memberId && m.alert.state === 'open')
+          if (m.alert.rule === 'costWarn' || m.alert.rule === 'costCap') await this.closeAlert(m)
+    await this.pump(memberId)
+    this.changed()
   }
 
   async addMember(channelId: string, memberId: string): Promise<void> {
@@ -2767,6 +2792,7 @@ export class Channels {
     const cap = this.deps.maxRunning
     if (cap && [...this.store.runs.values()].filter(r => r.phase === 'sent').length >= cap) return
     if (this.autoCapped(waiting[0])) return
+    if (this.dailyCapped(waiting[0])) return
     const next = this.dirCheck(waiting[0])
     if (next) await this.start(next)
   }
@@ -2840,6 +2866,95 @@ export class Channels {
     const capped = busy >= limit
     if (!!task.autoQueued !== capped) this.patch(run.channelId, run.taskId, { autoQueued: capped })
     return capped
+  }
+
+  /**
+   * 成员今天的花费到了每天上限（docs/ui/member-page.md §2.3）：不开工，卡上记 capWait，频道里提醒一次（每个频道每天一次）。
+   * 团队活不算（花的是队友派来的额度，按团队的规则管）
+   */
+  private dailyCapped(run: TaskRun): boolean {
+    const member = this.member(run.memberId)
+    const task = this.taskOf(run)
+    if (!member || !task || run.team) return false
+    // 启动后用量还没算过：设了上限的先等算完再排（不然到了上限的成员重启后会先开一项）
+    if (!this.memberUsageDay && member.limits?.dailyUsd) {
+      void this.refreshMemberUsage()
+        .catch(e => {
+          // 算不出来就当今天还没花（和没设上限时一样），不让活一直卡着
+          this.deps.log?.('成员用量刷新失败', e)
+          if (!this.memberUsageDay) this.memberUsageDay = new Date(this.now()).setHours(0, 0, 0, 0)
+        })
+        .then(() => this.pump(member.id))
+      return true
+    }
+    const now = this.now()
+    const day = dailyState(member, this.spentToday(member.id, now), now)
+    const capped = !!day?.hit
+    if (!!task.capWait !== capped) this.patch(run.channelId, run.taskId, { capWait: capped })
+    if (day?.hit) void this.costAlert(run.channelId, member, 'costCap', day.spent, day.cap, now)
+    return capped
+  }
+
+  /** 成员今天的花费：上次算用量还是昨天的就当 0（过了 0:00 巡检会重算） */
+  private spentToday(memberId: string, now: number): number {
+    return this.memberUsageDay === new Date(now).setHours(0, 0, 0, 0)
+      ? (this.memberUsage.get(memberId)?.today.costUsd ?? 0)
+      : 0
+  }
+
+  private async costAlert(
+    channelId: string,
+    member: AgentConfig,
+    rule: 'costWarn' | 'costCap',
+    spent: number,
+    cap: number,
+    now: number,
+  ): Promise<void> {
+    const c = this.store.channels.get(channelId)
+    const sig = `${member.id}:${dayKey(now)}`
+    // postAlert 按已存的消息去重，存好之前又来一次（派活和算用量前后脚）也只发一条
+    const key = `${channelId}:${rule}:${sig}`
+    if (!c || c.archivedAt || this.costAlerted.has(key)) return
+    this.costAlerted.add(key)
+    const en = this.deps.locale() === 'en-US'
+    const usd = (n: number) => `$${n.toFixed(2)}`
+    const text =
+      rule === 'costCap'
+        ? en
+          ? `${member.name} has spent ${usd(spent)} today and hit its daily cap of ${usd(cap)}. Queued tasks wait and start after midnight.`
+          : `${member.name} 今天花了 ${usd(spent)}，到了每天上限 ${usd(cap)}。后面的活排着，明天 0:00 自动开始。`
+        : en
+          ? `${member.name} has spent ${usd(spent)} today, 80% of its daily cap of ${usd(cap)}.`
+          : `${member.name} 今天花了 ${usd(spent)}，到了每天上限 ${usd(cap)} 的 80%。`
+    await this.postAlert(c, { rule, state: 'open', memberId: member.id, sig }, text)
+  }
+  private readonly costAlerted = new Set<string>()
+
+  /** 算完用量后：花到 80% 或上限的成员在它最近干活的频道里提醒一次 */
+  private checkCosts(now: number): void {
+    for (const member of this.store.members) {
+      const day = dailyState(member, this.spentToday(member.id, now), now)
+      if (!day || (!day.hit && (!day.warn || member.limits?.warnAt80 === false))) continue
+      let last: TaskRun | undefined
+      for (const r of this.store.runs.values())
+        if (r.memberId === member.id && !r.team && (!last || r.queuedAt > last.queuedAt)) last = r
+      if (last)
+        void this.costAlert(last.channelId, member, day.hit ? 'costCap' : 'costWarn', day.spent, day.cap, now).catch(
+          e => this.deps.log?.('花费提醒失败', e),
+        )
+    }
+  }
+
+  /** 每分钟巡检：过了 0:00 重算用量；不再到上限的成员（新的一天、放开、调了上限）排着的活接着开始 */
+  private releaseCaps(now: number): void {
+    if (this.memberUsageDay && this.memberUsageDay !== new Date(now).setHours(0, 0, 0, 0))
+      void this.refreshMemberUsage().catch(e => this.deps.log?.('成员用量刷新失败', e))
+    const ids = new Set<string>()
+    for (const r of this.store.runs.values()) if (r.phase === 'waiting' && this.taskOf(r)?.capWait) ids.add(r.memberId)
+    for (const id of ids) {
+      const member = this.member(id)
+      if (!member || !dailyState(member, this.spentToday(id, now), now)?.hit) void this.pump(id)
+    }
   }
 
   /**
@@ -2997,6 +3112,7 @@ export class Channels {
       disconnected: false,
       ...(task.dirWait ? { dirWait: null } : {}),
       ...(task.autoQueued ? { autoQueued: false } : {}),
+      ...(task.capWait ? { capWait: false } : {}),
     })
     try {
       if (!this.machineOnline(member.machineId)) {
@@ -5525,6 +5641,8 @@ export class Channels {
 
   /** 成员、频道最近 30 天的用量（只在内存，state() 查表） */
   private memberUsage = new Map<string, NonNullable<AgentMember['usage']>>()
+  /** memberUsage 里「今天」是哪天（那天 0:00 的时间戳）；还没算过是 0 */
+  private memberUsageDay = 0
   private channelUsage = new Map<string, FlowUsage>()
   private memberUsageBusy: Promise<void> = Promise.resolve()
 
@@ -5545,7 +5663,10 @@ export class Channels {
           byMember.set(m.assigneeId, [...(byMember.get(m.assigneeId) ?? []), ...m.turns])
           byChannel.set(channelId, [...(byChannel.get(channelId) ?? []), ...m.turns])
         }
-    if (!byMember.size && !this.memberUsage.size) return
+    if (!byMember.size && !this.memberUsage.size) {
+      this.memberUsageDay = new Date(now).setHours(0, 0, 0, 0)
+      return
+    }
     // shortcut: 只读本机的用量记录，SSH 成员的轮次算「没记录」；有人要再按机器各读一次
     const records = (await this.deps.usageRecords?.(now)) ?? []
     const today = new Date(now).setHours(0, 0, 0, 0)
@@ -5554,8 +5675,11 @@ export class Channels {
     const same =
       JSON.stringify([...members]) === JSON.stringify([...this.memberUsage]) &&
       JSON.stringify([...channels]) === JSON.stringify([...this.channelUsage])
+    const dayChanged = this.memberUsageDay !== today
     this.memberUsage = members
     this.channelUsage = channels
+    this.memberUsageDay = today
+    if (!same || dayChanged) this.checkCosts(now)
     if (!same) this.changed()
   }
 
@@ -6553,6 +6677,7 @@ export class Channels {
     const now = this.now()
     // 事项唤醒（§11.6）：同步判断、记下、派活，每个频道单独兜住；放在最前面，后面的提醒出错也不耽误
     for (const id of [...this.store.channels.keys()]) this.sweepWakeups(id, now)
+    this.releaseCaps(now)
     const en = this.deps.locale() === 'en-US'
     for (const c of [...this.store.channels.values()]) {
       if (c.archivedAt) continue
@@ -6682,6 +6807,11 @@ export class Channels {
     if (task && (action === 'stop' || action === 'cancel' || action === 'reassign'))
       await this.runAction(task.id, action === 'stop' ? 'stop' : 'cancel')
     if (task && action === 'reassign') draft = `@ ${task.title}`
+    // 放开会关掉这个成员所有的花费提醒（包括这一条）
+    if (action === 'lift' && m.alert.memberId) {
+      await this.liftCap(m.alert.memberId)
+      return {}
+    }
     if (action !== 'open') await this.closeAlert(m)
     return draft ? { draft } : {}
   }

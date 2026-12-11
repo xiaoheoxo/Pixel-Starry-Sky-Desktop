@@ -164,6 +164,8 @@ export interface ChannelsBridge {
   addMember(channelId: string, memberId: string): Promise<void>
   removeMember(channelId: string, memberId: string): Promise<void>
   deleteMember(memberId: string): Promise<void>
+  /** 「今天放开」成员的每天花费上限（docs/ui/member-page.md §2.3） */
+  liftCap(memberId: string): Promise<void>
   /** 把已有会话加入频道（docs/ui/import-collab.md 第 5 项②）；不写 channelId 时新建频道 */
   joinSession(input: JoinSessionInput): Promise<{ channelId: string; memberId: string }>
   /** 会话退出频道（绑着它的成员不在任何频道里了就删掉，会话不动） */

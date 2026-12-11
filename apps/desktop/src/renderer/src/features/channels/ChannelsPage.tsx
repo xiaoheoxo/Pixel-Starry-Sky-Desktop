@@ -19,6 +19,7 @@ import { ChannelsEmpty } from './ChannelsEmpty'
 import { ThreadPanel } from './ThreadPanel'
 import { NeedsView } from './NeedsView'
 import { DoingView } from './DoingView'
+import { MemberPage } from './MemberPage'
 import { ChannelBar, type ChannelTab } from './ChannelBar'
 import { ChannelTasks } from './ChannelTasks'
 import { openTaskCount } from './unifyModel'
@@ -39,11 +40,12 @@ const THREAD_WIDTH = 380
 const PANEL_GAP = 4
 const NO_MESSAGES: never[] = []
 
-/** 在列表里点频道：关掉「需要你」再进频道 */
-const selectChannel = (id: string) => {
-  channelActions.openNeeds(false)
-  channelActions.select(id)
-}
+/** 在列表里点频道：关掉「需要你」再进频道；成员整页有没保存的改动先问，答完再切 */
+const selectChannel = (id: string) =>
+  channelActions.leaveMemberThen(() => {
+    channelActions.openNeeds(false)
+    channelActions.select(id)
+  })
 
 /** 「打开会话」：交给现有的打开请求处理（切机器、打开会话、切回工作台） */
 const openSession = (sessionId: string) =>
@@ -101,6 +103,7 @@ export function ChannelsPage({
   const threadMap = useChannels(s => s.thread)
   const needsOpen = useChannels(s => s.needsOpen)
   const overview = useChannels(s => s.overview)
+  const memberPage = useChannels(s => s.memberPage)
   const focus = useChannels(s => s.focus)
   const detailsRequest = useChannels(s => s.detailsRequest)
   // 新建频道后、点频道开头的快捷入口：打开详情栏（docs/ui/channel-workspace.md §3）
@@ -266,7 +269,9 @@ export function ChannelsPage({
         onOpenSession={openSession}
       />
       {needsOpen ? (
-        overview === 'doing' ? (
+        overview === 'member' && memberPage ? (
+          <MemberPage id={memberPage} />
+        ) : overview === 'doing' ? (
           <DoingView />
         ) : (
           <NeedsView />

@@ -957,6 +957,8 @@ export const channelMessages = {
   'alerts.action.reassign': { zh: '换人', en: 'Reassign' },
   'alerts.action.cancel': { zh: '取消', en: 'Cancel' },
   'alerts.action.dismiss': { zh: '知道了', en: 'Got it' },
+  'alerts.action.lift': { zh: '今天放开', en: 'Lift for today' },
+  'alerts.action.member': { zh: '改上限', en: 'Change cap' },
   'alerts.done': { zh: '已处理', en: 'Handled' },
   'alerts.settings': { zh: '提醒', en: 'Alerts' },
   'alerts.rule.conflict': { zh: '可能删掉别人没提交的改动', en: 'May wipe someone else’s uncommitted changes' },

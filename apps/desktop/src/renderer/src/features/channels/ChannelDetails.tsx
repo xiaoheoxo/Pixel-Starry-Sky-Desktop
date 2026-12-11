@@ -683,7 +683,7 @@ export function ChannelDetails({
                     <button
                       type="button"
                       className="text-accent-fg hover:underline"
-                      onClick={() => setDialog({ kind: 'agent', editing: m.config! })}
+                      onClick={() => channelActions.openMember(m.config!.id)}
                     >
                       {tr('channels.members.edit')}
                     </button>

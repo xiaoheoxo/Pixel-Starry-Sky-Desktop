@@ -13,6 +13,7 @@ import { projectMessages } from './projectMessages'
 import { workspaceMessages } from './workspaceMessages'
 import { machineMessages, machineErrors } from './machineMessages'
 import { channelMessages } from './channelMessages'
+import { memberPageMessages } from './memberPageMessages'
 import { teamMessages } from './teamMessages'
 import { notificationMessages } from './notificationMessages'
 import { gitMessages } from './gitMessages'
@@ -125,6 +126,7 @@ export const allMessages = {
   ...machineErrors,
   ...wslMessages,
   ...channelMessages,
+  ...memberPageMessages,
   ...teamMessages,
   ...notificationMessages,
   ...gitMessages,

@@ -108,6 +108,7 @@ export const IPC_CONTRACT = {
   'channels:unshare': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:side': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:deleteMember': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'channels:liftCap': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:joinSession': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:leaveSession': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:linkSessions': { kind: 'invoke', route: 'local', trust: 'sender' },

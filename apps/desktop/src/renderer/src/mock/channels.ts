@@ -1,7 +1,14 @@
 // 协作频道的演示数据（docs/ui/channels.md §9.1），只在 `pnpm dev:demo` 显示。
 // 时间相对本地 0 点推算，日期分隔始终是「昨天 / 今天」。
 import type { Channel, ChannelMember, ChannelMessage } from '@/data/types'
-import type { PendingInvite, TeamInboxItem, TeamInfo } from '../../../shared/types/channels'
+import type {
+  AgentConfig,
+  AgentMember,
+  FlowUsage,
+  PendingInvite,
+  TeamInboxItem,
+  TeamInfo,
+} from '../../../shared/types/channels'
 import { DEFAULT_LEAD_AUTO } from '../../../shared/types/channels'
 import { nextSlot } from '../../../shared/schedule'
 
@@ -19,6 +26,46 @@ const at = (day: number, clock: string, seconds = 0): number => {
 
 /** 已经删掉的 AI 成员：只出现在一张旧任务卡上，不在成员列表里（「需要你」的找不到目标，docs/ui/channels-collab-v2.md §2.1） */
 export const DEMO_DELETED_MEMBER = 'a-tester'
+
+/** 自己的 AI 成员的设置（成员整页、花费守则的演示，docs/ui/member-page.md） */
+const agentConfig = (
+  id: string,
+  name: string,
+  engine: AgentConfig['engine'],
+  projectId: string,
+  extra: Partial<AgentConfig> = {},
+): AgentConfig => ({
+  id,
+  name,
+  engine,
+  machineId: 'local',
+  projectId,
+  copyId: null,
+  settings: {},
+  instructions: '',
+  mode: 'per-task',
+  sharedSessionId: null,
+  createdAt: NOW - 30 * 24 * HOUR,
+  ...extra,
+})
+const spent = (costUsd: number, records: number): FlowUsage => ({
+  input: records * 42_000,
+  cacheRead: records * 380_000,
+  cacheWrite: records * 12_000,
+  output: records * 6_000,
+  costUsd,
+  costKnown: records,
+  records,
+  turns: records,
+  unrecorded: 0,
+  why: {},
+})
+const usage = (today: number, month: number): AgentMember['usage'] => ({
+  today: spent(today, Math.max(1, Math.round(today * 3))),
+  month: spent(month, Math.round(month * 3)),
+  ms: month * 9 * 60_000,
+})
+const days = (seed: number) => Array.from({ length: 30 }, (_, i) => ((i * seed + 3) % 7) + (i % 5 === 0 ? 0 : 1))
 
 export const demoChannelMembers: ChannelMember[] = [
   { id: 'm-linxia', kind: 'human', name: '林夏', you: true, role: 'owner', userId: 'u:linxia', online: true },
@@ -56,6 +103,15 @@ export const demoChannelMembers: ChannelMember[] = [
     sharesDirWith: ['审查员'],
     // 头像的几种样式（docs/ui/channels-side-panels.md §4.1）
     avatar: { style: 'icon', color: 'orange', icon: 'code' },
+    // 花到每天上限的 80%：整页头部的进度条变黄
+    config: agentConfig('a-frontend', '前端助手', 'claude', 'pixel-web', {
+      settings: { model: 'claude-opus-5-5', effort: 'high' },
+      instructions: '负责 pixel-web 的界面：组件、样式、交互。改完跑 lint 和单测，截图贴在卡片里。',
+      avatar: { style: 'icon', color: 'orange', icon: 'code' },
+      limits: { dailyUsd: 5 },
+    }),
+    usage: usage(4.21, 38.6),
+    stats: { total: 42, done: 36, failed: 3, stopped: 3, days: days(3) },
   },
   {
     id: 'a-reviewer',
@@ -71,6 +127,12 @@ export const demoChannelMembers: ChannelMember[] = [
     sessionId: 's-redesign',
     sharesDirWith: ['前端助手'],
     avatar: { style: 'gradient', color: 'blue', text: '审' },
+    // Codex 不报花费：花费守则灰掉
+    config: agentConfig('a-reviewer', '审查员', 'codex', 'pixel-web', {
+      instructions: '审查前端助手的改动：结构、命名、可访问性。只提意见，不直接改代码。',
+      avatar: { style: 'gradient', color: 'blue', text: '审' },
+    }),
+    stats: { total: 18, done: 17, failed: 1, days: days(5) },
   },
   {
     id: 'a-builder',
@@ -85,6 +147,12 @@ export const demoChannelMembers: ChannelMember[] = [
     task: '重新打包 0.1.0 便携版',
     sessionId: null,
     avatar: { style: 'pixel', color: 'purple', seed: 3 },
+    // 远端成员：花费守则暂时不能设
+    config: agentConfig('a-builder', '构建助手', 'codex', 'pixel-desktop', {
+      machineId: 'ssh-demo',
+      instructions: '在 build-01 上打包桌面版，失败时贴出日志最后 50 行。',
+      avatar: { style: 'pixel', color: 'purple', seed: 3 },
+    }),
   },
   {
     id: 'a-docs',
@@ -102,6 +170,14 @@ export const demoChannelMembers: ChannelMember[] = [
     ownerName: '林夏',
     mine: true,
     policy: 'approve',
+    // 今天到了每天上限：左栏写「到上限」，「调研笔记」里有提醒和排着的卡
+    config: agentConfig('a-docs', '文档助手', 'claude', 'docs-site', {
+      settings: { model: 'claude-sonnet-5-5' },
+      instructions: '写和改文档站的页面：更新日志、使用说明。用短句，示例能直接复制运行。',
+      limits: { dailyUsd: 2 },
+    }),
+    usage: usage(2.31, 17.4),
+    stats: { total: 25, done: 24, failed: 1, days: days(2) },
   },
   // 周宁的 AI 成员：跑在周宁的电脑上，别人 @ 它要周宁同意（Phase C）
   {
@@ -1290,7 +1366,34 @@ export const demoChannelMessages: Record<string, ChannelMessage[]> = {
       relay: { chain: 'login-t0', hop: 5, held: 'pair' },
     },
   ],
-  'c-notes': [],
+  'c-notes': [
+    {
+      kind: 'task',
+      id: 'notes-t1',
+      channelId: 'c-notes',
+      at: at(TODAY, '10:20'),
+      authorId: 'm-linxia',
+      assigneeId: 'a-docs',
+      title: '整理竞品的定价页',
+      status: 'queued',
+      sessionId: null,
+      summary: null,
+      diff: null,
+      capWait: true,
+    },
+    // 花费提醒（docs/ui/member-page.md §2.3）
+    {
+      kind: 'message',
+      id: 'notes-al1',
+      channelId: 'c-notes',
+      at: at(TODAY, '10:20', 5),
+      authorId: 'system',
+      format: 'plain',
+      mentions: ['m-linxia'],
+      text: '文档助手 今天花了 $2.31，到了每天上限 $2.00。后面的活排着，明天 0:00 自动开始。',
+      alert: { rule: 'costCap', state: 'open', memberId: 'a-docs', sig: 'demo' },
+    },
+  ],
 }
 
 // ── Phase C：示例团队（docs/ui/channels-phase-c.md §9.3），只改内存，不联网 ──

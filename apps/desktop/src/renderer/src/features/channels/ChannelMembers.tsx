@@ -14,7 +14,9 @@ import {
   Copy,
   Ellipsis,
   Folder,
+  Gauge,
   Pencil,
+  Cpu,
   Pin,
   PinOff,
   Trash2,
@@ -25,9 +27,18 @@ import {
 import { Button, cn, IconButton, Select, Spinner, Switch, useToast } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
-import { effortLabel, PERMISSION_INFO, relativeTime } from '@/features/engine'
+import { effortLabel, PERMISSION_INFO, relativeTime, useEngineState } from '@/features/engine'
+import { useEngineCatalog } from '@/features/engine/catalog'
+import { inputWith } from '../../../../shared/channels/memberInput'
+import { sourceKeyOf } from './agentSource'
 import type { AgentMember, Channel, ChannelAgentStatus, ChannelMember, HumanMember } from '@/data/types'
-import type { AgentConfig, AgentPolicy, ChannelNotify, ChannelTaskStatus } from '../../../../shared/types/channels'
+import type {
+  AgentConfig,
+  AgentPolicy,
+  ChannelNotify,
+  ChannelTaskStatus,
+  MemberChangeFields,
+} from '../../../../shared/types/channels'
 import { DEFAULT_LEAD_AUTO, usesTaskCopies } from '../../../../shared/types/channels'
 import { agentCredit, machineLabel, MemberAvatar } from './ChannelMessage'
 import { addableAgents, memberLoad } from './model'
@@ -181,7 +192,7 @@ function agentLine(member: AgentMember, now: number): string {
 }
 
 /** 档案里的用量四格：耗时、token、30 天费用、今天（docs/ui/channels-local-rest.md §3.2） */
-function UsageCells({ usage }: { usage: NonNullable<AgentMember['usage']> }) {
+export function UsageCells({ usage }: { usage: NonNullable<AgentMember['usage']> }) {
   const m = usage.month
   const month = costCell(m)
   const today = costCell(usage.today, true)
@@ -208,7 +219,7 @@ function UsageCells({ usage }: { usage: NonNullable<AgentMember['usage']> }) {
 }
 
 /** 30 天每天做了几项的走势条，最后一根是今天 */
-function DayBars({ days }: { days: number[] }) {
+export function DayBars({ days }: { days: number[] }) {
   const max = Math.max(...days, 1)
   return (
     <dd className="col-span-2">
@@ -354,12 +365,70 @@ function AgentRow({
     : undefined
   // 演示成员没有 config，演示模式也让换（只改内存）
   const canChangeAvatar = !readOnly && member.mine !== false && (!!config || !channelsLive)
+  // 快捷菜单（docs/ui/member-page.md §2.1）：推理强度、模型点了就存；菜单开着才读模型目录
+  const toast = useToast()
+  const quick = !!config && !foreign && channelsLive
+  const caps = useEngineState(s => (config ? s.engines.find(e => e.id === config.engine)?.caps : undefined))
+  const catalog = useEngineCatalog(config?.engine ?? 'claude', quick && !!menu)
+  const quickSave = (patch: MemberChangeFields, value: string) =>
+    void channelActions.saveMember(null, inputWith(config!, patch)).then(
+      () => toast(tr('channels.quick.saved', { name: member.name, value })),
+      (e: unknown) => toast(translateMessage((e as Error)?.message ?? String(e))),
+    )
+  const efforts =
+    (settings?.model && catalog?.models?.find(m => m.id === settings.model)?.efforts) || caps?.efforts || []
+  const models = quick && sourceKeyOf(settings) === 'self' ? (catalog?.models ?? []) : []
+  const quickActions: MenuAction[] = !quick
+    ? []
+    : [
+        ...(efforts.length
+          ? [
+              {
+                label: tr('channels.quick.effort'),
+                icon: Gauge,
+                children: [
+                  {
+                    label: tr('channels.quick.default'),
+                    checked: !settings?.effort,
+                    run: () => quickSave({ effort: null }, tr('channels.quick.default')),
+                  },
+                  ...efforts.map(e => ({
+                    label: effortLabel(e),
+                    checked: settings?.effort === e,
+                    run: () => quickSave({ effort: e }, effortLabel(e)),
+                  })),
+                ],
+              },
+            ]
+          : []),
+        ...(models.length
+          ? [
+              {
+                label: tr('channels.quick.model'),
+                icon: Cpu,
+                children: [
+                  {
+                    label: tr('channels.quick.default'),
+                    checked: !settings?.model,
+                    run: () => quickSave({ model: null }, tr('channels.quick.default')),
+                  },
+                  ...models.map(m => ({
+                    label: m.label,
+                    checked: settings?.model === m.id,
+                    run: () => quickSave({ model: m.id }, m.label),
+                  })),
+                ],
+              },
+            ]
+          : []),
+      ]
   const actions: MenuAction[] = foreign
     ? [{ label: tr('channels.members.remove'), icon: UserMinus, danger: true, run: () => onRemove(member) }]
     : [
         ...(member.config
-          ? [{ label: tr('channels.members.edit'), icon: Pencil, run: () => onEdit(member.config!) }]
+          ? [{ label: tr('channels.quick.openSettings'), icon: Pencil, run: () => onEdit(member.config!) }]
           : []),
+        ...quickActions,
         // 复制：新成员加进这个频道，所以归档的频道、团队频道（成员要另外登记）没有
         ...(member.config && !readOnly && !team
           ? [{ label: tr('channels.members.duplicate'), icon: Copy, run: () => onDuplicate(member.config!) }]
@@ -683,7 +752,7 @@ export function ChannelMembers({
             : void channelActions.setAgentPolicy(channel.id, member.id, policy).catch(policyFailed)
       }
       onOpenSession={onOpenSession}
-      onEdit={config => setDialog({ kind: 'agent', editing: config })}
+      onEdit={config => channelActions.openMember(config.id)}
       onRemove={member => setDialog({ kind: 'remove', member })}
       onMention={archived ? undefined : onMention}
     />

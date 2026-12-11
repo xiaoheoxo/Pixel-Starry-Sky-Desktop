@@ -46,7 +46,8 @@ import type {
 import { normalizeDecisions } from '../../../../shared/channels/decisions'
 import { DEFAULT_TEAMMATE, type LeadAutoPolicy, type LeadAutoRules } from '../../../../shared/types/channels'
 import { cleanWakeupAdd, endWakeup, wakeupFirst } from '../../../../shared/channels/wakeup'
-import { getPage, subscribePage } from '@/features/layout/page'
+import { dayKey } from '../../../../shared/channels/memberLimits'
+import { getPage, setPageGuard, subscribePage } from '@/features/layout/page'
 import { appendMessage, createMessage, firstUnreadAt, markRead, unreadTotal } from './model'
 import { channelDraftKey } from './draftKey'
 import { demoRoute } from './routeModel'
@@ -110,8 +111,13 @@ export interface ChannelsState {
   demoMarks: Record<string, Record<string, string>>
   /** 频道页正在看「需要你」或「正在做」（代替时间线）；看的是哪个记在 overview */
   needsOpen: boolean
-  /** docs/ui/channels-unify.md §2：needs 需要你，doing 正在做 */
-  overview: 'needs' | 'doing'
+  /** docs/ui/channels-unify.md §2：needs 需要你，doing 正在做；member 是 AI 成员整页（docs/ui/member-page.md） */
+  overview: 'needs' | 'doing' | 'member'
+  /** overview 是 member 时看的是哪个成员 */
+  memberPage: string | null
+  /** 成员整页有没保存的改动：离开前先问（memberLeave 是等用户回答的那次离开） */
+  memberDirty: boolean
+  memberLeave: (() => void) | null
   /** 要时间线跳到并高亮的消息（置顶列表、提醒点进来）；时间线处理完清掉 */
   focus: { channelId: string; messageId: string } | null
   /** 要打开频道详情栏（新建频道后、点频道开头的快捷入口）：每次加一，频道页看到变了就打开；section 是要滚到哪一段 */
@@ -150,6 +156,9 @@ let state: ChannelsState = {
   demoMarks: {},
   needsOpen: false,
   overview: 'needs',
+  memberPage: null,
+  memberDirty: false,
+  memberLeave: null,
   focus: null,
   detailsRequest: { n: 0, section: null },
 }
@@ -347,6 +356,19 @@ if (channelsBridge) {
 // 操作
 // ---------------------------------------------------------------------------
 
+/** 离开成员整页前：有没保存的改动先记下这次离开、等页面上回答（answerMemberLeave），否则直接走 */
+function leaveMember(go: () => void): void {
+  if (state.needsOpen && state.overview === 'member' && state.memberDirty) set({ memberLeave: go })
+  else go()
+}
+
+// 从频道页切到别的页面（会卸掉整页、丢掉改动）也先问
+setPageGuard(go => {
+  if (!(state.needsOpen && state.overview === 'member' && state.memberDirty)) return false
+  set({ memberLeave: go })
+  return true
+})
+
 export const channelActions = {
   /**
    * 主动提醒上的按钮（docs/ui/channels-collab-v2.md §6）。open 打开会话（不改提醒）；换人时把「@ 标题」放进频道输入框。
@@ -362,16 +384,27 @@ export const channelActions = {
       if (sessionId) window.dispatchEvent(new CustomEvent(OPEN_SESSION_EVENT, { detail: { sessionId } }))
       return
     }
+    // 花费提醒上的「改上限」：打开成员设置页（不改提醒）
+    if (action === 'member') {
+      const m = state.messages[channelId]?.find(x => x.id === messageId)
+      const memberId =
+        (m?.kind === 'message' ? m.alert?.memberId : null) ?? state.needs.find(n => n.messageId === messageId)?.memberId
+      if (memberId) channelActions.openMember(memberId)
+      return
+    }
     if (channelsBridge) {
       const { draft } = await channelsBridge.alert(channelId, messageId, action)
       if (draft) appendComposerDraft(channelDraftKey(channelId), draft)
       return
     }
     const list = state.messages[channelId] ?? []
+    const alerted = list.find(m => m.id === messageId)
+    if (action === 'lift' && alerted?.kind === 'message' && alerted.alert?.memberId)
+      await demo.liftCap(alerted.alert.memberId)
     set({
       messages: {
         ...state.messages,
-        [channelId]: list.map(m =>
+        [channelId]: (state.messages[channelId] ?? []).map(m =>
           m.kind === 'message' && m.id === messageId && m.alert ? { ...m, alert: { ...m.alert, state: 'done' } } : m,
         ),
       },
@@ -391,9 +424,28 @@ export const channelActions = {
     set({ demoMarks: marks })
   },
   /** 打开 / 关掉「需要你」；view 传 doing 打开的是「正在做」 */
-  openNeeds(open: boolean, view: ChannelsState['overview'] = 'needs'): void {
-    if (state.needsOpen !== open || (open && state.overview !== view))
-      set({ needsOpen: open, ...(open ? { overview: view } : {}) })
+  openNeeds(open: boolean, view: Exclude<ChannelsState['overview'], 'member'> = 'needs'): void {
+    if (state.needsOpen === open && (!open || state.overview === view)) return
+    leaveMember(() => set({ needsOpen: open, ...(open ? { overview: view } : {}) }))
+  },
+  /** 打开 AI 成员整页（docs/ui/member-page.md §2.1）：代替时间线，和「需要你」「正在做」同一处 */
+  openMember(id: string): void {
+    if (state.needsOpen && state.overview === 'member' && state.memberPage === id) return
+    leaveMember(() => set({ needsOpen: true, overview: 'member', memberPage: id }))
+  },
+  /** 从成员整页跳去别处（跳到卡片、打开会话）：有没保存的改动先问 */
+  leaveMemberThen(go: () => void): void {
+    leaveMember(go)
+  },
+  /** 成员整页报告有没有没保存的改动 */
+  setMemberDirty(dirty: boolean): void {
+    if (state.memberDirty !== dirty) set({ memberDirty: dirty, ...(dirty ? {} : { memberLeave: null }) })
+  },
+  /** 回答「改动还没保存」：discard 放弃改动并离开，否则留下 */
+  answerMemberLeave(discard: boolean): void {
+    const go = state.memberLeave
+    set({ memberLeave: null, ...(discard ? { memberDirty: false } : {}) })
+    if (discard) go?.()
   },
   /** 进入频道：记下「新消息」位置并标为已读 */
   select(id: string): void {
@@ -774,7 +826,7 @@ export const channelActions = {
     if (state.selectedId) void loadMessages(state.selectedId)
   },
   saveMember(channelId: string | null, input: AgentInput): Promise<string> {
-    return channelsBridge!.saveMember(channelId, input)
+    return channelsBridge ? channelsBridge.saveMember(channelId, input) : demo.saveMember(input)
   },
   /** 换头像（docs/ui/channels-side-panels.md §4.2）：成员从 store 取最新的，点开面板之后改过的设置不会被盖掉 */
   async setAvatar(memberId: string, avatar: AgentAvatar | null): Promise<void> {
@@ -834,6 +886,10 @@ export const channelActions = {
   },
   deleteMember(memberId: string): Promise<void> {
     return channelsBridge ? channelsBridge.deleteMember(memberId) : demo.deleteMember(memberId)
+  },
+  /** 「今天放开」每天花费上限（docs/ui/member-page.md §2.3） */
+  liftCap(memberId: string): Promise<void> {
+    return channelsBridge ? channelsBridge.liftCap(memberId) : demo.liftCap(memberId)
   },
   /** 流程卡上的操作（docs/ui/channels-pipeline.md §4.5）；返回流程消息 id。演示模式只改内存，AI 成员不会真的做 */
   async flow(channelId: string, action: FlowAction): Promise<string> {
@@ -1132,6 +1188,28 @@ const demo = {
         m.id === memberId && m.kind === 'agent' && self
           ? { ...m, mine: true, ownerId: self.id, ownerName: self.name, policy: m.policy ?? 'approve' }
           : m,
+      ),
+    })
+    return Promise.resolve()
+  },
+  /** 演示模式改成员设置（成员整页）：只改已有成员的内存副本 */
+  saveMember(input: AgentInput): Promise<string> {
+    const id = input.id
+    const member = state.members.find(m => m.id === id)
+    if (!id || member?.kind !== 'agent' || !member.config)
+      return Promise.reject(new Error(tr('channels.error.memberMissing')))
+    const { avatar, ...rest } = input
+    const config = { ...member.config, ...rest, id, ...(avatar !== undefined ? { avatar: avatar ?? undefined } : {}) }
+    set({
+      members: state.members.map(m => (m.id === id && m.kind === 'agent' ? { ...m, name: config.name, config } : m)),
+    })
+    return Promise.resolve(id)
+  },
+  liftCap(memberId: string): Promise<void> {
+    const day = dayKey(Date.now())
+    set({
+      members: state.members.map(m =>
+        m.id === memberId && m.kind === 'agent' && m.config ? { ...m, config: { ...m.config, capLiftedOn: day } } : m,
       ),
     })
     return Promise.resolve()

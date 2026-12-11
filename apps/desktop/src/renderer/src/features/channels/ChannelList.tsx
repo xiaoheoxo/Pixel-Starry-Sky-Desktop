@@ -7,7 +7,6 @@ import {
   BookmarkPlus,
   ArchiveRestore,
   AtSign,
-  Bot,
   ChevronDown,
   Copy,
   FolderOpen,
@@ -46,7 +45,8 @@ import { pickFolders } from '@/features/engine/store'
 import { MemberAvatar } from './ChannelMessage'
 import { channelLoad } from './model'
 import { ChannelDialog } from './ChannelDialogs'
-import { AgentsDialog } from '@/features/settings/AgentsSection'
+import { MemberList } from './MemberList'
+import { AgentDialog } from './ChannelDialogs'
 import { TeamSettingsDialog } from './TeamDialog'
 import { ShareChannelDialog, UnshareChannelDialog } from './ShareDialogs'
 import { roleLabel } from './TeamParts'
@@ -68,6 +68,8 @@ import {
 const COLLAPSED_KEY = 'pixelsky.channels.collapsed'
 /** 「已归档」默认收起：列表里记的是「展开了它」 */
 const ARCHIVED_OPEN = 'archived:open'
+/** 「AI 成员」组（docs/ui/member-page.md §2.1）收起时记在同一张收起表里 */
+const MEMBERS_SECTION = 'members'
 
 /** 折叠的段（团队 id / 'local'）存在 localStorage，换电脑不同步 */
 function useCollapsed(): [readonly string[], (id: string) => void] {
@@ -485,7 +487,7 @@ export function ChannelList({
   const [menu, setMenu] = useState<{ x: number; y: number; team: TeamInfo } | null>(null)
   const [channelMenu, setChannelMenu] = useState<{ x: number; y: number; channel: Channel } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [agentsOpen, setAgentsOpen] = useState(false)
+  const [newAgent, setNewAgent] = useState(false)
 
   const createLocal = () => setDialog({ kind: 'channel', teamId: null })
   // 频道页里 Ctrl+N 新建频道（docs/ui/channel-workspace.md §1）：输入框里也认，别的弹窗开着时不抢
@@ -710,6 +712,13 @@ export function ChannelList({
           )
         })}
         {sections.length === 0 && <SidebarEmpty>{tr('channels.searchEmpty')}</SidebarEmpty>}
+        {!searching && (
+          <MemberList
+            collapsed={collapsed.includes(MEMBERS_SECTION)}
+            onToggle={() => toggleCollapse(MEMBERS_SECTION)}
+            onNew={channelsLive ? () => setNewAgent(true) : null}
+          />
+        )}
         {!searching && onOpenSession && channels.some(c => c.id === selectedId && c.scope === 'local') && (
           <FlowSessions channelId={selectedId} onOpenSession={onOpenSession} />
         )}
@@ -816,18 +825,16 @@ export function ChannelList({
             </>
           )}
         </Popover>
-        {channelsLive && (
-          <IconButton
-            icon={Bot}
-            label={tr('settingsAgents.manage')}
-            size={32}
-            iconSize={15}
-            data-manage-agents
-            onClick={() => setAgentsOpen(true)}
-          />
-        )}
       </div>
-      {agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
+      {newAgent && (
+        <AgentDialog
+          channel={null}
+          editing={null}
+          others={[]}
+          onClose={() => setNewAgent(false)}
+          onCreated={id => channelActions.openMember(id)}
+        />
+      )}
       {menu && (
         <ActionMenu
           x={menu.x}

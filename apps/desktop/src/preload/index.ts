@@ -598,6 +598,7 @@ const channels: ChannelsBridge = {
   addMember: (channelId, memberId) => call('channels:addMember', channelId, memberId),
   removeMember: (channelId, memberId) => call('channels:removeMember', channelId, memberId),
   deleteMember: memberId => call('channels:deleteMember', memberId),
+  liftCap: memberId => call('channels:liftCap', memberId),
   joinSession: input => call('channels:joinSession', input),
   leaveSession: (sessionId, channelId) => call('channels:leaveSession', sessionId, channelId),
   linkSessions: (channelId, sessionIds) => call('channels:linkSessions', channelId, sessionIds),
