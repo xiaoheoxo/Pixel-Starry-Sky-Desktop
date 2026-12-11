@@ -29,6 +29,11 @@ overrides:
   'minimatch@>=11.0.0 <11.0.8': ^11.0.8
   # 开发服务器（launch-editor 在 Windows 上可执行命令、读到 fs.allow 外的文件）：只换掉有问题的 8.3.0～8.3.2，留在 8.3.x
   'vite@>=8.3.0 <8.3.3': ~8.3.3
+  # 打包链（electron-builder 解包 Electron、node-gyp 下载头文件）：tar 7 的符号链接逃逸、PAX 头注入等只在 8.x 修了，上游最新版仍要 ^7，强制换成 8（2026-12-11 打包验证过）
+  'tar@>=7.0.0 <8.0.2': ^8.0.2
+  # undici：node-gyp 带的 6.29.0、@electron/get（Electron 安装脚本）带的 7.30.0，TLS 选项丢失、重定向缓存投毒等，各自换同一大版本的补丁
+  'undici@>=6.0.0 <6.29.1': ^6.29.1
+  'undici@>=7.0.0 <7.30.1': ^7.30.1
 
 patchedDependencies:
   # 补丁的每一处改动都有金丝雀测试：packages/cli/test/pi-patch.test.ts（重做补丁漏了哪一块、或某块不再起作用，对应那条会变红）
