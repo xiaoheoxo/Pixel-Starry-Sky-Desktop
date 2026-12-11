@@ -528,12 +528,13 @@ export function SettingsContent({
         aria-label={t('sidebar.SidebarFooter.settings')}
         onMouseDown={dragBlank}
         className={cn(
-          'flex w-[228px] shrink-0 flex-col bg-sidebar p-2.5 select-none',
+          // 尺寸跟着字号（docs/ui/settings-nav-scale.md）：100% 时宽 228px、行高 29px 和原来一样，字变大时只加字变高的部分
+          'flex w-[calc(196px+32px*var(--font-scale,1))] shrink-0 flex-col bg-sidebar p-2.5 select-none',
           onStartMove && 'cursor-grab active:cursor-grabbing',
         )}
       >
-        <label className="group mb-2.5 flex h-8 shrink-0 cursor-text items-center gap-2 rounded-lg border border-transparent bg-hover/70 px-2.5 transition-colors focus-within:border-accent-line focus-within:bg-surface">
-          <Search size={14} className="shrink-0 text-fg-muted" />
+        <label className="group mb-2.5 flex h-[calc(14.6px+17.4px*var(--font-scale,1))] shrink-0 cursor-text items-center gap-2 rounded-lg border border-transparent bg-hover/70 px-2.5 transition-colors focus-within:border-accent-line focus-within:bg-surface">
+          <Search size={14} className="size-[calc(14px*var(--font-scale,1))] shrink-0 text-fg-muted" />
           <input
             ref={searchRef}
             value={query}
@@ -577,8 +578,14 @@ export function SettingsContent({
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {MAIN_NAV_GROUPS.map((g, gi) => (
-            <div key={gi} className={cn(gi > 0 && 'mt-3')}>
-              <div className="px-2.5 pb-1 text-[11px] leading-4 font-medium text-fg-faint">{text(g.label)}</div>
+            <div key={gi}>
+              {/* 第一组（账号、用量）不写标题：标题和第一项重名。其余组标题和图标左边对齐，后面一条细线拉到右边隔开各组
+                  （docs/ui/settings-nav-scale.md §8 第 2 种）；用 fg-secondary 是为了小字对比度够 4.5:1（fg-faint / fg-muted 在浅色左栏上不够） */}
+              {gi > 0 && (
+                <div className="flex items-center gap-2 px-2.5 pt-[calc(8px+6px*var(--font-scale,1))] pb-1 text-label font-semibold whitespace-nowrap text-fg-secondary after:h-px after:flex-1 after:bg-line after:content-['']">
+                  {text(g.label)}
+                </div>
+              )}
               {g.ids.map(id => {
                 const { label, nav, icon: Icon } = sectionInfo(id)
                 const active = !searching && (id === section || (id === 'extensions' && section === 'plugins'))
@@ -590,14 +597,18 @@ export function SettingsContent({
                     title={text(label)}
                     onClick={() => setSection(id)}
                     className={cn(
-                      'press flex h-[29px] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-ui transition-colors',
+                      // 焦点框往里收：列表会滚动，全局外扩 2px 的描边左右会被裁掉
+                      'press flex h-[calc(11.6px+17.4px*var(--font-scale,1))] w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-ui transition-colors focus-visible:outline-offset-[-2px]',
                       active ? 'bg-accent-soft font-medium text-accent-fg' : 'text-fg-secondary hover:bg-hover',
                     )}
                   >
                     <Icon
                       size={15}
                       strokeWidth={1.6}
-                      className={cn('shrink-0', active ? 'text-accent-fg' : 'text-fg-muted')}
+                      className={cn(
+                        'size-[calc(15px*var(--font-scale,1))] shrink-0',
+                        active ? 'text-accent-fg' : 'text-fg-muted',
+                      )}
                     />
                     <span className="min-w-0 truncate">{text(nav ?? label)}</span>
                   </button>
@@ -607,7 +618,7 @@ export function SettingsContent({
           ))}
         </div>
 
-        {/* 底栏固定三格：日志 / 反馈（图标右上角未读红点，不挤压文字） / 关于 */}
+        {/* 底栏固定三格：日志 / 反馈（图标右上角未读红点，不挤压文字） / 关于。上图标、下文字，字号再大也不截断 */}
         <div className="mt-2 grid shrink-0 grid-cols-3 gap-1 pt-2">
           {FOOTER_NAV_IDS.map(id => {
             const { label, nav, icon: Icon } = sectionInfo(id)
@@ -621,12 +632,16 @@ export function SettingsContent({
                 title={unread > 0 ? `${text(label)} (${unread})` : text(label)}
                 onClick={() => setSection(id)}
                 className={cn(
-                  'press flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-1 text-meta whitespace-nowrap transition-colors',
-                  active ? 'bg-accent-soft font-medium text-accent-fg' : 'text-fg-muted hover:bg-hover hover:text-fg',
+                  'press group/foot flex h-[calc(20px+20px*var(--font-scale,1))] min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg p-1 text-meta whitespace-nowrap transition-colors focus-visible:outline-offset-[-2px]',
+                  active
+                    ? 'bg-accent-soft font-medium text-accent-fg'
+                    : 'text-fg-secondary hover:bg-hover hover:text-fg',
                 )}
               >
-                <span className="relative inline-flex shrink-0">
-                  <Icon size={14} strokeWidth={1.6} />
+                <span
+                  className={cn('relative inline-flex shrink-0', !active && 'text-fg-muted group-hover/foot:text-fg')}
+                >
+                  <Icon size={14} strokeWidth={1.6} className="size-[calc(14px*var(--font-scale,1))]" />
                   {unread > 0 && (
                     <span
                       aria-label={String(unread)}
@@ -634,7 +649,7 @@ export function SettingsContent({
                     />
                   )}
                 </span>
-                <span className="truncate">{text(nav ?? label)}</span>
+                <span className="max-w-full truncate">{text(nav ?? label)}</span>
               </button>
             )
           })}
