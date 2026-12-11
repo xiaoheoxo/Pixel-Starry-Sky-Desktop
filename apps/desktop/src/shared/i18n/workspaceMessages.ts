@@ -3,6 +3,7 @@ export const workspaceMessages = {
   'workspace.noFiles': { zh: '没有文件', en: 'No files' },
   'workspace.title': { zh: '右侧工作区', en: 'Right workspace' },
   'workspace.add': { zh: '添加工具标签', en: 'Add tool tab' },
+  'workspace.allOpen': { zh: '工具都开着了，用标签切换', en: 'All tools are open; switch with the tabs' },
   'workspace.close': { zh: '关闭标签', en: 'Close tab' },
   'workspace.others': { zh: '关闭其他标签', en: 'Close other tabs' },
   'workspace.right': { zh: '关闭右侧标签', en: 'Close tabs to the right' },

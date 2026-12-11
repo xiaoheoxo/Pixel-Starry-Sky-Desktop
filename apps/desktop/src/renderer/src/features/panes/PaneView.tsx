@@ -165,6 +165,8 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
       // 标签在顶栏上：两块独立时卡片往上长到顶栏那一行，上边给标签行留位（globals.css）
       data-header-row={slot ? '' : undefined}
       data-focused={showHead && focused ? '' : undefined}
+      // 标签在顶栏、分屏时当前窗格：两块独立时卡片顶上那条轨道深一档（globals.css「对话卡片第一行」）
+      data-header-focus={slot && showHead && focused ? '' : undefined}
       onPointerDownCapture={() => paneActions.focus(leaf.id)}
     >
       {slot &&
@@ -303,9 +305,9 @@ function HeaderBar({
   areaSize: PaneViewProps['areaSize']
 }) {
   useI18n()
+  const tools = useToolsPane() === leaf.id
   return (
     <div data-header-pane={leaf.id} data-dim={dim || undefined} className="flex h-full min-w-0 flex-1 items-center">
-  const tools = useToolsPane() === leaf.id
       {leaf.tabs.length > 0 ? (
         <TabStrip leaf={leaf} dim={false} areaSize={areaSize} header />
       ) : (
@@ -315,14 +317,12 @@ function HeaderBar({
       )}
       {/* 至少留 48 像素空白拖窗口（第 6 项） */}
       <span aria-hidden className="h-full min-w-12 flex-1" />
+      {tools && <ToolsHost />}
       <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />
     </div>
-      {tools && <ToolsHost />}
   )
 }
 
-/** 顶栏每组最右的「⋯」：上半是这个窗格当前对话的几项（终端界面、命令面板、交给手机、打开方式），下半是窗格的几项 */
-function PaneMore({
 /** 最右上那组「⋯」前面留给顶栏工具（本机 / 云端、面板开关）的位置，SessionHeader 用 portal 放进来 */
 function ToolsHost() {
   const ref = useRef<HTMLSpanElement>(null)
@@ -335,6 +335,8 @@ function ToolsHost() {
   return <span ref={ref} data-header-tools-host className="header-tools no-drag flex shrink-0 items-center" />
 }
 
+/** 顶栏每组最右的「⋯」：上半是这个窗格当前对话的几项（终端界面、命令面板、交给手机、打开方式），下半是窗格的几项 */
+function PaneMore({
   leaf,
   multi,
   maximized,

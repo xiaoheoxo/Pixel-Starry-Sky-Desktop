@@ -40,16 +40,36 @@ export function WorkspaceTabs({
     y: number
     trigger: HTMLElement
   } | null>(null)
-  /** 标签栏放不下（出现横向滚动）时显示「全部标签」按钮 */
+  /** 标签栏放不下时先把不是当前的标签缩成图标（compact），还放不下才显示「全部标签」按钮
+   *  （docs/ui/conversation-track-tabs-mockup.html 选 C + B） */
   const [overflowing, setOverflowing] = useState(false)
+  const [compact, setCompact] = useState(false)
+  /** 缩成图标前、全写名字时标签条要的宽：腾出这么多地方就展开回去 */
+  const fullWidth = useRef(0)
+  // 标签加了、关了：先按全写名字量一次
+  useLayoutEffect(() => setCompact(false), [layout.tabs.length])
   const label = (id: string): string =>
     files.tabs.find(f => f.id === id)?.name ??
     parseFileTab(id)?.path.split('/').pop() ??
     (TOOL_IDS.includes(id as ToolId) ? t(`workspace.${id as ToolId}`) : id)
   useLayoutEffect(() => {
     const list = strip.current
+    const gap = list?.parentElement?.querySelector<HTMLElement>('[data-panel-tabs-gap]')
     const reveal = () => {
-      if (list) setOverflowing(list.scrollWidth > list.clientWidth + 1)
+      if (list) {
+        const over = list.scrollWidth > list.clientWidth + 1
+        if (!compact && over) {
+          fullWidth.current = list.scrollWidth
+          setCompact(true)
+          return
+        }
+        // 标签条后面的空白（至少留 16）也是标签条能用的地方
+        if (compact && list.clientWidth + Math.max(0, (gap?.offsetWidth ?? 0) - 16) >= fullWidth.current) {
+          setCompact(false)
+          return
+        }
+        setOverflowing(compact && over)
+      }
       const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]')?.parentElement
       if (!list || !tab) return
       if (tab.offsetLeft < list.scrollLeft) list.scrollLeft = tab.offsetLeft
@@ -59,8 +79,12 @@ export function WorkspaceTabs({
     reveal()
     const observer = new ResizeObserver(reveal)
     if (list) observer.observe(list)
+    // 缩成图标后标签条自己不会变宽，面板变宽要看整行
+    if (list?.parentElement) observer.observe(list.parentElement)
     return () => observer.disconnect()
-  }, [layout.active, layout.tabs.length])
+  }, [layout.active, layout.tabs.length, compact])
+  /** 「+」只列还没打开的工具（打开着的在标签上、放不下时在「全部标签」里） */
+  const unopened = TOOLS.filter(tool => !layout.tabs.includes(tool.id))
   const actions: MenuAction[] = menu?.id
     ? [
         ...(parseFileTab(menu.id) ? [{ label: t('workspace.moveChat'), run: () => onMoveFile(menu.id!) }] : []),
@@ -78,14 +102,15 @@ export function WorkspaceTabs({
           checked: id === layout.active,
           run: () => onSelect(id),
         }))
-      : // 「+」菜单：按分组列出工具，已打开的打勾（选中只是切换过去）
-        TOOLS.map((tool, i) => ({
-          label: t(`workspace.${tool.id}`),
-          icon: tool.icon,
-          checked: layout.tabs.includes(tool.id),
-          section: TOOLS[i - 1]?.group !== tool.group ? t(GROUP_KEY[tool.group]) : undefined,
-          run: () => onSelect(tool.id),
-        }))
+      : unopened.length
+        ? // 「+」菜单：按分组列出还没打开的工具
+          unopened.map((tool, i) => ({
+            label: t(`workspace.${tool.id}`),
+            icon: tool.icon,
+            section: unopened[i - 1]?.group !== tool.group ? t(GROUP_KEY[tool.group]) : undefined,
+            run: () => onSelect(tool.id),
+          }))
+        : [{ label: t('workspace.allOpen'), disabled: true, run: () => {} }]
   return (
     <div data-panel-tabs className="flex h-8 min-w-0 shrink-0 items-stretch">
       <div
@@ -96,7 +121,9 @@ export function WorkspaceTabs({
       >
         {layout.tabs.map(id => {
           const Icon = toolIcon(id) ?? FileText,
-            file = files.tabs.find(f => f.id === id)
+            file = files.tabs.find(f => f.id === id),
+            // 挤了：不是当前的只留图标，名字在悬停提示里
+            iconOnly = compact && id !== layout.active
           return (
             <div
               key={id}
@@ -104,7 +131,8 @@ export function WorkspaceTabs({
               data-active={id === layout.active || undefined}
               className={cn(
                 // 轨道里的标签（样式在 panes.css）：当前标签 28 高连到内容上，别的 24 高、离底 4
-                'group mb-1 flex h-6 max-w-[min(32rem,80vw)] shrink-0 items-center gap-1 rounded-md pr-1',
+                'group mb-1 flex h-6 max-w-[min(32rem,80vw)] shrink-0 items-center gap-1 rounded-md',
+                !iconOnly && 'pr-1',
                 id === layout.active ? 'text-fg' : 'text-fg-muted hover:bg-hover',
               )}
               onContextMenu={e => {
@@ -118,6 +146,7 @@ export function WorkspaceTabs({
                 role="tab"
                 tabIndex={id === layout.active ? 0 : -1}
                 aria-selected={id === layout.active}
+                aria-label={iconOnly ? label(id) : undefined}
                 title={
                   file ? `${file.project} / ${displayPath(file.ref, file.path)}` : (parseFileTab(id)?.path ?? label(id))
                 }
@@ -144,7 +173,7 @@ export function WorkspaceTabs({
                 }}
               >
                 <Icon size={14} className="shrink-0" />
-                <span className="truncate">{label(id)}</span>
+                {!iconOnly && <span className="truncate">{label(id)}</span>}
                 {id === 'tasks' && inboxCount > 0 && <CountBadge count={inboxCount} className="shrink-0" />}
                 {id === 'overview' && overviewAlert && (
                   <span
@@ -157,15 +186,17 @@ export function WorkspaceTabs({
                   <span aria-label={text('未保存')} className="size-1.5 shrink-0 rounded-full bg-fg-muted" />
                 )}
               </button>
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={`${t('workspace.close')}: ${label(id)}`}
-                className="flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-faint hover:bg-hover hover:text-fg"
-                onClick={() => onClose([id])}
-              >
-                <X size={12} />
-              </button>
+              {!iconOnly && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`${t('workspace.close')}: ${label(id)}`}
+                  className="flex size-5 shrink-0 items-center justify-center rounded-sm text-fg-faint hover:bg-hover hover:text-fg"
+                  onClick={() => onClose([id])}
+                >
+                  <X size={12} />
+                </button>
+              )}
             </div>
           )
         })}
@@ -187,6 +218,8 @@ export function WorkspaceTabs({
       <IconButton
         icon={Plus}
         label={t('workspace.add')}
+        // 工具都开着了：灰一点，点开只有一行说明
+        className={unopened.length ? undefined : 'opacity-50'}
         size={32}
         iconSize={15}
         aria-haspopup="menu"

@@ -753,6 +753,117 @@
   background-size: 100% 1px;
   background-repeat: no-repeat;
 }
+/* 对话卡片第一行也是轨道（conversation-track-tabs-mockup.html）：卡片顶上 36 画轨道底色（分屏时当前窗格深一档），
+   顶栏里的对话标签照面板那套：别的标签 24 高、离底 4，当前标签用内容底色、两脚接到内容，第一个贴卡片左边。
+   毛玻璃 / 壁纸的卡片底色是半透明的，当前标签盖在轨道上接不成一块，照旧用细线 + 圆角块 */
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  + [data-workbench-body]
+  .pane-box
+  > [data-pane-id][data-header-row] {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--ink) 7%, var(--bg-workbench)),
+    color-mix(in srgb, var(--ink) 7%, var(--bg-workbench))
+  );
+  background-position: 0 0;
+  background-size: 100% calc(40px - var(--frame-gap));
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  + [data-workbench-body]
+  .pane-box
+  > [data-pane-id][data-header-row][data-header-focus] {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--ink) 11%, var(--bg-workbench)),
+    color-mix(in srgb, var(--ink) 11%, var(--bg-workbench))
+  );
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane]
+  .tab-strip-wrap {
+  align-self: stretch;
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane]
+  [data-tab-strip] {
+  align-items: flex-end;
+  /* 右边留 8 给当前标签的右脚，不然最后一个是当前标签时脚伸出去、标签条以为放不下 */
+  padding: 0 8px 0 0;
+  column-gap: 8px;
+}
+/* 不在最左的窗格：卡片比插槽往里缩半条缝，第一个标签跟着缩 */
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-slot][data-inner-left]
+  [data-tab-strip] {
+  padding-left: calc(var(--frame-gap) / 2);
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane]
+  [data-tab-strip]
+  [role='tab'] {
+  height: 24px;
+  margin-bottom: 4px;
+  border-color: transparent;
+  border-radius: 6px;
+  box-shadow: none;
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane]
+  [data-tab-strip]
+  [role='tab'][aria-selected='true'] {
+  height: 28px;
+  margin-bottom: 0;
+  padding-bottom: 4px;
+  border-radius: 8px 8px 0 0;
+  background: var(--bg-workbench);
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane]
+  [data-tab-strip]
+  [role='tab'][aria-selected='true']::before,
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane]
+  [data-tab-strip]
+  [role='tab'][aria-selected='true']::after {
+  display: block !important;
+}
+/* 第一个是当前标签：贴卡片左边、长到卡片顶（4），左上角跟卡片圆角，没有左脚；左边让开展开按钮时照普通标签画 */
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-slot]:not([data-after-toggle])
+  [data-tab-strip]
+  > [role='tab'][aria-selected='true']:first-child {
+  height: calc(40px - var(--frame-gap));
+  padding-top: 8px;
+  border-top-left-radius: var(--frame-radius);
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-slot]:not([data-after-toggle])
+  [data-tab-strip]
+  > [role='tab'][aria-selected='true']:first-child::before {
+  display: none !important;
+}
+/* 分屏时不是当前的窗格：只让字和图标变淡，当前标签的底色要和卡片接上（同 panes.css 的窗格头） */
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane][data-dim]
+  > :first-child {
+  opacity: 1;
+}
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  [data-header-pane][data-dim]
+  :is([role='tab'] > :not(button), [data-tab-new]) {
+  opacity: 0.55;
+}
 /* 面板卡片第一行：面板标签行就是这一行，照原来的轨道样式（panes.css：轨道底色、当前标签用内容底色、两脚接到内容上，
    第一个标签贴左边、填满左上角），只是高 36、和顶栏一排；右边给窗口按钮让位，空白处拖窗口 */
 :root[data-workbench-frame='block'] .session-header[data-pane-tabs] + [data-workbench-body] [data-panel-tabs] {

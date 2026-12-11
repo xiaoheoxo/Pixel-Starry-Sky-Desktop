@@ -40,6 +40,8 @@ export function HeaderPaneSlots({ box, sidebarOpen }: { box: HeaderBox; sidebarO
           key={id}
           id={id}
           inner={r.x > 1e-6}
+          // 左边让开了展开按钮：第一个标签不贴卡片左边（轨道样式的「第一个标签贴左」不用）
+          afterToggle={r.x < 1e-6 && padLeft > 0}
           style={{
             left: pct(r.x),
             width: pct(r.w),
@@ -52,7 +54,17 @@ export function HeaderPaneSlots({ box, sidebarOpen }: { box: HeaderBox; sidebarO
   )
 }
 
-function Slot({ id, inner, style }: { id: string; inner: boolean; style: CSSProperties }) {
+function Slot({
+  id,
+  inner,
+  afterToggle,
+  style,
+}: {
+  id: string
+  inner: boolean
+  afterToggle: boolean
+  style: CSSProperties
+}) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -64,6 +76,8 @@ function Slot({ id, inner, style }: { id: string; inner: boolean; style: CSSProp
     <div
       ref={ref}
       data-header-slot={id}
+      data-inner-left={inner || undefined}
+      data-after-toggle={afterToggle || undefined}
       // 和下面窗格之间的分隔线接上：不在最左的组左边一条竖线
       className={cn(
         'header-pane-slot pointer-events-auto absolute inset-y-0 flex min-w-0',
