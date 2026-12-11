@@ -82,6 +82,21 @@ describe('ShadowRepo', () => {
     expect(existsSync(join(root, 'shadow'))).toBe(false)
   })
 
+  it('排在删除后面的拍快照：排到时说不要了就跳过，不把删掉的仓库建回来', async () => {
+    write('a.txt', 'one\n')
+    await repo.capture()
+    let wanted = true
+    const removed = repo.destroy()
+    const queued = repo.capture(30_000, () => wanted)
+    // 排队时还要，排到之前停用了（宿主在删仓库的同时记下停用）
+    wanted = false
+    await removed
+    expect(await queued).toBeNull()
+    expect(existsSync(join(root, 'shadow'))).toBe(false)
+    // 还要拍（清理删掉后）照样从头建
+    expect(await repo.capture(30_000, () => true)).toMatch(/^[0-9a-f]{40}$/)
+  })
+
   it('不按项目的 .gitattributes 转换换行、不跑过滤器：取回的内容和磁盘上一字不差', async () => {
     write('.gitattributes', '* text=auto eol=lf\n*.bin filter=lfs diff=lfs merge=lfs -text\n')
     write('crlf.txt', 'a\r\nb\r\n')

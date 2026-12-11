@@ -378,9 +378,15 @@ export class ShadowRepo {
     await this.git(['update-index', '--force-remove', '-z', '--stdin'], timeout, found.join('\0') + '\0')
   }
 
-  /** 拍一次快照：返回树对象 id。读不了的文件（被占用等）跳过 */
-  capture(timeout = this.timeout): Promise<string> {
+  /**
+   * 拍一次快照：返回树对象 id。读不了的文件（被占用等）跳过。
+   * still：排到时再问一次还要不要拍，不要了返回 null、不重建影子仓库（排队期间会话可能因为太大被停用、仓库已删）
+   */
+  capture(timeout?: number): Promise<string>
+  capture(timeout: number, still: () => boolean): Promise<string | null>
+  capture(timeout = this.timeout, still?: () => boolean): Promise<string | null> {
     return this.serial(async () => {
+      if (still && !still()) return null
       await this.init()
       this.dropLock()
       await this.skipLarge(timeout)

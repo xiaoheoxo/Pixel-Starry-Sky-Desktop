@@ -195,8 +195,12 @@ export class HostCheckpoints {
   private async capture(id: string, state: State): Promise<string | null> {
     if (await this.diskLow()) return null
     try {
-      const tree = await state.repo.capture(LATER_TIMEOUT)
-      this.timeouts.delete(this.slowKey(id))
+      // 排在前面的拍完可能已经停用（超过大小删了仓库）、连续超时或在退出：排到时不再拍，免得把删掉的仓库又建起来
+      const tree = await state.repo.capture(
+        LATER_TIMEOUT,
+        () => this.states.get(id) === state && !state.data.disabled && !this.ctx.closing && !this.slow(id),
+      )
+      if (tree) this.timeouts.delete(this.slowKey(id))
       return tree
     } catch (err) {
       this.failed(id, err)
@@ -215,9 +219,10 @@ export class HostCheckpoints {
       const size = await state.repo.size()
       if (size <= CHECKPOINT_LIMIT) return
       log.info('检查点超过大小上限，停用', { session: id, size })
-      await state.repo.destroy()
+      // 先记停用再删：排在删除后面的拍快照排到时就看得到，不会把仓库又建起来
       state.data = { version: 1, cwd: state.data.cwd, disabled: 'too-large', turns: {} }
       this.save(id, state)
+      await state.repo.destroy()
     } catch (err) {
       log.warn('读检查点大小失败', { session: id, error: describeError(err) })
     }
