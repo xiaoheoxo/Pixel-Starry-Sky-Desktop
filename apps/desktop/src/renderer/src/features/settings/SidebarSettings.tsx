@@ -22,6 +22,17 @@ export function SidebarSettings() {
           />
         }
       />
+      <SettingRow
+        title={tr('sidebar.settings.showModel')}
+        description={tr('sidebar.settings.showModelDescription')}
+        control={
+          <Switch
+            checked={!!prefs.showModel}
+            label={tr('sidebar.settings.showModel')}
+            onChange={showModel => setSidebarPrefs({ showModel })}
+          />
+        }
+      />
       <SettingRow title={tr('sidebar.layout.title')} description={tr('sidebar.layout.description')}>
         <SidebarLayoutEditor />
       </SettingRow>

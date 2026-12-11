@@ -31,6 +31,8 @@ export interface SidebarPrefs {
   recentExpanded: boolean
   /** 自己点过「最近任务」的展开 / 收起（可选，不升版本）：点过就不再按窗口高度自动收起 */
   recentChosen?: boolean
+  /** 会话行在时间前面写模型名（可选，不升版本，默认关；docs/orca-learn.md 第四轮 16） */
+  showModel?: boolean
   /** 侧栏里收起的项目 ID（可选，不升版本；docs/ui/sidebar-hierarchy.md） */
   collapsed?: string[]
   /** 侧栏分区：几个项目归成一组（可选，不升版本；docs/ui/sidebar-groups.md） */
@@ -186,6 +188,7 @@ export function parseSidebarPrefs(value: unknown): SidebarPrefs {
   if (typeof saved.showRecent === 'boolean') result.showRecent = saved.showRecent
   if (typeof saved.recentExpanded === 'boolean') result.recentExpanded = saved.recentExpanded
   if (typeof saved.recentChosen === 'boolean') result.recentChosen = saved.recentChosen
+  if (saved.showModel === true) result.showModel = true
   if (Array.isArray(saved.collapsed)) {
     const ids = saved.collapsed.filter((id): id is string => typeof id === 'string' && !!id && id.length <= 200)
     if (ids.length) result.collapsed = [...new Set(ids)].slice(-COLLAPSED_LIMIT)

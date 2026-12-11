@@ -96,6 +96,11 @@ export const sidebarMessages = {
   'sidebar.recent.collapse': { zh: '折叠最近任务', en: 'Collapse recent tasks' },
   'sidebar.settings.title': { zh: '侧边栏', en: 'Sidebar' },
   'sidebar.settings.showRecent': { zh: '显示最近任务', en: 'Show recent tasks' },
+  'sidebar.settings.showModel': { zh: '会话行显示模型', en: 'Show model in session rows' },
+  'sidebar.settings.showModelDescription': {
+    zh: '在时间前面用小字写这个会话用的模型；跟随引擎默认的不写',
+    en: 'Show the session’s model in small text before the time; sessions using the engine default show nothing',
+  },
   'sidebar.settings.showRecentDescription': {
     zh: '在侧边栏显示最近任务（来自两个以上项目时才显示，否则和项目列表重复）；关闭后仍可通过搜索找到会话。',
     en: 'Show recent tasks in the sidebar (only when they come from more than one project; otherwise they repeat the project list). Sessions remain available in search when hidden.',

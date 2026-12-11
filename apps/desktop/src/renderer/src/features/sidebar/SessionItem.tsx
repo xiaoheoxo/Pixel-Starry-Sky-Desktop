@@ -6,6 +6,8 @@ import { SessionCvpMark } from '@/features/model-channels/cvp'
 import { StatusHover } from './SessionStatusCard'
 import { useRowStatus } from './useRowStatus'
 import { useEngineState } from '@/features/engine'
+import { useSidebarPrefs } from '@/features/appearance/sidebar'
+import { sessionModelText } from './sessionModel'
 import type { SessionCard, SessionLane } from '@/features/board/sessionLanes'
 import { LANE_LABEL, LANE_TONE } from './RunStatusPill'
 import type { Session } from '@/data'
@@ -75,6 +77,21 @@ export function SessionItem({
         null)
       : null,
   )
+  // 设置 › 外观 › 侧边栏「会话行显示模型」开着时，时间前面写短模型名（跟随引擎默认的不写）
+  const showModel = !!useSidebarPrefs().showModel
+  const model = useEngineState(s => {
+    if (!showModel) return null
+    const record = s.sessions.find(x => x.record.id === session.id)?.record ?? s.snapshots[session.id]?.record
+    return record ? (record.model ?? null) : null
+  })
+  const modelEngine = useEngineState(s =>
+    showModel
+      ? (s.sessions.find(x => x.record.id === session.id)?.record.engine ??
+        s.snapshots[session.id]?.record.engine ??
+        null)
+      : null,
+  )
+  const modelText = modelEngine ? sessionModelText(modelEngine, model) : null
   const ring = ringOf(selected)
   const depth = session.branch?.depth ?? 0
   const indent = inChannel
@@ -107,6 +124,15 @@ export function SessionItem({
         ) : (
           <>
             <SessionCvpMark sessionId={session.id} />
+            {modelText && (
+              <span
+                data-session-model
+                title={model ?? undefined}
+                className="max-w-[84px] truncate text-meta text-fg-faint"
+              >
+                {modelText}
+              </span>
+            )}
             <SessionMarks running={running} unread={unread} time={session.time} status={status} ring={ring} />
           </>
         )

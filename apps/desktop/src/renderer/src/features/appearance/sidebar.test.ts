@@ -750,4 +750,12 @@ describe('侧边栏外观偏好', () => {
     expect(parseSidebarPrefs({ version: 4, recentChosen: true }).recentChosen).toBe(true)
     expect(parseSidebarPrefs({ version: 4, recentChosen: 'yes' }).recentChosen).toBeUndefined()
   })
+
+  it('showModel 默认关，只认 true', async () => {
+    const { parseSidebarPrefs } = await import('./sidebar')
+    expect(parseSidebarPrefs(null).showModel).toBeUndefined()
+    expect(parseSidebarPrefs({ version: 4, showModel: true }).showModel).toBe(true)
+    expect(parseSidebarPrefs({ version: 4, showModel: false }).showModel).toBeUndefined()
+    expect(parseSidebarPrefs({ version: 4, showModel: 'yes' }).showModel).toBeUndefined()
+  })
 })
