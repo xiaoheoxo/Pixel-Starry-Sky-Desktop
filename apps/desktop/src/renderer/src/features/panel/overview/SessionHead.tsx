@@ -13,6 +13,7 @@ import { activeStep, currentPlan } from '@/features/session/live/progressData'
 import { useSessionRecord } from './overviewData'
 import { approvalItem, lastTurnDuration } from './overviewModel'
 import { Pill } from './Section'
+import { OverviewMenuButton } from './OverviewMenuButton'
 
 const NO_PENDING: ApprovalRequest[] = []
 /** 步骤多于这些就不画分段，只写 2/12 */
@@ -89,6 +90,10 @@ export function SessionHead({ sessionId, fresh }: { sessionId: string; fresh: bo
           {record?.title}
         </span>
         {chip}
+        {/* 全部折叠 / 自定义：跟着概况页走，不占面板标签行（docs/ui/top-rows-relayout-mockup.html） */}
+        <span data-overview-tools className="-mr-1.5 ml-auto flex shrink-0 items-center">
+          <OverviewMenuButton />
+        </span>
       </div>
       {approval ? (
         <div data-overview-now="approval" className={cn(LINE, 'bg-ov-warn text-fg')}>

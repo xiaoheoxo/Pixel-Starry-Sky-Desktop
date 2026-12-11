@@ -727,6 +727,72 @@
     inset 0 1px 0 rgba(255, 255, 255, var(--glass-rim)),
     inset 0 0 0 1px rgba(255, 255, 255, calc(var(--glass-rim) / 3));
 }
+/* 三张卡片顶边齐（docs/ui/titlebar-tabs.md，frame-gap-mockup.html 选 D）：对话页上，对话卡片、面板卡片往上长到 4，
+   和侧栏卡片一样；顶栏那一行（对话标签、本机 / 云端、面板开关）叠在对话卡片第一行上，面板标签行就是面板卡片的第一行
+   （top-rows-relayout-mockup.html）。中间夹着机器断线提示条、右侧面板放大（量不到窗格区）时不挪 */
+:root[data-workbench-frame='block'] .session-header[data-pane-tabs] {
+  z-index: 40;
+  /* 顶栏盖着面板卡片的第一行：自己不接点击，只有插槽、按钮接（拖窗口照旧按 drag / no-drag 区域算） */
+  pointer-events: none;
+}
+:root[data-workbench-frame='block'] .session-header[data-pane-tabs] :is(button, [data-header-slot], [role='menu']) {
+  pointer-events: auto;
+}
+:root[data-workbench-frame='block'] .session-header[data-pane-tabs] + [data-workbench-body] > .workbench-content {
+  margin-top: calc(var(--frame-gap) - 40px);
+}
+/* 对话卡片里给顶栏那一行留 36，36 处一条细线把标签行和内容分开（只设背景图，底色照各自的规则，毛玻璃也一样） */
+:root[data-workbench-frame='block']
+  .session-header[data-pane-tabs]
+  + [data-workbench-body]
+  .pane-box
+  > [data-pane-id][data-header-row] {
+  padding-top: calc(40px - var(--frame-gap));
+  background-image: linear-gradient(var(--frame-ring), var(--frame-ring));
+  background-position: 0 calc(40px - var(--frame-gap) - 1px);
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
+}
+/* 面板卡片第一行：面板标签行就是这一行，照原来的轨道样式（panes.css：轨道底色、当前标签用内容底色、两脚接到内容上，
+   第一个标签贴左边、填满左上角），只是高 36、和顶栏一排；右边给窗口按钮让位，空白处拖窗口 */
+:root[data-workbench-frame='block'] .session-header[data-pane-tabs] + [data-workbench-body] [data-panel-tabs] {
+  height: calc(40px - var(--frame-gap));
+  padding-right: var(--titlebar-reserve);
+  -webkit-app-region: drag;
+}
+:root[data-workbench-frame='block']
+  .session-header[data-pane-tabs]
+  + [data-workbench-body]
+  [data-panel-tabs]
+  > :is([role='tablist'], button) {
+  -webkit-app-region: no-drag;
+}
+/* 轨道高了 4：标签离顶多留 4（别的标签 24 高、离底 4，当前标签 28 高接到底，和原来一样） */
+:root[data-workbench-frame='block']
+  .session-header[data-pane-tabs]
+  + [data-workbench-body]
+  [data-panel-tabs]
+  [role='tablist']
+  > [data-panel-tab][data-active]:first-child {
+  height: calc(40px - var(--frame-gap));
+  padding-top: 8px;
+}
+:root[data-workbench-frame='block'] .session-header[data-pane-tabs] + [data-workbench-body] [data-panel-tabs] > button {
+  height: calc(40px - var(--frame-gap)) !important;
+}
+/* 窗格之间本来就有缝，顶栏插槽之间不再画竖线 */
+:root[data-workbench-frame='block'] [data-header-slot] {
+  border-left-width: 0;
+}
+/* 窗口按钮缩进卡片里：离顶、离右各一条缝，高 32（中线 20，和标签一排），关闭按钮右上角跟卡片圆角 */
+:root[data-workbench-frame='block'] .window-controls {
+  top: var(--frame-gap);
+  right: var(--frame-gap);
+  height: calc(40px - 2 * var(--frame-gap));
+}
+:root[data-workbench-frame='block'] .window-control-close {
+  border-top-right-radius: calc(var(--frame-radius) - 1px);
+}
 :root[data-glass][data-workbench-frame='line'] [data-right-workspace] {
   border-left-color: var(--glass-edge);
 }

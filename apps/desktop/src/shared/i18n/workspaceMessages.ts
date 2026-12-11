@@ -52,7 +52,6 @@ export const workspaceMessages = {
   'workspace.allTabs': { zh: '全部标签', en: 'All tabs' },
   'workspace.maximize': { zh: '放大面板', en: 'Maximize panel' },
   'workspace.restore': { zh: '还原面板', en: 'Restore panel' },
-  'workspace.collapse': { zh: '收起右侧面板', en: 'Collapse right panel' },
   'workspace.newFile': { zh: '新建文件', en: 'New file' },
   'workspace.newFolder': { zh: '新建文件夹', en: 'New folder' },
   'workspace.renameEntry': { zh: '重命名', en: 'Rename' },

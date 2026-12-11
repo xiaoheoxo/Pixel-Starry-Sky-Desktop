@@ -360,7 +360,8 @@ export function App() {
               membersShown={membersShown}
             />
             <MachineStatus />
-            <div className="relative flex min-h-0 flex-1">
+            {/* data-workbench-body：两块独立时对话卡片、面板卡片往上长到顶栏那一行（docs/ui/titlebar-tabs.md「三张卡片顶边齐」） */}
+            <div data-workbench-body className="relative flex min-h-0 flex-1">
               {/* 频道页叠在工作台上面；工作台只是不可见（不用 display:none），窗格测量、终端、浏览器都保持原样 */}
               <div
                 className={cn('workbench-content flex min-h-0 min-w-0 flex-1', !onWorkbench && 'invisible')}

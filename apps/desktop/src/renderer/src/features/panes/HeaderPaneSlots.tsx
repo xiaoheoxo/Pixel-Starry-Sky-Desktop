@@ -1,9 +1,9 @@
 // 顶栏里给每个最上面一排的窗格留的插槽（docs/ui/titlebar-tabs.md 第 1 项）：位置和宽度跟着窗格走，
 // PaneView 把自己的标签条用 portal 放进来（headerTabs.ts）
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
 import { isMac } from '@/features/layout/keybindings'
 import { cn } from '@/ui'
-import { clearHeaderSlot, inTopRow, setHeaderSlot, type HeaderBox } from './headerTabs'
+import { clearHeaderSlot, inTopRow, setHeaderSlot, setToolsPane, type HeaderBox } from './headerTabs'
 import { usePaneState } from './store'
 import { computeRects, leaves, type Rect } from './tree'
 
@@ -22,6 +22,12 @@ export function HeaderPaneSlots({ box, sidebarOpen }: { box: HeaderBox; sidebarO
       .map(leaf => ({ id: leaf.id, r: panes.get(leaf.id) ?? FULL }))
       .filter(({ r }) => inTopRow(r))
   }, [root, maximized])
+  // 本机 / 云端和面板开关放进最右上那组标签的「⋯」前面
+  const toolsPane = slots.find(({ r }) => r.x + r.w > 1 - 1e-6)?.id ?? null
+  useEffect(() => {
+    setToolsPane(toolsPane)
+  }, [toolsPane])
+  useEffect(() => () => setToolsPane(null), [])
   const width = box.areaRight - box.areaLeft
   if (width < 1) return null
   // 最左那组让开展开按钮，最右那组让开右边的工具

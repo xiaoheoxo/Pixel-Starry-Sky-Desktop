@@ -36,6 +36,41 @@ export function useHeaderSlot(leafId: string): HTMLElement | null {
   return slots.get(leafId) ?? null
 }
 
+// 本机 / 云端、面板开关（顶栏右边那排工具）放进最右上那个窗格的标签行，排在「⋯」前面
+// （docs/ui/top-rows-relayout-mockup.html）：两块独立时它们跟着对话卡片的右边走，面板开着、关着都在对话卡片上
+let toolsPane: string | null = null
+let toolsHost: HTMLElement | null = null
+
+/** 顶栏定下哪个窗格放工具（最右上那个）；没有窗格区时是 null */
+export function setToolsPane(leafId: string | null): void {
+  if (toolsPane === leafId) return
+  toolsPane = leafId
+  emit()
+}
+
+export function useToolsPane(): string | null {
+  useSyncExternalStore(subscribe, () => version)
+  return toolsPane
+}
+
+/** 那个窗格的标签行挂上 / 摘掉放工具的位置（只摘自己挂的那个） */
+export function setToolsHost(el: HTMLElement): void {
+  if (toolsHost === el) return
+  toolsHost = el
+  emit()
+}
+
+export function clearToolsHost(el: HTMLElement): void {
+  if (toolsHost !== el) return
+  toolsHost = null
+  emit()
+}
+
+export function useToolsHost(): HTMLElement | null {
+  useSyncExternalStore(subscribe, () => version)
+  return toolsHost
+}
+
 /** 窗格在最上面一排（顶边贴着窗格区顶边）：它的标签条放到顶栏。放大的窗格占满整个窗格区，也算 */
 export const inTopRow = (r: Rect): boolean => r.y < 1e-6
 

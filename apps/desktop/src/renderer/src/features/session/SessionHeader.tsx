@@ -1,5 +1,6 @@
 import { Ellipsis, PanelLeft, PanelRight } from 'lucide-react'
 import { Fragment, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cn, IconButton, SEGMENT_ICON, SEGMENT_TRACK } from '@/ui'
 import { ActionMenu } from '@/ui/ActionMenu'
 import { isMac } from '@/features/layout/keybindings'
@@ -15,7 +16,7 @@ import { LayoutActionButton } from '@/features/layout/LayoutActionButton'
 import { ToolbarContext } from '@/features/layout/ToolbarContext'
 import { SessionChannelBadge } from '@/features/channels/SessionChannelBadge'
 import { HeaderPaneSlots } from '@/features/panes/HeaderPaneSlots'
-import { useHeaderBox } from '@/features/panes/headerTabs'
+import { useHeaderBox, useToolsHost } from '@/features/panes/headerTabs'
 import { useSessionMenu, type TuiMenuState } from './sessionMenu'
 
 interface SessionHeaderProps {
@@ -68,18 +69,71 @@ export function SessionHeader({
   const headerRef = useRef<HTMLElement>(null)
   const box = useHeaderBox(headerRef, !!paneTabs)
   const paneMode = !!paneTabs && !!box
-  // 极简的默认摆法里没有「打开方式」：放进「⋯」；顶栏放标签时「打开方式」在每个窗格的「⋯」里
-  const menuOpenIn = headerItems === MINIMAL_HEADER && !paneMode
-  const items = paneMode ? headerItems.filter(action => action !== 'openIn') : headerItems
+  // 极简的默认摆法和对话页顶栏里没有「打开方式」：放进「⋯」；顶栏放标签时「打开方式」在每个窗格的「⋯」里
+  const menuOpenIn = (headerItems === MINIMAL_HEADER || !!paneTabs) && !paneMode
+  // 对话页（标签放顶栏）：面板标签和「+」菜单里已经有的工具（概况、终端、Git、浏览器、文件）不再在顶栏重复放一遍，
+  // 「打开方式」在对话的「⋯」里
+  // （docs/ui/top-rows-relayout-mockup.html「重复的入口」）
+  const items = paneTabs
+    ? headerItems.filter(action => action !== 'openIn' && action !== 'git' && !action.startsWith('tool:'))
+    : headerItems
+  // 工具放进最右上那组标签的「⋯」前面，跟着对话卡片右边走；那组还没挂上时先放在顶栏右边
+  const toolsHost = useToolsHost()
+  const host = paneMode ? toolsHost : null
   const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   const moreLabel = text('更多')
   const menu = useSessionMenu(paneMode ? null : sessionId, paneMode ? null : (tui ?? null), menuOpenIn)
   const showMore = !paneMode && (showActions || !!tui || menu.hasOpenIn || menu.canHandoff)
   const tuiActive = Boolean(tui?.running || tui?.mode === 'terminal')
 
+  const tools = (
+    <>
+      <MachineSwitch />
+      {(items.length > 0 || panelToggle !== null) && (
+        <div data-header-group className={SEGMENT_TRACK}>
+          <ToolbarContext.Provider value={{ panelOpen, filesPanelOpen, onCloseFiles }}>
+            {items.map(action => (
+              <Fragment key={action}>
+                <LayoutActionButton action={action} placement="header" />
+                {action === 'tool:overview' && headerItems === MINIMAL_HEADER && (
+                  <span aria-hidden data-header-tools-sep className="mx-0.5 h-3.5 w-px shrink-0 bg-line" />
+                )}
+              </Fragment>
+            ))}
+          </ToolbarContext.Provider>
+          {items.length > 0 && panelToggle !== null && (
+            <span aria-hidden data-panel-sep className="mx-0.5 h-3.5 w-px shrink-0 bg-line" />
+          )}
+          {panelToggle === undefined ? (
+            <IconButton
+              icon={PanelRight}
+              label={withShortcut(panelOpen ? text('收起右侧面板') : text('展开右侧面板'), TOGGLE_PANEL)}
+              style={SEGMENT_ICON}
+              active={panelOpen}
+              aria-expanded={panelOpen}
+              onClick={onTogglePanel}
+            />
+          ) : (
+            panelToggle && (
+              <IconButton
+                icon={PanelRight}
+                label={withShortcut(panelToggle.label, TOGGLE_PANEL)}
+                style={SEGMENT_ICON}
+                active={panelToggle.open}
+                aria-expanded={panelToggle.open}
+                onClick={panelToggle.onToggle}
+              />
+            )
+          )}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <header
       ref={headerRef}
+      // 两块独立时叠在卡片第一行上（globals.css「三张卡片顶边齐」）；右侧面板放大、量不到窗格区时照旧
       data-pane-tabs={paneMode || undefined}
       className={cn(
         'session-header drag @container relative flex h-10 shrink-0 items-center gap-2',
@@ -143,46 +197,9 @@ export function SessionHeader({
         )}
       </div>
       <div data-header-right className="header-tools no-drag relative z-10 ml-auto flex shrink-0 items-center gap-0.5">
-        <MachineSwitch />
-        {(items.length > 0 || panelToggle !== null) && (
-          <div data-header-group className={SEGMENT_TRACK}>
-            <ToolbarContext.Provider value={{ panelOpen, filesPanelOpen, onCloseFiles }}>
-              {items.map(action => (
-                <Fragment key={action}>
-                  <LayoutActionButton action={action} placement="header" />
-                  {action === 'tool:overview' && headerItems === MINIMAL_HEADER && (
-                    <span aria-hidden data-header-tools-sep className="mx-0.5 h-3.5 w-px shrink-0 bg-line" />
-                  )}
-                </Fragment>
-              ))}
-            </ToolbarContext.Provider>
-            {items.length > 0 && panelToggle !== null && (
-              <span aria-hidden data-panel-sep className="mx-0.5 h-3.5 w-px shrink-0 bg-line" />
-            )}
-            {panelToggle === undefined ? (
-              <IconButton
-                icon={PanelRight}
-                label={withShortcut(panelOpen ? text('收起右侧面板') : text('展开右侧面板'), TOGGLE_PANEL)}
-                style={SEGMENT_ICON}
-                active={panelOpen}
-                aria-expanded={panelOpen}
-                onClick={onTogglePanel}
-              />
-            ) : (
-              panelToggle && (
-                <IconButton
-                  icon={PanelRight}
-                  label={withShortcut(panelToggle.label, TOGGLE_PANEL)}
-                  style={SEGMENT_ICON}
-                  active={panelToggle.open}
-                  aria-expanded={panelToggle.open}
-                  onClick={panelToggle.onToggle}
-                />
-              )
-            )}
-          </div>
-        )}
+        {!host && tools}
       </div>
+      {host && createPortal(tools, host)}
       {more && (
         <ActionMenu x={more.x} y={more.y} label={moreLabel} actions={menu.actions} onClose={() => setMore(null)} />
       )}

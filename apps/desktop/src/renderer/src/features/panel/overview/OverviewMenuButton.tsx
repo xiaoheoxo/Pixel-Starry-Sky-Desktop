@@ -1,4 +1,4 @@
-// 标签栏上概况的两个按钮：全部折叠 / 展开，滑杆图标选显示哪些分组
+// 概况页第一行右边的两个按钮：全部折叠 / 展开，滑杆图标选显示哪些分组
 import { useRef, useState } from 'react'
 import { ChevronsDownUp, ChevronsUpDown, SlidersHorizontal } from 'lucide-react'
 import { IconButton, Popover, Switch } from '@/ui'

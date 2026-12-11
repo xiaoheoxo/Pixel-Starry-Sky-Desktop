@@ -9,7 +9,6 @@ import { parseFileTab } from '@/features/panes/tree'
 import { panelCloseTargets, TOOL_IDS, type PanelLayout, type ToolId } from './workspaceState'
 import { GROUP_KEY, TOOLS, toolIcon } from './tools'
 import { displayPath } from '@/features/files/extraFolders'
-import { OverviewMenuButton } from './overview/OverviewMenuButton'
 import { useOverviewAlert } from './overview/overviewAlert'
 export function WorkspaceTabs({
   layout,
@@ -93,7 +92,7 @@ export function WorkspaceTabs({
         ref={strip}
         role="tablist"
         aria-label={t('workspace.title')}
-        className="relative flex min-w-0 flex-1 items-end gap-2 overflow-x-auto pt-1 [scrollbar-width:none]"
+        className="relative flex min-w-0 items-end gap-2 overflow-x-auto pt-1 [scrollbar-width:none]"
       >
         {layout.tabs.map(id => {
           const Icon = toolIcon(id) ?? FileText,
@@ -197,20 +196,14 @@ export function WorkspaceTabs({
           setMenu(menu ? null : { id: null, x: r.left, y: r.bottom, trigger: e.currentTarget })
         }}
       />
-      {layout.active === 'overview' && <OverviewMenuButton />}
+      {/* 「+」跟在标签后面，中间空白拖窗口；概况的「全部折叠 / 自定义」在概况页自己的第一行（docs/ui/top-rows-relayout-mockup.html） */}
+      <span aria-hidden data-panel-tabs-gap className="min-w-4 flex-1" />
       <IconButton
         icon={maximized ? Minimize2 : Maximize2}
         label={t(maximized ? 'workspace.restore' : 'workspace.maximize')}
         size={32}
         iconSize={15}
         onClick={() => window.dispatchEvent(new Event('pixelsky:panel-maximize'))}
-      />
-      <IconButton
-        icon={X}
-        label={t('workspace.collapse')}
-        size={32}
-        iconSize={15}
-        onClick={() => window.dispatchEvent(new Event('pixelsky:close-right-workspace'))}
       />
       {menu && (
         <ActionMenu

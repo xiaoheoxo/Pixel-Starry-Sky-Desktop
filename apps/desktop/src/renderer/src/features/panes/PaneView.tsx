@@ -28,7 +28,7 @@ import { RunningHalo } from '@/features/sidebar/RunningHalo'
 import { useSessionMenu } from '@/features/session/sessionMenu'
 import { useTuiToggle } from '@/features/session/tuiToggle'
 import { tuiModeOf } from '@/features/session/tuiMode'
-import { useHeaderSlot } from './headerTabs'
+import { clearToolsHost, setToolsHost, useHeaderSlot, useToolsPane } from './headerTabs'
 
 type TabStatus = 'running' | 'waiting' | 'unread' | 'idle'
 
@@ -162,6 +162,8 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
       // 分屏时窗格之间不留缝：分界是 Workspace 画的一条分隔线，当前窗格由 Workspace 的强调色框标出
       className="flex h-full min-h-0 w-full min-w-0 flex-col bg-app"
       data-pane-id={leaf.id}
+      // 标签在顶栏上：两块独立时卡片往上长到顶栏那一行，上边给标签行留位（globals.css）
+      data-header-row={slot ? '' : undefined}
       data-focused={showHead && focused ? '' : undefined}
       onPointerDownCapture={() => paneActions.focus(leaf.id)}
     >
@@ -303,6 +305,7 @@ function HeaderBar({
   useI18n()
   return (
     <div data-header-pane={leaf.id} data-dim={dim || undefined} className="flex h-full min-w-0 flex-1 items-center">
+  const tools = useToolsPane() === leaf.id
       {leaf.tabs.length > 0 ? (
         <TabStrip leaf={leaf} dim={false} areaSize={areaSize} header />
       ) : (
@@ -314,11 +317,24 @@ function HeaderBar({
       <span aria-hidden className="h-full min-w-12 flex-1" />
       <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />
     </div>
+      {tools && <ToolsHost />}
   )
 }
 
 /** 顶栏每组最右的「⋯」：上半是这个窗格当前对话的几项（终端界面、命令面板、交给手机、打开方式），下半是窗格的几项 */
 function PaneMore({
+/** 最右上那组「⋯」前面留给顶栏工具（本机 / 云端、面板开关）的位置，SessionHeader 用 portal 放进来 */
+function ToolsHost() {
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setToolsHost(el)
+    return () => clearToolsHost(el)
+  }, [])
+  return <span ref={ref} data-header-tools-host className="header-tools no-drag flex shrink-0 items-center" />
+}
+
   leaf,
   multi,
   maximized,
