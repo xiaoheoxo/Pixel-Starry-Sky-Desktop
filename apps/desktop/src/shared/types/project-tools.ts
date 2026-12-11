@@ -267,8 +267,15 @@ export interface ProjectCopy {
   changedCount: number
   ahead: number
   behind: number
+  /** 分支已经并进项目主目录当前所在的分支（普通合并、快进或分支没有自己的提交）；squash 合并的 PR 认不出（docs/orca-learn.md 第四轮 18）。旧版远端辅助进程不给 */
+  merged?: boolean
   sessions: { id: string; title: string; state: string }[]
   error: string | null
+}
+/** 删除副本的结果：省出多少字节（删之前量的）；要了一起删分支时，分支删没删成 */
+export interface CopyRemoved {
+  freedBytes: number
+  branch: 'deleted' | 'failed' | null
 }
 export interface CopyInput {
   name: string

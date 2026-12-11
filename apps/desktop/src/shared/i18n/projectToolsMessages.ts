@@ -72,6 +72,28 @@ export const projectToolsMessages = {
     zh: '将先停止副本中的会话与服务，再删除工作树目录。Git 分支和对话历史保留。',
     en: 'Stop conversations and services in this copy, then remove its worktree directory. The Git branch and conversation history are kept.',
   },
+  // 删除副本报省了多少、合并过的分支一起删（docs/orca-learn.md 第四轮 18）
+  'projectTools.confirmRemoveCopyBranch': {
+    zh: '将先停止副本中的会话与服务，再删除工作树目录和本地分支。对话历史保留。',
+    en: 'Stop conversations and services in this copy, then remove its worktree directory and local branch. Conversation history is kept.',
+  },
+  'projectTools.copyMerged': { zh: '已合并', en: 'Merged' },
+  'projectTools.copyMergedHint': {
+    zh: '分支的提交都已经在项目主目录当前的分支里',
+    en: 'All commits on this branch are already in the project’s current branch',
+  },
+  'projectTools.deleteCopyBranch': { zh: '一起删掉本地分支 {branch}', en: 'Also delete local branch {branch}' },
+  'projectTools.deleteCopyBranchHint': {
+    zh: '改动都已经在主目录里；远端分支不动',
+    en: 'Its changes are already in the main folder; the remote branch is left alone',
+  },
+  'projectTools.copyRemoved': { zh: '副本已删除', en: 'Copy deleted' },
+  'projectTools.copyRemovedFreed': { zh: '副本已删除，省出 {size}', en: 'Copy deleted, freed {size}' },
+  'projectTools.copyRemovedBranch': { zh: '；分支 {branch} 已删', en: '; branch {branch} deleted' },
+  'projectTools.copyRemovedBranchKept': {
+    zh: '；分支 {branch} git 没让删（可能还有没合并的提交，或别处正在用），留着了',
+    en: '; git refused to delete branch {branch} (it may have unmerged commits or be in use elsewhere), so it was kept',
+  },
   'projectTools.confirmForgetCopy': {
     zh: '只移除登记，保留磁盘目录？',
     en: 'Remove the record but keep the directory?',

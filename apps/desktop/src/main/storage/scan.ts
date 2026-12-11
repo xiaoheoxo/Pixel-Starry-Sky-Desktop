@@ -2,6 +2,7 @@
 import { lstat, readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { StorageCopy, StoragePartKey, StorageSession, StorageUsage } from '../../shared/types/storage'
+import { dirSize } from '../core/dir-size'
 
 /** Chromium 自己的缓存目录（在数据目录下）：清掉不丢数据，下次打开慢一点 */
 export const CACHE_DIRS = [
@@ -15,47 +16,12 @@ export const CACHE_DIRS = [
   'Shared Dictionary',
 ] as const
 
-/** 一次最多同时 stat 多少个条目：项目副本里可能有几十万个文件，一下全开会把文件句柄用光 */
-const BATCH = 64
-
 const norm = (path: string): string => {
   const p = resolve(path)
   return process.platform === 'win32' ? p.toLowerCase() : p
 }
 
-/**
- * 目录（或文件）一共占多少字节。不跟符号链接 / 目录联接（pnpm 的 node_modules 里很多），读不了的条目当 0；
- * skip 返回 true 的路径整个不算。
- */
-export async function dirSize(path: string, skip?: (path: string) => boolean): Promise<number> {
-  let total = 0
-  const pending = [path]
-  while (pending.length) {
-    const batch = pending.splice(0, BATCH)
-    await Promise.all(
-      batch.map(async p => {
-        if (skip?.(p)) return
-        let st
-        try {
-          st = await lstat(p)
-        } catch {
-          return
-        }
-        if (st.isSymbolicLink()) return
-        if (!st.isDirectory()) {
-          total += st.size
-          return
-        }
-        try {
-          for (const name of await readdir(p)) pending.push(join(p, name))
-        } catch {
-          // 没权限、正在被删：跳过
-        }
-      }),
-    )
-  }
-  return total
-}
+export { dirSize }
 
 /** 依次跑，最多同时 limit 个 */
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

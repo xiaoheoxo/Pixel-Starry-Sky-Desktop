@@ -93,8 +93,10 @@ export const demoToolCopies: ProjectCopy[] = [
     updatedAt: 0,
     dirty: false,
     changedCount: 0,
-    ahead: 0,
+    ahead: 2,
     behind: 0,
+    // 演示「已合并」标记和删除时一起删分支（docs/orca-learn.md 第四轮 18）
+    merged: true,
     sessions: [],
     error: null,
   },

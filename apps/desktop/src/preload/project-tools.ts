@@ -9,6 +9,7 @@ import type {
   RunTaskState,
   GradleListedTask,
   ProjectCopy,
+  CopyRemoved,
   CopyInput,
   CopyPreview,
   GitCommitDetail,
@@ -73,7 +74,8 @@ export interface ProjectToolsBridge {
   previewCopy(projectId: string, input: CopyInput): Promise<CopyPreview>
   createCopy(projectId: string, input: CopyInput): Promise<ProjectCopy>
   openCopy(id: string): Promise<SessionRecord>
-  removeCopy(id: string, force?: boolean): Promise<void>
+  /** deleteBranch：工作树删掉后用 git branch -d 删本地分支（有没合并的提交时 git 会拒绝，副本照样删掉）。旧版远端辅助进程返回 undefined */
+  removeCopy(id: string, force?: boolean, deleteBranch?: boolean): Promise<CopyRemoved | undefined>
   forgetCopy(id: string): Promise<void>
   chooseDirectory(): Promise<string | null>
   openPath(ref: WorkspaceRef): Promise<void>

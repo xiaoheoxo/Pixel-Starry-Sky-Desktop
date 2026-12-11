@@ -1,7 +1,7 @@
 import { isChatProject } from '@pixelsky/protocol'
 import { useEffect, useState } from 'react'
 import { Copy, FolderOpen, MessageSquare } from 'lucide-react'
-import { Button, IconButton, Select } from '@/ui'
+import { Button, IconButton, Select, useToast } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
@@ -11,6 +11,7 @@ import { useProjectContext } from './projectContext'
 import { CARD, FIELD, Field, NoProject, ToolError, ToolsHeader, useOperation } from './ToolsUi'
 import type { CopyInput, CopyPreview, ProjectCopy } from '../../../../shared/types/project-tools'
 import { demo as demoData } from '@/data/demo'
+import { copyRemovedText, defaultDeleteBranch } from './copyRemoved'
 const blank: CopyInput = { name: '', branch: '', base: 'HEAD', existingBranch: false }
 export function CopiesPanel() {
   const ctx = useProjectContext()
@@ -31,8 +32,13 @@ function CopiesBody({ projectId, name, demo }: { projectId: string; name: string
     forget: boolean
     force: boolean
     leftover?: boolean
+    /** 工作树删掉后一起删本地分支，默认值见 defaultDeleteBranch（docs/orca-learn.md 第四轮 18） */
+    deleteBranch?: boolean
   } | null>(null)
   const { busy, error, setError, run } = useOperation()
+  const toast = useToast()
+  const startRemove = (copy: ProjectCopy, forget: boolean) =>
+    setRemoving({ copy, forget, force: false, deleteBranch: !forget && defaultDeleteBranch(copy) })
   const load = async () => {
     if (!demo) setCopies(await window.pixelsky!.projectTools.copies(projectId))
   }
@@ -113,7 +119,7 @@ function CopiesBody({ projectId, name, demo }: { projectId: string; name: string
   const remove = () =>
     run(async () => {
       if (!removing) return
-      const { copy, forget, force } = removing
+      const { copy, forget, force, deleteBranch } = removing
       if (
         !forget &&
         getFiles().tabs.some(
@@ -135,16 +141,22 @@ function CopiesBody({ projectId, name, demo }: { projectId: string; name: string
         )
       )
         throw new Error(tr('projectTools.saveCopyFiles'))
-      if (demo) setCopies(items => items.filter(c => c.id !== copy.id))
-      else {
+      if (demo) {
+        setCopies(items => items.filter(c => c.id !== copy.id))
+        if (!forget)
+          toast(copyRemovedText({ freedBytes: 1.3 * 1024 ** 3, branch: deleteBranch ? 'deleted' : null }, copy.branch))
+      } else {
         try {
           if (forget) await window.pixelsky!.projectTools.forgetCopy(copy.id)
-          else await window.pixelsky!.projectTools.removeCopy(copy.id, force)
+          else {
+            const result = await window.pixelsky!.projectTools.removeCopy(copy.id, force, !!deleteBranch)
+            toast(copyRemovedText(result, copy.branch))
+          }
         } catch (e) {
           if ((e as Error).message.includes('未提交'))
-            setRemoving({ copy: { ...copy, dirty: true }, forget: false, force: false })
+            setRemoving({ copy: { ...copy, dirty: true }, forget: false, force: false, deleteBranch })
           else if ((e as Error).message.includes('残留目录不是空的'))
-            setRemoving({ copy, forget: false, force: false, leftover: true })
+            setRemoving({ copy, forget: false, force: false, leftover: true, deleteBranch })
           throw e
         }
         await load()
@@ -265,6 +277,15 @@ function CopiesBody({ projectId, name, demo }: { projectId: string; name: string
           <div className="flex items-center gap-2">
             <Copy size={16} className="text-fg-muted" />
             <h3 className="min-w-0 flex-1 break-words text-list font-medium text-fg">{copy.name}</h3>
+            {copy.merged && copy.ahead > 0 && (
+              <span
+                data-copy-merged
+                title={tr('projectTools.copyMergedHint')}
+                className="rounded bg-accent-soft px-1.5 text-label text-accent-fg"
+              >
+                {tr('projectTools.copyMerged')}
+              </span>
+            )}
             <span className={'text-meta ' + (copy.dirty ? 'text-warn' : 'text-success')}>
               {copy.dirty ? tr('projectTools.copyDirty') : tr('projectTools.copyClean')}
             </span>
@@ -297,10 +318,10 @@ function CopiesBody({ projectId, name, demo }: { projectId: string; name: string
             <Button disabled={busy || !!copy.error} onClick={() => void open(copy, true)}>
               {tr('projectTools.openCopyFiles')}
             </Button>
-            <Button disabled={busy} variant="ghost" onClick={() => setRemoving({ copy, forget: false, force: false })}>
+            <Button disabled={busy} variant="ghost" onClick={() => startRemove(copy, false)}>
               {tr('projectTools.remove')}
             </Button>
-            <Button disabled={busy} variant="ghost" onClick={() => setRemoving({ copy, forget: true, force: false })}>
+            <Button disabled={busy} variant="ghost" onClick={() => startRemove(copy, true)}>
               {tr('projectTools.forget')}
             </Button>
           </div>
@@ -341,7 +362,29 @@ function CopiesBody({ projectId, name, demo }: { projectId: string; name: string
             <div className="flex flex-col gap-2 break-all">
               <p>{removing.copy.path}</p>
               <p>{removing.copy.branch}</p>
-              <p>{tr(removing.forget ? 'projectTools.confirmForgetCopy' : 'projectTools.confirmRemoveCopy')}</p>
+              <p>
+                {tr(
+                  removing.forget
+                    ? 'projectTools.confirmForgetCopy'
+                    : removing.deleteBranch
+                      ? 'projectTools.confirmRemoveCopyBranch'
+                      : 'projectTools.confirmRemoveCopy',
+                )}
+              </p>
+              {!removing.forget && removing.copy.merged && (
+                <label data-copy-delete-branch className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={!!removing.deleteBranch}
+                    onChange={e => setRemoving({ ...removing, deleteBranch: e.target.checked })}
+                  />
+                  <span>
+                    {tr('projectTools.deleteCopyBranch', { branch: removing.copy.branch })}
+                    <span className="block text-meta text-fg-muted">{tr('projectTools.deleteCopyBranchHint')}</span>
+                  </span>
+                </label>
+              )}
               {removing.leftover && !removing.forget && (
                 <p className="text-danger">{tr('projectTools.leftoverWarning')}</p>
               )}

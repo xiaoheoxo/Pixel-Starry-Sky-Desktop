@@ -1,7 +1,8 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { access, mkdir, readdir, realpath, rename, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import type { CopyInput, CopyPreview, ProjectCopy } from '../../../shared/types/project-tools'
+import type { CopyInput, CopyPreview, CopyRemoved, ProjectCopy } from '../../../shared/types/project-tools'
+import { dirSize } from '../dir-size'
 import { JsonStore, git, gitInfo, inside, run, samePath, value, type ToolsHost } from './common'
 import { dirHolders, type DirHolder } from './holders'
 import { copyIncluded, guessSetup, includedFiles } from './copySetup'
@@ -269,18 +270,31 @@ export class Copies {
       const counts = (await git(copy.path, ['rev-list', '--left-right', '--count', copy.baseCommit + '...HEAD']))
         .split(/\s+/)
         .map(Number)
+      const branch = info.branch ?? copy.branch
       return {
         ...copy,
-        branch: info.branch ?? copy.branch,
+        branch,
         dirty: info.dirty,
         changedCount: info.changedCount,
         ahead: counts[1] || 0,
         behind: counts[0] || 0,
+        merged: await this.merged(copy, branch),
         sessions: this.host.sessions(copy.path),
         error: null,
       }
     } catch {
       return { ...copy, sessions: this.host.sessions(copy.path), error: '工作树不存在或不是 Git 工作树' }
+    }
+  }
+  /** 分支的最新提交已经在项目主目录当前的 HEAD 里（docs/orca-learn.md 第四轮 18）；读不到、分离 HEAD 都当没合并 */
+  private async merged(copy: ProjectCopy, branch: string): Promise<boolean> {
+    if (!branch || branch === 'HEAD') return false
+    try {
+      const target = this.host.resolve({ projectId: copy.projectId })
+      await git(target.path, ['merge-base', '--is-ancestor', 'refs/heads/' + branch, 'HEAD'])
+      return true
+    } catch {
+      return false
     }
   }
   async list(projectId: string): Promise<ProjectCopy[]> {
@@ -301,7 +315,10 @@ export class Copies {
       .filter(part => part.startsWith('worktree '))
       .some(part => samePath(part.slice(9), path))
   }
-  async remove(id: string, force = false): Promise<void> {
+  /** deleteBranch：工作树删掉后用 git branch -d 删本地分支（安全删除：有没合并的提交时 git 拒绝，副本照样删掉，结果里写 failed） */
+  async remove(id: string, force = false, deleteBranch = false): Promise<CopyRemoved> {
+    const result: CopyRemoved = { freedBytes: 0, branch: null }
+    let branchToDelete: { repo: string; name: string } | null = null
     await this.store.transaction(async data => {
       const copy = this.get(id)
       const target = this.host.resolve({ projectId: copy.projectId })
@@ -317,6 +334,7 @@ export class Copies {
         valid = false
       }
       if (!valid) {
+        result.freedBytes = await dirSize(copy.path)
         await this.removeLeftover(copy, target.path, force)
         data.copies = data.copies.filter(c => c.id !== id)
         return
@@ -329,6 +347,8 @@ export class Copies {
         const after = await gitInfo(copy.path)
         if (after.dirty && !force) throw new Error('副本有未提交修改，请再次确认删除')
         if (!(await probeFree(copy.path))) throw await busyError(copy.path)
+        // 删之前量一下，删完告诉用户省了多少
+        const bytes = await dirSize(copy.path)
         try {
           await git(target.path, ['worktree', 'remove', ...(force ? ['--force'] : []), '--', copy.path])
         } catch (error) {
@@ -338,10 +358,23 @@ export class Copies {
           if (state !== 'missing' && !(state === 'empty' && (await removeEmptyDir(copy.path))))
             throw await busyError(copy.path)
         }
+        result.freedBytes = bytes
+        if (deleteBranch && current.branch && current.branch !== 'HEAD')
+          branchToDelete = { repo: target.path, name: current.branch }
         data.copies = data.copies.filter(c => c.id !== id)
       })
     })
     this.changed()
+    const pending = branchToDelete as { repo: string; name: string } | null
+    if (pending) {
+      try {
+        await git(pending.repo, ['branch', '-d', '--', pending.name])
+        result.branch = 'deleted'
+      } catch {
+        result.branch = 'failed'
+      }
+    }
+    return result
   }
   /** 副本已经不是有效的工作树（git 已注销、或目录被外部删除）：清理残留目录 */
   private async removeLeftover(copy: ProjectCopy, projectPath: string, force: boolean): Promise<void> {

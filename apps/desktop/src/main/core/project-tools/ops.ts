@@ -87,7 +87,8 @@ export const PROJECT_TOOL_OPS = {
   'projectTools:previewCopy': (c, id, input) => c.tools.copies.preview(value(id, 200, true), input as CopyInput),
   'projectTools:createCopy': (c, id, input) => c.tools.copies.create(value(id, 200, true), input as CopyInput),
   'projectTools:openCopy': (c, id) => c.tools.copies.open(value(id, 200, true)),
-  'projectTools:removeCopy': (c, id, force) => c.tools.copies.remove(value(id, 200, true), force === true),
+  'projectTools:removeCopy': (c, id, force, deleteBranch) =>
+    c.tools.copies.remove(value(id, 200, true), force === true, deleteBranch === true),
   'projectTools:forgetCopy': (c, id) => c.tools.copies.forget(value(id, 200, true)),
   'projectTools:gitStatus': (c, ref, opts) => {
     const o = opts as { recheck?: unknown; stats?: unknown } | undefined

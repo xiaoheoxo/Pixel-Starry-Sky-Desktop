@@ -272,6 +272,27 @@ describe('leftover worktree directories (GitHub #37)', () => {
     await copies.remove(again.id)
     expect(copies.store.data.copies).toEqual([])
   })
+  it('reports freed bytes and only deletes a merged branch (docs/orca-learn.md 第四轮 18)', async () => {
+    const copies = await setup()
+    const merged = await copies.create('p', input('m'))
+    const open = await copies.create('p', input('o'))
+    await writeFile(join(open.path, 'tracked.txt'), 'changed in copy')
+    await git(open.path, ['commit', '-am', 'copy work'])
+    const listed = await copies.list('p')
+    expect(listed.find(c => c.id === merged.id)?.merged).toBe(true)
+    expect(listed.find(c => c.id === open.id)?.merged).toBe(false)
+
+    const done = await copies.remove(merged.id, false, true)
+    expect(done.freedBytes).toBeGreaterThan(0)
+    expect(done.branch).toBe('deleted')
+    expect(await git(project, ['branch', '--list', 'pixelsky/m'])).toBe('')
+
+    // 有没合并的提交：副本删掉，分支 git branch -d 拒绝，留着
+    const kept = await copies.remove(open.id, false, true)
+    expect(kept.branch).toBe('failed')
+    expect(copies.store.data.copies).toEqual([])
+    expect(await git(project, ['branch', '--list', 'pixelsky/o'])).toContain('pixelsky/o')
+  })
   it('asks for a second confirmation before deleting a non-empty leftover directory', async () => {
     const copies = await setup()
     const copy = await copies.create('p', input('b'))
