@@ -473,6 +473,29 @@
   > .truncate {
   mask-image: linear-gradient(to left, transparent 18px, #000 30px);
 }
+/* 标签图标（header-tab-icons-mockup.html 选 B）：有状态点时标志右下角挖掉一圈，点放在缺口里；
+   不是当前的标签标志去色、变淡，悬停时恢复 */
+.session-header [data-header-pane] [data-tab-engine][data-badge] > svg {
+  mask-image: radial-gradient(circle 5px at calc(100% - 1px) calc(100% - 1px), transparent 98%, #000);
+}
+.session-header [data-header-pane] [role='tab']:not([aria-selected='true']) [data-tab-engine] > svg {
+  filter: grayscale(1);
+  opacity: 0.6;
+  transition: opacity 0.12s;
+}
+.session-header [data-header-pane] [role='tab']:not([aria-selected='true']):hover [data-tab-engine] > svg {
+  opacity: 0.85;
+}
+/* 叉：12 的图标放在 18 的框里，好点；和「+」「⋯」（15、线宽 1.75）一个分量 */
+.session-header [data-header-pane] [data-tab-strip] [role='tab'] > button {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+.session-header [data-header-pane] [data-tab-strip] [role='tab'] > button > svg {
+  width: 12px;
+  height: 12px;
+}
 /* 不是当前的窗格那组整组变淡；当前标签的底色也跟着淡，顶栏上没有要接的内容 */
 .session-header [data-header-pane][data-dim] > :not([data-pane-more]) {
   opacity: 0.55;

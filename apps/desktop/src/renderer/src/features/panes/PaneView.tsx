@@ -3,18 +3,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  Columns2,
-  Ellipsis,
-  Folder,
-  Maximize2,
-  MessageSquare,
-  Minimize2,
-  MousePointerClick,
-  Plus,
-  Rows2,
-  X,
-} from 'lucide-react'
+import { Columns2, Ellipsis, Folder, Maximize2, Minimize2, MousePointerClick, Plus, Rows2, X } from 'lucide-react'
 import type { EngineId } from '@pixelsky/protocol'
 import { EngineIcon, IconButton, Popover, PopoverItem, Spinner, cn } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
@@ -101,17 +90,34 @@ function useTabInfo(tab: string | null): TabInfo {
   }
 }
 
-/** 顶栏标签的图标：在跑的是呼吸光晕（D439），别的是引擎标志；不知道引擎时一个对话图标 */
+/**
+ * 顶栏标签的图标（docs/ui/header-tab-icons-mockup.html 选 B）：前面总是引擎标志（不知道引擎时用像素星空的），
+ * 在跑、等你、新回复是标志右下角的小点，标志在那里挖掉一圈（panes.css），不管底下是什么底色都分得开；
+ * 不是当前的标签标志去色、变淡
+ */
 function HeaderTabIcon({ info }: { info: TabInfo }) {
   useI18n()
-  if (info.status === 'running')
-    return (
-      <span className="flex size-3.5 shrink-0 items-center justify-center" aria-label={tr('panes.PaneView.running')}>
-        <RunningHalo />
-      </span>
-    )
-  if (info.engine) return <EngineIcon engine={info.engine} size={14} />
-  return <MessageSquare size={13} strokeWidth={1.5} className="shrink-0 text-fg-faint" />
+  const badge =
+    info.status === 'running'
+      ? { label: tr('panes.PaneView.running'), mark: <RunningHalo /> }
+      : info.status === 'waiting'
+        ? {
+            label: tr('panes.PaneView.waitingForConfirmation'),
+            mark: <span className="block size-1.5 rounded-full bg-warn" />,
+          }
+        : info.status === 'unread'
+          ? { label: tr('panes.PaneView.newReply'), mark: <span className="block size-1.5 rounded-full bg-accent" /> }
+          : null
+  return (
+    <span data-tab-engine data-badge={badge ? '' : undefined} className="relative flex size-3.5 shrink-0">
+      <EngineIcon engine={info.engine ?? 'pixel'} size={14} />
+      {badge && (
+        <span role="img" aria-label={badge.label} className="absolute -right-0.5 -bottom-0.5 flex size-1.5">
+          {badge.mark}
+        </span>
+      )}
+    </span>
+  )
 }
 
 function StatusMark({ status }: { status: TabStatus }) {
@@ -337,7 +343,7 @@ function PaneMore({
         icon={Ellipsis}
         label={label}
         size={28}
-        iconSize={16}
+        iconSize={15}
         active={at !== null}
         aria-haspopup="menu"
         aria-expanded={at !== null}
@@ -521,7 +527,7 @@ function TabStrip({
           }}
           className="press flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
         >
-          <Plus size={14} strokeWidth={1.5} />
+          <Plus size={header ? 15 : 14} strokeWidth={header ? 1.75 : 1.5} />
         </button>
       </span>
       {blankMenu && (
@@ -637,7 +643,6 @@ function Tab({
         <StatusMark status={info.status} />
       )}
       <span className="min-w-0 truncate">{info.file ? info.title.split('/').pop() : info.title}</span>
-      {header && (info.status === 'waiting' || info.status === 'unread') && <StatusMark status={info.status} />}
       {info.dirty && (
         <span aria-label={tr('panes.PaneView.unsavedChanges')} className="size-1.5 shrink-0 rounded-full bg-fg-muted" />
       )}
