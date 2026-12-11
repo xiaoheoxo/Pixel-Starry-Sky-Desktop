@@ -8,7 +8,8 @@ const isMac = window.pixelsky?.platform === 'darwin'
 
 /**
  * 侧栏最上面一行（docs/ui/minimal-mode.md §18）：一个整宽胶囊，「对话 | 代码」平分，收起侧栏在右端。
- * 胶囊左边、顶上离窗口：一条线时直接留 16；两块独立时侧栏整列是一张卡片（离窗口 --frame-gap = 4），胶囊在卡片里再留 8
+ * 胶囊高 28，顶上离窗口 6（中线 20），和顶栏的对话标签、macOS 红绿灯同一排；左边一条线时留 16。
+ * 两块独立时侧栏整列是一张卡片（离窗口 --frame-gap = 4），上边在卡片里再留 2、左右留 8（globals.css）
  */
 export function SidebarHeader({ onCollapse }: { onCollapse: () => void }) {
   const { text } = useI18n()
@@ -16,7 +17,7 @@ export function SidebarHeader({ onCollapse }: { onCollapse: () => void }) {
     <div
       data-sidebar-tools
       data-mac={isMac || undefined}
-      className={cn('drag flex shrink-0 items-center pt-4 pr-2 pl-4', isMac && 'pl-20')}
+      className={cn('drag flex shrink-0 items-center pt-1.5 pr-2 pl-4', isMac && 'pl-20')}
     >
       <ModeSwitch>
         <IconButton

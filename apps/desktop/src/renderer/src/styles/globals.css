@@ -740,16 +740,17 @@
 }
 /* 侧栏里整宽的「对话 | 代码」（docs/ui/minimal-mode.md §18，细节和边框见 sidebar-capsule-detail-mockup.html 甲）：
    轨道填一层底色、一圈很淡的内边；选中那段浮起来：浅色白底、深色比轨道亮一档，都带一圈细边和一点阴影。
-   外圆角 10、里面各段 7（= 10 − 内边距 3），同心 */
+   外圆角 9、里面各段 6（= 9 − 内边距 3），同心。
+   高 28、中线离窗口顶 20，和顶栏标签一排（docs/ui/sidebar-switch-align-mockup.html 选 A） */
 [data-mode-switch] {
-  height: 34px;
+  height: 28px;
   border-color: transparent;
-  border-radius: 10px;
+  border-radius: 9px;
   background: color-mix(in srgb, var(--ink) 7%, var(--bg-sidebar));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
 }
 [data-mode-switch] > button {
-  border-radius: 7px;
+  border-radius: 6px;
 }
 /* 没选中的悬停只淡淡一层，不能比选中的那段还显眼 */
 [data-mode-switch] > button:not([aria-pressed='true']):hover {
@@ -762,9 +763,10 @@
   flex: none;
   background: color-mix(in srgb, var(--ink) 14%, transparent);
 }
-/* 两块独立：胶囊在卡片里，上、右、左各留 8（macOS 左边照旧让给红绿灯）；卡片离窗口一条缝，所以胶囊离窗口是 8 + --frame-gap */
+/* 两块独立：胶囊在卡片里，右、左各留 8（macOS 左边照旧让给红绿灯）；上边只留 2，加上卡片离窗口的 --frame-gap 4，
+   胶囊占 6–34，和顶栏标签同一排 */
 :root[data-workbench-frame='block'] [data-sidebar-tools] {
-  padding-top: 8px;
+  padding-top: 2px;
   padding-right: 8px;
 }
 :root[data-workbench-frame='block'] [data-sidebar-tools]:not([data-mac]) {
