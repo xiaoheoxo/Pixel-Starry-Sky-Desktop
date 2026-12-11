@@ -112,23 +112,29 @@ export function ModelsSection() {
       <ChannelsSettings />
 
       {/* 平台线路一览（登录了像素星空才有） */}
-      {platform.email && <GroupTitle>{tr('session.ModelSourceMenu.platform')}</GroupTitle>}
+      {/* 刷新放在节标题右端，不再单独漂一行（docs/ui/settings-page-templates.md §8） */}
       {platform.email && (
-        <div className="mt-3">
-          <div className="mb-2 flex items-center justify-end gap-3 text-meta text-fg-muted">
+        <GroupTitle
+          action={
             <button
               type="button"
               disabled={platform.loading}
               onClick={() => void refreshPlatform()}
-              className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 hover:bg-hover hover:text-fg disabled:opacity-50"
+              className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-meta text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
             >
               <RefreshCw size={12} className={cn(platform.loading && 'animate-spin')} />
               {platform.loading ? tr('session.ModelSourceMenu.refreshing') : tr('account.AccountMenu.refresh')}
             </button>
-          </div>
+          }
+        >
+          {tr('session.ModelSourceMenu.platform')}
+        </GroupTitle>
+      )}
+      {platform.email && (
+        <div>
           <KeyModeRow />
           {platform.groups.some(g => g.key) && (
-            <p className="mb-2 text-right text-meta text-fg-muted">{tr('platformKey.routesHint')}</p>
+            <p className="mb-2 text-meta text-fg-muted">{tr('platformKey.routesHint')}</p>
           )}
           {platform.groups.length === 0 ? (
             <div className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-meta text-fg-muted">

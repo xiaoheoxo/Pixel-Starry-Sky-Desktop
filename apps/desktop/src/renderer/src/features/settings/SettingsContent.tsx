@@ -303,16 +303,8 @@ const MAIN_NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
 
 const FOOTER_NAV_IDS: readonly SectionId[] = ['logs', 'feedback', 'about']
 
-/** 需要宽容器展示图表、多列表格、商店网格或双栏预览的页面；其余表单页限制在 680px 阅读宽度内 */
-const WIDE_SECTIONS = new Set<SectionId>([
-  'usage',
-  'projects',
-  'shortcuts',
-  'subagents',
-  'extensions',
-  'plugins',
-  'logs',
-])
+/** 需要宽容器展示图表、多列表格、商店网格或双栏预览的页面；其余表单页限制在 920px × 字号的阅读宽度内 */
+const WIDE_SECTIONS = new Set<SectionId>(['usage', 'projects', 'subagents', 'extensions', 'plugins', 'logs'])
 
 const APPEARANCE_ANCHORS = [
   { id: 'theme', key: 'settingsLayout.anchor.theme' },
@@ -500,7 +492,11 @@ export function SettingsContent({
   useEffect(() => {
     if (searching) contentRef.current?.querySelector('[data-hit-selected]')?.scrollIntoView({ block: 'nearest' })
   }, [searching, safeHitIdx])
-  const contentWidthClass = WIDE_SECTIONS.has(section) && !searching ? 'max-w-[1160px]' : 'max-w-[920px]'
+  // 阅读宽度跟着字号放大（docs/ui/settings-page-templates.md §2）：100% 时和原来一样，150% 时不会被挤成窄栏
+  const contentWidthClass =
+    WIDE_SECTIONS.has(section) && !searching
+      ? 'max-w-[calc(1160px*var(--font-scale,1))]'
+      : 'max-w-[calc(920px*var(--font-scale,1))]'
 
   const scrollToAppearanceAnchor = (id: string): void => {
     setActiveAnchor(id)
@@ -656,14 +652,16 @@ export function SettingsContent({
         </div>
       </nav>
 
-      <div className="flex min-w-0 flex-1 flex-col bg-app">
+      {/* @container/pane：页头和滚动区的窄窗内边距查它（滚动区自己的 @container 查不到自己的类） */}
+      <div className="@container/pane flex min-w-0 flex-1 flex-col bg-app">
         {/* 右侧吸顶页头：静止无边框融于底色，滚动后才浮现细线柔影；双击空白还原默认尺寸 */}
         <header
           onMouseDown={dragBlank}
           onDoubleClick={resetBlank}
           className={cn(
-            'relative z-10 flex shrink-0 items-center border-b bg-app px-8 transition-[border-color,box-shadow] select-none @max-[640px]:px-5',
-            standalone ? 'h-11' : 'h-12',
+            // 右边多留滚动区的滚动条宽（10px），标题和内容按同一个宽度居中
+            'relative z-10 flex shrink-0 items-center border-b bg-app pr-[42px] pl-8 transition-[border-color,box-shadow] select-none @max-[640px]/pane:pr-[30px] @max-[640px]/pane:pl-5',
+            standalone ? 'h-[calc(28px+16px*var(--font-scale,1))]' : 'h-[calc(32px+16px*var(--font-scale,1))]',
             scrolled ? 'border-line-layout shadow-xs' : 'border-transparent',
             onStartMove && 'cursor-grab active:cursor-grabbing',
           )}
@@ -712,7 +710,7 @@ export function SettingsContent({
                         type="button"
                         onClick={() => scrollToAppearanceAnchor(a.id)}
                         className={cn(
-                          'cursor-pointer rounded-full px-2.5 py-0.5 text-[11.5px] whitespace-nowrap transition-colors',
+                          'cursor-pointer rounded-full px-2.5 py-0.5 text-meta whitespace-nowrap transition-colors',
                           activeAnchor === a.id
                             ? 'bg-surface font-medium text-fg shadow-xs'
                             : 'text-fg-muted hover:text-fg',
@@ -745,7 +743,7 @@ export function SettingsContent({
             ref={contentRef}
             data-settings-pane=""
             onScroll={onContentScroll}
-            className="@container min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-8 py-6 [scrollbar-gutter:stable] @max-[640px]:px-5"
+            className="@container min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-8 py-6 [scrollbar-gutter:stable] @max-[640px]/pane:px-5"
           >
             <div className={cn('mx-auto w-full [&_[data-section-title]+p]:mt-0', contentWidthClass)}>
               {searching && (

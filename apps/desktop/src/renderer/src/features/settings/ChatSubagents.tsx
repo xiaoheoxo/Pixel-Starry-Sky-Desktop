@@ -16,6 +16,7 @@ import { setSubagentButtonShown, useSubagentButtonShown } from '@/features/sessi
 import { CodexSubagentCard, sourcesHint } from './CodexSubagentCard'
 import { AgnesAdvisorCard } from './AgnesAdvisorCard'
 import { mergedModels } from './codexSources'
+import { GroupTitle } from './SettingRow'
 
 type ChatEngine = 'claude' | 'codex'
 const FALLBACK_EFFORTS: readonly Effort[] = ['low', 'medium', 'high']
@@ -106,21 +107,23 @@ export function ChatSubagents() {
   }
   const name = ENGINES[engine].name
   return (
-    <div className="mt-6">
-      <div className="mb-3 flex items-center justify-between gap-4">
-        <h4 title={tr('subagentChat.set.hint')} className="min-w-0 text-ui font-semibold text-fg">
-          {tr('subagentChat.set.title', { engine: name })}
-        </h4>
-        <Segmented<ChatEngine>
-          label={tr('ompSubagents.engine')}
-          value={engine}
-          onChange={setEngine}
-          options={[
-            { value: 'claude', label: ENGINES.claude.name },
-            { value: 'codex', label: ENGINES.codex.name },
-          ]}
-        />
-      </div>
+    <div className="mt-8">
+      <GroupTitle
+        action={
+          <Segmented<ChatEngine>
+            size="sm"
+            label={tr('ompSubagents.engine')}
+            value={engine}
+            onChange={setEngine}
+            options={[
+              { value: 'claude', label: ENGINES.claude.name },
+              { value: 'codex', label: ENGINES.codex.name },
+            ]}
+          />
+        }
+      >
+        <span title={tr('subagentChat.set.hint')}>{tr('subagentChat.set.title', { engine: name })}</span>
+      </GroupTitle>
       <div className="flex flex-col gap-3">
         {engine === 'claude' ? <ClaudeCard save={save} /> : <CodexSubagentCard onError={setError} />}
         <div className="divide-y divide-line-subtle rounded-xl bg-surface shadow-sm">

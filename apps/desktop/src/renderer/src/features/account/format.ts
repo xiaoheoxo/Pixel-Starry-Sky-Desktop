@@ -50,6 +50,25 @@ export function formatDate(iso: string | null | undefined): string | null {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/**
+ * 套餐还剩多久（按本机时间算）：已过期、不到 1 天、还有 N 天（向下取整）；soon = 不到 3 天。
+ * 到期时间缺省或解析失败返回 null
+ */
+export type PlanTimeLeft =
+  | { kind: 'expired'; soon: true }
+  | { kind: 'underDay'; soon: true }
+  | { kind: 'days'; days: number; soon: boolean }
+
+export function planTimeLeft(iso: string | null | undefined, now: number = Date.now()): PlanTimeLeft | null {
+  const at = iso ? Date.parse(iso) : NaN
+  if (!Number.isFinite(at)) return null
+  const left = at - now
+  if (left <= 0) return { kind: 'expired', soon: true }
+  const days = Math.floor(left / 86_400_000)
+  if (days === 0) return { kind: 'underDay', soon: true }
+  return { kind: 'days', days, soon: days < 3 }
+}
+
 /** 额度已用百分比（0–100）；limit 为 0（不限）或缺省时返回 null */
 export function quotaPercent(q: Quota | null | undefined): number | null {
   if (!q || !(q.limit > 0)) return null

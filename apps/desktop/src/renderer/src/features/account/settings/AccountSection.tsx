@@ -6,7 +6,7 @@ import { ExternalLink, LogOut, UserRound } from 'lucide-react'
 import { useAccount } from '@/features/account'
 import { LogoutConfirm } from '@/features/account/LogoutConfirm'
 import { Avatar, Button, Segmented, Spinner, type SegmentedOption } from '@/ui'
-import { SectionTitle } from '../../settings/SettingRow'
+import { SectionTitle, SettingGroup, SettingsSection } from '../../settings/SettingRow'
 import { SyncSettings } from '../../settings/sync/SyncSettings'
 import { AccountOverview } from './AccountOverview'
 import { StorePages } from './StorePages'
@@ -56,7 +56,9 @@ const ROUTE_MODES: Array<SegmentedOption<CloudRouteInfo['mode']>> = [
   },
 ]
 
-/** 设置 → 账号：资料、概览、订阅套餐、充值（docs/ui/settings.md §9） */
+/** 设置 → 账号：资料、概览、订阅套餐、充值（docs/ui/settings.md §9）。
+ *  按「节」排（docs/ui/settings-page-templates.md 模板二）：身份条在最上面，下面计费、同步、账号服务三节；
+ *  概览 / 订阅套餐 / 充值的分段放在「计费」节标题右端，只切这一节 */
 export function AccountSection() {
   useI18n()
   const acc = useAccount()
@@ -79,8 +81,12 @@ export function AccountSection() {
     return (
       <section>
         <SectionTitle>{tr('settings.AboutSection.account')}</SectionTitle>
-        <SignedOutCard />
-        <AccountService />
+        <div className="mb-8">
+          <SignedOutCard />
+        </div>
+        <SettingsSection title={tr('settings.account.AccountSection.accountServices')}>
+          <AccountService />
+        </SettingsSection>
       </section>
     )
   }
@@ -89,11 +95,12 @@ export function AccountSection() {
     <section>
       <SectionTitle>{tr('settings.AboutSection.account')}</SectionTitle>
 
-      <div className="rounded-xl bg-surface shadow-sm">
-        <div className="flex items-center gap-3.5 p-4">
-          <Avatar name={acc.user.name} size={44} />
+      {/* 身份条：不算一节；名字用 text-ui，不和吸顶页标题一样大 */}
+      <div className="mb-8 rounded-xl bg-surface shadow-sm">
+        <div className="flex items-center gap-3 px-5 py-3.5">
+          <Avatar name={acc.user.name} size={36} />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-section font-semibold text-fg">{acc.user.name}</div>
+            <div className="truncate text-ui font-semibold text-fg">{acc.user.name}</div>
             <div className="selectable truncate text-meta text-fg-muted">{acc.user.email}</div>
           </div>
           {!confirmingLogout && (
@@ -109,24 +116,27 @@ export function AccountSection() {
         </div>
         {confirmingLogout && (
           <LogoutConfirm
-            className="border-t border-line-subtle p-4"
+            className="border-t border-line-subtle px-5 py-4"
             onCancel={() => setConfirmingLogout(false)}
             onConfirm={() => void acc.logout()}
           />
         )}
       </div>
 
-      <div className="mt-5 mb-4">
-        <Segmented
-          label={tr('settings.account.AccountSection.accountPage')}
-          options={TABS}
-          value={tab}
-          onChange={setTab}
-        />
-      </div>
-
-      {tab === 'overview' && (
-        <>
+      <SettingsSection
+        title={tr('settings.account.AccountSection.billing')}
+        action={
+          <Segmented
+            size="sm"
+            label={tr('settings.account.AccountSection.accountPage')}
+            options={TABS}
+            value={tab}
+            onChange={setTab}
+            className="max-w-full flex-wrap"
+          />
+        }
+      >
+        {tab === 'overview' ? (
           <AccountOverview
             account={acc.account}
             balanceText={acc.balanceText ?? '—'}
@@ -135,15 +145,20 @@ export function AccountSection() {
             onRefresh={() => void acc.refresh()}
             onNavigate={setTab}
           />
-        </>
+        ) : (
+          // key：换标签（或离开账号页）就重置，付款检测随之停止
+          <StorePages key={tab} tab={tab} account={acc.account} onRefreshAccount={acc.refresh} />
+        )}
+      </SettingsSection>
+      {/* 同步、账号服务是独立的节，不跟分段走 */}
+      {window.pixelsky?.settingsSync && (
+        <SettingsSection title={tr('settings.account.AccountSection.sync')}>
+          <SyncSettings />
+        </SettingsSection>
       )}
-      {tab !== 'overview' && (
-        // key：换标签（或离开账号页）就重置，付款检测随之停止
-        <StorePages key={tab} tab={tab} account={acc.account} onRefreshAccount={acc.refresh} />
-      )}
-      {/* 云同步不跟页签走：换到套餐、充值也看得到 */}
-      <SyncSettings />
-      {tab === 'overview' && <AccountService />}
+      <SettingsSection title={tr('settings.account.AccountSection.accountServices')}>
+        <AccountService />
+      </SettingsSection>
     </section>
   )
 }
@@ -221,61 +236,76 @@ function AccountService() {
   const routeName = (id: 'cdn' | 'direct'): string =>
     tr(id === 'cdn' ? 'settings.AboutSection.routeCdn' : 'settings.AboutSection.routeDirect')
   const pinnedDown = route && route.mode !== 'auto' && route.probe.find(p => p.id === route.mode)?.ms === null
+  // 两行同一种写法（同 SettingRow）：标题、值在左（值用等宽小字），动作 / 选值控件在右，放不下时控件整块换行仍贴右
   return (
-    <div className="mt-6">
-      <h4 className="mb-2 px-0.5 text-label font-semibold text-fg-muted">
-        {tr('settings.account.AccountSection.accountServices')}
-      </h4>
-      <div className="overflow-hidden rounded-xl bg-surface shadow-sm">
-        <div className="flex min-h-12 items-center gap-4 px-5 py-2">
-          <span className="w-20 shrink-0 text-ui text-fg-muted">
-            {tr('settings.AboutSection.authenticationService')}
-          </span>
-          <span className="selectable min-w-0 flex-1 truncate font-mono text-meta text-fg">
-            {authUrl?.replace(/^https?:\/\//, '') ?? '—'}
-          </span>
+    <SettingGroup>
+      <div className="relative px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="min-w-0 flex-[1_1_16em]">
+            <div className="text-ui font-medium text-fg">{tr('settings.AboutSection.authenticationService')}</div>
+            <div className="selectable mt-0.5 truncate font-mono text-meta text-fg-muted">
+              {authUrl?.replace(/^https?:\/\//, '') ?? '—'}
+            </div>
+          </div>
           <Button
             variant="ghost"
             icon={ExternalLink}
-            className="h-7 px-2 text-meta"
+            className="ml-auto h-7 px-2 text-meta"
             onClick={() => void window.pixelsky?.app.open('auth')}
           >
             {tr('settings.account.AccountSection.manageInBrowser')}{' '}
           </Button>
         </div>
-        {/* 有环境变量覆盖（测试站、本机）时 route 为 null，不显示（docs/network-direct.md §7） */}
-        {route?.route && (
-          <div className="relative px-5 py-3">
-            <div aria-hidden className="pointer-events-none absolute top-0 right-5 left-5 h-px bg-line-subtle/55" />
-            <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-1.5">
-              <span
-                className="w-20 shrink-0 text-ui text-fg-muted"
-                title={tr('settings.account.AccountSection.routeHint')}
-              >
-                {tr('settings.AboutSection.cloudRoute')}
-              </span>
-              <Segmented
-                label={tr('settings.AboutSection.cloudRoute')}
-                options={ROUTE_MODES}
-                value={route.mode}
-                onChange={pick}
-              />
-              <span className="selectable min-w-0 flex-1 truncate text-right font-mono text-meta text-fg-muted">
-                {switching && <Spinner />}
-                {!switching &&
-                  route.probe
-                    .map(
-                      p => `${routeName(p.id)} ${p.ms === null ? tr('settings.AboutSection.routeDown') : `${p.ms} ms`}`,
-                    )
-                    .join(' · ')}
-              </span>
-            </div>
-            {pinnedDown && !switching && (
-              <p className="mt-1.5 text-meta text-warning">{tr('settings.account.AccountSection.routePinnedDown')}</p>
-            )}
-          </div>
-        )}
       </div>
-    </div>
+      {/* 有环境变量覆盖（测试站、本机）时 route 为 null，不显示（docs/network-direct.md §7） */}
+      {route?.route && (
+        <div className="relative px-5 py-3.5">
+          <div aria-hidden className="pointer-events-none absolute top-0 right-5 left-5 h-px bg-line-subtle/55" />
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="min-w-0 flex-[1_1_16em]">
+              <div className="text-ui font-medium text-fg" title={tr('settings.account.AccountSection.routeHint')}>
+                {tr('settings.AboutSection.cloudRoute')}
+              </div>
+              <div className="selectable mt-0.5 flex min-h-4 items-center gap-1.5 font-mono text-meta text-fg-muted">
+                {switching ? <Spinner /> : <ProbeText probe={route.probe} name={routeName} />}
+              </div>
+            </div>
+            <Segmented
+              label={tr('settings.AboutSection.cloudRoute')}
+              options={ROUTE_MODES}
+              value={route.mode}
+              onChange={pick}
+              className="ml-auto"
+            />
+          </div>
+          {pinnedDown && !switching && (
+            <p className="mt-1.5 text-meta text-warning">{tr('settings.account.AccountSection.routePinnedDown')}</p>
+          )}
+        </div>
+      )}
+    </SettingGroup>
+  )
+}
+
+/** 线路测速：1 秒以上写成秒，两条都通时给快的那条标「较快」（docs/ui/settings-page-templates.md §7 第 6 条） */
+function ProbeText({ probe, name }: { probe: CloudRouteInfo['probe']; name: (id: 'cdn' | 'direct') => string }) {
+  useI18n()
+  const live = probe.filter((p): p is typeof p & { ms: number } => p.ms !== null)
+  const fastest = live.length >= 2 ? live.reduce((a, b) => (b.ms < a.ms ? b : a)).id : null
+  const time = (ms: number): string => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`)
+  return (
+    <span className="flex flex-wrap items-center gap-x-1.5">
+      {probe.map((p, i) => (
+        <span key={p.id} className="inline-flex items-center gap-1">
+          {i > 0 && <span aria-hidden>·</span>}
+          {name(p.id)} {p.ms === null ? tr('settings.AboutSection.routeDown') : time(p.ms)}
+          {p.id === fastest && (
+            <span className="rounded bg-accent-soft px-1 font-sans text-label text-accent-fg">
+              {tr('settings.AboutSection.routeFaster')}
+            </span>
+          )}
+        </span>
+      ))}
+    </span>
   )
 }

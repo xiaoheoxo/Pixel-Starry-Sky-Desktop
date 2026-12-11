@@ -71,8 +71,9 @@ export function PlanStore({
   return (
     <div className="flex flex-col gap-3">
       <PendingOrderBar orders={checkout.pending} onResume={checkout.resume} />
-      {grid}
+      {/* 账号核对放在套餐上面，付款前先看到（只管浏览器购买那条路，所以是一行，不是警告块） */}
       {email && <AccountCheckLine email={email} />}
+      {grid}
     </div>
   )
 }

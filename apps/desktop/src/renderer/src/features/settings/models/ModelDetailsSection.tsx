@@ -459,7 +459,7 @@ export function ModelDetailsSection() {
 
                 <div>
                   <div className="mb-1 text-label text-fg-muted">{tr('modelDetails.price')}</div>
-                  <div className="grid grid-cols-[88px_1fr_1fr] gap-2">
+                  <div className="grid grid-cols-[7em_1fr_1fr] gap-2">
                     <select
                       aria-label={tr('modelDetails.currency')}
                       value={currency}

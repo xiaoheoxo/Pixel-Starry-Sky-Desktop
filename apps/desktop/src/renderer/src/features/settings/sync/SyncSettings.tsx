@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Check, RefreshCw } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../../i18n/core'
 import { Button, Switch, cn } from '@/ui'
+import { CardZone, OptionGrid } from '../SettingRow'
 import { SYNC_CATEGORIES, type SyncCategory } from './registry'
 import { setSyncPrefs, syncNow, useSyncPrefs, useSyncStatus } from './engine'
 
@@ -34,35 +35,48 @@ export function SyncSettings() {
   }, [])
   // 演示模式也显示（同步本身不跑，见 engine.ts）
   if (!window.pixelsky?.settingsSync) return null
+  // 主开关一行（同 SettingRow），下面「同步内容」选项分区（开关在前、文字在后），最后卡脚放状态和「立即同步」
   return (
-    <div data-setting-title="设置云同步" className="mt-4 rounded-xl bg-surface p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
+    <div data-setting-title="设置云同步" className="overflow-hidden rounded-xl bg-surface shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3.5">
+        <div className="min-w-0 flex-[1_1_16em]">
           <div className="text-ui font-medium text-fg">{tr('settings.sync.title')}</div>
-          <p className="mt-1 text-meta text-fg-muted">{tr('settings.sync.description')}</p>
+          <p className="mt-0.5 text-meta text-fg-muted">{tr('settings.sync.description')}</p>
         </div>
-        <Switch
-          checked={prefs.enabled}
-          label={tr('settings.sync.title')}
-          onChange={enabled => setSyncPrefs({ enabled })}
-        />
+        <div className="ml-auto">
+          <Switch
+            checked={prefs.enabled}
+            label={tr('settings.sync.title')}
+            onChange={enabled => setSyncPrefs({ enabled })}
+          />
+        </div>
       </div>
       {prefs.enabled && (
         <>
-          <div className="mt-3 grid grid-cols-3 gap-x-4 gap-y-2 @max-[560px]:grid-cols-2">
-            {SYNC_CATEGORIES.map(c => (
-              <label key={c} className="flex items-center justify-between gap-2 text-meta text-fg-secondary">
-                {CATEGORY_LABEL[c]()}
-                <Switch
-                  checked={!prefs.off.includes(c)}
-                  label={CATEGORY_LABEL[c]()}
-                  onChange={on => setSyncPrefs({ off: on ? prefs.off.filter(x => x !== c) : [...prefs.off, c] })}
-                />
-              </label>
-            ))}
-          </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle/55 pt-3.5">
-            <span className={cn('text-meta', status.error ? 'text-danger' : 'text-fg-muted')} role="status">
+          <CardZone>
+            <OptionGrid>
+              {SYNC_CATEGORIES.map(c => (
+                <label key={c} className="flex min-w-0 cursor-pointer items-center gap-2 text-list text-fg-secondary">
+                  <Switch
+                    size="sm"
+                    checked={!prefs.off.includes(c)}
+                    label={CATEGORY_LABEL[c]()}
+                    onChange={on => setSyncPrefs({ off: on ? prefs.off.filter(x => x !== c) : [...prefs.off, c] })}
+                  />
+                  <span className="min-w-0">{CATEGORY_LABEL[c]()}</span>
+                </label>
+              ))}
+            </OptionGrid>
+          </CardZone>
+          <CardZone className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <span
+              className={cn('flex items-center gap-1.5 text-meta', status.error ? 'text-danger' : 'text-fg-muted')}
+              role="status"
+            >
+              {/* 同步过且没出错：前面一个 ✓，不只靠文字 */}
+              {!status.syncing && !status.error && status.lastSyncAt && (
+                <Check size={13} strokeWidth={2} className="shrink-0 text-accent-fg" />
+              )}
               {status.syncing
                 ? tr('settings.sync.syncing')
                 : status.error
@@ -80,7 +94,7 @@ export function SyncSettings() {
             >
               {tr('settings.sync.now')}
             </Button>
-          </div>
+          </CardZone>
         </>
       )}
     </div>

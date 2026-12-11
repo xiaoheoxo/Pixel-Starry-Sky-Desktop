@@ -34,6 +34,7 @@ import {
   type SubagentSettings,
   type SubagentType,
 } from '../../../../shared/types/subagents'
+import { GroupTitle } from './SettingRow'
 
 const NEW_ID = '__new'
 
@@ -171,10 +172,10 @@ export function SubagentsSection({ openChannels }: { openChannels: () => void })
         </div>
       </div>
 
-      <h4 className="mt-5 mb-2 flex items-baseline gap-2 text-meta font-semibold text-fg">
+      <GroupTitle>
         {tr('subagentRoute.place')}
-        <span className="text-label font-normal text-fg-faint">{tr('subagentRoute.placeHint')}</span>
-      </h4>
+        <span className="ml-2 text-meta font-normal text-fg-muted">{tr('subagentRoute.placeHint')}</span>
+      </GroupTitle>
       <div role="radiogroup" aria-label={tr('subagentRoute.place')} className="grid gap-2 @3xl:grid-cols-3">
         {places.map(p => {
           const selected = engine === p.value

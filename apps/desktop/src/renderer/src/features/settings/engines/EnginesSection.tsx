@@ -96,7 +96,7 @@ export function EnginesSection() {
         ))}
       </div>
       {/* 默认引擎在「模型通道 › 新对话用」里定，这里只显示角标（docs/ui/settings-reorg.md §3） */}
-      <SettingGroup title={tr('settingsEngines.shared')} className="mt-6">
+      <SettingGroup title={tr('settingsEngines.shared')}>
         {isLive && <SystemProxySettings />}
         <RequestRetrySettings />
         {isLive && <IdleReleaseSettings />}

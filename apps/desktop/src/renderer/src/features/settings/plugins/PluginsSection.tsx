@@ -159,8 +159,9 @@ export function PluginsSection() {
   return (
     <section data-plugin-config data-setting-title="插件配置" className="flex min-w-0 flex-col gap-4">
       <div>
-        <h3 className="text-section font-semibold">{t('插件配置')}</h3>
-        <p className="mt-2 text-list text-fg-muted">
+        {/* 在扩展 › 已安装的「AI 引擎」节下面，是节里的小标题，不比节标题大（D436） */}
+        <h4 className="text-ui font-semibold text-fg">{t('插件配置')}</h4>
+        <p className="mt-0.5 text-meta text-fg-muted">
           {t('配置插件、MCP、命令行工具与技能，供会话中的 Claude Code、Codex 和 Pixel 使用。')}
         </p>
       </div>

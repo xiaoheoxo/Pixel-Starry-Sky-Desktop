@@ -17,6 +17,8 @@ interface SegmentedProps<T extends string> {
   disabled?: boolean
   /** 轨道的额外样式（选项多时传 'max-w-full flex-wrap' 换行） */
   className?: string
+  /** sm：放在设置页节标题右端的小号（h-7、text-meta） */
+  size?: 'md' | 'sm'
 }
 
 /**
@@ -41,6 +43,7 @@ export function Segmented<T extends string>({
   onChange,
   disabled = false,
   className,
+  size = 'md',
 }: SegmentedProps<T>) {
   useI18n()
   return (
@@ -61,7 +64,8 @@ export function Segmented<T extends string>({
             disabled={disabled}
             onClick={() => onChange(v)}
             className={cn(
-              'press flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-ui',
+              'press flex items-center gap-1.5 whitespace-nowrap rounded-md border',
+              size === 'sm' ? 'h-7 px-2.5 text-meta' : 'h-8 px-3 text-ui',
               selected
                 ? 'border-line bg-surface font-medium text-fg shadow-sm'
                 : 'border-transparent text-fg-muted hover:text-fg',

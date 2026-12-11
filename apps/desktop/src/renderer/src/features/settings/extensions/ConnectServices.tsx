@@ -20,6 +20,7 @@ import {
 import { fetchCatalog, getExtStore, installExtension, storeBridge } from '@/features/extstore/store'
 import { PackBadge } from './PackBadge'
 import { StoreFeaturedCard } from './StoreCard'
+import { GroupTitle } from '../SettingRow'
 
 // 发现页最上面的「连接常用服务」（docs/ui/one-click-connectors.md）：不写死名单，商店里官方发布的 MCP 连接器都放在这，
 // 上架一个新的不用发版。确认框看到什么、装什么、同意什么都是同一份（features/extstore/connectors.ts）
@@ -208,10 +209,10 @@ export function ConnectServices({ items }: { items: ExtStoreItem[] }) {
   if (!items.length) return null
   return (
     <section data-connect-services className="mb-4">
-      <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
-        <h4 className="text-meta font-semibold text-fg-secondary">{t('extstore.connect.title')}</h4>
-        <span className="text-meta text-fg-muted">{t('extstore.connect.hint')}</span>
-      </div>
+      <GroupTitle>
+        {t('extstore.connect.title')}
+        <span className="ml-2 text-meta font-normal text-fg-muted">{t('extstore.connect.hint')}</span>
+      </GroupTitle>
       <ul className="grid grid-cols-1 gap-3 @min-[30rem]:grid-cols-3">
         {items.map(item => {
           const pack = packOf(item.id)

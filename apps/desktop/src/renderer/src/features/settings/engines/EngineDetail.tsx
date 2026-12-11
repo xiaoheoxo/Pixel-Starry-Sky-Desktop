@@ -48,6 +48,7 @@ import { ContextWindowInput } from '../models/ContextWindowInput'
 import { useEngineCatalog } from '@/features/engine/catalog'
 import { demo, isDemo } from '@/data/demo'
 import type { EngineLite } from '@/data/types'
+import { GroupTitle } from '../SettingRow'
 
 /** 「查看本机其他会话」的选项（docs/ui/import-collab.md 第 5 项③） */
 const PEEK_OPTIONS = [
@@ -987,16 +988,14 @@ function ResetAutoFields({ value, onChange }: { value: ResetCreditAuto; onChange
   )
 }
 
-/** 一组设置：小标题 + 带边框的卡片（参考 Mirasim 设置 › 智能体） */
+/** 一组设置：节标题（x=0 加细线，和其它设置页一样，D436）+ 卡片 */
 function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   useI18n()
   return (
-    <div className="mt-7">
-      <h4 data-setting-title={title} className="mb-2 rounded-md text-label font-medium text-fg-muted">
-        {title}
-      </h4>
-      {note && <p className="-mt-1 mb-2 text-meta text-fg-faint">{note}</p>}
-      <div className="rounded-xl border border-line bg-surface/60 px-4">{children}</div>
+    <div className="mt-8">
+      <GroupTitle>{title}</GroupTitle>
+      {note && <p className="-mt-1 mb-3 text-meta text-fg-faint">{note}</p>}
+      <div className="rounded-xl bg-surface px-5 shadow-sm">{children}</div>
     </div>
   )
 }

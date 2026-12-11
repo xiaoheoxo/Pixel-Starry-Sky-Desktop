@@ -232,7 +232,7 @@ function buttonState(html: string, label: string): 'disabled' | 'enabled' | null
   return /disabled=""/.test(m[1]) ? 'disabled' : 'enabled'
 }
 
-const emailNote = /<p role="note"[^>]*>请确认浏览器里面板登录的是 alice@example.com<\/p>/
+const emailNote = /<p role="note"[^>]*><svg[^>]*>.*?<\/svg>请确认浏览器里面板登录的是 alice@example.com<\/p>/
 const refreshOk = async () => ({ error: null, account })
 
 describe('checkout 关着：页面和以前一模一样', () => {

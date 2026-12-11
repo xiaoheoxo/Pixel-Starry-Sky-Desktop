@@ -28,7 +28,8 @@ export function StoreHeader({ account }: { account: Pick<AccountInfo, 'balance' 
   const { plan } = account
   const expires = formatDate(plan?.expiresAt)
   return (
-    <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg border border-line bg-surface px-4 py-2.5 text-ui">
+    // 不加框：一行说明文字，接在「计费」节标题下面（docs/ui/settings-page-templates.md §7 第 4 条）
+    <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-meta">
       <span className="text-fg tabular-nums">
         {tr('settings.account.Store.balanceNow', { p0: formatBalance(account.balance, account.currency) })}
       </span>
@@ -48,7 +49,7 @@ export function StoreHeader({ account }: { account: Pick<AccountInfo, 'balance' 
 export function AccountCheckNotice({ email }: { email: string }) {
   useI18n()
   return (
-    <div role="note" className="mb-4 flex items-start gap-2 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2.5">
+    <div role="note" className="mb-3 flex items-start gap-2 rounded-xl bg-warn/10 px-4 py-3">
       <TriangleAlert size={15} strokeWidth={2} className="mt-0.5 shrink-0 text-warn" />
       <div className="min-w-0">
         <div className="selectable text-ui font-medium text-fg">
@@ -64,7 +65,8 @@ export function AccountCheckNotice({ email }: { email: string }) {
 export function AccountCheckLine({ email }: { email: string }) {
   useI18n()
   return (
-    <p role="note" className="selectable text-label text-fg-faint">
+    <p role="note" className="selectable flex items-start gap-1.5 text-meta text-fg-secondary">
+      <TriangleAlert size={13} strokeWidth={2} className="mt-0.5 shrink-0 text-warn" />
       {tr('settings.account.Store.accountCheck', { p0: email })}
     </p>
   )

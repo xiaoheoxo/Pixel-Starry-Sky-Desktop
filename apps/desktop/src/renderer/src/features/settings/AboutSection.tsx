@@ -8,6 +8,7 @@ import { Button, Logo, cn } from '@/ui'
 import { updateActions, useUpdateState } from '@/features/update/store'
 import { RELEASE_NOTES, whatsNewActions } from '@/features/update/whatsNew'
 import type { UpdateState } from '../../../../shared/types/update'
+import { GroupTitle } from './SettingRow'
 
 const CHANNEL_LABELS: Record<AppInfo['channel'], string> = {
   get dev() {
@@ -259,8 +260,8 @@ function diagnostics(info: AppInfo): string {
 function Group({ title, children }: { title: string; children: ReactNode }) {
   useI18n()
   return (
-    <div className="mb-5">
-      <h4 className="mb-2 px-0.5 text-label font-semibold text-fg-muted">{title}</h4>
+    <div className="mt-8 first:mt-0">
+      <GroupTitle>{title}</GroupTitle>
       <dl className="overflow-hidden rounded-xl bg-surface shadow-sm">{children}</dl>
     </div>
   )

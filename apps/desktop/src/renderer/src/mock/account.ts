@@ -9,7 +9,7 @@ export const demoAccount: AccountInfo = {
   group: { name: 'pixelsky-pro', billingSource: 'subscription' },
   plan: {
     name: 'Pro 月卡',
-    expiresAt: '2026-11-01T00:00:00Z',
+    expiresAt: new Date(Date.now() + 20.5 * 86_400_000).toISOString(), // 总在 20 天后，概览能看到「还有 20 天」
     daily: { used: 1.2, limit: 10 },
     weekly: { used: 46.5, limit: 50 }, // 超过 90%，用来检查 danger 色
     monthly: { used: 88.9, limit: 150 },

@@ -2900,7 +2900,7 @@ export const catalog = {
   },
   'settings.account.AccountOverview.groups': {
     zh: '分组',
-    en: 'Groups',
+    en: 'Group',
   },
   'settings.account.AccountOverview.manageRoutesInModels': {
     zh: '在「模型通道」里管理线路',
@@ -2957,6 +2957,46 @@ export const catalog = {
   'settings.account.AccountSection.accountServices': {
     zh: '账号服务',
     en: 'Account services',
+  },
+  'account.QuotaBar.almostUsedUp': {
+    zh: '快用完',
+    en: 'Running low',
+  },
+  'settings.account.AccountOverview.daysLeft': {
+    zh: '还有 {p0} 天',
+    en: '{p0} days left',
+  },
+  'settings.account.AccountOverview.oneDayLeft': {
+    zh: '还有 1 天',
+    en: '1 day left',
+  },
+  'settings.account.AccountOverview.underDayLeft': {
+    zh: '不到 1 天',
+    en: 'Less than a day left',
+  },
+  'settings.account.AccountOverview.expired': {
+    zh: '已过期',
+    en: 'Expired',
+  },
+  'settings.account.AccountOverview.renew': {
+    zh: '续费',
+    en: 'Renew',
+  },
+  'settings.account.AccountOverview.manageRoutes': {
+    zh: '管理线路',
+    en: 'Manage routes',
+  },
+  'settings.AboutSection.routeFaster': {
+    zh: '较快',
+    en: 'faster',
+  },
+  'settings.account.AccountSection.billing': {
+    zh: '计费',
+    en: 'Billing',
+  },
+  'settings.account.AccountSection.sync': {
+    zh: '同步',
+    en: 'Sync',
   },
   'settings.account.AccountSection.manageInBrowser': {
     zh: '在浏览器中管理',

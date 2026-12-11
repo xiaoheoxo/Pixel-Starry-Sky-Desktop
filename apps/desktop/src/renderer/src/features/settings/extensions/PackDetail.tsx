@@ -106,7 +106,7 @@ export function PackDetail({ pack, all, onClose }: { pack: ExtPackInfo; all: Ext
 
   const row = (r: ContributionRow) => (
     <li key={`${r.kind}-${r.index}`} className="flex flex-wrap items-center gap-2 text-ui">
-      <span className="w-20 shrink-0 text-meta text-fg-faint">{t(KIND_LABELS[r.kind])}</span>
+      <span className="min-w-[6em] shrink-0 text-meta text-fg-faint">{t(KIND_LABELS[r.kind])}</span>
       <span className={r.active ? 'text-fg' : 'text-fg-faint line-through'}>{r.label}</span>
       {!r.active && (
         <PackBadge tone={r.issues.length ? 'danger' : 'neutral'}>{t('extensions.detail.inactive')}</PackBadge>

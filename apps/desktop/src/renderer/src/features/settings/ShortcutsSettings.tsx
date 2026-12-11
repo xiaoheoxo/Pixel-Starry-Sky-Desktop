@@ -83,7 +83,7 @@ export function ShortcutsSettings() {
         <Button
           variant="outline"
           icon={RotateCcw}
-          className="h-8 px-3 text-meta"
+          className="h-7 px-2.5 text-meta"
           disabled={!anyCustomized()}
           onClick={() => {
             resetAllBindings()
@@ -137,11 +137,7 @@ export function ShortcutsSettings() {
           )
         })}
       </ul>
-      <SettingGroup
-        title={tr('settings.shortcuts.fixed')}
-        description={tr('settings.shortcuts.fixedHint')}
-        className="mt-6"
-      >
+      <SettingGroup title={tr('settings.shortcuts.fixed')} description={tr('settings.shortcuts.fixedHint')}>
         <ul>
           {FIXED.map(item => (
             <li key={item.label} className={ROW}>

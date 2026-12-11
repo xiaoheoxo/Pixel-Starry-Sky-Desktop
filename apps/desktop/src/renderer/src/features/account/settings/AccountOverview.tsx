@@ -1,10 +1,11 @@
 import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { formatBillingSource, formatDate, formatUpdatedAt, formatWindow } from '@/features/account'
-import { QuotaBar } from '@/features/account/QuotaBar'
+import { planTimeLeft, type PlanTimeLeft } from '@/features/account/format'
+import { QuotaMeter } from '@/features/account/QuotaBar'
 import { Button, cn } from '@/ui'
 import { useSettings } from '../../settings/SettingsProvider'
 import type { AccountInfo, Quota } from '../../../../../shared/types/account'
@@ -19,7 +20,9 @@ interface AccountOverviewProps {
   onNavigate: (tab: AccountTab) => void
 }
 
-/** 账号 → 概览：余额、当前套餐、限额、刷新（docs/ui/settings.md §9.3） */
+/** 账号 → 概览：余额、当前套餐、限额、刷新（docs/ui/settings.md §9.3）。
+ *  余额横条（金额、分组在左，充值和刷新在右）+ 通栏额度卡（套餐、到期、额度和限额，宽时一行 4 格、窄了 2×2、再窄单列），
+ *  docs/ui/settings-page-templates.md §7 */
 export function AccountOverview({
   account,
   balanceText,
@@ -48,119 +51,137 @@ export function AccountOverview({
     return () => clearInterval(t)
   }, [])
 
+  const refreshButton = (
+    <button
+      type="button"
+      onClick={onRefresh}
+      disabled={refreshing}
+      aria-label={tr('settings.account.AccountOverview.refreshBalanceAndCredits')}
+      title={tr('settings.account.AccountOverview.refreshBalanceAndCredits')}
+      className="press no-drag -mr-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-meta text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-70 @max-[34em]/balance:-ml-1.5"
+    >
+      <RefreshCw size={13} strokeWidth={1.5} className={cn('shrink-0', refreshing && 'animate-spin')} />
+      <span className="truncate">
+        {refreshing
+          ? tr('settings.account.AccountOverview.updating')
+          : tr('account.AccountMenu.updated', { p0: formatUpdatedAt(account.updatedAt, now) })}
+      </span>
+    </button>
+  )
+  const routesLink = (
+    <button
+      type="button"
+      onClick={() => settings.openSettings('models')}
+      className="text-accent-fg hover:underline"
+      title={tr('settings.account.AccountOverview.manageRoutesInModels')}
+    >
+      {tr('settings.account.AccountOverview.manageRoutes')} ›
+    </button>
+  )
+  const left = planTimeLeft(plan?.expiresAt, now)
+  const expired = left?.kind === 'expired'
+
   return (
-    <div className="flex flex-col gap-3">
+    <>
       {error && (
         <p role="alert" className="rounded-md bg-subtle px-3 py-2 text-meta text-danger">
           {translateMessage(error)}
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <Card title={tr('account.AccountMenu.balance')}>
-          <div className="text-title leading-none font-semibold text-fg tabular-nums">{balanceText}</div>
-          {account.balance === null && (
-            <p className="mt-1.5 text-meta text-fg-muted">
-              {tr('account.AccountMenu.balanceIsTemporarilyUnavailable')}
+      {/* 余额横条：一个主按钮「充值」，刷新跟在它下面；放不下时整块换到金额下面、靠左。
+          断点按 em 算（跟字号走）：金额一栏至少 16em + 右边一栏约 13em + 边距，约 34em 时开始换行 */}
+      <div className="@container/balance rounded-xl bg-surface shadow-sm">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4.5">
+          <div className="min-w-0 flex-[1_1_16em]">
+            <div className="text-meta font-medium text-fg-muted">{tr('account.AccountMenu.balance')}</div>
+            <div className="mt-0.5 text-title font-semibold text-fg tabular-nums">{balanceText}</div>
+            {account.balance === null && (
+              <p className="mt-1 text-meta text-fg-muted">
+                {tr('account.AccountMenu.balanceIsTemporarilyUnavailable')}
+              </p>
+            )}
+            <p className="mt-1 text-meta text-fg-muted">
+              {group && (
+                <>
+                  {tr('settings.account.AccountOverview.groups')} {group.name} ·{' '}
+                  {formatBillingSource(group.billingSource)} ·{' '}
+                </>
+              )}
+              {routesLink}
             </p>
-          )}
-          {group && (
-            <p className="mt-2 truncate text-meta text-fg-muted">
-              {tr('settings.account.AccountOverview.groups')} {group.name} · {formatBillingSource(group.billingSource)}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={() => settings.openSettings('models')}
-            className="mt-1 self-start text-meta text-accent-fg hover:underline"
-          >
-            {tr('settings.account.AccountOverview.manageRoutesInModels')}{' '}
-          </button>
-          <div className="mt-auto pt-4">
+          </div>
+          <div className="ml-auto flex flex-col items-end gap-1 @max-[34em]/balance:ml-0 @max-[34em]/balance:items-start">
             <Button variant="primary" onClick={() => onNavigate('topup')}>
               {tr('settings.account.AccountOverview.addCredits')}{' '}
             </Button>
+            {refreshButton}
           </div>
-        </Card>
-
-        <Card title={tr('settings.account.AccountOverview.currentPlan')}>
-          {plan ? (
-            <>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-ui font-medium text-fg">{plan.name}</span>
-                {expires && (
-                  <span className="shrink-0 text-meta text-fg-muted">
-                    {tr('account.AccountMenu.expires')} {expires}
-                  </span>
-                )}
-              </div>
-              <div className="mt-3 flex flex-col gap-2.5">
-                {shownQuotas.map(([label, q]) => (
-                  <QuotaBar key={label} label={label} quota={q} currency={currency} />
-                ))}
-              </div>
-              <div className="mt-auto pt-4">
-                <Button variant="outline" onClick={() => onNavigate('plans')}>
-                  {tr('settings.account.AccountOverview.changePlan')}{' '}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="text-ui font-medium text-fg">{tr('settings.account.AccountOverview.noSubscription')}</div>
-              <p className="mt-1 text-meta text-fg-muted">
-                {tr('settings.account.AccountOverview.subscriptionsIncludeDailyAnd')}
-              </p>
-              <div className="mt-auto pt-4">
-                <Button variant="outline" onClick={() => onNavigate('plans')}>
-                  {tr('settings.account.AccountOverview.viewPlans')}{' '}
-                </Button>
-              </div>
-            </>
-          )}
-        </Card>
+        </div>
       </div>
 
-      {rateLimits.length > 0 && (
-        <Card title={tr('account.AccountMenu.limit')}>
-          <div className="flex flex-col gap-2.5">
+      {/* 额度卡：套餐一行，下面额度格；限额（每 5 小时）也是一格，标「限额」 */}
+      <div className="@container/quota rounded-xl bg-surface pb-4.5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 pt-4">
+          {plan ? (
+            <>
+              <span className="min-w-0 truncate text-ui font-semibold text-fg">{plan.name}</span>
+              {expires && (
+                <span className="text-meta text-fg-muted">
+                  {tr('account.AccountMenu.expires')} {expires}
+                  {left && (
+                    <>
+                      {' · '}
+                      <span className={cn(left.soon && 'font-medium text-warn-fg')}>{timeLeftText(left)}</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="text-ui font-semibold text-fg">
+              {tr('settings.account.AccountOverview.noSubscription')}
+            </span>
+          )}
+          <Button variant="outline" className="ml-auto h-7 px-2.5 text-meta" onClick={() => onNavigate('plans')}>
+            {!plan
+              ? tr('settings.account.AccountOverview.viewPlans')
+              : expired
+                ? tr('settings.account.AccountOverview.renew')
+                : tr('settings.account.AccountOverview.changePlan')}{' '}
+          </Button>
+        </div>
+        {!plan && (
+          <p className="mt-1 px-5 text-meta text-fg-muted">
+            {tr('settings.account.AccountOverview.subscriptionsIncludeDailyAnd')}
+          </p>
+        )}
+        {(shownQuotas.length > 0 || rateLimits.length > 0) && (
+          <div className="mt-4 grid grid-cols-4 gap-x-6 gap-y-4 px-5 @max-[46em]/quota:grid-cols-2 @max-[24em]/quota:grid-cols-1">
+            {shownQuotas.map(([label, q]) => (
+              <QuotaMeter key={label} label={label} quota={q} currency={currency} />
+            ))}
             {rateLimits.map(r => (
-              <QuotaBar
+              <QuotaMeter
                 key={r.window}
                 label={tr('account.AccountMenu.every', { p0: formatWindow(r.window) })}
+                note={tr('account.AccountMenu.limit')}
                 quota={r}
                 currency={currency}
               />
             ))}
           </div>
-        </Card>
-      )}
-
-      <button
-        type="button"
-        onClick={onRefresh}
-        disabled={refreshing}
-        aria-label={tr('settings.account.AccountOverview.refreshBalanceAndCredits')}
-        className="press no-drag flex h-8 w-fit items-center gap-1.5 rounded-md px-2 text-meta text-fg-secondary hover:bg-hover hover:text-fg disabled:opacity-70"
-      >
-        <RefreshCw size={14} strokeWidth={1.5} className={cn('shrink-0', refreshing && 'animate-spin')} />
-        {tr('account.AccountMenu.refresh')}{' '}
-        <span className="text-fg-muted">
-          {refreshing
-            ? tr('settings.account.AccountOverview.updating')
-            : tr('account.AccountMenu.updated', { p0: formatUpdatedAt(account.updatedAt, now) })}
-        </span>
-      </button>
-    </div>
+        )}
+      </div>
+    </>
   )
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  useI18n()
-  return (
-    <div className="flex min-w-0 flex-col rounded-xl bg-surface p-5 shadow-sm">
-      <h4 className="mb-2 text-meta font-medium text-fg-muted">{title}</h4>
-      {children}
-    </div>
-  )
+/** 到期后面那一小段：已过期 / 不到 1 天 / 还有 N 天（不到 3 天时调用方标警告色） */
+function timeLeftText(left: PlanTimeLeft): string {
+  if (left.kind === 'expired') return tr('settings.account.AccountOverview.expired')
+  if (left.kind === 'underDay') return tr('settings.account.AccountOverview.underDayLeft')
+  return left.days === 1
+    ? tr('settings.account.AccountOverview.oneDayLeft')
+    : tr('settings.account.AccountOverview.daysLeft', { p0: left.days })
 }

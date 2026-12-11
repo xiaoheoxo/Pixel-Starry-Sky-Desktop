@@ -47,7 +47,7 @@ export function QuotaDisplayRow({
     >
       {display.enabled && (
         <>
-          <div className="mt-1 mb-3 grid grid-cols-[110px_1fr] items-center gap-x-3.5 gap-y-2.5 text-meta text-fg-muted">
+          <div className="mt-1 mb-3 grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5 text-meta text-fg-muted">
             <span>{tr('quota.settings.when')}</span>
             <div>
               <Segmented

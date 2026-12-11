@@ -19,6 +19,7 @@ import {
   type OmpSubagentType,
   type SubagentTarget,
 } from '../../../../shared/types/subagents'
+import { GroupTitle } from './SettingRow'
 
 const PRESETS = Object.keys(OMP_SUBAGENT_PRESETS) as OmpSubagentPreset[]
 const typeKey = (type: OmpSubagentType) => (type === '*' ? 'other' : type)
@@ -71,39 +72,37 @@ export function OmpSubagents({
   const setRule = (type: OmpSubagentType, patch: Partial<OmpSubagentRule>) =>
     onChange({ ...settings, types: { ...settings.types, [type]: { ...settings.types[type], ...patch } } })
   return (
-    <div data-omp-subagents="" className="mt-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h4 data-setting-title={tr('ompSubagents.title')} className="text-ui font-semibold text-fg">
-            {tr('ompSubagents.title')}
-          </h4>
-          <p className="mt-0.5 text-meta text-fg-muted">{tr('ompSubagents.hint')}</p>
-        </div>
-        {/* 一键设置：自定义过时一个都不选中 */}
-        <div
-          role="radiogroup"
-          aria-label={tr('ompSubagents.presets')}
-          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-subtle p-0.5"
-        >
-          {PRESETS.map(p => (
-            <button
-              key={p}
-              type="button"
-              role="radio"
-              aria-checked={p === preset}
-              data-omp-preset={p}
-              title={tr(`ompSubagents.preset.${p}Hint`)}
-              onClick={() => onChange(withOmpPreset(settings, p))}
-              className={cn(
-                'press h-7 rounded-md px-2.5 text-meta whitespace-nowrap',
-                p === preset ? 'bg-surface font-medium text-fg shadow-xs' : 'text-fg-muted hover:text-fg',
-              )}
-            >
-              {tr(`ompSubagents.preset.${p}`)}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div data-omp-subagents="" className="mt-8">
+      <GroupTitle
+        action={
+          <div
+            role="radiogroup"
+            aria-label={tr('ompSubagents.presets')}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-subtle p-0.5"
+          >
+            {PRESETS.map(p => (
+              <button
+                key={p}
+                type="button"
+                role="radio"
+                aria-checked={p === preset}
+                data-omp-preset={p}
+                title={tr(`ompSubagents.preset.${p}Hint`)}
+                onClick={() => onChange(withOmpPreset(settings, p))}
+                className={cn(
+                  'press h-7 rounded-md px-2.5 text-meta whitespace-nowrap',
+                  p === preset ? 'bg-surface font-medium text-fg shadow-xs' : 'text-fg-muted hover:text-fg',
+                )}
+              >
+                {tr(`ompSubagents.preset.${p}`)}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        {tr('ompSubagents.title')}
+      </GroupTitle>
+      <p className="-mt-1 text-meta text-fg-muted">{tr('ompSubagents.hint')}</p>
 
       <div className="mt-3 divide-y divide-line-subtle rounded-xl bg-surface shadow-sm">
         {OMP_SUBAGENT_TYPES.map(type => {

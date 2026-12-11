@@ -11,7 +11,7 @@ export function AssistSection() {
     <section>
       <SectionTitle>{tr('settingsNav.assist')}</SectionTitle>
       <AiCommitSettings />
-      <SettingGroup title={tr('voice.settings.title')} className="mt-5">
+      <SettingGroup title={tr('voice.settings.title')}>
         <VoiceSettings />
       </SettingGroup>
     </section>

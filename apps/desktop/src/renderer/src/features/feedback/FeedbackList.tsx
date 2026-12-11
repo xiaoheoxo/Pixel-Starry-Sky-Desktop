@@ -4,7 +4,7 @@ import { AlertCircle, Paperclip, Plus, Search, Users } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '@/i18n/core'
 import { Button, Dot, Segmented, Spinner, cn, useToast } from '@/ui'
-import { SectionTitle, SettingGroup, SettingRow } from '../settings/SettingRow'
+import { GroupTitle, SectionTitle, SettingGroup, SettingRow } from '../settings/SettingRow'
 import type { FeedbackSummary } from '../../../../shared/types/feedback'
 import { clip, errorText, isAuthExpired, mergeThreads } from './logic'
 import { StatusWord, TypeIcon, friendlyTime } from './parts'
@@ -148,21 +148,22 @@ export function FeedbackList({
       ) : (
         <>
           <div className="mt-5 mb-3 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <h4 data-setting-title={tr('feedback.mine')} className="px-0.5 text-label font-semibold text-fg-muted">
-                {tr('feedback.mine')}
-              </h4>
-              <Segmented<Segment>
-                label={tr('feedback.filter')}
-                value={segment}
-                onChange={setSegment}
-                options={[
-                  { value: 'active', label: `${tr('feedback.segActive')} ${counts.active}` },
-                  { value: 'closed', label: `${tr('feedback.filterClosed')} ${counts.closed}` },
-                  { value: 'all', label: `${tr('feedback.filterAll')} ${counts.all}` },
-                ]}
-              />
-            </div>
+            <GroupTitle
+              action={
+                <Segmented<Segment>
+                  label={tr('feedback.filter')}
+                  value={segment}
+                  onChange={setSegment}
+                  options={[
+                    { value: 'active', label: `${tr('feedback.segActive')} ${counts.active}` },
+                    { value: 'closed', label: `${tr('feedback.filterClosed')} ${counts.closed}` },
+                    { value: 'all', label: `${tr('feedback.filterAll')} ${counts.all}` },
+                  ]}
+                />
+              }
+            >
+              {tr('feedback.mine')}
+            </GroupTitle>
             <div className="flex items-center gap-2">
               <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-transparent bg-surface px-2.5 text-fg-muted shadow-sm transition-colors focus-within:border-accent-line">
                 <Search size={14} className="shrink-0" />

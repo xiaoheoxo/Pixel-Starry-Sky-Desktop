@@ -6,7 +6,7 @@ import { Button, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { Toast } from '@/ui/Toast'
 import { useI18n } from '@/i18n/I18nProvider'
-import { SectionTitle } from '../settings/SettingRow'
+import { GroupTitle, SectionTitle } from '../settings/SettingRow'
 import type { StoragePartKey, StorageUsage } from '../../../../shared/types/storage'
 import { ArchivedDialog } from './ArchivedDialog'
 import { CopiesList } from './CopiesList'
@@ -127,8 +127,8 @@ export function StorageSection({ onOpenSession }: { onOpenSession: (sessionId: s
     <section data-storage-section>
       <SectionTitle>{t('storage.title')}</SectionTitle>
 
-      <h4 className="text-ui font-semibold text-fg">{t('storage.device')}</h4>
-      <p className="mt-1 mb-4 text-meta text-fg-muted">{t('storage.deviceDesc')}</p>
+      <GroupTitle>{t('storage.device')}</GroupTitle>
+      <p className="-mt-1 mb-4 text-meta text-fg-muted">{t('storage.deviceDesc')}</p>
 
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="text-ui font-medium text-fg tabular-nums">

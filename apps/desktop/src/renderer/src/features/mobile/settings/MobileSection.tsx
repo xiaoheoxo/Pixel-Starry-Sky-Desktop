@@ -193,9 +193,31 @@ export function MobileSection() {
         <p className="mb-4 text-meta text-fg-faint">{t('mobile.seatsFailed', { p0: errorText(seatsError) ?? '' })}</p>
       )}
 
-      <GroupTitle>{seats?.available ? tr('mobile.devicesAccount') : tr('mobile.devices')}</GroupTitle>
-      {seats?.available && <p className="mt-1 text-meta text-fg-muted">{t('mobile.devicesAccountDesc')}</p>}
-      {state.pairing ? (
+      {/* 「添加手机」放在节标题右端（docs/ui/settings-page-templates.md §8），配对数量写在标题下面的说明里 */}
+      <GroupTitle
+        action={
+          !state.pairing && (
+            <Button
+              icon={Smartphone}
+              className="h-7 px-2.5 text-meta"
+              disabled={!state.prefs.enabled || state.status !== 'online' || state.devices.length >= MAX_PAIRED}
+              onClick={() => {
+                setError(null)
+                run(bridge.pairStart())
+              }}
+            >
+              {t('mobile.add')}
+            </Button>
+          )
+        }
+      >
+        {seats?.available ? tr('mobile.devicesAccount') : tr('mobile.devices')}
+      </GroupTitle>
+      <p className="-mt-1 mb-3 text-meta text-fg-muted">
+        {seats?.available && <>{t('mobile.devicesAccountDesc')} </>}
+        {t('mobile.pairedCount', { p0: String(state.devices.length), p1: String(MAX_PAIRED) })}
+      </p>
+      {state.pairing && (
         <Pairing
           pairing={state.pairing}
           now={now}
@@ -203,22 +225,6 @@ export function MobileSection() {
           onCancel={() => run(bridge.pairCancel())}
           onDecide={accept => run(bridge.pairDecide(accept))}
         />
-      ) : (
-        <div className="mt-3 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button
-            icon={Smartphone}
-            disabled={!state.prefs.enabled || state.status !== 'online' || state.devices.length >= MAX_PAIRED}
-            onClick={() => {
-              setError(null)
-              run(bridge.pairStart())
-            }}
-          >
-            {t('mobile.add')}
-          </Button>
-          <span className="text-meta text-fg-faint">
-            {t('mobile.pairedCount', { p0: String(state.devices.length), p1: String(MAX_PAIRED) })}
-          </span>
-        </div>
       )}
       {rows.length === 0 ? (
         <p className="rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-meta text-fg-muted">
@@ -295,7 +301,7 @@ export function MobileSection() {
         </ul>
       )}
       {/* 中转地址只有本机测试才要填，收在最下面 */}
-      <SettingGroup title={tr('settingsMobile.advanced')} className="mt-6">
+      <SettingGroup title={tr('settingsMobile.advanced')}>
         {/* 保存出错的提示跟着这一行：页面顶上那行报错这时已经滚出视野 */}
         <SettingRow
           title={tr('mobile.relay')}

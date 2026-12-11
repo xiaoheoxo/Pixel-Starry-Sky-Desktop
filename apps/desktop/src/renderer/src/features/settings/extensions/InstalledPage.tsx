@@ -123,7 +123,7 @@ export function InstalledPage({ initialGroup }: { initialGroup?: PackGroup }) {
             }}
             onUninstall={pack => void run(() => bridge?.remove(pack.key))}
           />
-          <div ref={aiRef}>
+          <div ref={aiRef} className="mt-8">
             <GroupTitle>{tr('extensions.aiGroup')}</GroupTitle>
             {machines.currentId === 'local' ? (
               <PluginsSection />
