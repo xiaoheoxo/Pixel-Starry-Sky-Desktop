@@ -2,7 +2,17 @@ import { scrollInPane } from '@/ui/scrollInPane'
 import { translateMessage } from '../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+} from 'react'
 import {
   ChevronRight,
   FileClock,
@@ -346,6 +356,8 @@ function NameInput({ initial, depth, folder }: { initial: string; depth: number;
 }
 /** 过滤框一排窄于这个宽度就把工具按钮收进「⋯」：5 个按钮约 138，过滤框至少留 120 */
 const TIGHT_ROW_WIDTH = 260
+/** 工具放在项目行右头时给项目名留的宽度 */
+const ROOT_NAME_ROOM = 120
 
 export function FileTree({
   requested,
@@ -756,6 +768,9 @@ export function FileTree({
   const searchInput = useRef<HTMLInputElement>(null)
   const [focusSearch, setFocusSearch] = useState(0)
   const showFilter = searchOpen || !!query
+  // 只有一个项目、没在搜时，工具按钮放在项目那一行右头，不单占一行（右侧「文件」标签上边那一大块空白）
+  const inRoot = merged && !showFilter && roots.length === 1
+  const treeBox = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!focusSearch) return
     const input = searchInput.current
@@ -775,12 +790,14 @@ export function FileTree({
     scroller.current?.querySelector<HTMLElement>('button')?.focus()
   }
   useEffect(() => {
-    const row = filterRow.current
-    if (!row || !merged) return
-    const observer = new ResizeObserver(([entry]) => setTight(entry.contentRect.width < TIGHT_ROW_WIDTH))
-    observer.observe(row)
+    const box = treeBox.current
+    if (!box || !merged) return
+    // 按整棵树的宽算（过滤框那行左右各留 8）；工具在项目行时还要给项目名留地方
+    const room = TIGHT_ROW_WIDTH + 16 + (inRoot ? ROOT_NAME_ROOM : 0)
+    const observer = new ResizeObserver(([entry]) => setTight(entry.contentRect.width < room))
+    observer.observe(box)
     return () => observer.disconnect()
-  }, [merged])
+  }, [merged, inRoot])
   const dirtyCount = deleting ? openFilesUnder(deleting.ref, deleting.entry.path).filter(dirtyFile).length : 0
   const tools = [
     ...(single
@@ -845,6 +862,7 @@ export function FileTree({
       <TreeColors.Provider value={statusColors}>
         <TreeOps.Provider value={treeOps}>
           <div
+            ref={treeBox}
             data-file-tree
             onKeyDown={e => {
               // 和对话里的「查找」同一个快捷键（默认 Ctrl+F，可在快捷键设置里改）；对话区自己的只管对话里的按键
@@ -866,10 +884,10 @@ export function FileTree({
                 </span>
               </div>
             )}
-            {(merged || showFilter) && (
+            {((merged && !inRoot) || showFilter) && (
               <div
                 ref={filterRow}
-                className={cn('mx-2 mb-2 flex min-h-8 shrink-0 items-center gap-1', merged && 'mt-2')}
+                className={cn('mx-2 flex min-h-8 shrink-0 items-center gap-1', merged ? 'my-1' : 'mb-2')}
               >
                 {!showFilter && <span className="flex-1" />}
                 {showFilter && (
@@ -960,6 +978,7 @@ export function FileTree({
                     collapsed={collapsed}
                     externalStatuses={externalStatuses}
                     rootPath={project.path}
+                    tools={inRoot ? actions : undefined}
                   />
                 ))
               ) : active.chat ? (
@@ -1088,6 +1107,7 @@ function ProjectRoot({
   collapsed,
   externalStatuses,
   rootPath,
+  tools,
 }: {
   name: string
   /** 多文件夹项目的附加文件夹（docs/ui/multi-root-projects.md §3.4）：主文件夹的内容下面各一行，展开看 */
@@ -1102,6 +1122,8 @@ function ProjectRoot({
   externalStatuses?: Record<string, string>
   /** 根目录路径：「隐藏被忽略的文件」按它记，.gitignore 保存时按它认是不是这棵树 */
   rootPath: string
+  /** 只有一个项目时，树的工具按钮（搜索、新建、刷新、折叠、⋯）放在这一行右头 */
+  tools?: ReactNode
 }) {
   useI18n()
   const [expanded, setExpanded] = useState(autoOpen),
@@ -1244,30 +1266,37 @@ function ProjectRoot({
     }
   }, [query, expanded, revision, watch.ticks, refTarget.projectId, refTarget.sessionId])
   return (
-    <section className="border-t border-line-layout">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-label={tr('files.FileTree.project', { p0: expanded ? '收起' : '展开', p1: name })}
-        onClick={() => setExpanded(v => !v)}
-        onContextMenu={e => {
-          e.preventDefault()
-          setMenu({ x: e.clientX, y: e.clientY, trigger: e.currentTarget })
-        }}
-        onKeyDown={e => cutPasteKeys(e.nativeEvent, ops, null, { ref: refTarget, kind: 'root' })}
-        {...headerDrop}
-        className={cn(
-          'flex h-9 w-full items-center gap-2 px-3 text-left text-ui text-fg hover:bg-hover',
-          ops.dropKey === dropKeyOf(refTarget, '') && DROP_ROW,
+    <section className={cn(!tools && 'border-t border-line-layout')}>
+      <div className="flex h-9 items-center hover:bg-hover">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={tr('files.FileTree.project', { p0: expanded ? '收起' : '展开', p1: name })}
+          onClick={() => setExpanded(v => !v)}
+          onContextMenu={e => {
+            e.preventDefault()
+            setMenu({ x: e.clientX, y: e.clientY, trigger: e.currentTarget })
+          }}
+          onKeyDown={e => cutPasteKeys(e.nativeEvent, ops, null, { ref: refTarget, kind: 'root' })}
+          {...headerDrop}
+          className={cn(
+            'flex h-9 min-w-0 flex-1 items-center gap-2 px-3 text-left text-ui text-fg',
+            ops.dropKey === dropKeyOf(refTarget, '') && DROP_ROW,
+          )}
+        >
+          <ChevronRight
+            size={13}
+            className={cn('shrink-0 transition-transform duration-(--dur-fast)', expanded && 'rotate-90')}
+          />
+          <FileIcon name={name} kind="directory" expanded={expanded} root className="text-accent-fg" />
+          <span className="truncate font-medium">{name}</span>
+        </button>
+        {tools && (
+          <span data-file-tree-actions className="flex shrink-0 items-center gap-0.5 pr-2">
+            {tools}
+          </span>
         )}
-      >
-        <ChevronRight
-          size={13}
-          className={cn('shrink-0 transition-transform duration-(--dur-fast)', expanded && 'rotate-90')}
-        />
-        <FileIcon name={name} kind="directory" expanded={expanded} root className="text-accent-fg" />
-        <span className="truncate font-medium">{name}</span>
-      </button>
+      </div>
       <TreeIgnored.Provider value={ignoredInfo}>
         <DirTicks.Provider value={watch.ticks}>
           {expanded &&
