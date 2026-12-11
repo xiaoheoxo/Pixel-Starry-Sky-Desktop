@@ -18,6 +18,7 @@ import { finishedTasks, type FinishedTask } from '@/features/session/live/taskSe
 import type { ServiceDefinition } from '../../../../../shared/types/project-tools'
 import { statusKeys } from '../EnvironmentPanel'
 import { openRightTab } from '../workspaceStore'
+import { isAgentTask } from './agentsModel'
 import type { SectionProps } from './OverviewPanel'
 import { Pill, Section, SUB_LABEL, Tag } from './Section'
 
@@ -34,7 +35,8 @@ const DOT: Record<ServiceDefinition['status'], string> = {
 export function TasksSection({ sessionId, active }: SectionProps) {
   useI18n()
   const toast = useToast()
-  const tasks = useEngineState(s => (active ? s.snapshots[sessionId]?.tasks : null)) ?? NO_TASKS
+  const all = useEngineState(s => (active ? s.snapshots[sessionId]?.tasks : null)) ?? NO_TASKS
+  const tasks = useMemo(() => all.filter(t => !isAgentTask(t)), [all])
   const [services, setServices] = useState<ServiceDefinition[]>([])
   useEffect(() => {
     if (!active) return

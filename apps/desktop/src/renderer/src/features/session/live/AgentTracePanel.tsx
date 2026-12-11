@@ -63,6 +63,7 @@ import { TurnProcess } from './TurnProcess'
 import { JumpToLatest } from './JumpToLatest'
 import { nearBottom } from './scrollFollow'
 import { agentCost, costText, sumCost, type UsagePart } from './traceUsage'
+import { hasUsage, NO_USAGE, useSubagentUsage, type UsageMap } from './useSubagentUsage'
 import { formatTokens } from '../../usage/format'
 import { RowModeContext, useProcessStyle, useViewMode } from '../viewMode'
 import { useDockFloat, type DragKind } from './useDockFloat'
@@ -110,7 +111,7 @@ const countText = (n: number, one: TranslationKey, many: TranslationKey): string
 const toolCallsText = (n: number): string =>
   countText(n, 'session.live.AgentTracePanel.toolCall', 'session.live.AgentTracePanel.toolCalls')
 
-function StateIcon({ state }: { state: string }) {
+export function StateIcon({ state }: { state: string }) {
   useI18n()
   const s = runState(state)
   const Icon = STATE_ICON[s]
@@ -140,38 +141,8 @@ const ROW_GRID_COST =
   'grid grid-cols-[16px_minmax(0,1fr)_64px_70px_56px_36px] gap-2 @max-[340px]:grid-cols-[16px_minmax(0,1fr)_56px_52px_32px]'
 const TOKENS_COL = '@max-[340px]:hidden'
 
-/** 每个子智能体花掉的量（键是子智能体 id）；引擎读不出时是空的，花费那一列就不出现（docs/ui/agent-trace-usage.md） */
-type UsageMap = Readonly<Record<string, SubagentUsage>>
-const NO_USAGE: UsageMap = {}
 const UsageContext = createContext<UsageMap>(NO_USAGE)
-const hasUsage = (usage: UsageMap): boolean => Object.keys(usage).length > 0
 const agentCostText = (usage: UsageMap, id: string): string => costText(usage[id] ? agentCost(usage[id]).usd : null)
-
-/** 打开面板时取一次，子智能体数目变了再取；有在跑的每 5 秒取一次（窗口在后台不取） */
-function useSubagentUsage(sessionId: string, running: boolean, stamp: string): UsageMap {
-  const [usage, setUsage] = useState<UsageMap>(NO_USAGE)
-  useEffect(() => {
-    let cancelled = false
-    const load = (): void => {
-      const request = isDemo
-        ? Promise.resolve().then(() => demo().conversations.subagentUsage(sessionId))
-        : bridge?.subagentUsage(sessionId)
-      request
-        ?.then(next => {
-          if (!cancelled) setUsage(next)
-        })
-        // 读不到就不显示花费，别的照常
-        .catch(() => {})
-    }
-    load()
-    const timer = running ? window.setInterval(() => document.visibilityState === 'visible' && load(), 5000) : undefined
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [sessionId, running, stamp])
-  return usage
-}
 
 /** 名字下面那一行（docs/ui/agent-trace-phases.md §2）：Agent 工具的子智能体写「正在做什么」，编排里的只在失败时写原因 */
 export interface RowLine {

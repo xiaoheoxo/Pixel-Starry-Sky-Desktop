@@ -9,6 +9,7 @@ import { focusedTab } from '@/features/panes/tree'
 import { sessionTab } from '../connectors/ConnectorsPanel'
 import { EmptyState, PanelCard } from '../PanelSurface'
 import { setOverviewSlot } from '../overviewSlot'
+import { AgentsSection } from './AgentsSection'
 import { AttentionSection } from './AttentionSection'
 import { ChangesSection } from './ChangesSection'
 import { ChecksSection } from './ChecksSection'
@@ -45,6 +46,7 @@ export const OVERVIEW_SECTIONS: readonly {
   { id: 'usage', title: 'overview.usage', Component: UsageSection },
   { id: 'mcp', title: 'overview.mcp', Component: McpSection },
   { id: 'loaded', title: 'overview.loaded', Component: LoadedSection },
+  { id: 'agents', title: 'overview.agents', Component: AgentsSection },
   { id: 'progress', title: 'session.progress.title', Component: ProgressSection },
   { id: 'changes', title: 'overview.changes', Component: ChangesSection },
   { id: 'outputs', title: 'overview.outputs', Component: OutputsSection },

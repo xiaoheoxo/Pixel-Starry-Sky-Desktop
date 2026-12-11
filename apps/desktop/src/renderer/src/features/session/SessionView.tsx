@@ -40,7 +40,7 @@ import { SubagentButton } from './SubagentButton'
 import { useComposerTools, type ComposerTool } from './composerTools'
 import { InlinePlan } from './live/InlinePlan'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
-import { TraceContext, type TraceTarget } from './live/trace'
+import { onTraceRequest, TraceContext, type TraceTarget } from './live/trace'
 import { PathLinksProvider } from '@/features/files/PathLinksProvider'
 import {
   ConversationFind,
@@ -363,6 +363,17 @@ function LiveSessionView({
     [runs],
   )
   const hasRuns = !!runs && (runs.workflows.length > 0 || runs.agents.length > 0)
+  // 右栏概况 › 智能体的「大窗口」：在显示着这个会话的视图里打开（分屏时只开正在用的那个）
+  const viewActive = active !== false
+  useEffect(
+    () =>
+      sessionId && viewActive
+        ? onTraceRequest((id, target) => {
+            if (id === sessionId) openTrace(target)
+          })
+        : undefined,
+    [sessionId, viewActive, openTrace],
+  )
   const tasks = snapshot?.tasks ?? []
   // 计划和子智能体在右上角的进度卡片里；卡片显示时「智能体活动」也放进卡片（docs/ui/progress-card.md）
   // 右栏选中概况时卡片停靠进去（docs/ui/desktop-parity.md §3.1），对话区不留第二份。代码模式的 panelOpen 总是 false

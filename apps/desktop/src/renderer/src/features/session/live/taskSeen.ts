@@ -44,10 +44,10 @@ export interface FinishedTask extends NoticeTask {
   id: string
 }
 
-/** 子智能体在进度卡片和智能体追踪里，不算后台任务 */
-const TASK_KINDS = new Set<NoticeTask['kind']>(['bash', 'monitor', 'workflow'])
+/** 子智能体、编排在概况 › 智能体和智能体追踪里，不算后台任务（docs/ui/overview-agents.md） */
+const TASK_KINDS = new Set<NoticeTask['kind']>(['bash', 'monitor'])
 
-/** 这个会话已结束的后台任务（后台命令、监视任务、编排），最新的在前 */
+/** 这个会话已结束的后台任务（后台命令、监视任务），最新的在前 */
 export function finishedTasks(items: readonly Item[] | undefined): FinishedTask[] {
   const out: FinishedTask[] = []
   for (const item of items ?? [])

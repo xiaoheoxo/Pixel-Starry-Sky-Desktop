@@ -151,6 +151,17 @@ export const overviewMessages = {
   'overview.serviceFailed': { zh: '{name} 没起来', en: '{name} failed to start' },
   'overview.serviceRestart': { zh: '重新启动', en: 'Restart' },
   'overview.thisSessionTasks': { zh: '这个会话的', en: 'This session' },
+  // 概况 › 智能体（docs/ui/overview-agents.md）
+  'overview.agents': { zh: '智能体', en: 'Agents' },
+  'overview.agents.allDone': { zh: '都已完成', en: 'All done' },
+  'overview.agents.workflow': { zh: '编排', en: 'Workflow' },
+  'overview.agents.tokens': { zh: '{n} tokens', en: '{n} tokens' },
+  'overview.agents.history': { zh: '已完成 {n} 个 · 共 {tokens} tokens', en: '{n} finished · {tokens} tokens' },
+  'overview.agents.open': { zh: '大窗口', en: 'Open tracker' },
+  'overview.agents.openHint': {
+    zh: '在智能体追踪里看：宽表格、浮动窗口、只看这一轮、清空历史',
+    en: 'Open the agent tracker: wide table, floating window, this-turn filter, clear history',
+  },
   // 概况 › 后台任务：用时和已结束（docs/ui/overview-tasks.md）
   'overview.tasks.underMinute': { zh: '不到 1 分钟', en: '<1 min' },
   'overview.tasks.minutes': { zh: '{m} 分钟', en: '{m} min' },

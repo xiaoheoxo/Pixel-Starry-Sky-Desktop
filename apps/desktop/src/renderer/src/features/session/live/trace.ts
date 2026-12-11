@@ -13,3 +13,20 @@ export const TraceContext = createContext<((target?: TraceTarget) => void) | nul
 export function useOpenTrace(): ((target?: TraceTarget) => void) | null {
   return useContext(TraceContext)
 }
+
+/**
+ * 从会话视图外面（右栏概况 › 智能体）打开某个会话的追踪面板：显示这个会话的会话视图收到后打开。
+ * 会话视图不在（会话没显示）时什么也不发生
+ */
+type TraceRequest = (sessionId: string, target?: TraceTarget) => void
+const requests = new Set<TraceRequest>()
+
+export function requestTrace(sessionId: string, target?: TraceTarget): void {
+  for (const fn of requests) fn(sessionId, target)
+}
+
+/** 会话视图订阅：返回取消订阅 */
+export function onTraceRequest(fn: TraceRequest): () => void {
+  requests.add(fn)
+  return () => void requests.delete(fn)
+}

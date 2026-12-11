@@ -7,6 +7,7 @@ vi.hoisted(() => {
     removeEventListener: () => undefined,
   }
 })
+import { overviewPrefs } from '@/features/panel/overview/overviewPrefs'
 import type { TodoStep } from '@pixelsky/protocol'
 import { I18nProvider } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
@@ -81,7 +82,7 @@ describe('ProgressCard', () => {
   })
 
   // docs/ui/progress-card.md §13：对话里已经有每个子智能体的小框
-  it('子智能体分区：有计划时只留一行；没有计划、后台续跑、停靠在概况里、有后台子智能体照旧逐个列', () => {
+  it('子智能体分区：有计划时只留一行；没有计划、后台续跑、有后台子智能体照旧逐个列', () => {
     const agents = [
       { id: 'a1', label: '补测试的那个', state: 'running', background: false },
     ] as unknown as ProgressAgent[]
@@ -93,12 +94,35 @@ describe('ProgressCard', () => {
     for (const html of [
       render(plan, {}, { agents, plan: null }),
       render(plan, {}, { agents, background: true }),
-      render(plan, { docked: true }, { agents }),
       render(plan, {}, { agents: backgroundAgent }),
     ]) {
       expect(html).toContain('data-progress-agents=""')
       expect(html).not.toMatch(/<ul hidden=""/)
       expect(html).toContain('补测试的那个')
+    }
+  })
+
+  it('停靠在概况里：概况「智能体」分组开着时只留一行（各个智能体列在那里）；有后台子智能体、分组隐藏了照旧逐个列', () => {
+    const agents = [
+      { id: 'a1', label: '补测试的那个', state: 'running', background: false },
+    ] as unknown as ProgressAgent[]
+    for (const extra of [{ agents }, { agents, plan: null }])
+      expect(render(plan, { docked: true }, extra)).toContain('data-progress-agents="brief"')
+    // 后台的只能在这里单个停止
+    const background = render(
+      plan,
+      { docked: true },
+      { agents: [{ ...agents[0], background: true }] as ProgressAgent[] },
+    )
+    expect(background).toContain('data-progress-agents=""')
+    expect(background).toContain('补测试的那个')
+    overviewPrefs.toggleHidden('agents')
+    try {
+      const html = render(plan, { docked: true }, { agents })
+      expect(html).toContain('data-progress-agents=""')
+      expect(html).toContain('补测试的那个')
+    } finally {
+      overviewPrefs.toggleHidden('agents')
     }
   })
 

@@ -43,12 +43,13 @@ describe('后台任务：用时和已结束', () => {
     expect(coarseDuration(71 * 60_000)).toBe('1 小时 11 分')
   })
 
-  it('已结束的只数后台命令、监视任务、编排，子智能体和普通提示不算；最新的在前', () => {
+  it('已结束的只数后台命令、监视任务；子智能体、编排（在概况 › 智能体里）和普通提示不算；最新的在前', () => {
     const items = [
       notice('n1', { kind: 'bash', status: 'completed', label: 'pnpm test' }),
       notice('n2'),
       notice('n3', { kind: 'agent', status: 'completed', label: '子智能体' }),
       notice('n4', { kind: 'monitor', status: 'failed', label: '监视 CI', summary: '超时' }),
+      notice('n5', { kind: 'workflow', status: 'completed', label: '编排' }),
     ]
     expect(finishedTasks(items)).toEqual([
       { id: 'n4', kind: 'monitor', status: 'failed', label: '监视 CI', summary: '超时' },

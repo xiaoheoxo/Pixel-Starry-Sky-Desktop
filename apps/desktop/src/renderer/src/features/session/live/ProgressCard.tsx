@@ -1,4 +1,5 @@
 import { AgnesModelBadge } from './AgnesModelBadge'
+import { useOverviewPrefs } from '@/features/panel/overview/overviewPrefs'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 进度卡片：显示当前计划和子智能体，按对话区宽度浮着或收成顶部一条，概况开着时停靠进右栏（docs/ui/progress-card.md §4，参考 Claude 桌面版）
@@ -500,8 +501,13 @@ export function ProgressCard({
   // 对话里已经有每个子智能体的小框时，卡片里只留一行。照旧逐个列的：没有计划（卡片只有子智能体）、后台续跑、
   // 有后台子智能体（只有它们能单独停，派出它们的小框可能在已经收起的上一轮里）、别的显示方式
   const subagentView = useSubagentView()
-  const briefAgents =
-    !!plan && !docked && !progress.background && subagentView === 'box' && agents.every(a => !a.background)
+  // 停靠在概况里、概况「智能体」分组开着：每个智能体已经列在那里（docs/ui/overview-agents.md），卡片里也只留一行；
+  // 有后台子智能体照旧逐个列（单个停止只在这里，分组和追踪里都没有）
+  const agentsInOverview = !useOverviewPrefs().hidden.includes('agents')
+  const noBackground = agents.every(a => !a.background)
+  const briefAgents = docked
+    ? agentsInOverview && noBackground
+    : !!plan && !progress.background && subagentView === 'box' && noBackground
   const finished = !open && allDone
   const step = plan ? plan.steps[activeStep(plan.steps)] : undefined
   const current = open ? undefined : step
