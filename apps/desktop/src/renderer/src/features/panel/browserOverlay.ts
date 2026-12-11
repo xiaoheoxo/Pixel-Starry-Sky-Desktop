@@ -12,8 +12,11 @@ export interface OverlayCandidate {
   modal: boolean
 }
 
-/** 弹出层和占位框重叠时留的余量（像素） */
-export const OVERLAY_MARGIN = 4
+/**
+ * 弹出层和占位框重叠时留的余量（像素）。0：真盖住网页才算，贴着面板边出现的 Toast、状态条不算
+ * （原来留 4 像素，贴边的也定格，对话里一弹提示网页就闪一下）
+ */
+export const OVERLAY_MARGIN = 0
 
 function overlaps(a: OverlayBox, b: OverlayBox, margin: number) {
   return (
@@ -71,6 +74,16 @@ export function colorAlpha(color: string): number {
   return a.endsWith('%') ? Number.parseFloat(a) / 100 : Number.parseFloat(a)
 }
 
+/** 只给读屏用的（sr-only：1×1、被裁掉）：看不见，不挡网页 */
+export function screenReaderOnly(box: { width: number; height: number; clip: string; clipPath: string }): boolean {
+  return (
+    box.width <= 2 ||
+    box.height <= 2 ||
+    /^rect\(\s*0(px)?[\s,]+0(px)?[\s,]+0(px)?[\s,]+0(px)?\s*\)$/.test(box.clip) ||
+    /^inset\(\s*50%\s*\)$/.test(box.clipPath)
+  )
+}
+
 const coversWindow = (r: DOMRect) => r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9
 
 /**
@@ -105,6 +118,7 @@ export function collectOverlays(): { element: Element; candidate: OverlayCandida
       continue
     const r = element.getBoundingClientRect()
     if (r.width <= 0 || r.height <= 0) continue
+    if (screenReaderOnly({ width: r.width, height: r.height, clip: style.clip, clipPath: style.clipPath })) continue
     const backdrops: BackdropInfo[] = []
     for (let up = element.parentElement, i = 0; up && up !== document.body && i < 3; up = up.parentElement, i++) {
       const s = getComputedStyle(up)

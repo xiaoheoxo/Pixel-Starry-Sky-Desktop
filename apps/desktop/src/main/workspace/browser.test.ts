@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ BrowserWindow: {}, WebContentsView: class {}, dialog: {}, session: {}, shell: {} }))
 vi.mock('../ipc/guard', () => ({ handle: vi.fn() }))
 
-const { browserUrl, externalUrl, pageUrl } = await import('./browser')
+const { browserUrl, externalUrl, pageUrl, viewRect } = await import('./browser')
 
 describe('能交给系统浏览器的地址', () => {
   it('http / https 和本机的 HTML 文件', () => {
@@ -59,5 +59,45 @@ describe('网页标签能打开的地址', () => {
   it('其余协议照旧拒绝', () => {
     for (const url of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com'])
       expect(() => pageUrl(url, root)).toThrow()
+  })
+})
+
+describe('网页视图的区域', () => {
+  const size = [1600, 1000]
+  it('按缩放换成窗口像素', () => {
+    expect(viewRect({ x: 800, y: 100, width: 400, height: 600 }, 1, size)).toEqual({
+      x: 800,
+      y: 100,
+      width: 400,
+      height: 600,
+    })
+    expect(viewRect({ x: 400, y: 60, width: 200.4, height: 300 }, 1.5, size)).toEqual({
+      x: 600,
+      y: 90,
+      width: 301,
+      height: 450,
+    })
+  })
+  it('顶边被标题栏推下去多少，高度就少多少，底边不动', () => {
+    expect(viewRect({ x: 800, y: 30, width: 400, height: 600 }, 1, size)).toEqual({
+      x: 800,
+      y: 48,
+      width: 400,
+      height: 582,
+    })
+  })
+  it('超出窗口的部分截掉', () => {
+    expect(viewRect({ x: 1400, y: 900, width: 400, height: 300 }, 1, size)).toEqual({
+      x: 1400,
+      y: 900,
+      width: 200,
+      height: 100,
+    })
+    expect(viewRect({ x: -10, y: 100, width: 100, height: 100 }, 1, size)).toEqual({
+      x: 0,
+      y: 100,
+      width: 90,
+      height: 100,
+    })
   })
 })

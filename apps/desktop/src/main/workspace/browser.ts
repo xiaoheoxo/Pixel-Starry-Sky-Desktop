@@ -153,6 +153,26 @@ export function externalUrl(raw: unknown): string {
   if (!['http:', 'https:'].includes(url.protocol) && !html) throw new Error('只支持 HTTP 或 HTTPS 地址')
   return url.href
 }
+/** 顶上这一条留给窗口标题栏（拖动、窗口按钮），网页视图不盖上去 */
+const TOP_CHROME = 48
+/**
+ * 占位框（界面的 CSS 像素）换成网页视图的区域（窗口像素）：乘缩放、取整，截到窗口里面。
+ * 顶边被标题栏推下去多少，高度就少多少，视图只盖占位框露出来的那部分（不然整体往下错，点的位置对不上）
+ */
+export function viewRect(r: Electron.Rectangle, zoom: number, [width, height]: number[]): Electron.Rectangle {
+  const top = Math.round(r.y * zoom),
+    bottom = Math.round((r.y + r.height) * zoom),
+    x = Math.max(0, Math.round(r.x * zoom)),
+    y = Math.max(TOP_CHROME, top)
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.min(Math.round((r.x + r.width) * zoom), width) - x),
+    height: Math.max(0, Math.min(bottom, height) - y),
+  }
+}
+const sameRect = (a: Electron.Rectangle, b: Electron.Rectangle): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 /** 标签标题：网页没写标题时用主机名，本地文件用文件名 */
 const pageTitle = (url: string): string => {
   const parsed = new URL(url)
@@ -194,6 +214,7 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
     configured = new Set<string>()
   /** 每个窗口的网页区（窗口像素）和界面的缩放（设备框按界面的 CSS 像素算，见 fitDevice） */
   const bounds = new Map<number, { scope: string; rect: Electron.Rectangle; zoom: number }>()
+  const viewportSeq = new Map<number, number>()
   const scopeMachines = new Map<string, string>()
   /** 点选批注：界面最近一次传来的主题色和文案；页面里找不到元素的批注（页面标签 id → 批注 id，只在内存里） */
   let pickConfig = sanitizePickConfig(null)
@@ -791,6 +812,7 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
           views.delete(id)
         }
       bounds.delete(win.id)
+      viewportSeq.delete(win.id)
       for (const scope of fileWatches.keys()) syncFileWatch(scope)
     })
     void wc.loadURL(p.url).catch(() => {})
@@ -916,6 +938,9 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
   })
   handle('viewport', async (e, scope, raw, opts) => {
     const win = BrowserWindow.fromWebContents(e.sender)!
+    // 每个窗口的请求序号：截图要等，等的时候可能又来了新请求，醒来后按序号判断自己是不是最新的
+    const seq = (viewportSeq.get(win.id) ?? 0) + 1
+    viewportSeq.set(win.id, seq)
     // 被弹出层挡住要藏（docs/ui/browser-overlay-settings-window.md §A.2）：先给正在显示的网页截一张图，界面拿它顶替，看起来网页没动
     let snapshot: string | null = null
     if (raw === null && (opts as { freeze?: unknown } | undefined)?.freeze === true) {
@@ -929,26 +954,29 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
         if (image && !image.isEmpty()) snapshot = `data:image/jpeg;base64,${image.toJPEG(85).toString('base64')}`
       }
     }
-    hide(win)
     if (raw === null) {
+      // 截图期间界面已经发来新的位置（弹出层一闪就没了）：网页已经放回去了，不能再藏，截图交回去由界面丢掉
+      if (viewportSeq.get(win.id) !== seq) return { snapshot }
+      hide(win)
       bounds.delete(win.id)
       return { snapshot }
     }
-    const r = raw as Electron.Rectangle,
-      [width, height] = win.getContentSize(),
-      zoom = e.sender.getZoomFactor()
+    const r = raw as Electron.Rectangle
     if (![r?.x, r?.y, r?.width, r?.height].every(Number.isFinite)) throw new Error('网页区域不正确')
-    const x = Math.max(0, Math.round(r.x * zoom)),
-      y = Math.max(48, Math.round(r.y * zoom))
-    const rect = {
-      x,
-      y,
-      width: Math.max(0, Math.min(Math.round(r.width * zoom), width - x)),
-      height: Math.max(0, Math.min(Math.round(r.height * zoom), height - y)),
-    }
+    const zoom = e.sender.getZoomFactor(),
+      rect = viewRect(r, zoom, win.getContentSize()),
+      id = state(scope).activeId,
+      prior = bounds.get(win.id)
     bounds.set(win.id, { scope, rect, zoom })
-    const id = state(scope).activeId
-    if (id && rect.width && rect.height) place(getView(win, scope, find(scope, id)))
+    const placing = !!id && rect.width > 0 && rect.height > 0
+    // 只藏不是当前页的；当前页由 place 直接挪，不先藏再显示（拖动、动画时逐帧发来，先藏会一闪一闪）
+    for (const v of views.values())
+      if (v.owner === win && !(placing && v.scope === scope && v.id === id)) v.view.setVisible(false)
+    if (!placing) return
+    const v = getView(win, scope, find(scope, id))
+    // 位置、缩放都没变而且正显示着：不用再摆
+    if (prior?.scope === scope && prior.zoom === zoom && sameRect(prior.rect, rect) && v.view.getVisible()) return
+    place(v)
   })
   handle('annotate', async (_, scope, rawId, text, extra) => {
     const id = value(rawId, 200)

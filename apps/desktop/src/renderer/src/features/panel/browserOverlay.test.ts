@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { colorAlpha, isModalOverlay, overlayHidesBrowser, type OverlayCandidate } from './browserOverlay'
+import {
+  colorAlpha,
+  isModalOverlay,
+  overlayHidesBrowser,
+  screenReaderOnly,
+  type OverlayCandidate,
+} from './browserOverlay'
 
 const placeholder = { x: 800, y: 100, width: 400, height: 600 }
 const popover = (x: number, y: number, width = 200, height = 150, modal = false): OverlayCandidate => ({
@@ -17,9 +23,12 @@ describe('overlayHidesBrowser', () => {
   it('重叠就藏', () => {
     expect(overlayHidesBrowser(placeholder, [popover(700, 600)])).toBe(true)
   })
-  it('余量内算重叠，余量外不算', () => {
-    expect(overlayHidesBrowser(placeholder, [popover(598, 300)])).toBe(true)
-    expect(overlayHidesBrowser(placeholder, [popover(590, 300)])).toBe(false)
+  it('贴着边、没盖住网页不算；盖进去 1 像素就算', () => {
+    expect(overlayHidesBrowser(placeholder, [popover(598, 300)])).toBe(false)
+    expect(overlayHidesBrowser(placeholder, [popover(600, 300)])).toBe(false)
+    expect(overlayHidesBrowser(placeholder, [popover(601, 300)])).toBe(true)
+    // 贴着网页底边弹出的提示
+    expect(overlayHidesBrowser(placeholder, [popover(900, 700)])).toBe(false)
   })
   it('模态一律藏，哪怕不重叠', () => {
     expect(overlayHidesBrowser(placeholder, [popover(0, 0, 100, 100, true)])).toBe(true)
@@ -60,5 +69,18 @@ describe('colorAlpha', () => {
     expect(colorAlpha('color(srgb 0.1 0.1 0.1 / 0.5)')).toBe(0.5)
     expect(colorAlpha('oklab(0.2 0 0 / 40%)')).toBe(0.4)
     expect(colorAlpha('')).toBe(0)
+  })
+})
+
+describe('screenReaderOnly', () => {
+  const box = { width: 120, height: 24, clip: 'auto', clipPath: 'none' }
+  it('正常的提示不算', () => {
+    expect(screenReaderOnly(box)).toBe(false)
+  })
+  it('sr-only：1×1、被裁掉的算', () => {
+    expect(screenReaderOnly({ ...box, width: 1, height: 1 })).toBe(true)
+    expect(screenReaderOnly({ ...box, clip: 'rect(0px, 0px, 0px, 0px)' })).toBe(true)
+    expect(screenReaderOnly({ ...box, clip: 'rect(0 0 0 0)' })).toBe(true)
+    expect(screenReaderOnly({ ...box, clipPath: 'inset(50%)' })).toBe(true)
   })
 })
