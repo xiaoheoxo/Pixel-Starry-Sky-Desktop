@@ -81,9 +81,9 @@ describe('网页视图的区域', () => {
   it('顶边被标题栏推下去多少，高度就少多少，底边不动', () => {
     expect(viewRect({ x: 800, y: 30, width: 400, height: 600 }, 1, size)).toEqual({
       x: 800,
-      y: 48,
+      y: 40,
       width: 400,
-      height: 582,
+      height: 590,
     })
   })
   it('超出窗口的部分截掉', () => {

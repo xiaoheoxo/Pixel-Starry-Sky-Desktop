@@ -154,7 +154,7 @@ export function externalUrl(raw: unknown): string {
   return url.href
 }
 /** 顶上这一条留给窗口标题栏（拖动、窗口按钮），网页视图不盖上去 */
-const TOP_CHROME = 48
+const TOP_CHROME = 40
 /**
  * 占位框（界面的 CSS 像素）换成网页视图的区域（窗口像素）：乘缩放、取整，截到窗口里面。
  * 顶边被标题栏推下去多少，高度就少多少，视图只盖占位框露出来的那部分（不然整体往下错，点的位置对不上）

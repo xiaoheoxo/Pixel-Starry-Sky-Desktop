@@ -92,7 +92,8 @@ const TITLE_BAR: Record<ResolvedTheme, { color: string; symbolColor: string }> =
   light: { color: '#F8F8F6', symbolColor: '#20211F' },
   dark: { color: '#1F1F1E', symbolColor: '#ECEBE7' },
 }
-const TITLE_BAR_HEIGHT = 48
+/** 顶栏高度，和界面的 h-10 一致（docs/ui/titlebar-tabs.md） */
+const TITLE_BAR_HEIGHT = 40
 /** 主窗口默认大小和最小大小（启动时据此恢复上次的位置，开机画面也放在这个位置正中） */
 const WINDOW_DEFAULT = { width: 1568, height: 900 }
 const WINDOW_MIN = { width: 1100, height: 700 }
@@ -281,7 +282,7 @@ function windowOptions(): BrowserWindowConstructorOptions {
     ...(process.platform === 'win32'
       ? { frame: false }
       : process.platform === 'darwin'
-        ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 18, y: 18 } }
+        ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 18, y: 14 } }
         : { titleBarStyle: 'hidden' as const, titleBarOverlay: { ...TITLE_BAR[initial], height: TITLE_BAR_HEIGHT } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

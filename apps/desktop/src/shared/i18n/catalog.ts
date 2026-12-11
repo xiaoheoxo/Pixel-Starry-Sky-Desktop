@@ -2522,6 +2522,18 @@ export const catalog = {
     zh: '有新回复',
     en: 'New reply',
   },
+  'panes.PaneView.running': {
+    zh: '运行中',
+    en: 'Running',
+  },
+  'panes.PaneView.splitRightMenu': {
+    zh: '向右拆分',
+    en: 'Split right',
+  },
+  'panes.PaneView.splitDownMenu': {
+    zh: '向下拆分',
+    en: 'Split down',
+  },
   'panes.PaneView.restorePane': {
     zh: '还原窗格',
     en: 'Restore pane',

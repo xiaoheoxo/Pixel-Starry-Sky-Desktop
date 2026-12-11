@@ -426,3 +426,69 @@
     radial-gradient(circle at 100% 0, var(--track-ink) 7px, transparent 8px) right bottom / 8px 8px no-repeat,
     radial-gradient(circle at 0 100%, transparent 7px, var(--track-ink) 8px) calc(100% - 8px) 0 / 8px 8px no-repeat;
 }
+
+/* 顶栏里的对话标签（docs/ui/titlebar-tabs.md）：每个窗格一组，圆角块不接内容，去掉轨道的两脚。
+   选择器带 .session-header，压得过上面的轨道规则（含毛玻璃那几条，同分时排在后面的赢） */
+.session-header [data-header-pane] .tab-strip-wrap {
+  flex: 0 1 auto;
+}
+.session-header [data-header-pane] [data-tab-strip] {
+  height: 100%;
+  align-items: center;
+  padding: 0 4px;
+  column-gap: 2px;
+}
+.session-header [data-header-pane] [data-tab-strip] [role='tab'] {
+  flex-shrink: 1;
+  min-width: 72px;
+  height: 28px;
+  margin-bottom: 0;
+  padding-block: 0;
+  border-radius: 6px;
+}
+/* 当前标签不缩，标题看得全（最宽 max-w-52）；别的标签先缩到 72，再放不下就滚动 */
+.session-header [data-header-pane] [data-tab-strip] [role='tab'][aria-selected='true'] {
+  flex-shrink: 0;
+  border-color: var(--border-card);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+.session-header [data-header-pane] [data-tab-strip] [role='tab'][aria-selected='true']::before,
+.session-header [data-header-pane] [data-tab-strip] [role='tab'][aria-selected='true']::after {
+  display: none !important;
+}
+/* 别的标签的叉不占位：悬停时盖在标题右头，标题在那里淡出 */
+.session-header [data-header-pane] [data-tab-strip] [role='tab']:not([aria-selected='true']) {
+  position: relative;
+  padding-right: 8px;
+}
+.session-header [data-header-pane] [data-tab-strip] [role='tab']:not([aria-selected='true']) > button {
+  position: absolute;
+  right: 4px;
+}
+.session-header
+  [data-header-pane]
+  [data-tab-strip]
+  [role='tab']:not([aria-selected='true']):is(:hover, :focus-within)
+  > .truncate {
+  mask-image: linear-gradient(to left, transparent 18px, #000 30px);
+}
+/* 不是当前的窗格那组整组变淡；当前标签的底色也跟着淡，顶栏上没有要接的内容 */
+.session-header [data-header-pane][data-dim] > :not([data-pane-more]) {
+  opacity: 0.55;
+}
+/* 插槽跟着窗格的位置走：窗格有过渡时一起过渡，拖分隔线时跟手 */
+.header-pane-slot {
+  transition-property: left, width;
+  transition-duration: var(--dur-expand);
+  transition-timing-function: var(--ease-out);
+}
+:root:has(.pane-area[data-resizing]) .header-pane-slot,
+:root[data-motion='off'] .header-pane-slot {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion='system'] .header-pane-slot {
+    transition: none;
+  }
+}

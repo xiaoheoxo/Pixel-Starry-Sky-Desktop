@@ -112,10 +112,11 @@ export function WorkspaceHeader({ membersShown = false, ...props }: WorkspacePro
       />
     )
   }
-  // 会话页：标题和项目只写在标签上（「📁 项目 / 标题」，docs/ui/tabs-only-mockup.html），顶栏左边留空、可以拖窗口
+  // 会话页：对话标签放在顶栏上，每个最上面一排的窗格一组（docs/ui/titlebar-tabs.md）；「⋯」跟着窗格走
   return (
     <SessionHeader
       title=""
+      paneTabs
       showActions={showActions && !parsed}
       sessionId={parsed || file ? null : sessionId}
       tui={

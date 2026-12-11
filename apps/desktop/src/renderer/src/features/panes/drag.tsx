@@ -67,8 +67,33 @@ function boxOf(el: HTMLElement): Box {
   return { x: r.left, y: r.top, width: r.width, height: r.height }
 }
 
+/** 落在标签条上：按指针横坐标算插到第几个，竖线画在两个标签之间 */
+function stripHit(leafId: string, strip: HTMLElement, x: number, box: Box): Hit {
+  const r = strip.getBoundingClientRect()
+  const tabs = [...strip.querySelectorAll<HTMLElement>('[data-tab-id]')]
+  const found = tabs.findIndex(tab => x < tab.getBoundingClientRect().left + tab.offsetWidth / 2)
+  const index = found < 0 ? tabs.length : found
+  const before = tabs[index]?.getBoundingClientRect()
+  const last = tabs.at(-1)?.getBoundingClientRect()
+  const at = Math.max(r.left + 2, Math.min(r.right - 2, before ? before.left - 2 : last ? last.right + 2 : r.left + 8))
+  return { target: { leafId, index }, box, marker: { x: at, y: r.top + 2, width: 2, height: r.height - 6 }, strip }
+}
+
 function hitAt(area: HTMLElement, x: number, y: number): Hit | null {
   const hit = document.elementFromPoint(x, y)
+  // 顶栏上的那组标签（docs/ui/titlebar-tabs.md）：整组都算这个窗格的标签条，预览框画在下面的窗格上
+  const group = hit?.closest<HTMLElement>('[data-header-pane]')
+  if (group) {
+    const leafId = group.dataset.headerPane!
+    const leaf = findLeaf(getPaneState().layout.root, leafId)
+    const pane = area.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(leafId)}"]`)
+    if (!leaf || !pane || pane.closest('[inert]')) return null
+    const box = boxOf(pane)
+    const strip = group.querySelector<HTMLElement>('[data-tab-strip]')
+    return strip
+      ? stripHit(leafId, strip, x, box)
+      : { target: { leafId, index: leaf.tabs.length }, box, marker: null, strip: null }
+  }
   const pane = hit?.closest<HTMLElement>('[data-pane-id]')
   if (!pane || !area.contains(pane) || pane.closest('[inert]')) return null
   const leafId = pane.dataset.paneId!
@@ -78,18 +103,7 @@ function hitAt(area: HTMLElement, x: number, y: number): Hit | null {
   const strip = pane.querySelector<HTMLElement>('[data-tab-strip]')
   if (strip) {
     const r = strip.getBoundingClientRect()
-    if (y >= r.top && y <= r.bottom) {
-      const tabs = [...strip.querySelectorAll<HTMLElement>('[data-tab-id]')]
-      const found = tabs.findIndex(tab => x < tab.getBoundingClientRect().left + tab.offsetWidth / 2)
-      const index = found < 0 ? tabs.length : found
-      const before = tabs[index]?.getBoundingClientRect()
-      const last = tabs.at(-1)?.getBoundingClientRect()
-      const at = Math.max(
-        r.left + 2,
-        Math.min(r.right - 2, before ? before.left - 2 : last ? last.right + 2 : r.left + 8),
-      )
-      return { target: { leafId, index }, box, marker: { x: at, y: r.top + 2, width: 2, height: r.height - 6 }, strip }
-    }
+    if (y >= r.top && y <= r.bottom) return stripHit(leafId, strip, x, box)
   }
   const content = pane.querySelector<HTMLElement>('[data-pane-content]') ?? pane
   const edge = edgeAt(boxOf(content), x, y)
@@ -274,18 +288,21 @@ export function DragPreview({ visual, area }: { visual: Visual | null; area: Ref
           )}
         </div>
       )}
-      {preview?.marker && (
-        <div
-          data-drop-marker
-          className="pointer-events-none absolute z-40 rounded-full bg-accent"
-          style={{
-            left: preview.marker.x - origin.left,
-            top: preview.marker.y - origin.top,
-            width: preview.marker.width,
-            height: preview.marker.height,
-          }}
-        />
-      )}
+      {/* 插入位置的竖线可能在顶栏上（窗格区外面）：画在 body 上，不被窗格区裁掉 */}
+      {preview?.marker &&
+        createPortal(
+          <div
+            data-drop-marker
+            className="pointer-events-none fixed z-50 rounded-full bg-accent"
+            style={{
+              left: preview.marker.x,
+              top: preview.marker.y,
+              width: preview.marker.width,
+              height: preview.marker.height,
+            }}
+          />,
+          document.body,
+        )}
       {createPortal(
         <div
           data-drag-ghost

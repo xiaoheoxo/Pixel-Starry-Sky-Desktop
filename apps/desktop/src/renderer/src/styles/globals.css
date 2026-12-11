@@ -870,9 +870,9 @@ section:has([data-session-row], [data-project-row])
 [data-sidebar-section-head] [data-sidebar-section-actions] button[aria-expanded='true'] {
   opacity: 1;
 }
-/* 主区直接贴合窗口，拖动边从 48px 顶栏下方的正文开始。 */
+/* 主区直接贴合窗口，拖动边从 40px 顶栏下方的正文开始。 */
 .sidebar-resize {
-  top: 48px;
+  top: 40px;
   bottom: 0;
   right: -4px;
 }

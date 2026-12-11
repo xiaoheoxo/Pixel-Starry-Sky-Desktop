@@ -200,7 +200,7 @@ export function WindowControls() {
       data-maximized={state.maximized}
       role="group"
       aria-label={text('窗口操作')}
-      className="window-controls no-drag fixed right-0 top-0 z-[100] flex h-12"
+      className="window-controls no-drag fixed right-0 top-0 z-[100] flex h-10"
     >
       <button
         type="button"

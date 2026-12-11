@@ -52,7 +52,7 @@ export function CodingTopBar({ leftEdge }: { leftEdge: number }) {
     <header
       ref={header}
       data-coding-topbar
-      className="drag @container grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line-layout bg-sidebar pr-2 pl-4"
+      className="drag @container grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line-layout bg-sidebar pr-2 pl-4"
     >
       <div ref={leading} className={cn('no-drag flex w-max items-center gap-2', isMac && 'pl-16')}>
         <div className="shrink-0" style={{ width: capsuleWidth }}>

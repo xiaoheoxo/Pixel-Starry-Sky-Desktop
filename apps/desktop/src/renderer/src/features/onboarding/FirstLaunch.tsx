@@ -145,7 +145,7 @@ function Guide({ onDone }: { onDone: () => void }) {
       className={cn('fixed inset-0 flex flex-col bg-app text-fg', adding ? 'z-40' : 'z-[90]')}
     >
       {/* 窗口顶部可以拖动；右上角的窗口按钮在这一层上面（App 里最后渲染） */}
-      <div className="drag h-12 shrink-0" />
+      <div className="drag h-10 shrink-0" />
       <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-6 pb-6">
         <div className="flex h-full max-h-[780px] min-h-[560px] w-full max-w-[900px] flex-col rounded-[14px] border border-line-card bg-surface px-8 pt-6">
           <header className="flex items-center gap-2.5">

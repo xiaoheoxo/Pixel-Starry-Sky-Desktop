@@ -2,8 +2,21 @@ import { draftWorkspace } from '@/features/machines/drafts'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
-import { Columns2, Ellipsis, Folder, Maximize2, Minimize2, MousePointerClick, Plus, Rows2, X } from 'lucide-react'
-import { IconButton, Popover, PopoverItem, Spinner, cn } from '@/ui'
+import { createPortal } from 'react-dom'
+import {
+  Columns2,
+  Ellipsis,
+  Folder,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  MousePointerClick,
+  Plus,
+  Rows2,
+  X,
+} from 'lucide-react'
+import type { EngineId } from '@pixelsky/protocol'
+import { EngineIcon, IconButton, Popover, PopoverItem, Spinner, cn } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { isLive, useEngineState, useSessionTitle } from '@/features/engine'
 import { busy, orChat } from '@/features/engine/sidebarData'
@@ -22,6 +35,11 @@ import { useTabStripScroll } from './tabScroll'
 import { TabStripArrows } from './TabStripArrows'
 import { dropProblem, type DropTarget } from './drop'
 import { FileIcon } from '@/features/files/icons/FileIcon'
+import { RunningHalo } from '@/features/sidebar/RunningHalo'
+import { useSessionMenu } from '@/features/session/sessionMenu'
+import { useTuiToggle } from '@/features/session/tuiToggle'
+import { tuiModeOf } from '@/features/session/tuiMode'
+import { useHeaderSlot } from './headerTabs'
 
 type TabStatus = 'running' | 'waiting' | 'unread' | 'idle'
 
@@ -31,6 +49,8 @@ interface TabInfo {
   status: TabStatus
   file?: boolean
   dirty?: boolean
+  /** 会话用的引擎：顶栏的标签用它的标志当图标 */
+  engine?: EngineId | null
 }
 
 /** 标签的标题、所属项目、状态（运行中 / 待你确认 / 有新回复） */
@@ -73,7 +93,25 @@ function useTabInfo(tab: string | null): TabInfo {
       file: true,
       dirty: file ? dirtyFile(file) : false,
     }
-  return { title: tab === null ? tr('panes.PaneView.emptyPane') : title, project: project ?? demoProject, status }
+  return {
+    title: tab === null ? tr('panes.PaneView.emptyPane') : title,
+    project: project ?? demoProject,
+    status,
+    engine: summary?.record.engine ?? null,
+  }
+}
+
+/** 顶栏标签的图标：在跑的是呼吸光晕（D439），别的是引擎标志；不知道引擎时一个对话图标 */
+function HeaderTabIcon({ info }: { info: TabInfo }) {
+  useI18n()
+  if (info.status === 'running')
+    return (
+      <span className="flex size-3.5 shrink-0 items-center justify-center" aria-label={tr('panes.PaneView.running')}>
+        <RunningHalo />
+      </span>
+    )
+  if (info.engine) return <EngineIcon engine={info.engine} size={14} />
+  return <MessageSquare size={13} strokeWidth={1.5} className="shrink-0 text-fg-faint" />
 }
 
 function StatusMark({ status }: { status: TabStatus }) {
@@ -110,6 +148,8 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
   const { leaf, focused, showHead, maximized } = props
   const info = useTabInfo(leaf.active)
   const [menuOpen, setMenuOpen] = useState(false)
+  // 最上面一排的窗格：标签条画在顶栏上（docs/ui/titlebar-tabs.md），窗格里不再有窗格头和标签行
+  const slot = useHeaderSlot(leaf.id)
 
   return (
     <div
@@ -119,7 +159,18 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
       data-focused={showHead && focused ? '' : undefined}
       onPointerDownCapture={() => paneActions.focus(leaf.id)}
     >
-      {showHead && (
+      {slot &&
+        createPortal(
+          <HeaderBar
+            leaf={leaf}
+            dim={showHead && !focused}
+            multi={showHead}
+            maximized={maximized}
+            areaSize={props.areaSize}
+          />,
+          slot,
+        )}
+      {!slot && showHead && (
         <div
           className={cn('pane-head relative shrink-0 border-b border-line', focused ? 'bg-selected' : 'bg-app')}
           onDoubleClick={e => {
@@ -213,7 +264,7 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
           </div>
         </div>
       )}
-      {!showHead && leaf.tabs.length > 0 && (
+      {!slot && !showHead && leaf.tabs.length > 0 && (
         <div data-tab-bar data-tab-count={leaf.tabs.length} className="shrink-0 border-b border-line-layout">
           <TabStrip leaf={leaf} dim={false} areaSize={props.areaSize} />
         </div>
@@ -226,8 +277,170 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
   )
 })
 
-/** 标签条：标签增减、位置变化时其余标签平滑移位（FLIP） */
-function TabStrip({ leaf, dim, areaSize }: { leaf: Leaf; dim: boolean; areaSize: PaneViewProps['areaSize'] }) {
+/**
+ * 顶栏上的一组（docs/ui/titlebar-tabs.md 第 1、2 项）：标签 + 「+」，后面一段空白可以拖窗口，最右「⋯」。
+ * 用 portal 画在顶栏里，事件照旧冒泡到 PaneView（按下时切到这个窗格）
+ */
+function HeaderBar({
+  leaf,
+  dim,
+  multi,
+  maximized,
+  areaSize,
+}: {
+  leaf: Leaf
+  dim: boolean
+  multi: boolean
+  maximized: boolean
+  areaSize: PaneViewProps['areaSize']
+}) {
+  useI18n()
+  return (
+    <div data-header-pane={leaf.id} data-dim={dim || undefined} className="flex h-full min-w-0 flex-1 items-center">
+      {leaf.tabs.length > 0 ? (
+        <TabStrip leaf={leaf} dim={false} areaSize={areaSize} header />
+      ) : (
+        <span className="no-drag min-w-0 shrink truncate pl-3 text-ui text-fg-muted">
+          {tr('panes.PaneView.emptyPane')}
+        </span>
+      )}
+      {/* 至少留 48 像素空白拖窗口（第 6 项） */}
+      <span aria-hidden className="h-full min-w-12 flex-1" />
+      <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />
+    </div>
+  )
+}
+
+/** 顶栏每组最右的「⋯」：上半是这个窗格当前对话的几项（终端界面、命令面板、交给手机、打开方式），下半是窗格的几项 */
+function PaneMore({
+  leaf,
+  multi,
+  maximized,
+  areaSize,
+}: {
+  leaf: Leaf
+  multi: boolean
+  maximized: boolean
+  areaSize: PaneViewProps['areaSize']
+}) {
+  useI18n()
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const sessionId = leaf.active && !isNewTab(leaf.active) && !isFileTab(leaf.active) ? leaf.active : null
+  // 终端模式时「⋯」上一个绿点（和原来顶栏标题旁的一样）
+  const terminal = useEngineState(s =>
+    sessionId ? tuiModeOf(s.sessions.find(x => x.record.id === sessionId)?.record) === 'terminal' : false,
+  )
+  const label = tr('session.SessionHeader.more')
+  return (
+    <span data-pane-more className="no-drag relative mr-1 inline-flex shrink-0">
+      <IconButton
+        icon={Ellipsis}
+        label={label}
+        size={28}
+        iconSize={16}
+        active={at !== null}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        onClick={e => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setAt({ x: r.left, y: r.bottom + 4 })
+        }}
+      />
+      {terminal && (
+        <span
+          className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-[var(--terminal-ansi-2,#3d9a6a)]"
+          aria-label={tr('session.tui.terminalActive')}
+        />
+      )}
+      {at && (
+        <PaneMoreMenu
+          leaf={leaf}
+          sessionId={sessionId}
+          multi={multi}
+          maximized={maximized}
+          areaSize={areaSize}
+          at={at}
+          label={label}
+          onClose={() => setAt(null)}
+        />
+      )}
+    </span>
+  )
+}
+
+/** 菜单开着时才挂：终端界面的开关要定时问主进程能不能切，不开菜单就不问 */
+function PaneMoreMenu({
+  leaf,
+  sessionId,
+  multi,
+  maximized,
+  areaSize,
+  at,
+  label,
+  onClose,
+}: {
+  leaf: Leaf
+  sessionId: string | null
+  multi: boolean
+  maximized: boolean
+  areaSize: PaneViewProps['areaSize']
+  at: { x: number; y: number }
+  label: string
+  onClose: () => void
+}) {
+  useI18n()
+  const tui = useTuiToggle(sessionId)
+  const session = useSessionMenu(sessionId, tui, !!sessionId)
+  const pane: MenuAction[] = [
+    {
+      label: tr('panes.PaneView.splitRightMenu'),
+      icon: Columns2,
+      hint: SPLIT_RIGHT.label,
+      separator: true,
+      run: () => {
+        paneActions.focus(leaf.id)
+        paneActions.split('row', areaSize())
+      },
+    },
+    {
+      label: tr('panes.PaneView.splitDownMenu'),
+      icon: Rows2,
+      hint: SPLIT_DOWN.label,
+      run: () => {
+        paneActions.focus(leaf.id)
+        paneActions.split('col', areaSize())
+      },
+    },
+    ...(multi
+      ? [
+          {
+            label: maximized ? tr('panes.PaneView.restorePane') : tr('panes.PaneView.expandPane'),
+            icon: maximized ? Minimize2 : Maximize2,
+            hint: ZOOM_PANE.label,
+            run: () => paneActions.toggleMaximize(leaf.id),
+          },
+        ]
+      : []),
+    ...(leaf.tabs.length > 0 ? bulkActions(leaf, null, ['inactive', 'all']) : []).map((a, i) =>
+      i === 0 ? { ...a, separator: true } : a,
+    ),
+    ...(multi ? [{ label: tr('panes.PaneView.closePane'), icon: X, run: () => paneActions.closePane(leaf.id) }] : []),
+  ]
+  return <ActionMenu x={at.x} y={at.y} label={label} actions={[...session.actions, ...pane]} onClose={onClose} />
+}
+
+/** 标签条：标签增减、位置变化时其余标签平滑移位（FLIP）；header 时是顶栏上的样子（见 panes.css 末尾） */
+function TabStrip({
+  leaf,
+  dim,
+  areaSize,
+  header = false,
+}: {
+  leaf: Leaf
+  dim: boolean
+  areaSize: PaneViewProps['areaSize']
+  header?: boolean
+}) {
   useI18n()
   const refs = useRef(new Map<string, HTMLDivElement>())
   const prev = useRef(new Map<string, number>())
@@ -258,7 +471,13 @@ function TabStrip({ leaf, dim, areaSize }: { leaf: Leaf; dim: boolean; areaSize:
   }
 
   return (
-    <div className={cn('pane-head-content flex min-w-0 flex-1 items-center pr-2', dim && 'opacity-55')}>
+    <div
+      className={cn(
+        'flex min-w-0 items-center',
+        header ? 'no-drag h-full shrink' : 'pane-head-content flex-1 pr-2',
+        dim && 'opacity-55',
+      )}
+    >
       <div className="tab-strip-wrap">
         <div
           ref={strip}
@@ -279,6 +498,7 @@ function TabStrip({ leaf, dim, areaSize }: { leaf: Leaf; dim: boolean; areaSize:
               active={tab === leaf.active}
               activeProject={activeProject}
               entering={isNew(tab)}
+              header={header}
               onMenu={(x, y) => setMenu({ tab, x, y })}
               refCb={el => {
                 if (el) refs.current.set(tab, el)
@@ -290,7 +510,7 @@ function TabStrip({ leaf, dim, areaSize }: { leaf: Leaf; dim: boolean; areaSize:
         <TabStripArrows strip={strip} />
       </div>
       {/* 新建按钮固定在标签栏右边，标签多了也不会被挤出去；上下留白和标签栏一样，和标签对齐 */}
-      <span data-tab-new className="flex shrink-0 pt-1 pb-1.5">
+      <span data-tab-new className={cn('flex shrink-0', !header && 'pt-1 pb-1.5')}>
         <button
           type="button"
           aria-label={tr('panes.PaneView.newConversationInThis')}
@@ -336,6 +556,7 @@ function Tab({
   active,
   activeProject,
   entering,
+  header,
   refCb,
   onMenu,
 }: {
@@ -345,6 +566,8 @@ function Tab({
   /** 当前标签所属项目：别的标签项目不同时才在标题前写项目名 */
   activeProject: string | null
   entering: boolean
+  /** 顶栏上的标签：不写项目，图标是引擎标志，状态点放在标题后面；悬停写全「项目 / 标题」 */
+  header: boolean
   refCb: (el: HTMLDivElement | null) => void
   onMenu: (x: number, y: number) => void
 }) {
@@ -352,7 +575,9 @@ function Tab({
   const info = useTabInfo(tab)
   const beginDrag = useBeginTabDrag()
   // 顶栏不写标题了，标题只在标签上：当前标签「📁 项目 / 标题」，别的标签项目和当前不同时写「项目 / 标题」
-  const crumb = info.file || !info.project ? null : active ? 'full' : info.project !== activeProject ? 'project' : null
+  const crumb =
+    header || info.file || !info.project ? null : active ? 'full' : info.project !== activeProject ? 'project' : null
+  const fullTitle = header && info.project && !info.file ? `${info.project} / ${info.title}` : info.title
   return (
     <div
       ref={refCb}
@@ -360,7 +585,7 @@ function Tab({
       role="tab"
       aria-selected={active}
       tabIndex={active ? 0 : -1}
-      title={tr('panes.PaneView.dragToReorderMove', { p0: info.title })}
+      title={tr('panes.PaneView.dragToReorderMove', { p0: fullTitle })}
       onPointerDown={e => beginDrag(e, tab, info.title)}
       onContextMenu={e => {
         e.preventDefault()
@@ -387,11 +612,11 @@ function Tab({
       onClick={() => paneActions.activate(leafId, tab)}
       onAuxClick={e => e.button === 1 && paneActions.closeTab(leafId, tab)}
       className={cn(
-        'group/tab flex h-7 shrink-0 cursor-grab touch-none items-center gap-1.5 rounded-md border pr-1 pl-2 text-meta select-none transition-colors',
+        'group/tab flex h-7 cursor-grab touch-none items-center gap-1.5 rounded-md border pr-1 pl-2 text-meta select-none transition-colors',
         active
           ? 'border-line bg-surface text-fg shadow-sm'
           : 'border-transparent text-fg-muted hover:bg-hover hover:text-fg',
-        crumb === 'full' ? 'max-w-80' : 'max-w-60',
+        header ? 'max-w-52' : cn('shrink-0', crumb === 'full' ? 'max-w-80' : 'max-w-60'),
         entering && 'pane-tab-in',
       )}
     >
@@ -406,10 +631,13 @@ function Tab({
       )}
       {info.file ? (
         <FileIcon name={info.title.split('/').pop() ?? info.title} kind="file" size={14} />
+      ) : header ? (
+        <HeaderTabIcon info={info} />
       ) : (
         <StatusMark status={info.status} />
       )}
-      <span className="truncate">{info.file ? info.title.split('/').pop() : info.title}</span>
+      <span className="min-w-0 truncate">{info.file ? info.title.split('/').pop() : info.title}</span>
+      {header && (info.status === 'waiting' || info.status === 'unread') && <StatusMark status={info.status} />}
       {info.dirty && (
         <span aria-label={tr('panes.PaneView.unsavedChanges')} className="size-1.5 shrink-0 rounded-full bg-fg-muted" />
       )}

@@ -1,38 +1,22 @@
-import {
-  Ellipsis,
-  Keyboard,
-  MessageSquare,
-  PanelLeft,
-  PanelRight,
-  Smartphone,
-  SquareArrowOutUpRight,
-} from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
-import { cn, IconButton, SEGMENT_ICON, SEGMENT_TRACK, useToast } from '@/ui'
-import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
+import { Ellipsis, PanelLeft, PanelRight } from 'lucide-react'
+import { Fragment, useRef, useState } from 'react'
+import { cn, IconButton, SEGMENT_ICON, SEGMENT_TRACK } from '@/ui'
+import { ActionMenu } from '@/ui/ActionMenu'
 import { isMac } from '@/features/layout/keybindings'
-import {
-  COMMAND_PALETTE,
-  TOGGLE_PANEL,
-  TOGGLE_SIDEBAR,
-  TOGGLE_TUI_MODE,
-  withShortcut,
-} from '@/features/layout/shortcuts'
+import { TOGGLE_PANEL, TOGGLE_SIDEBAR, withShortcut } from '@/features/layout/shortcuts'
 import { useI18n } from '@/i18n/I18nProvider'
-import { useCommandPalette } from '@/features/commands/CommandPaletteProvider'
 import { MachineSwitch } from '@/features/machines/MachineSwitch'
 import { headerActions, MINIMAL_HEADER, useSidebarPrefs } from '@/features/appearance/sidebar'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { useAppMode } from '@/features/coding/mode'
 import { useChannelUnreadTotal } from '@/features/channels/store'
-import { tr, type TranslationKey } from '@/i18n/core'
+import { tr } from '@/i18n/core'
 import { LayoutActionButton } from '@/features/layout/LayoutActionButton'
 import { ToolbarContext } from '@/features/layout/ToolbarContext'
 import { SessionChannelBadge } from '@/features/channels/SessionChannelBadge'
-import { useOpenInActions } from '@/features/editor/OpenInButton'
-import { useEngineState } from '@/features/engine/store'
-import { machineOf } from '@/features/machines/store'
-import { viaGateway } from '@pixelsky/protocol'
+import { HeaderPaneSlots } from '@/features/panes/HeaderPaneSlots'
+import { useHeaderBox } from '@/features/panes/headerTabs'
+import { useSessionMenu, type TuiMenuState } from './sessionMenu'
 
 interface SessionHeaderProps {
   title: string
@@ -51,12 +35,9 @@ interface SessionHeaderProps {
    * 界面 ⇄ 终端（TUI）：方案 E 收进「更多」菜单（docs/ui/tui-toggle.md）；
    * 顶栏不再放分段开关；终端模式时「更多」上有绿点
    */
-  tui?: {
-    mode: 'ui' | 'terminal'
-    running?: boolean
-    disabledReason?: string | null
-    onChange: (mode: 'ui' | 'terminal') => void
-  } | null
+  tui?: TuiMenuState | null
+  /** 会话页：对话标签放到顶栏，每个最上面一排的窗格一组（docs/ui/titlebar-tabs.md） */
+  paneTabs?: boolean
 }
 
 /** 跨会话区和右面板的顶栏：标题在左，工具在右侧连续排列。
@@ -73,104 +54,43 @@ export function SessionHeader({
   panelToggle,
   sessionId,
   tui,
+  paneTabs,
 }: SessionHeaderProps) {
   const { text } = useI18n()
-  const commands = useCommandPalette()
   const { layout } = useSidebarPrefs()
   const channelUnread = useChannelUnreadTotal()
   // 极简模式的会话页（对话模式）：顶栏默认摆上概况和常用工具（docs/ui/minimal-mode.md §12 C）；看板、频道页不变
   const minimalOn = useMinimal()
   const appMode = useAppMode()
   const headerItems = headerActions(layout, minimalOn && appMode !== 'code' && panelToggle === undefined)
-  // 极简的默认摆法里没有「打开方式」：放进「⋯」
-  const openIn = useOpenInActions(headerItems === MINIMAL_HEADER)
-  const openInMenu = headerItems === MINIMAL_HEADER && openIn.length > 0
+  // 顶栏放对话标签（docs/ui/titlebar-tabs.md）：每个最上面一排的窗格在顶栏有一组标签，「⋯」跟着窗格走；
+  // 量不到窗格区（右侧面板放大了）时照旧
+  const headerRef = useRef<HTMLElement>(null)
+  const box = useHeaderBox(headerRef, !!paneTabs)
+  const paneMode = !!paneTabs && !!box
+  // 极简的默认摆法里没有「打开方式」：放进「⋯」；顶栏放标签时「打开方式」在每个窗格的「⋯」里
+  const menuOpenIn = headerItems === MINIMAL_HEADER && !paneMode
+  const items = paneMode ? headerItems.filter(action => action !== 'openIn') : headerItems
   const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   const moreLabel = text('更多')
-  const record = useEngineState(s => s.sessions.find(session => session.record.id === sessionId)?.record)
-  const toast = useToast()
-  const [handingOff, setHandingOff] = useState(false)
-  const canHandoff =
-    !!sessionId &&
-    machineOf(sessionId) === 'local' &&
-    record?.engine === 'codex' &&
-    !!record.engineSessionId &&
-    !record.dot &&
-    !viaGateway(record) &&
-    !record.tui &&
-    typeof window.pixelsky?.engine.handoffCodexToMobile === 'function'
-  const showMore = showActions || !!tui || openInMenu || canHandoff
+  const menu = useSessionMenu(paneMode ? null : sessionId, paneMode ? null : (tui ?? null), menuOpenIn)
+  const showMore = !paneMode && (showActions || !!tui || menu.hasOpenIn || menu.canHandoff)
   const tuiActive = Boolean(tui?.running || tui?.mode === 'terminal')
-
-  const moreActions = useMemo((): MenuAction[] => {
-    const actions: MenuAction[] = []
-    if (tui) {
-      const disabledTitle = tui.disabledReason ? tr(tui.disabledReason as TranslationKey) : undefined
-      actions.push({
-        label: tr('session.tui.toggle'),
-        icon: Keyboard,
-        hint: TOGGLE_TUI_MODE.label,
-        children: [
-          {
-            label: tr('session.tui.ui'),
-            icon: MessageSquare,
-            checked: tui.mode === 'ui',
-            disabled: tui.mode === 'ui',
-            run: () => tui.onChange('ui'),
-          },
-          {
-            label: tr('session.tui.terminal'),
-            icon: Keyboard,
-            checked: tui.mode === 'terminal',
-            disabled: !!tui.disabledReason || tui.mode === 'terminal',
-            title: tui.mode === 'terminal' ? undefined : disabledTitle,
-            run: () => tui.onChange('terminal'),
-          },
-        ],
-      })
-      actions.push({
-        label: tr('session.tui.commandPalette'),
-        separator: true,
-        run: () => commands.open(),
-        hint: COMMAND_PALETTE.label,
-      })
-    } else {
-      actions.push({
-        label: tr('session.tui.commandPalette'),
-        run: () => commands.open(),
-        hint: COMMAND_PALETTE.label,
-      })
-    }
-    if (canHandoff && sessionId) {
-      actions.push({
-        label: tr('session.mobileHandoff.action'),
-        icon: Smartphone,
-        disabled: handingOff,
-        run: () => {
-          setHandingOff(true)
-          void window
-            .pixelsky!.engine.handoffCodexToMobile(sessionId)
-            .then(result => toast(tr(`session.mobileHandoff.${result}`)))
-            .catch(() => toast(tr('session.mobileHandoff.failed')))
-            .finally(() => setHandingOff(false))
-        },
-      })
-    }
-    if (openInMenu) actions.push({ label: tr('sidebar.action.openIn'), icon: SquareArrowOutUpRight, children: openIn })
-    return actions
-  }, [tui, commands, openInMenu, openIn, canHandoff, sessionId, handingOff, toast])
 
   return (
     <header
+      ref={headerRef}
+      data-pane-tabs={paneMode || undefined}
       className={cn(
-        'session-header drag @container flex h-12 shrink-0 items-center gap-2',
+        'session-header drag @container relative flex h-10 shrink-0 items-center gap-2',
         // 侧栏收起时展开按钮和对话面板左边对齐（两块独立是一条缝 --frame-gap，一条线没有这个变量时照旧 8，minimal-mode.md §18 / §19）
         sidebarOpen ? 'pl-4' : isMac ? 'pl-20' : 'pl-[var(--frame-gap,8px)]',
       )}
       style={{ paddingRight: 'calc(var(--titlebar-reserve) + 12px)' }}
     >
+      {paneMode && <HeaderPaneSlots box={box} sidebarOpen={sidebarOpen} />}
       {!sidebarOpen && (
-        <span className="relative inline-flex shrink-0">
+        <span className="relative z-10 inline-flex shrink-0">
           <IconButton
             icon={PanelLeft}
             label={[
@@ -222,12 +142,12 @@ export function SessionHeader({
           </span>
         )}
       </div>
-      <div className="header-tools no-drag ml-auto flex shrink-0 items-center gap-0.5">
+      <div data-header-right className="header-tools no-drag relative z-10 ml-auto flex shrink-0 items-center gap-0.5">
         <MachineSwitch />
-        {(headerItems.length > 0 || panelToggle !== null) && (
+        {(items.length > 0 || panelToggle !== null) && (
           <div data-header-group className={SEGMENT_TRACK}>
             <ToolbarContext.Provider value={{ panelOpen, filesPanelOpen, onCloseFiles }}>
-              {headerItems.map(action => (
+              {items.map(action => (
                 <Fragment key={action}>
                   <LayoutActionButton action={action} placement="header" />
                   {action === 'tool:overview' && headerItems === MINIMAL_HEADER && (
@@ -236,7 +156,7 @@ export function SessionHeader({
                 </Fragment>
               ))}
             </ToolbarContext.Provider>
-            {headerItems.length > 0 && panelToggle !== null && (
+            {items.length > 0 && panelToggle !== null && (
               <span aria-hidden data-panel-sep className="mx-0.5 h-3.5 w-px shrink-0 bg-line" />
             )}
             {panelToggle === undefined ? (
@@ -264,7 +184,7 @@ export function SessionHeader({
         )}
       </div>
       {more && (
-        <ActionMenu x={more.x} y={more.y} label={moreLabel} actions={moreActions} onClose={() => setMore(null)} />
+        <ActionMenu x={more.x} y={more.y} label={moreLabel} actions={menu.actions} onClose={() => setMore(null)} />
       )}
     </header>
   )

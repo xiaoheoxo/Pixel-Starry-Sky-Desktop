@@ -1,0 +1,107 @@
+// 顶栏里的对话标签（docs/ui/titlebar-tabs.md）：最上面一排窗格的标签条画在顶栏上，正对着自己的窗格。
+// 顶栏按窗格位置给每个窗格留一个插槽（SessionHeader），PaneView 用 portal 把标签条放进去：
+// 标签的拖动、焦点、右键菜单还在窗格自己的组件树里，换不换位置都不用改
+import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react'
+import type { Rect } from './tree'
+
+const slots = new Map<string, HTMLElement>()
+const listeners = new Set<() => void>()
+let version = 0
+const emit = (): void => {
+  version++
+  for (const fn of listeners) fn()
+}
+const subscribe = (fn: () => void): (() => void) => {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+/** 顶栏挂上某个窗格的插槽 */
+export function setHeaderSlot(leafId: string, el: HTMLElement): void {
+  if (slots.get(leafId) === el) return
+  slots.set(leafId, el)
+  emit()
+}
+
+/** 摘掉插槽：只摘自己挂的那个（同一次提交里新的可能已经挂上了） */
+export function clearHeaderSlot(leafId: string, el: HTMLElement): void {
+  if (slots.get(leafId) !== el) return
+  slots.delete(leafId)
+  emit()
+}
+
+/** 这个窗格在顶栏上的插槽；没有（不在最上面一排、不在会话页、代码模式）时是 null，标签条照旧画在窗格里 */
+export function useHeaderSlot(leafId: string): HTMLElement | null {
+  useSyncExternalStore(subscribe, () => version)
+  return slots.get(leafId) ?? null
+}
+
+/** 窗格在最上面一排（顶边贴着窗格区顶边）：它的标签条放到顶栏。放大的窗格占满整个窗格区，也算 */
+export const inTopRow = (r: Rect): boolean => r.y < 1e-6
+
+/** 顶栏量到的位置：窗格区左右边、顶栏右边工具的左边（相对顶栏左边，像素）；量不到时是 null */
+export interface HeaderBox {
+  areaLeft: number
+  areaRight: number
+  /** 顶栏右边那排工具（本机 / 云端、面板开关）的左边：最右的那组标签不能伸到它下面 */
+  toolsLeft: number
+}
+
+const AREA = '.pane-area'
+const TOOLS = '[data-header-right]'
+
+function measure(header: HTMLElement): HeaderBox | null {
+  const h = header.getBoundingClientRect()
+  const area = document.querySelector<HTMLElement>(AREA)?.getBoundingClientRect()
+  if (!area || area.width < 1) return null
+  const tools = header.querySelector<HTMLElement>(TOOLS)?.getBoundingClientRect()
+  return {
+    areaLeft: Math.round(area.left - h.left),
+    areaRight: Math.round(area.right - h.left),
+    toolsLeft: tools ? Math.round(tools.left - h.left) : Math.round(h.width),
+  }
+}
+
+const same = (a: HeaderBox | null, b: HeaderBox | null): boolean =>
+  a === b || (!!a && !!b && a.areaLeft === b.areaLeft && a.areaRight === b.areaRight && a.toolsLeft === b.toolsLeft)
+
+/**
+ * 量窗格区、右侧面板相对顶栏的位置。窗格区和面板在顶栏外面（App 里排在顶栏下面，和顶栏同时挂上），
+ * 侧栏、面板开合和拖宽都会变：观察它们和顶栏的大小，变了之后再逐帧跟一小段（开合动画期间位置一直在变）
+ */
+export function useHeaderBox(header: RefObject<HTMLElement | null>, enabled: boolean): HeaderBox | null {
+  const [box, setBox] = useState<HeaderBox | null>(null)
+  useLayoutEffect(() => {
+    const el = header.current
+    if (!enabled || !el) {
+      setBox(null)
+      return
+    }
+    let frame = 0,
+      until = 0
+    const update = (): void => {
+      const next = measure(el)
+      setBox(prev => (same(prev, next) ? prev : next))
+    }
+    const loop = (): void => {
+      update()
+      frame = performance.now() < until ? requestAnimationFrame(loop) : 0
+    }
+    const follow = (): void => {
+      until = performance.now() + 400
+      if (!frame) frame = requestAnimationFrame(loop)
+    }
+    update()
+    // 只看大小：侧栏、面板开合和拖宽都会让窗格区变宽变窄（位置跟着变），不用监听整页的结构和过渡
+    const observer = new ResizeObserver(follow)
+    for (const target of [el, el.querySelector(TOOLS), document.querySelector(AREA)])
+      if (target) observer.observe(target)
+    window.addEventListener('resize', follow)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      window.removeEventListener('resize', follow)
+    }
+  }, [header, enabled])
+  return box
+}

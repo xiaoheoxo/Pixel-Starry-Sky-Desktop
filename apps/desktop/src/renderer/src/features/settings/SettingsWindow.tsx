@@ -37,7 +37,7 @@ function WindowButtons() {
       data-focused={state.focused}
       role="group"
       aria-label={tr('settingsWindow.controls')}
-      className="window-controls no-drag fixed top-0 right-0 z-[100] flex h-12"
+      className="window-controls no-drag fixed top-0 right-0 z-[100] flex h-10"
     >
       <button
         type="button"
@@ -121,7 +121,7 @@ export function SettingsWindow({
       {/* 标题栏空白处按住拖动；右侧给窗口按钮留位置（Windows 自绘，Linux 是系统叠加层，macOS 的红绿灯在左边） */}
       <header
         className={cn(
-          'drag titlebar-reserve flex h-12 shrink-0 items-center gap-1 border-b border-line pr-2 select-none',
+          'drag titlebar-reserve flex h-10 shrink-0 items-center gap-1 border-b border-line pr-2 select-none',
           platform === 'darwin' ? 'pl-[84px]' : 'pl-5',
         )}
       >
