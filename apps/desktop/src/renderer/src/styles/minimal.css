@@ -466,20 +466,7 @@
   opacity: 1;
 }
 
-/* 侧栏段标题右边的辅助图标（§12 S2）：鼠标移到标题行、键盘焦点在里面、菜单开着时才显示；
-   这一段还是空的（没有项目、没有会话）时一直显示，标了 data-sidebar-always-visible 的主按钮（「添加项目」）也始终显示 */
-:root[data-minimal='on']
-  section:has([data-session-row], [data-project-row])
-  > [data-sidebar-section-head]
-  [data-sidebar-section-actions]
-  button:not([data-sidebar-always-visible]) {
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-:root[data-minimal='on'] [data-sidebar-section-head]:is(:hover, :focus-within) [data-sidebar-section-actions] button,
-:root[data-minimal='on'] [data-sidebar-section-head] [data-sidebar-section-actions] button[aria-expanded='true'] {
-  opacity: 1;
-}
+/* 侧栏段标题右边的辅助图标（§12 S2）：2026-12-11 起普通模式也悬停才显示，规则挪到 globals.css */
 
 /* 顶栏工具条（§12 C）：顶栏窄了只留概况和面板开关 */
 @container (width < 640px) {

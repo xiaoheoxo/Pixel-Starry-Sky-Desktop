@@ -230,6 +230,7 @@ export function Sidebar({ selectedSessionId, onSelectSession }: SidebarProps) {
                 label={tr('sidebar.Sidebar.newChat')}
                 size={22}
                 iconSize={14}
+                data-sidebar-always-visible
                 onClick={onNewChat}
               />
             }
