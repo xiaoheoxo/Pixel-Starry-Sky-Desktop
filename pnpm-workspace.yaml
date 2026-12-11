@@ -25,8 +25,8 @@ overrides:
   'ip-address@<10.7.4': ^10.7.4
   'dompurify@<3.5.0': ^3.5.0
   'ws@>=8.0.0 <8.23.1': ^8.23.1
-  # Pixel 引擎（pi-coding-agent）带的 11.0.3：长通配符编译慢、全局缓存撑内存（GHSA，2026-12-11）
-  'minimatch@>=11.0.0 <11.0.8': ^11.0.8
+  # minimatch 7～11.0.7：长通配符编译慢、escape() 结果不对（GHSA，2026-12-11）。11.x 随 Pixel 引擎发出去；9.x、10.x 是 typescript-eslint 和打包链的（electron-builder 27 已换 ^11）
+  'minimatch@>=7.0.0 <11.0.8': ^11.0.8
   # 开发服务器（launch-editor 在 Windows 上可执行命令、读到 fs.allow 外的文件）：只换掉有问题的 8.3.0～8.3.2，留在 8.3.x
   'vite@>=8.3.0 <8.3.3': ~8.3.3
   # 打包链（electron-builder 解包 Electron、node-gyp 下载头文件）：tar 7 的符号链接逃逸、PAX 头注入等只在 8.x 修了，上游最新版仍要 ^7，强制换成 8（2026-12-11 打包验证过）
@@ -34,6 +34,12 @@ overrides:
   # undici：node-gyp 带的 6.29.0、@electron/get（Electron 安装脚本）带的 7.30.0，TLS 选项丢失、重定向缓存投毒等，各自换同一大版本的补丁
   'undici@>=6.0.0 <6.29.1': ^6.29.1
   'undici@>=7.0.0 <7.30.1': ^7.30.1
+  # glob ≤14.0.5（cwd 带花括号时绝对路径的 ignore 不生效）：@electron/asar 3.x 带 glob 7，换成 electron-builder 27 用的 asar 4（ESM，接口不变）
+  '@electron/asar@<4.0.0': ^4.3.4
+  # 另一条 glob 7 在 Squirrel.Windows 打包器里（electron-winstaller → temp → rimraf 2），我们不打这个目标；rimraf 2 只在路径带通配符时才调 glob
+  'rimraf@2>glob': ^14.0.6
+  # 公式渲染 katex <0.18.2：页面已被原型污染时能绕过 trust 限制。rehype-katex、mermaid 还要 ^0.16，一起换成 0.18（同一版，样式和渲染对得上）
+  'katex@>=0.11.0 <0.18.2': ^0.18.2
 
 patchedDependencies:
   # 补丁的每一处改动都有金丝雀测试：packages/cli/test/pi-patch.test.ts（重做补丁漏了哪一块、或某块不再起作用，对应那条会变红）
