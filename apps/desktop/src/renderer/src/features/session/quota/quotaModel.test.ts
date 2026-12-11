@@ -709,3 +709,59 @@ describe('quotaButtonVisible', () => {
     expect(isNearLimit(platform, NOW, [PLAN_WEEKLY_93])).toBe(true)
   })
 })
+
+describe('Antigravity 的 Claude / GPT 池单独一节（docs/ui/antigravity-quota-pools.md）', () => {
+  const agy = quota({
+    provider: 'google',
+    plan: 'Google AI Ultra',
+    windows: [win(300, 38, at(16, 0)), win(10_080, 16, at(9, 0, 5))],
+    extras: {
+      models: [
+        { name: 'Claude / GPT', durationMins: 300, usedPercent: 100, resetsAt: at(21, 45), rejected: true },
+        { name: 'Claude / GPT', durationMins: 10_080, usedPercent: 60, resetsAt: at(0, 45, 5) },
+      ],
+    },
+  })
+
+  it('弹窗：两张卡是 Gemini，Claude / GPT 进 side、不进「其它」，用完不出「换通道」提示', () => {
+    const layout = quotaLayout(agy, { provider: 'google', now: NOW })
+    expect(layout.cards.map(c => c.id)).toEqual(['five_hour', 'seven_day'])
+    expect(layout.rows).toEqual([])
+    expect(layout.side).toEqual([
+      {
+        id: 'model:Claude / GPT:300',
+        name: '5 小时内',
+        percent: 100,
+        level: 'full',
+        value: '已用完',
+        note: '21:45 恢复',
+      },
+      expect.objectContaining({
+        id: 'model:Claude / GPT:10080',
+        name: '本周',
+        percent: 60,
+        level: 'normal',
+        value: '60%',
+      }),
+    ])
+    expect(layout.alert).toBeNull()
+  })
+
+  it('按钮、快用完只看 Gemini；悬停提示两个池都写', () => {
+    const view = quotaButtonView(agy, { provider: 'google', loading: false, now: NOW })
+    expect(view).toMatchObject({ level: 'normal', short: '5h', value: '38%' })
+    expect(view.bars.map(b => b.percent)).toEqual([38, 16])
+    expect(isNearLimit(agy, NOW)).toBe(false)
+    expect(view.title).toContain('Claude / GPT')
+  })
+
+  it('Claude 账号的分模型额度照旧进「其它」，没有 side', () => {
+    const claude = quota({
+      windows: [win(300, 10)],
+      extras: { models: [{ name: 'Opus', durationMins: 10_080, usedPercent: 50, resetsAt: null }] },
+    })
+    const layout = quotaLayout(claude, { provider: 'claude', now: NOW })
+    expect(layout.side).toBeUndefined()
+    expect(layout.rows.map(r => r.id)).toEqual(['model:Opus:10080'])
+  })
+})

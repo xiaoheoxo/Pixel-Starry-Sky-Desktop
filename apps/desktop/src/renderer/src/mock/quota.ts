@@ -60,7 +60,13 @@ export function demoQuota(now: number = Date.now()): Record<EngineQuotaProvider,
         { id: 'five_hour', durationMins: 300, usedPercent: 7, resetsAt: now + 3 * HOUR + 12 * MIN },
         { id: 'seven_day', durationMins: 10_080, usedPercent: 2, resetsAt: now + 6 * DAY + 18 * HOUR },
       ],
-      extras: {},
+      // 同一账号在 Antigravity 里用 Claude / GPT 的池（docs/ui/antigravity-quota-pools.md）
+      extras: {
+        models: [
+          { name: 'Claude / GPT', durationMins: 300, usedPercent: 90, resetsAt: now + 2 * HOUR + 40 * MIN },
+          { name: 'Claude / GPT', durationMins: 10_080, usedPercent: 60, resetsAt: now + 4 * DAY + 2 * HOUR },
+        ],
+      },
     },
   }
 }

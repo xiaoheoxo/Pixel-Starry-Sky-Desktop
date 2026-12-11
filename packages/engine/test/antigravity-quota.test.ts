@@ -53,7 +53,7 @@ const SAMPLE_USAGE_JSON = JSON.stringify({
 })
 
 describe('parseAgyUsage', () => {
-  it('只提取 Gemini Models 的 5 小时与每周额度并忽略第三方模型池', () => {
+  it('Gemini Models 是主窗口；Claude and GPT models 进分模型额度（docs/ui/antigravity-quota-pools.md）', () => {
     const reading = parseAgyUsage(SAMPLE_USAGE_JSON, 1_700_000_000_000, 'Google AI Ultra')
     expect(reading).toEqual({
       kind: 'ok',
@@ -73,7 +73,12 @@ describe('parseAgyUsage', () => {
           resetsAt: Date.parse('2026-11-21T12:43:00Z'),
         },
       ],
-      extras: {},
+      extras: {
+        models: [
+          { name: 'Claude / GPT', durationMins: 300, usedPercent: 90, resetsAt: Date.parse('2026-11-14T21:45:52Z') },
+          { name: 'Claude / GPT', durationMins: 10_080, usedPercent: 60, resetsAt: Date.parse('2026-11-21T16:45:52Z') },
+        ],
+      },
       blocked: null,
       observedAt: 1_700_000_000_000,
     })
@@ -98,10 +103,20 @@ describe('parseAgyUsage', () => {
     expect(reading).toMatchObject({
       kind: 'ok',
       windows: [{ id: 'five_hour', durationMins: 300, usedPercent: 100, rejected: true }],
+      extras: {},
+    })
+    // 第三方池用完同样标出来；组名认不出时按 3p- 前缀认
+    const thirdParty = JSON.parse(json)
+    thirdParty.command.data.groups.push({
+      name: 'Partner models',
+      buckets: [{ id: '3p-5h', remaining_fraction: 0, reset_time: '2026-11-14T21:45:52Z' }],
+    })
+    expect(parseAgyUsage(JSON.stringify(thirdParty), 1)).toMatchObject({
+      extras: { models: [{ name: 'Claude / GPT', durationMins: 300, usedPercent: 100, rejected: true }] },
     })
   })
 
-  it('只有第三方模型组或 JSON 异常时抛出无数据错误；status 失败时抛出详情', () => {
+  it('没有 Gemini 组（只有第三方池）或 JSON 异常时抛出无数据错误；status 失败时抛出详情', () => {
     const only3p = JSON.stringify({
       status: 'SUCCESS',
       command: {

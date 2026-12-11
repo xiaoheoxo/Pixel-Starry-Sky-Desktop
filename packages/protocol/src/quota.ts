@@ -144,6 +144,12 @@ export interface QuotaRefreshOptions {
   maxAgeMs?: number
 }
 
+/**
+ * Antigravity 账号的第二个额度池（Claude and GPT models）在 extras.models 里的名字；界面按它把这个池单独排一节
+ * （docs/ui/antigravity-quota-pools.md）
+ */
+export const AGY_THIRD_PARTY_POOL = 'Claude / GPT'
+
 /** 常见窗口的时长（分钟） */
 export const QUOTA_WINDOW_MINS = { fiveHour: 300, day: 1_440, week: 10_080 } as const
 

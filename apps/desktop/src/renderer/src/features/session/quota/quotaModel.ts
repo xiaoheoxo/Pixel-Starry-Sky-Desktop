@@ -8,7 +8,7 @@ import type {
   QuotaProvider,
   QuotaWindow,
 } from '@pixelsky/protocol'
-import { QUOTA_WINDOW_MINS } from '@pixelsky/protocol'
+import { AGY_THIRD_PARTY_POOL, QUOTA_WINDOW_MINS } from '@pixelsky/protocol'
 import { getLocale, tr } from '@/i18n/core'
 import { formatAmount, formatBalance } from '@/features/account/format'
 import type { ChannelId } from '@/features/model-channels/channelModel'
@@ -294,6 +294,18 @@ export function planEntries(limits: readonly PlanLimit[] | undefined, now: numbe
   return out
 }
 
+/**
+ * Antigravity 账号的 Claude / GPT 池（docs/ui/antigravity-quota-pools.md）：同一账号在 Antigravity 里用 Claude、GPT 花的，
+ * 这里的对话用的是 Gemini 池。按钮、提示、「快用完」都不看它，弹窗和概况单独排一节，悬停提示照写
+ */
+export const isSidePool = (e: Pick<QuotaEntry, 'kind' | 'model'>): boolean =>
+  e.kind === 'model' && e.model === AGY_THIRD_PARTY_POOL
+
+/** 这里的对话用得到的额度（去掉 Antigravity 的 Claude / GPT 池） */
+export function usableEntries(q: AccountQuota, now: number): QuotaEntry[] {
+  return quotaEntries(q, now).filter(e => !isSidePool(e))
+}
+
 /** 最紧的一项：先看用完（rejected 或 ≥100），再按已用百分比从大到小，同分取时长短的 */
 export function tightestEntry(entries: readonly QuotaEntry[]): QuotaEntry | null {
   let best: QuotaEntry | null = null
@@ -312,7 +324,7 @@ export function tightestEntry(entries: readonly QuotaEntry[]): QuotaEntry | null
 /** 快用完：任一项（含平台套餐额度）到 80%、有用完的、或账号整体被拒绝 */
 export function isNearLimit(q: AccountQuota, now: number, planLimits?: readonly PlanLimit[]): boolean {
   if (q.blocked) return true
-  return [...quotaEntries(q, now), ...planEntries(planLimits, now)].some(e => e.level !== 'normal')
+  return [...usableEntries(q, now), ...planEntries(planLimits, now)].some(e => e.level !== 'normal')
 }
 
 // ---------------------------------------------------------------------------
@@ -466,7 +478,7 @@ export function quotaButtonView(q: AccountQuota | null, o: QuotaViewOptions): Qu
   })
   if (!q || q.status === 'empty' || q.status === 'unsupported') return blank('loading')
   if (q.status === 'error') return blank('error')
-  const entries = quotaEntries(q, o.now)
+  const entries = usableEntries(q, o.now)
   const planRows = planEntries(o.planLimits, o.now)
   const tight = tightestEntry([...entries, ...planRows])
   let short = '',
@@ -574,6 +586,8 @@ export interface QuotaCard {
 export interface QuotaRow {
   id: string
   name: string
+  /** 名字后面的小字（Claude / GPT 池的恢复时间） */
+  note?: string
   /** null 没有条 */
   percent: number | null
   level: QuotaLevel
@@ -599,6 +613,8 @@ export interface QuotaAlert {
 export interface QuotaLayout {
   cards: QuotaCard[]
   rows: QuotaRow[]
+  /** Antigravity 的 Claude / GPT 池（isSidePool），有才有：弹窗、概况单独一节 */
+  side?: QuotaRow[]
   alert: QuotaAlert | null
 }
 
@@ -652,9 +668,18 @@ function creditsCard(q: AccountQuota): QuotaCard | null {
 /** 弹窗里的内容：两张卡片、「其它」小列表、提示。规则见 §6.3「卡片怎么放」「其它小列表」「提示」 */
 export function quotaLayout(q: AccountQuota, o: LayoutOptions): QuotaLayout {
   const { now } = o
-  const entries = quotaEntries(q, now)
+  const all = quotaEntries(q, now)
+  const entries = all.filter(e => !isSidePool(e))
   const windows = entries.filter(e => e.kind === 'window')
   const models = entries.filter(e => e.kind === 'model')
+  const side: QuotaRow[] = all.filter(isSidePool).map(e => ({
+    id: e.id,
+    name: windowName(e.durationMins),
+    percent: e.percent,
+    level: e.level,
+    value: e.level === 'full' ? tr('quota.card.exhausted') : percentText(e.percent),
+    note: e.expired ? tr('quota.reset.passed') : e.resetsAt !== null ? resetShort(e.resetsAt, now) : '',
+  }))
   const cards: QuotaCard[] = []
   const rows: QuotaRow[] = []
   let rest = windows
@@ -747,7 +772,7 @@ export function quotaLayout(q: AccountQuota, o: LayoutOptions): QuotaLayout {
       value: moneyPair(p),
     })
   }
-  return { cards, rows, alert: quotaAlert(q, entries, now) }
+  return { cards, rows, ...(side.length ? { side } : {}), alert: quotaAlert(q, entries, now) }
 }
 
 /** 提示：正在用额外用量 > 用完（带「换通道」）> 快用完 */

@@ -190,6 +190,11 @@ export function QuotaPanel({
           </p>
         ) : (
           <>
+            {layout.side && layout.cards.length > 0 && (
+              <PoolHead name={tr('quota.pool.main')} first>
+                <PlanBadge label={tr('quota.pool.inUse')} tone="std" />
+              </PoolHead>
+            )}
             {layout.cards.length > 0 && (
               <div className={cn('grid gap-2', layout.cards.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
                 {layout.cards.map(card => (
@@ -212,6 +217,21 @@ export function QuotaPanel({
                 <span>{localValueLine(estimate.month)}</span>
                 {feeRatio && (
                   <span className="ml-auto shrink-0 text-fg-faint">{tr('quotaEst.ratio', { n: feeRatio })}</span>
+                )}
+              </div>
+            )}
+            {layout.side && (
+              <div data-quota-side>
+                <PoolHead name={tr('quota.pool.side')}>
+                  <span className="ml-auto font-normal text-fg-faint">{tr('quota.pool.sideHint')}</span>
+                </PoolHead>
+                <div className="rounded-[10px] bg-subtle px-2.5 py-0.5">
+                  {layout.side.map(row => (
+                    <Row key={row.id} row={row} />
+                  ))}
+                </div>
+                {layout.side.some(row => row.level === 'full') && (
+                  <p className="mx-0.5 mt-1 text-label text-fg-muted">{tr('quota.pool.sideFull')}</p>
                 )}
               </div>
             )}
@@ -557,11 +577,29 @@ function Tile({
   )
 }
 
-/** 「其它」小列表的一行：名字、小进度条、数值 */
+/** Antigravity 两个额度池各自的小标题（docs/ui/antigravity-quota-pools.md） */
+function PoolHead({ name, first = false, children }: { name: string; first?: boolean; children?: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        'mx-0.5 mb-1.5 flex items-center gap-1.5 text-label font-medium text-fg-muted',
+        first ? 'mt-0' : 'mt-3',
+      )}
+    >
+      <span>{name}</span>
+      {children}
+    </div>
+  )
+}
+
+/** 「其它」小列表的一行：名字（后面可带小字）、小进度条、数值 */
 function Row({ row }: { row: QuotaRow }) {
   return (
     <div className="flex h-[26px] items-center gap-2.5 text-meta">
-      <span className="min-w-0 flex-1 truncate text-fg-secondary">{row.name}</span>
+      <span className="min-w-0 flex-1 truncate text-fg-secondary">
+        {row.name}
+        {row.note && <span className="ml-1.5 text-label text-fg-faint tabular-nums">{row.note}</span>}
+      </span>
       {row.percent !== null && (
         <span
           role="progressbar"

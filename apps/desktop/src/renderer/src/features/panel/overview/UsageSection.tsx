@@ -10,6 +10,7 @@ import { useAccount } from '@/features/account/useAccount'
 import { useEngineState } from '@/features/engine'
 import { shortModel } from '@/features/session/live/agentTrace'
 import {
+  isSidePool,
   percentText,
   planEntries,
   quotaEntries,
@@ -76,12 +77,15 @@ function UsageBody({ sessionId }: { sessionId: string }) {
   const estimate = useQuotaEstimate(provider, quota, now)
   const supported = !!provider && !!quota && quota.status !== 'unsupported'
   const entries = supported ? [...quotaEntries(quota, now), ...planEntries(planLimits, now)] : []
-  const rows = supported ? quotaRows(quotaLayout(quota, { provider, now, balanceText, planLimits })) : []
+  const layout = supported ? quotaLayout(quota, { provider, now, balanceText, planLimits }) : null
+  const rows = layout ? quotaRows(layout) : []
+  // Antigravity 的 Claude / GPT 池：单独一节，不参与挑最紧的一项（docs/ui/antigravity-quota-pools.md）
+  const side = layout?.side ?? []
   if (!rows.length && !usage) return null
   const parts = usage ? replyStatParts(usage.usage).parts : []
   const cost = parts.find(p => p.key === 'cost')
   const elapsed = usage && usage.usage.durationMs > 0 ? parts.find(p => p.key === 'elapsed') : undefined
-  const tight = tightestEntry(entries)
+  const tight = tightestEntry(entries.filter(e => !isSidePool(e)))
   const tightEstimate = tight ? estimate?.windows[tight.id] : undefined
   return (
     <StatusTile
@@ -103,6 +107,11 @@ function UsageBody({ sessionId }: { sessionId: string }) {
               : undefined
       }
     >
+      {side.length > 0 && rows.length > 0 && (
+        <div className={cn(SUB_LABEL, 'pt-0')}>
+          {tr('quota.pool.main')} · {tr('quota.pool.inUse')}
+        </div>
+      )}
       {rows.map(row => {
         const entry = row.percent !== null ? entries.find(e => e.id === row.id) : undefined
         if (!entry)
@@ -137,6 +146,34 @@ function UsageBody({ sessionId }: { sessionId: string }) {
           </div>
         )
       })}
+      {side.length > 0 && (
+        <>
+          <div className={SUB_LABEL}>
+            {tr('quota.pool.side')} · {tr('quota.pool.sideHint')}
+          </div>
+          {side.map(row => {
+            const entry = entries.find(e => e.id === row.id)
+            if (!entry) return null
+            return (
+              <div key={row.id} className="[&+&]:mt-2.5">
+                <div className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="font-medium whitespace-nowrap text-fg-secondary">{row.name}</span>
+                  <b
+                    className={cn(
+                      'text-list font-medium tabular-nums',
+                      row.level === 'full' ? 'text-danger' : row.level === 'warn' && 'text-warn-fg',
+                    )}
+                  >
+                    {row.value}
+                  </b>
+                  <span className="ml-auto truncate text-label text-fg-muted">{row.note}</span>
+                </div>
+                <PaceBar entry={entry} now={now} className="mt-[5px] [&>[role=progressbar]]:h-1.5" />
+              </div>
+            )
+          })}
+        </>
+      )}
       {entries.some(e => windowElapsed(e, now) !== null) && <p className={NOTE}>{tr('overview.paceNote')}</p>}
       {estimate?.month && <MonthWorth provider={provider} plan={quota?.plan ?? null} estimate={estimate} />}
       {usage && <SessionStats usage={usage} elapsed={elapsed?.text} cost={cost} />}

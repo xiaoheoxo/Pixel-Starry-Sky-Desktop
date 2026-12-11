@@ -1,10 +1,11 @@
 // Antigravity CLI 账号额度（agy --print /usage --output-format json）：
-// 只读取 Gemini Models 组（5 小时 / 每周两个窗口）；Claude and GPT models 组按产品决定忽略。
+// Gemini Models 组是主窗口（5 小时 / 每周）；Claude and GPT models 组是同一账号的第二个池，
+// 放进分模型额度（docs/ui/antigravity-quota-pools.md）
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { QuotaWindow } from '@pixelsky/protocol'
-import { quotaWindowId } from '@pixelsky/protocol'
+import type { QuotaModelLimit, QuotaWindow } from '@pixelsky/protocol'
+import { AGY_THIRD_PARTY_POOL, quotaWindowId } from '@pixelsky/protocol'
 import type { Launcher } from '../adapter'
 import { removeTree, run } from '../exec'
 import { clampPercent, epochMs, quotaNoDataError, type QuotaReading } from '../quota'
@@ -23,14 +24,39 @@ const finite = (v: unknown): number | null => (typeof v === 'number' && Number.i
 function bucketDuration(bucket: Shape): number | null {
   const w = str(bucket.window).trim().toLowerCase()
   const id = str(bucket.id).trim().toLowerCase()
-  if (w === '5h' || id === 'gemini-5h') return FIVE_HOUR
-  if (w === 'weekly' || id === 'gemini-weekly') return WEEK
+  if (w === '5h' || /^(gemini|3p)-5h$/.test(id)) return FIVE_HOUR
+  if (w === 'weekly' || /^(gemini|3p)-weekly$/.test(id)) return WEEK
   return null
 }
 
+/** 一个组里的 5 小时 / 每周窗口（已用比例 1 - remaining_fraction，按时长排） */
+function groupWindows(group: Shape): Omit<QuotaWindow, 'id'>[] {
+  const byDuration = new Map<number, Omit<QuotaWindow, 'id'>>()
+  for (const rawBucket of arr(group.buckets)) {
+    const b = obj(rawBucket)
+    const durationMins = bucketDuration(b)
+    const remaining = finite(b.remaining_fraction)
+    if (durationMins === null || remaining === null || byDuration.has(durationMins)) continue
+    const clampedRemaining = Math.min(1, Math.max(0, remaining))
+    const usedPercent = clampPercent(1 - clampedRemaining, 1)
+    if (usedPercent === null) continue
+    byDuration.set(durationMins, {
+      durationMins,
+      usedPercent,
+      resetsAt: epochMs(b.reset_time),
+      ...(clampedRemaining <= 0 ? { rejected: true } : {}),
+    })
+  }
+  return [...byDuration.values()].sort((a, b) => (a.durationMins ?? 0) - (b.durationMins ?? 0))
+}
+
+const groupName = (g: Shape): string => str(g.name).trim().toLowerCase()
+const hasBucket = (g: Shape, prefix: string): boolean =>
+  arr(g.buckets).some(b => str(obj(b).id).toLowerCase().startsWith(prefix))
+
 /**
  * 解析 agy --print /usage --output-format json 的标准输出。
- * 仅从 "Gemini Models" 组提取 5 小时和每周已用比例（1 - remaining_fraction），忽略第三方模型池。
+ * "Gemini Models" 组是主窗口（没有它算没拿到数据）；"Claude and GPT models" 组进 extras.models，名字 AGY_THIRD_PARTY_POOL
  */
 export function parseAgyUsage(stdout: string, observedAt: number, plan: string | null = null): QuotaReading {
   const text = stdout.trim()
@@ -51,38 +77,24 @@ export function parseAgyUsage(stdout: string, observedAt: number, plan: string |
   }
 
   const groups = arr(obj(obj(r.command).data).groups).map(obj)
-  const geminiGroup =
-    groups.find(g => str(g.name).trim().toLowerCase() === 'gemini models') ??
-    groups.find(g => arr(g.buckets).some(b => str(obj(b).id).toLowerCase().startsWith('gemini-')))
+  const geminiGroup = groups.find(g => groupName(g) === 'gemini models') ?? groups.find(g => hasBucket(g, 'gemini-'))
   if (!geminiGroup) throw quotaNoDataError()
-
-  const byDuration = new Map<number, QuotaWindow>()
-  for (const rawBucket of arr(geminiGroup.buckets)) {
-    const b = obj(rawBucket)
-    const durationMins = bucketDuration(b)
-    const remaining = finite(b.remaining_fraction)
-    if (durationMins === null || remaining === null || byDuration.has(durationMins)) continue
-    const clampedRemaining = Math.min(1, Math.max(0, remaining))
-    const usedPercent = clampPercent(1 - clampedRemaining, 1)
-    if (usedPercent === null) continue
-    byDuration.set(durationMins, {
-      id: quotaWindowId(durationMins),
-      durationMins,
-      usedPercent,
-      resetsAt: epochMs(b.reset_time),
-      ...(clampedRemaining <= 0 ? { rejected: true } : {}),
-    })
-  }
-
-  const windows = [...byDuration.values()].sort((a, b) => (a.durationMins ?? 0) - (b.durationMins ?? 0))
+  const windows: QuotaWindow[] = groupWindows(geminiGroup).map(w => ({ id: quotaWindowId(w.durationMins), ...w }))
   if (!windows.length) throw quotaNoDataError()
+
+  const thirdParty =
+    groups.find(g => g !== geminiGroup && groupName(g) === 'claude and gpt models') ??
+    groups.find(g => g !== geminiGroup && hasBucket(g, '3p-'))
+  const models: QuotaModelLimit[] = thirdParty
+    ? groupWindows(thirdParty).map(w => ({ name: AGY_THIRD_PARTY_POOL, ...w }))
+    : []
 
   return {
     kind: 'ok',
     plan,
     account: null,
     windows,
-    extras: {},
+    extras: models.length ? { models } : {},
     blocked: null,
     observedAt,
   }

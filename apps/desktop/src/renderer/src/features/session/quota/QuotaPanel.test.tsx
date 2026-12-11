@@ -482,3 +482,35 @@ it('shows measured collection progress without replacing a rough forecast or mis
   expect(week).toContain('有效读数 2/3 · 跨度 6/9 小时')
   expect(week).toMatch(/role="progressbar"[^>]*aria-valuenow="66"/)
 })
+
+describe('Antigravity 两个额度池（docs/ui/antigravity-quota-pools.md）', () => {
+  const agy = (fivePercent: number): AccountQuota =>
+    quota({
+      provider: 'google',
+      plan: 'Google AI Ultra',
+      account: null,
+      windows: [win(300, 38, at(16, 0)), win(10_080, 16, at(9, 0, 5))],
+      extras: {
+        models: [
+          { name: 'Claude / GPT', durationMins: 300, usedPercent: fivePercent, resetsAt: at(21, 45) },
+          { name: 'Claude / GPT', durationMins: 10_080, usedPercent: 60, resetsAt: at(0, 45, 5) },
+        ],
+      },
+    })
+  it('Gemini 一节标「正在用」，Claude / GPT 一节两行带恢复时间，不出「其它」', () => {
+    const html = render({ q: agy(90) })
+    expect(html).toContain('Gemini 模型')
+    expect(html).toContain('正在用')
+    expect(html).toContain('Claude / GPT 模型')
+    expect(html).toContain('Antigravity 里用的')
+    expect(html).toContain('21:45 恢复')
+    expect(count(html, 'data-quota-side')).toBe(1)
+    expect(html).not.toContain('其它')
+    expect(html).not.toContain('不受影响')
+  })
+  it('Claude / GPT 用完：写明这里的对话不受影响，没有「换通道」', () => {
+    const html = render({ q: agy(100) })
+    expect(html).toContain('这里的对话用的是 Gemini 模型，不受影响。')
+    expect(html).not.toContain('换通道')
+  })
+})

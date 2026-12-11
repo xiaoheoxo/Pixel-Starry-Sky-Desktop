@@ -9,7 +9,7 @@ import { tr, type TranslationKey } from '@/i18n/core'
 import { sendCheckFix, sendFix } from '@/features/checks/SessionCheckBar'
 import { useSessionCheck } from '@/features/checks/sessionChecks'
 import { useEngineState } from '@/features/engine'
-import { planEntries, quotaEntries, tightestEntry } from '@/features/session/quota/quotaModel'
+import { planEntries, tightestEntry, usableEntries } from '@/features/session/quota/quotaModel'
 import { useMinuteNow } from '@/features/session/quota/quotaStore'
 import { visiblePrs } from '@/features/sidebar/sessionStatusModel'
 import { useSessionStatus } from '@/features/sidebar/useSessionStatus'
@@ -73,7 +73,7 @@ function AttentionBody({ sessionId, mcp }: { sessionId: string; mcp: OverviewMcp
     check,
     prs: visiblePrs(sessionPrs),
     context,
-    quota: quota ? tightestEntry([...quotaEntries(quota, now), ...planEntries(planLimits, now)]) : null,
+    quota: quota ? tightestEntry([...usableEntries(quota, now), ...planEntries(planLimits, now)]) : null,
     now,
     dismissed,
   })
