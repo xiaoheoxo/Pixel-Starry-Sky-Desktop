@@ -1932,6 +1932,47 @@ section:has([data-session-row], [data-project-row])
     mask-position: calc((var(--pixel-w) + 2px) * var(--pixel-n) * -1) 0;
   }
 }
+/* 侧栏「在跑 N」的呼吸光晕（sidebar/RunningHalo.tsx，样稿 docs/ui/running-pill-mockup.html B）：
+   实心点不动，::after 一圈往外扩散淡掉；只动 transform / opacity；外圈画在框外，不能用 contain: paint（会裁掉） */
+.running-halo {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  contain: layout;
+}
+.running-halo::before,
+.running-halo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--active);
+}
+.running-halo::after {
+  animation: running-halo 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+@keyframes running-halo {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+:root[data-motion='off'] .running-halo::after {
+  animation: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion='system'] .running-halo::after {
+    animation: none;
+    opacity: 0;
+  }
+}
 /* 关了动画：停在帧条最后一帧（左上领头、左下半亮），照样看得出是「运行中」 */
 :root[data-motion='off'] .pixel-spinner > b {
   animation: none;
@@ -2130,6 +2171,7 @@ svg[data-run='bot'] > :nth-last-child(-n + 2) {
     svg[data-run],
     svg[data-run] *,
     .animate-pulse,
+    .running-halo::after,
     .effort-max,
     .effort-ultra,
     .effort-omp,

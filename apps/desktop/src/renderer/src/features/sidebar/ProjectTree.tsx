@@ -17,7 +17,7 @@ import {
   Ungroup,
   X,
 } from 'lucide-react'
-import { Dot, Spinner, cn } from '@/ui'
+import { Dot, cn } from '@/ui'
 import { ActionMenu } from '@/ui/ActionMenu'
 import type { Project, Session } from '@/data'
 import { useSessionCards } from '@/features/board/useSessionCards'
@@ -34,6 +34,7 @@ import type { SessionLane } from '@/features/board/sessionLanes'
 import { SessionItem } from './SessionItem'
 import { useChannels } from '@/features/channels/store'
 import { ProjectRow } from './ProjectRow'
+import { RunningHalo } from './RunningHalo'
 import { GroupNameDialog } from './GroupNameDialog'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { machineOf } from '@/features/machines/store'
@@ -684,9 +685,9 @@ function ChannelFoldRow({
       {running > 0 && (
         <span
           title={tr('sidebar.channelFold.running', { count: running })}
-          className="inline-flex shrink-0 items-center gap-1 text-meta text-active tabular-nums"
+          className="inline-flex shrink-0 items-center gap-1.5 text-meta text-active tabular-nums"
         >
-          <Spinner size={10} className="text-active!" />
+          <RunningHalo />
           {running}
         </span>
       )}
@@ -720,9 +721,9 @@ function StatusPills({ running, waiting }: { running: number; waiting: number })
         <span
           data-project-running={running}
           title={tr('sidebar.tree.running', { count: running })}
-          className="flex h-4 items-center gap-0.5 rounded-full bg-active/12 pr-1.5 pl-1 text-active"
+          className="flex h-4 items-center gap-1.5 rounded-full bg-active/12 pr-1.5 pl-1.5 text-active"
         >
-          <Spinner size={10} className="text-active!" />
+          <RunningHalo />
           {running}
         </span>
       )}
