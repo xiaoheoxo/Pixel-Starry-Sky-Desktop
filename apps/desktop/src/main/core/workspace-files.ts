@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { constants as fsConstants } from 'node:fs'
-import { cp, lstat, mkdir, readdir, realpath, stat, open, rename, unlink, rm } from 'node:fs/promises'
+import { cp, lstat, mkdir, readdir, realpath, stat, open, rename, unlink, rm, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
@@ -109,6 +109,47 @@ export async function workspaceEntry(rootPath: string, input: unknown): Promise<
     throw codedError('files.notFound')
   })
   return { root, path }
+}
+
+/**
+ * 新建时名字带「/」（docs/ui/feature-gaps-batch1.md §3）：把缺的上级文件夹逐段建出来，返回这次建的（从外到内）。
+ * 已有的段必须是项目内的文件夹（链接指到项目外的拒绝）；每段名字都要合法
+ */
+async function ensureParents(rootPath: string, input: unknown): Promise<string[]> {
+  const parts = relativeInput(input).split('/').slice(0, -1)
+  if (!parts.length) return []
+  if (parts.includes('..')) throw codedError('files.outsideProject')
+  if (!parts.every(validName)) throw codedError('files.invalidName')
+  let current = await realpath(rootPath).catch(() => {
+    throw new Error('项目目录不存在')
+  })
+  const root = current
+  const created: string[] = []
+  try {
+    for (const part of parts) {
+      const next = join(current, part)
+      const info = await lstat(next).catch(() => null)
+      if (!info) {
+        await mkdir(next)
+        created.push(next)
+        current = next
+        continue
+      }
+      const real = await realpath(next)
+      if (real !== root && !inside(root, real)) throw codedError('files.outsideProject')
+      if (!(await stat(real)).isDirectory()) throw codedError('files.parentMissing')
+      current = real
+    }
+  } catch (err) {
+    await rollbackFolders(created)
+    throw err
+  }
+  return created
+}
+
+/** 删掉这次建的空文件夹（从里到外；不是空的就留着） */
+async function rollbackFolders(created: string[]): Promise<void> {
+  for (const dir of [...created].reverse()) await rmdir(dir).catch(() => {})
 }
 
 /** 项目内一个还不存在的新路径：名称合法、上级文件夹存在且在项目内、没有同名条目 */
@@ -441,13 +482,61 @@ export class WorkspaceFiles {
   async create(ref: WorkspaceRef, path: unknown, kind: unknown): Promise<{ path: string }> {
     if (kind !== 'file' && kind !== 'folder') throw new Error('参数不正确')
     const at = locateFolder(this.target(ref), path)
-    const target = await workspaceNewPath(at.root, at.rel)
+    // 名字带「/」：缺的上级文件夹先建出来，后面失败再删掉
+    const created = await ensureParents(at.root, at.rel)
     try {
-      if (kind === 'folder') await mkdir(target.path)
-      else await (await open(target.path, 'wx')).close()
+      const target = await workspaceNewPath(at.root, at.rel)
+      try {
+        if (kind === 'folder') await mkdir(target.path)
+        else await (await open(target.path, 'wx')).close()
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST')
+          throw codedError('files.exists', { name: basename(target.path) })
+        throw err
+      }
+      return { path: at.prefix + relativeTo(target.root, target.path) }
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST')
+      await rollbackFolders(created)
+      throw err
+    }
+  }
+
+  /**
+   * 在同一个项目文件夹内复制文件或文件夹（文件树的「复制 / 粘贴」「创建副本」，docs/ui/feature-gaps-batch1.md §3）。
+   * 目标已有就拒绝；不能复制进自己里面；链接不跟随（顶层是链接时复制链接本身，里面的链接跳过）；中途失败删掉这次写的
+   */
+  async copy(ref: WorkspaceRef, from: unknown, to: unknown): Promise<{ path: string }> {
+    const workspace = this.target(ref)
+    const at = locateFolder(workspace, from)
+    const dest = locateFolder(workspace, to)
+    if (at.prefix !== dest.prefix) throw codedError('files.outsideProject')
+    const source = await workspaceEntry(at.root, at.rel)
+    const target = await workspaceNewPath(at.root, dest.rel)
+    if (target.path === source.path || inside(source.path, target.path)) throw codedError('files.outsideProject')
+    const top = source.path
+    try {
+      await cp(source.path, target.path, {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+        mode: fsConstants.COPYFILE_EXCL,
+        preserveTimestamps: true,
+        verbatimSymlinks: true,
+        // 只复制普通文件和文件夹；里面的链接、套接字、管道跳过
+        filter: async path => {
+          const info = await lstat(path)
+          return info.isFile() || info.isDirectory() || (path === top && info.isSymbolicLink())
+        },
+      })
+    } catch (err) {
+      const e = err as NodeJS.ErrnoException & { dest?: string }
+      const code = e.code
+      // 检查完到写入之间别处建了同名的目标：那是别人的，不删；撞在里面的（不分大小写的盘）是这次自己建的，照常删
+      const hit = e.dest ?? e.path
+      if ((code === 'EEXIST' || code === 'ERR_FS_CP_EEXIST') && !!hit && resolve(hit) === resolve(target.path))
         throw codedError('files.exists', { name: basename(target.path) })
+      await rm(target.path, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+      if (code === 'EBUSY' || code === 'EPERM') throw codedError('files.busy', { name: basename(source.path) })
       throw err
     }
     return { path: at.prefix + relativeTo(target.root, target.path) }

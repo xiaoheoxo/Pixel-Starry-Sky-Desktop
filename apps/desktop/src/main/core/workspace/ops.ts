@@ -23,5 +23,6 @@ export const FILE_OPS = {
   'files:grep': (c, ref, query) => c.files.grep(workspaceRef(ref), query),
   'files:create': (c, ref, path, kind) => c.files.create(workspaceRef(ref), path, kind),
   'files:rename': (c, ref, from, to) => c.files.rename(workspaceRef(ref), from, to),
+  'files:copy': (c, ref, from, to) => c.files.copy(workspaceRef(ref), from, to),
   'files:remove': (c, ref, path) => c.files.remove(workspaceRef(ref), path),
 } satisfies OpTable<FileOpContext>

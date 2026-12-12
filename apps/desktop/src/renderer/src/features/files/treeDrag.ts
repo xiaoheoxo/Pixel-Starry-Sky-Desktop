@@ -40,6 +40,28 @@ export function dropTarget(source: DragSource, over: DragOver): { folder: string
   return { folder }
 }
 
+/** 复制粘贴进哪个文件夹（docs/ui/feature-gaps-batch1.md §3）：和移动一样不跨项目、不进自己里面，但放回原文件夹可以（另起名字） */
+export function copyTarget(source: DragSource, over: DragOver): { folder: string } | null {
+  if (refKey(source.ref) !== refKey(over.ref)) return null
+  const folder = dropFolder(over)
+  if (folder === null) return null
+  if (source.kind === 'directory' && (folder === source.path || folder.startsWith(source.path + '/'))) return null
+  return { folder }
+}
+
+/**
+ * 复制出来的名字，按顺序试：放到别的文件夹先用原名；同一个文件夹里是「名字 copy.扩展名」「名字 copy 2.扩展名」…
+ * 扩展名只认最后一个点后面的（.env 这种点开头的整个算名字）；文件夹不拆扩展名
+ */
+export function copyNames(name: string, kind: DragSource['kind'], sameFolder: boolean, count = 20): string[] {
+  const dot = kind === 'file' ? name.lastIndexOf('.') : -1
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
+  const names = sameFolder ? [] : [name]
+  for (let n = 1; names.length < count; n++) names.push(`${stem} copy${n === 1 ? '' : ` ${n}`}${ext}`)
+  return names
+}
+
 /** 放下后的新路径 */
 export const movedPath = (source: DragSource, folder: string): string => join2(folder, source.name)
 
@@ -55,7 +77,13 @@ export const hasFileDrag = (data: DataTransfer): boolean => data.types.includes(
 /** 剪切 / 粘贴要用到的树操作（FileTree 的 TreeOps 里的一部分） */
 export interface CutPasteOps {
   cut: DragSource | null
+  /** 剪切或清掉（null 时复制的那一项也清掉） */
   setCut(source: DragSource | null): void
+  /** 复制的那一项（docs/ui/feature-gaps-batch1.md §3），和剪切互斥 */
+  copied?: DragSource | null
+  setCopied?(source: DragSource | null): void
+  /** 同目录创建副本 */
+  duplicate?(source: DragSource): void
   paste(over: DragOver): void
 }
 
@@ -66,8 +94,9 @@ type KeyLike = Pick<
 >
 
 /**
- * 剪切 / 粘贴的快捷键（焦点在树的某一行上时）：Ctrl+X 剪切这一项，Ctrl+V 粘贴到这里（文件行等于它所在的文件夹），
- * Esc 取消剪切。source 为 null 的行（项目名）不能剪切；over 为 null 的行（过滤结果里的文件）不能粘贴
+ * 剪切 / 复制 / 粘贴的快捷键（焦点在树的某一行上时）：Ctrl+X 剪切这一项，Ctrl+C 复制，Ctrl+D 创建副本，
+ * Ctrl+V 粘贴到这里（文件行等于它所在的文件夹），Esc 取消剪切 / 复制。
+ * source 为 null 的行（项目名）不能剪切、复制；over 为 null 的行（过滤结果里的文件）不能粘贴
  */
 export function cutPasteKeys(e: KeyLike, ops: CutPasteOps, source: DragSource | null, over: DragOver | null): void {
   const mod = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey
@@ -75,10 +104,16 @@ export function cutPasteKeys(e: KeyLike, ops: CutPasteOps, source: DragSource | 
   if (mod && key === 'x' && source) {
     e.preventDefault()
     ops.setCut(source)
-  } else if (mod && key === 'v' && ops.cut && over) {
+  } else if (mod && key === 'c' && source && ops.setCopied) {
+    e.preventDefault()
+    ops.setCopied(source)
+  } else if (mod && key === 'd' && source && ops.duplicate) {
+    e.preventDefault()
+    ops.duplicate(source)
+  } else if (mod && key === 'v' && (ops.cut || ops.copied) && over) {
     e.preventDefault()
     ops.paste(over)
-  } else if (e.key === 'Escape' && ops.cut) {
+  } else if (e.key === 'Escape' && (ops.cut || ops.copied)) {
     e.preventDefault()
     e.stopPropagation()
     ops.setCut(null)

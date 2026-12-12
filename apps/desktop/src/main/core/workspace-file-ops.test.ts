@@ -39,7 +39,6 @@ describe('文件新建 / 重命名 / 删除', () => {
     expect(await readFile(join(root, 'src', '新文件.ts'), 'utf8')).toBe('')
     await expect(service.create(ref, 'src/新文件.ts', 'file')).rejects.toThrow('files.exists')
     await expect(service.create(ref, 'src/a*b.ts', 'file')).rejects.toThrow('files.invalidName')
-    await expect(service.create(ref, 'missing/a.ts', 'file')).rejects.toThrow('files.parentMissing')
     await expect(service.create(ref, '../outside.ts', 'file')).rejects.toThrow('files.outsideProject')
     await expect(service.create(ref, 'C:/x.ts', 'file')).rejects.toThrow('files.relativePath')
     expect(validName('a.ts')).toBe(true)
@@ -85,6 +84,47 @@ describe('文件新建 / 重命名 / 删除', () => {
     const noTrash = new WorkspaceFiles(value => ({ ref: value, name: 'p', path: root }))
     await expect(noTrash.remove(ref, 'linked')).rejects.toThrow('不能删除')
     expect(await readFile(join(folder, 'outside', 'keep.txt'), 'utf8')).toBe('keep')
+  })
+})
+
+describe('带路径新建、复制（docs/ui/feature-gaps-batch1.md §3）', () => {
+  it('名字带「/」时缺的文件夹自动建；中间是文件、越界、非法段被拒，失败时不留下新建的文件夹', async () => {
+    expect(await service.create(ref, 'src/oauth/google.ts', 'file')).toEqual({ path: 'src/oauth/google.ts' })
+    expect(await readFile(join(root, 'src', 'oauth', 'google.ts'), 'utf8')).toBe('')
+    expect(await service.create(ref, 'a/b/c', 'folder')).toEqual({ path: 'a/b/c' })
+    await writeFile(join(root, 'plain.txt'), 'x')
+    await expect(service.create(ref, 'plain.txt/x.ts', 'file')).rejects.toThrow('files.parentMissing')
+    await expect(service.create(ref, 'ok/../../out.ts', 'file')).rejects.toThrow('files.outsideProject')
+    await expect(service.create(ref, 'new/a*b/c.ts', 'file')).rejects.toThrow('files.invalidName')
+    expect(await exists(join(root, 'new'))).toBe(false)
+    // 最后一步撞名：这次建的上级文件夹删掉
+    await mkdir(join(root, 'dup'))
+    await writeFile(join(root, 'dup', 'x.ts'), '')
+    await expect(service.create(ref, 'dup/x.ts', 'file')).rejects.toThrow('files.exists')
+    expect(await exists(join(root, 'dup', 'x.ts'))).toBe(true)
+  })
+
+  it('复制文件和文件夹，同名拒绝，复制进自己被拒，里面的链接不跟随', async () => {
+    await mkdir(join(root, 'src', 'deep'), { recursive: true })
+    await writeFile(join(root, 'src', 'a.ts'), 'a')
+    await writeFile(join(root, 'src', 'deep', 'b.ts'), 'b')
+    await mkdir(join(folder, 'outside'))
+    await writeFile(join(folder, 'outside', 'secret.txt'), 's')
+    await symlink(
+      join(folder, 'outside'),
+      join(root, 'src', 'linked'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    )
+    expect(await service.copy(ref, 'src/a.ts', 'src/a copy.ts')).toEqual({ path: 'src/a copy.ts' })
+    expect(await readFile(join(root, 'src', 'a copy.ts'), 'utf8')).toBe('a')
+    expect(await readFile(join(root, 'src', 'a.ts'), 'utf8')).toBe('a')
+    expect(await service.copy(ref, 'src', 'lib')).toEqual({ path: 'lib' })
+    expect(await readFile(join(root, 'lib', 'deep', 'b.ts'), 'utf8')).toBe('b')
+    expect(await exists(join(root, 'lib', 'linked'))).toBe(false)
+    await expect(service.copy(ref, 'src/a.ts', 'lib/a.ts')).rejects.toThrow('files.exists')
+    await expect(service.copy(ref, 'src', 'src/deep/src')).rejects.toThrow('files.outsideProject')
+    await expect(service.copy(ref, 'src/a.ts', '../a.ts')).rejects.toThrow('files.outsideProject')
+    await expect(service.copy(ref, 'nope.ts', 'x.ts')).rejects.toThrow('files.notFound')
   })
 })
 

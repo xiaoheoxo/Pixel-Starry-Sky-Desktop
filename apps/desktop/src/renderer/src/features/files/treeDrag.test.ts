@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  copyNames,
+  copyTarget,
   cutPasteKeys,
   dropFolder,
   dropTarget,
@@ -116,5 +118,61 @@ describe('cutPasteKeys', () => {
     cutPasteKeys(key('Escape'), o.value, null, null)
     cutPasteKeys(key('x', { ctrl: true, shift: true }), o.value, file('b.ts'), onFile('b.ts'))
     expect(o.calls.cut).toEqual([null])
+  })
+})
+
+describe('复制、创建副本（docs/ui/feature-gaps-batch1.md §3）', () => {
+  const src = (path: string, kind: 'file' | 'directory' = 'file') => ({
+    ref,
+    path,
+    kind,
+    name: path.split('/').pop()!,
+  })
+
+  it('副本名：同文件夹从 copy 起，别的文件夹先用原名；文件夹和点开头的不拆扩展名', () => {
+    expect(copyNames('login.ts', 'file', true, 3)).toEqual(['login copy.ts', 'login copy 2.ts', 'login copy 3.ts'])
+    expect(copyNames('login.ts', 'file', false, 2)).toEqual(['login.ts', 'login copy.ts'])
+    expect(copyNames('.env', 'file', true, 1)).toEqual(['.env copy'])
+    expect(copyNames('v1.2', 'directory', true, 1)).toEqual(['v1.2 copy'])
+  })
+
+  it('复制能粘回原文件夹，但不能进自己里面、不能跨项目', () => {
+    expect(copyTarget(src('src/a.ts'), { ref, kind: 'directory', path: 'src' })).toEqual({ folder: 'src' })
+    expect(copyTarget(src('src', 'directory'), { ref, kind: 'directory', path: 'src/deep' })).toBeNull()
+    expect(copyTarget(src('src/a.ts'), { ref: { projectId: 'other' }, kind: 'root' })).toBeNull()
+  })
+
+  it('Ctrl+C 复制、Ctrl+D 创建副本；复制过的也能 Ctrl+V，Esc 清掉', () => {
+    const copied: unknown[] = [],
+      dup: unknown[] = [],
+      pasted: unknown[] = [],
+      cut: unknown[] = []
+    const value = {
+      cut: null,
+      setCut: (s: unknown) => cut.push(s),
+      copied: null,
+      setCopied: (s: unknown) => copied.push(s),
+      duplicate: (s: unknown) => dup.push(s),
+      paste: (o: unknown) => pasted.push(o),
+    }
+    const a = src('a.ts')
+    const press = (k: string, ctrl = true) => ({
+      key: k,
+      ctrlKey: ctrl,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault() {},
+      stopPropagation() {},
+    })
+    cutPasteKeys(press('c'), value, a, null)
+    cutPasteKeys(press('d'), value, a, null)
+    expect(copied).toEqual([a])
+    expect(dup).toEqual([a])
+    const withCopy = { ...value, copied: a }
+    cutPasteKeys(press('v'), withCopy, null, { ref, kind: 'root' })
+    expect(pasted).toEqual([{ ref, kind: 'root' }])
+    cutPasteKeys(press('Escape', false), withCopy, null, null)
+    expect(cut).toEqual([null])
   })
 })

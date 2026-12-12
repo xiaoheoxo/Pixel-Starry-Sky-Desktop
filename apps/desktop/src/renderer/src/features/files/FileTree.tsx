@@ -24,6 +24,7 @@ import {
   MoreHorizontal,
   Search,
   Copy,
+  CopyPlus,
   ExternalLink,
   Pencil,
   Trash2,
@@ -52,13 +53,15 @@ import {
   useFiles,
 } from './store'
 import type { DirectoryListing, FileEntry, WorkspaceRef } from '../../../../shared/types/workspace'
-import type { ProjectFolder } from '@pixelsky/protocol'
+import { parseCodedError, type ProjectFolder } from '@pixelsky/protocol'
 import { demo } from '@/data/demo'
 import { requestFileHistory } from '@/features/panel/git/fileHistory'
 import { sendPathToChat } from './sendPath'
 import { isRemoteRef } from './reveal'
 import { formatBytes } from '@/features/panel/artifacts/artifactsModel'
 import {
+  copyNames,
+  copyTarget,
   cutPasteKeys,
   dropFolder,
   dropTarget,
@@ -146,6 +149,8 @@ const dropKeyOf = (ref: WorkspaceRef, folder: string): string => `${refKey(ref)}
 
 // 新建 / 重命名 / 删除（docs/ui/files-search-terminal-pins.md §3）
 const NAME_OK = (name: string): boolean => !!name && !/[\\/:*?"<>|]/.test(name) && !/[ .]$/.test(name)
+/** 新建时名字可以带「/」，缺的文件夹自动建（docs/ui/feature-gaps-batch1.md §3）：每一段都要合法 */
+const PATH_OK = (name: string): boolean => name.split('/').every(part => NAME_OK(part) && part !== '..')
 interface EditState {
   mode: 'file' | 'folder' | 'rename'
   ref: WorkspaceRef
@@ -170,7 +175,13 @@ interface TreeOpsValue {
   move(source: DragSource, folder: string): Promise<boolean>
   /** 剪切的那一项（docs/ui/file-tree-drag-move.md：拖动之外的键盘 / 右键做法），粘贴后清掉 */
   cut: DragSource | null
+  /** 剪切或清掉；null 时复制的那一项也清掉 */
   setCut(source: DragSource | null): void
+  /** 复制的那一项（docs/ui/feature-gaps-batch1.md §3）：和剪切互斥，粘贴后留着可以再粘 */
+  copied: DragSource | null
+  setCopied(source: DragSource | null): void
+  /** 同目录创建副本，建好进入改名 */
+  duplicate(source: DragSource): void
   /** 粘贴到这里：和拖动放下同一套规则（dropTarget）、同一个移动和撤销 */
   paste(over: DragOver): void
   /** 正在从系统（资源管理器 / 访达）拖文件进来（docs/ui/file-tree-external-drop.md） */
@@ -191,6 +202,9 @@ const TreeOps = createContext<TreeOpsValue>({
   move: async () => false,
   cut: null,
   setCut: () => {},
+  copied: null,
+  setCopied: () => {},
+  duplicate: () => {},
   paste: () => {},
   external: false,
   importDrop: () => {},
@@ -198,11 +212,12 @@ const TreeOps = createContext<TreeOpsValue>({
 
 /** 右键菜单的「粘贴到这里」：有剪切的东西才出现，这里放不下时灰掉并说明 */
 function pasteAction(ops: TreeOpsValue, over: DragOver): MenuAction[] {
-  if (!ops.cut) return []
-  const ok = !!dropTarget(ops.cut, over)
+  const item = ops.cut ?? ops.copied
+  if (!item) return []
+  const ok = !!(ops.cut ? dropTarget(ops.cut, over) : copyTarget(item, over))
   return [
     {
-      label: tr('workspace.pasteHere', { name: ops.cut.name }),
+      label: tr('workspace.pasteHere', { name: item.name }),
       icon: ClipboardPaste,
       disabled: !ok,
       title: ok ? undefined : tr('workspace.cannotPasteHere'),
@@ -301,7 +316,8 @@ function NameInput({ initial, depth, folder }: { initial: string; depth: number;
   const commit = async (): Promise<void> => {
     const name = value.trim()
     if (name === initial && initial) return ops.edit(null)
-    if (!NAME_OK(name)) return setError(tr('errors.files.invalidName'))
+    if (!(ops.editing?.mode === 'rename' ? NAME_OK(name) : PATH_OK(name)))
+      return setError(tr('errors.files.invalidName'))
     setBusy(true)
     try {
       await ops.submit(name)
@@ -454,6 +470,7 @@ export function FileTree({
   const [drag, setDrag] = useState<DragSource | null>(null),
     [dropKey, setDropKey] = useState<string | null>(null),
     [cut, setCut] = useState<DragSource | null>(null),
+    [copied, setCopied] = useState<DragSource | null>(null),
     // 从系统拖文件进来（docs/ui/file-tree-external-drop.md）：拖动中、量大等确认的那一批
     [external, setExternal] = useState(false),
     [importing, setImporting] = useState<{
@@ -532,6 +549,8 @@ export function FileTree({
       await rename([])
     } else {
       const { path } = await bridge.create(current.ref, join2(current.parent, name), current.mode)
+      // 名字带「/」时新建了文件夹：展开到新建的那一项
+      if (name.includes('/')) expandFolder(current.ref, parentOf(path))
       if (current.mode === 'file') void openFile(current.ref, path).catch(() => {})
     }
     setEditing(null)
@@ -645,7 +664,34 @@ export function FileTree({
       return false
     }
   }
+  /**
+   * 复制进 folder（docs/ui/feature-gaps-batch1.md §3）：按 copyNames 的顺序试名字，撞名就试下一个；
+   * rename 为真（创建副本）时建好进入改名
+   */
+  const copyInto = async (source: DragSource, folder: string, rename: boolean): Promise<void> => {
+    setOpError('')
+    if (isDemo) return setOpError(tr('workspace.demoCannotModify'))
+    lastMove.current = null
+    for (const name of copyNames(source.name, source.kind, folder === parentOf(source.path))) {
+      try {
+        const { path } = await window.pixelsky!.files.copy(source.ref, source.path, join2(folder, name))
+        expandFolder(source.ref, folder)
+        refresh()
+        if (rename) startEdit({ mode: 'rename', ref: source.ref, parent: folder, path })
+        else toast(tr('workspace.copiedTo', { name: source.name, path }))
+        return
+      } catch (e) {
+        if (parseCodedError((e as Error).message)?.code !== 'files.exists') return setOpError((e as Error).message)
+      }
+    }
+    setOpError(tr('errors.files.exists', { name: source.name }))
+  }
   const paste = (over: DragOver): void => {
+    if (!cut && copied) {
+      const target = copyTarget(copied, over)
+      if (!target) return void toast(tr('workspace.cannotPasteHere'))
+      return void copyInto(copied, target.folder, false)
+    }
     if (!cut) return
     const target = dropTarget(cut, over)
     if (!target) return void toast(tr('workspace.cannotPasteHere'))
@@ -712,8 +758,17 @@ export function FileTree({
     setCut: source => {
       setOpError('')
       setCut(source)
+      setCopied(null)
       if (source) toast(tr('workspace.cutDone', { name: source.name }))
     },
+    copied,
+    setCopied: source => {
+      setOpError('')
+      setCopied(source)
+      setCut(null)
+      if (source) toast(tr('workspace.copyDone', { name: source.name }))
+    },
+    duplicate: source => void copyInto(source, parentOf(source.path), true),
     paste,
     external,
     importDrop,
@@ -1813,7 +1868,20 @@ function FileRow({
             {
               label: tr('workspace.cut'),
               icon: Scissors,
+              hint: 'Ctrl+X',
               run: () => ops.setCut(source),
+            },
+            {
+              label: tr('workspace.copy'),
+              icon: Copy,
+              hint: 'Ctrl+C',
+              run: () => ops.setCopied(source),
+            },
+            {
+              label: tr('workspace.duplicate'),
+              icon: CopyPlus,
+              hint: 'Ctrl+D',
+              run: () => ops.duplicate(source),
             },
             {
               label: tr('workspace.deleteEntry'),

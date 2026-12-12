@@ -111,6 +111,13 @@ export const workspaceMessages = {
     en: 'Cut {name}: press Ctrl+V on the target folder, or right-click › Paste here; Esc to cancel',
   },
   'workspace.pasteHere': { zh: '粘贴到这里（{name}）', en: 'Paste here ({name})' },
+  'workspace.copy': { zh: '复制', en: 'Copy' },
+  'workspace.copyDone': {
+    zh: '已复制 {name}：在目标文件夹上按 Ctrl+V，或右键「粘贴到这里」；Esc 取消',
+    en: 'Copied {name}: press Ctrl+V on the target folder, or right-click › Paste here; Esc to cancel',
+  },
+  'workspace.duplicate': { zh: '创建副本', en: 'Duplicate' },
+  'workspace.copiedTo': { zh: '已把 {name} 复制到 {path}', en: 'Copied {name} to {path}' },
   'workspace.cannotPasteHere': {
     zh: '不能粘贴到这里：已经在这个文件夹里、是它自己的子文件夹，或者在别的项目里',
     en: "Can't paste here: it's already in this folder, inside itself, or in another project",
