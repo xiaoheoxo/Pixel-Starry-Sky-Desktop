@@ -1,5 +1,5 @@
-// 「/」菜单里像素星空自己处理的 Codex 命令（docs/ui/codex-flow-slash-feedback.md B，D277）：
-// 选了直接打开已有的功能，不发给 Codex。只在 Codex 会话里列；表里没有的 /xxx 照旧原样发给引擎
+// 「/」菜单里像素星空自己处理的命令（docs/ui/codex-flow-slash-feedback.md B，D277；2026-12-12 起也给
+// Claude Code、oh-my-pi、Antigravity，D452）：选了直接打开已有的功能，不发给引擎。表里没有的 /xxx 照旧原样发给引擎
 import type { EngineId } from '@pixelsky/protocol'
 import type { ComposerController } from '@/features/engine'
 import type { AppCommand } from '@/features/resume/useResumeCommand'
@@ -135,10 +135,21 @@ const SPECS: Spec[] = [
 
 export const APP_COMMAND_NAMES: readonly string[] = SPECS.map(s => s.name)
 
-/** 现在能用的命令（菜单里列的），按表的顺序；不是 Codex 时没有 */
-export function appCommandsFor(engine: EngineId | null | undefined, ctx: AppCommandContext): AppCommand[] {
-  if (engine !== 'codex') return []
-  return SPECS.filter(s => s.available(ctx)).map(s => ({
+/** 列这些命令的引擎 */
+const APP_COMMAND_ENGINES: readonly EngineId[] = ['codex', 'claude', 'omp', 'antigravity']
+
+/**
+ * 现在能用的命令（菜单里列的），按表的顺序。
+ * native 是引擎自己报的命令名：Codex 重名时用我们的（D277 原来的做法，调用方丢掉引擎那条）；
+ * 别的引擎重名时让给引擎自己的，原来能用的命令不变
+ */
+export function appCommandsFor(
+  engine: EngineId | null | undefined,
+  ctx: AppCommandContext,
+  native: ReadonlySet<string> = new Set(),
+): AppCommand[] {
+  if (!engine || !APP_COMMAND_ENGINES.includes(engine)) return []
+  return SPECS.filter(s => s.available(ctx) && (engine === 'codex' || !native.has(s.name))).map(s => ({
     invocation: 'app',
     name: s.name,
     description: tr(s.description(ctx)),

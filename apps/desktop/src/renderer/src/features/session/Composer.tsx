@@ -285,7 +285,7 @@ export function Composer({
     isChatProject(status?.project?.id) && resumeEngineId !== 'codex' ? null : resumeEngineId,
     resumeWorkspace?.sessionId ?? resumeWorkspace?.projectId,
   )
-  // Codex 会话里像素星空自己处理的命令（docs/ui/codex-flow-slash-feedback.md B，D277）：选了打开已有的功能，不发给 Codex
+  // 像素星空自己处理的命令（docs/ui/codex-flow-slash-feedback.md B，D277、D452）：选了打开已有的功能，不发给引擎
   const sessionActions = useSessionActions()
   const appMode = useAppMode()
   const [effortOpen, setEffortOpen] = useState(false)
@@ -304,7 +304,12 @@ export function Composer({
         openFeedback: () => settings.openSettings('feedback'),
       }
     : null
-  const appList = appContext ? appCommandsFor(live?.engine?.id, appContext) : []
+  // 引擎自己报的同名命令（技能不算，它们用「$」）：Codex 之外让给引擎的
+  const nativeNames = useMemo(
+    () => new Set(commands.filter(c => c.invocation !== 'skill').map(c => c.name)),
+    [commands],
+  )
+  const appList = appContext ? appCommandsFor(live?.engine?.id, appContext, nativeNames) : []
   // 只在列表（名字、说明）变了时换新数组：上下文每次渲染都是新的
   const appKey = appList.map(c => `${c.name}:${c.description}`).join('|')
   const appCommands = useMemo(() => appList, [appKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -856,7 +861,7 @@ export function Composer({
       openResume(resume)
       return
     }
-    // 手打整段 /fast、/plan 这类回车：像素星空自己处理，不发给 Codex；带参数的、表里没有的照旧发
+    // 手打整段 /fast、/plan 这类回车：像素星空自己处理，不发给引擎；带参数的、表里没有的、让给引擎的照旧发
     const typed = appContext ? typedAppCommand(text) : null
     if (typed && appCommands.some(c => c.name === typed)) {
       const refused = runAppCommand(typed, appContext!)

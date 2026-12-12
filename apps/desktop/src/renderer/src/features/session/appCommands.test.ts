@@ -33,12 +33,25 @@ function context(patch: Partial<AppCommandContext['live']> = {}, extra: Partial<
   }
   return ctx
 }
-const names = (ctx: AppCommandContext, engine: 'codex' | 'claude' = 'codex') =>
+const names = (ctx: AppCommandContext, engine: 'codex' | 'claude' | 'pixel' | 'dot' = 'codex') =>
   appCommandsFor(engine, ctx).map(c => c.name)
 
 describe('像素星空处理的 Codex 命令', () => {
-  it('只在 Codex 会话里列，按 对话 → 模型与模式 → 查看 排', () => {
-    expect(names(context(), 'claude')).toEqual([])
+  it('Claude Code、oh-my-pi、Antigravity 也列；引擎自己报了同名命令的让给引擎，Codex 照旧用我们的', () => {
+    const all = names(context())
+    for (const engine of ['claude', 'omp', 'antigravity'] as const)
+      expect(appCommandsFor(engine, context()).map(c => c.name)).toEqual(all)
+    const native = new Set(['model', 'status', 'compact'])
+    expect(appCommandsFor('claude', context(), native).map(c => c.name)).toEqual(
+      all.filter(n => n !== 'model' && n !== 'status'),
+    )
+    expect(appCommandsFor('codex', context(), native).map(c => c.name)).toEqual(all)
+    expect(names(context(), 'pixel')).toEqual([])
+    expect(names(context(), 'dot')).toEqual([])
+    expect(appCommandsFor(null, context())).toEqual([])
+  })
+
+  it('Codex 会话里按 对话 → 模型与模式 → 查看 排', () => {
     const list = appCommandsFor('codex', context())
     expect(list.map(c => c.name)).toEqual([
       'new',
