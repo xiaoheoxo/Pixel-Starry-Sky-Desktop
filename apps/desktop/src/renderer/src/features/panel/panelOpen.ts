@@ -21,6 +21,14 @@ export function saveOpenMap(map: OpenMap): void {
   } catch {}
 }
 
+/**
+ * 现在开不开。只有一个窗格时按对话各自记的来，没开合过的沿用最近一次；
+ * 并排几个窗格时整个窗口只算一份（最近一次）：面板只有一个，点一下旁边的窗格不该把收起的面板又带出来
+ */
+export function panelOpenFor(map: OpenMap, key: string, lastOpen: boolean, multiPane: boolean): boolean {
+  return multiPane ? lastOpen : (map[key] ?? lastOpen)
+}
+
 /** 记一个对话的开合：挪到最后（最近用的），超过上限丢最早的（删掉的会话不会一直留着） */
 export function withOpen(map: OpenMap, key: string, open: boolean): OpenMap {
   const { [key]: _, ...rest } = map

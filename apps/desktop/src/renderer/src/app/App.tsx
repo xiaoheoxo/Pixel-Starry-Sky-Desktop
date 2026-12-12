@@ -18,7 +18,7 @@ import { cn, CollapsibleSlot, useComingSoon } from '../ui'
 import { isLive, useEngineBoot, useOpenSessionRequests } from '../features/engine'
 import { Workspace, WorkspaceHeader } from '../features/panes/Workspace'
 import { paneActions, startPanes, usePaneState } from '../features/panes/store'
-import { focusedTab, isNewTab, isFileTab } from '../features/panes/tree'
+import { focusedTab, isNewTab, isFileTab, leaves } from '../features/panes/tree'
 import { ResizeHandle } from '../ui/ResizeHandle'
 import { DEFAULT_SIDEBAR_WIDTH, setLayoutSize, useLayoutSize } from '../features/layout/sizes'
 import { autoPanelWidth } from '../features/layout/panelWidth'
@@ -34,7 +34,7 @@ import { FileConfirm } from '../features/files/FileConfirm'
 import { WindowControls } from '../features/layout/WindowControls'
 import { FirstLaunch } from '../features/onboarding/FirstLaunch'
 import { OPEN_RIGHT_WORKSPACE, openRightTab } from '../features/panel/workspaceStore'
-import { LAST_OPEN_KEY, readOpenMap, saveOpenMap, withOpen } from '../features/panel/panelOpen'
+import { LAST_OPEN_KEY, panelOpenFor, readOpenMap, saveOpenMap, withOpen } from '../features/panel/panelOpen'
 import { CodingLayout } from '../features/coding/CodingLayout'
 import { codingLayout } from '../features/coding/layoutStore'
 import { getAppMode, useAppMode } from '../features/coding/mode'
@@ -107,7 +107,7 @@ export function App() {
   // 侧栏高亮当前窗格正在显示的会话；新会话（欢迎页）时为 null
   const current = usePaneState(s => focusedTab(s.layout))
   const sessionId = current && !isNewTab(current) && !isFileTab(current) ? current : null
-  // 右侧面板按对话各自开合；没开合过的对话沿用最近一次
+  // 右侧面板按对话各自开合；没开合过的对话沿用最近一次；并排几个窗格时不按对话分
   const [openMap, setOpenMap] = useState(readOpenMap)
   const [lastOpen, setLastOpen] = useState(
     () =>
@@ -116,7 +116,19 @@ export function App() {
   )
   const panelKey = useRef('')
   panelKey.current = current ?? ''
-  const panelOpen = openMap[panelKey.current] ?? lastOpen
+  // 并排几个窗格时面板的开合整个窗口只算一份（panelOpenFor）
+  const multiPane = usePaneState(s => leaves(s.layout.root).length > 1)
+  let panelOpen = panelOpenFor(openMap, panelKey.current, lastOpen, multiPane)
+  // 刚分出第二个窗格、刚合回一个窗格：面板保持眼前的样子，记到新的那一份上
+  // （分出时最近一次可能是在别的对话里开合的；合回时剩下的对话自己记的可能是另一个样子）
+  const paneWas = useRef({ multi: multiPane, open: panelOpen })
+  if (multiPane !== paneWas.current.multi && paneWas.current.open !== panelOpen) {
+    const shown = (panelOpen = paneWas.current.open)
+    const key = panelKey.current
+    if (multiPane) setLastOpen(shown)
+    else setOpenMap(map => withOpen(map, key, shown))
+  }
+  paneWas.current = { multi: multiPane, open: panelOpen }
   // 事件回调里可能是旧闭包：对话从 ref 读，记到当时正在看的那个
   const setPanelOpen = (open: boolean) => {
     const key = panelKey.current
