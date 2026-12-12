@@ -212,3 +212,18 @@ describe('Codex 文件引用', () => {
     expect(out).toContain('codex-file-citation')
   })
 })
+
+describe('图廊和 ```html（docs/ui/chat-images.md）', () => {
+  it('一段只有几张图时排成图廊，夹着文字或只有一张时不排', () => {
+    expect(html('![a](https://x.test/a.png) ![b](https://x.test/b.png)')).toContain('data-markdown-gallery')
+    expect(html('![a](https://x.test/a.png)\n![b](https://x.test/b.png)')).toContain('data-markdown-gallery')
+    expect(html('看 ![a](https://x.test/a.png) ![b](https://x.test/b.png)')).not.toContain('data-markdown-gallery')
+    expect(html('![a](https://x.test/a.png)')).not.toContain('data-markdown-gallery')
+  })
+
+  it('```html 先显示源码（预览在读完图片后才画）', () => {
+    const out = html('```html\n<p>hi</p>\n```')
+    expect(out).toContain('data-code-lang="html"')
+    expect(out).not.toContain('<iframe')
+  })
+})

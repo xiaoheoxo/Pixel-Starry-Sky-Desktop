@@ -319,6 +319,9 @@ const BACKGROUNDS: Record<ImageBackground, React.CSSProperties> = {
   inverse: { backgroundColor: 'color-mix(in srgb, var(--ink) 88%, var(--bg-surface))' },
 }
 
+/** 棋盘格底：透明图看得出透明，深浅主题跟着变（对话里的小图、图廊也用） */
+export const CHECKER_STYLE = BACKGROUNDS.checker
+
 /** 画布：图片、像素网格、鼠标下的像素框；children 叠在画布上面（工具条），不参与拖动和单击缩放 */
 export function ImageStageView({
   stage,

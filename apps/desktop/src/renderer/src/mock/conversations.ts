@@ -1,6 +1,7 @@
 // 演示模式里的 Claude 对话展示（docs/ui/demo-conversation.md）：和主进程给界面的会话快照同形，
 // 打开这些会话时用真实对话组件显示。一个会话一种状态（空闲 / 运行中 / 正在启动 / 等审批），按内容分开。
 // 工具名、审批标题、报错说法照 packages/engine/src/claude 里的写法。
+import { PIXEL_SPRITES } from './pixelSprites'
 import type {
   AgentRun,
   ApprovalRequest,
@@ -382,6 +383,32 @@ flowchart LR
   D --> E
 ${F}
 
+像素材质（32×32 的小图按像素放大；一段里只有图片时排成图廊；docs/ui/chat-images.md）：
+
+![潮汐海晶](assets/fish/tide-crystal.png) ![珠光贝片](assets/fish/pearl-shell.png) ![跃鲤碧浪](assets/fish/leaping-wave.png)
+
+夹在字里的小图 ![潮汐海晶](assets/fish/tide-crystal.png) 也放大。
+
+排好版的总览（html 代码块，在沙盒里画成预览，可切回源码、展开）：
+
+${F}html
+<style>
+  body { margin: 0; padding: 16px; background: #0e1726; color: #e8eef7; font: 13px system-ui, sans-serif; }
+  .row { display: flex; gap: 10px; }
+  .card { flex: 1; padding: 10px; border: 1px solid #23344f; border-radius: 12px; background: #142238; text-align: center; }
+  .card img { width: 96px; image-rendering: pixelated; }
+  a { color: #5fd3c6; }
+</style>
+<h2>钓鱼碎片</h2>
+<div class="row">
+  <div class="card"><img src="assets/fish/tide-crystal.png"><p>潮汐海晶</p></div>
+  <div class="card"><img src="assets/fish/pearl-shell.png"><p>珠光贝片</p></div>
+  <div class="card"><img src="assets/fish/leaping-wave.png"><p>跃鲤碧浪</p></div>
+</div>
+<p>外链图片被挡：<img src="https://example.com/x.png" alt="外链"> · <a href="https://example.com">链接点了不动</a></p>
+<script>document.body.style.background = 'red'</script>
+${F}
+
 参考 React 文档的 [useSyncExternalStore](https://react.dev/reference/react/useSyncExternalStore)。
 
 ---
@@ -402,6 +429,24 @@ const markdown = snapshot(record('demo-claude-markdown', { updatedAt: T0 - 3 * M
     title: 'src/session/useDraft.ts',
     output: numbered(SHOWCASE_FILES['src/session/useDraft.ts']),
     status: 'completed',
+  },
+  {
+    kind: 'tool',
+    id: 'm-t2',
+    tool: 'read',
+    name: 'Read',
+    title: 'assets/fish/tide-crystal.png',
+    output: '',
+    status: 'completed',
+    images: (['crystal', 'shell'] as const).map((key, i) => ({
+      id: `m-t2-img${i}`,
+      name: '',
+      mediaType: 'image/png' as const,
+      bytes: 280,
+      width: 0,
+      height: 0,
+      dataBase64: PIXEL_SPRITES[key].split(',')[1]!,
+    })),
   },
   assistant('m-a1', MARKDOWN_REPLY),
   stats('m-s1', 'completed', { durationMs: 38_000, models: { 'claude-opus-5-5': opus(2_400, 1_850, 0.1162, 2) } }),

@@ -26,4 +26,12 @@ export const mermaidMessages = {
   'svg.backdrop.check': { zh: '棋盘格（看得出透明部分）', en: 'Checkerboard (shows transparency)' },
   'svg.backdrop.white': { zh: '白底', en: 'White' },
   'svg.backdrop.black': { zh: '黑底', en: 'Black' },
+  'html.preview': { zh: '预览', en: 'Preview' },
+  'html.previewTitle': { zh: 'HTML 预览', en: 'HTML preview' },
+  'html.expand': { zh: '展开', en: 'Expand' },
+  'html.collapse': { zh: '收起', en: 'Collapse' },
+  'html.sandboxNote': {
+    zh: '不运行脚本 · 不联网 · 本地图片已嵌入',
+    en: 'Scripts off · no network · local images embedded',
+  },
 } as const

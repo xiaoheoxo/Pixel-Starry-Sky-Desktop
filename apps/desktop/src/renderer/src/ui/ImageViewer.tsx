@@ -512,11 +512,15 @@ export function ZoomableImage({
   alt,
   bytes,
   className,
+  style,
+  onLoad,
 }: {
   src: string
   alt: string
   bytes?: number
   className?: string
+  style?: React.CSSProperties
+  onLoad?: React.ReactEventHandler<HTMLImageElement>
 }) {
   useI18n()
   const [open, setOpen] = useState(false)
@@ -526,6 +530,8 @@ export function ZoomableImage({
         src={src}
         alt={alt}
         title={tr('imageViewer.hint')}
+        style={style}
+        onLoad={onLoad}
         data-zoomable-image=""
         onDoubleClick={() => setOpen(true)}
         className={cn('cursor-zoom-in', className)}

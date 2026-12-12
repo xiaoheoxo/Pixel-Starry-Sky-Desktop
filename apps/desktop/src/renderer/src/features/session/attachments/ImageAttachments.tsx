@@ -1,3 +1,4 @@
+import { pixelScale } from '@/ui/pixelArt'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Pencil, X } from 'lucide-react'
 import { ImageAnnotator } from './ImageAnnotator'
@@ -107,7 +108,10 @@ function ImageTile({
   const [url, setUrl] = useState(''),
     [missing, setMissing] = useState(false),
     [open, setOpen] = useState(false),
-    [annotating, setAnnotating] = useState(false)
+    [annotating, setAnnotating] = useState(false),
+    // 引擎给的图常不带尺寸（Read 的结果宽高是 0）：读进来时量一次，小图像素化
+    [measured, setMeasured] = useState<{ width: number; height: number } | null>(null)
+  const pixel = pixelScale(measured?.width ?? image.width, measured?.height ?? image.height) !== null
   const trigger = useRef<HTMLButtonElement>(null)
   const sessionId = useContext(ImageSessionContext)
   const toComposer = useAnnotateToComposer()
@@ -168,7 +172,15 @@ function ImageTile({
             <img
               src={url}
               alt={image.name}
-              className={large ? 'block h-auto max-h-80 w-auto max-w-[min(360px,100%)]' : 'size-full object-cover'}
+              onLoad={e => setMeasured({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
+              className={
+                large
+                  ? 'block h-auto max-h-80 w-auto max-w-[min(360px,100%)]'
+                  : // 像素材质、图标这类小图：整张放进框里、像素不糊（docs/ui/chat-images.md §2）
+                    pixel
+                    ? 'size-full object-contain p-1 [image-rendering:pixelated]'
+                    : 'size-full object-cover'
+              }
             />
           )}
           {missing && !url && (

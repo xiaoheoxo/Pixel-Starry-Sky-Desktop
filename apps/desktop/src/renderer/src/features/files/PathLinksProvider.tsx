@@ -29,7 +29,13 @@ export function PathLinksProvider({
   const toast = useToast()
   const imageReader = useMemo<MarkdownImageReader | null>(() => {
     const ref: WorkspaceRef | null = sessionId ? { sessionId } : projectId ? { projectId } : null
-    return ref && !isDemo ? path => readMarkdownImage(ref, path) : null
+    if (!ref) return null
+    if (!isDemo) return path => readMarkdownImage(ref, path)
+    // 演示模式：读演示数据里的图片（docs/ui/chat-images.md）
+    return async path => {
+      const src = demo().files.images[path.replaceAll('\\', '/').replace(/^\.\//, '')]
+      return src ? { src, bytes: Math.floor((src.length * 3) / 4) } : null
+    }
   }, [sessionId, projectId])
   const value = useMemo<PathLinks | null>(() => {
     const ref: WorkspaceRef | null = sessionId ? { sessionId } : projectId ? { projectId } : null

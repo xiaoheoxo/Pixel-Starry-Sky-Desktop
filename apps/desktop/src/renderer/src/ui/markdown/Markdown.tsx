@@ -10,7 +10,8 @@ import { enterIn, motionEnabled } from '@/ui/motion'
 import { CodeBlock } from '@/ui/code/CodeBlock'
 import { replaceCodexDirectives } from '@pixelsky/protocol'
 import { InlineCode, MarkdownLink, PathLinksContext, citationLink, keepLocalPaths } from './pathLinks'
-import { MarkdownImage } from './MarkdownImage'
+import { MarkdownGalleryContext, MarkdownImage } from './MarkdownImage'
+import { HtmlBlock } from './HtmlBlock'
 import { Callout, isAlertKind, remarkAlerts } from './alerts'
 import { hasMath, normalizeMath, useMathPlugins, type PluggableList } from './math'
 import { SvgBlock } from './SvgBlock'
@@ -41,9 +42,29 @@ const lineOf = (node: Element | undefined): number | undefined => {
   return typeof line === 'number' ? line : undefined
 }
 
+/** 一段里只有图片（中间只隔空格、换行）且至少两张：排成图廊（docs/ui/chat-images.md §2） */
+function onlyImages(node: Element | undefined): boolean {
+  let images = 0
+  for (const child of node?.children ?? []) {
+    if (child.type === 'element' && child.tagName === 'img') images++
+    else if (child.type === 'element' && child.tagName === 'br') continue
+    else if (child.type === 'text' && !child.value.trim()) continue
+    else return false
+  }
+  return images >= 2
+}
+
 const components: Components = {
   // 链接：项目里的文件在软件里打开，其余在新窗口打开（主进程交给系统浏览器，只放行 http / https）
   a: ({ node: _node, ...props }) => <MarkdownLink {...props} />,
+  p: ({ node, ...props }) =>
+    onlyImages(node) ? (
+      <MarkdownGalleryContext.Provider value={true}>
+        <div {...props} data-markdown-gallery="" className="my-2.5 flex flex-wrap gap-2 [&>br]:hidden" />
+      </MarkdownGalleryContext.Provider>
+    ) : (
+      <p {...props} />
+    ),
   img: ({ src, alt, title }) => (
     <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} title={title} />
   ),
@@ -74,12 +95,14 @@ const components: Components = {
     const { code, lang } = fencedCode(node)
     const line = lineOf(node)
     // mermaid 代码块画成图（docs/ui/mermaid.md）；文件预览（文档模式）不画
-    // ```svg 也画成图（ui/markdown/SvgBlock.tsx）
+    // ```svg 也画成图（ui/markdown/SvgBlock.tsx），```html 在沙盒里画成预览（HtmlBlock.tsx）
     const block =
       lang === 'mermaid' && line === undefined ? (
         <MermaidBlock code={code} />
       ) : lang === 'svg' && line === undefined ? (
         <SvgBlock code={code} />
+      ) : lang === 'html' && line === undefined ? (
+        <HtmlBlock code={code} />
       ) : (
         <ChatCodeBlock code={code} lang={lang} />
       )

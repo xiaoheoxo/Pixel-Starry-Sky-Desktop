@@ -1,7 +1,7 @@
 // 回复里的 mermaid 代码块（docs/ui/mermaid.md）：默认画成图，可切回源码、复制源码、放大；
 // 回复还在输出时先显示源码，写完再画；渲染失败退回源码并提示原因
 import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
-import { AlertTriangle, Maximize2 } from 'lucide-react'
+import { AlertTriangle, Maximize2, Minimize2 } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import { CodeBlock } from '@/ui/code/CodeBlock'
@@ -63,12 +63,20 @@ export function DiagramTools({
   onSource,
   onZoom,
   before,
+  viewLabel = tr('mermaid.view'),
+  zoomLabel = tr('mermaid.zoom'),
+  zoomPressed,
 }: {
   enabled: boolean
   diagram: boolean
   onSource(source: boolean): void
   onZoom(): void
   before?: ReactNode
+  /** 「图」那一档的名字（```html 叫「预览」） */
+  viewLabel?: string
+  /** 放大按钮的名字（```html 是展开 / 收起，带 zoomPressed） */
+  zoomLabel?: string
+  zoomPressed?: boolean
 }) {
   return (
     <>
@@ -93,7 +101,7 @@ export function DiagramTools({
                 !enabled && 'cursor-default',
               )}
             >
-              {source ? tr('mermaid.source') : tr('mermaid.view')}
+              {source ? tr('mermaid.source') : viewLabel}
             </button>
           )
         })}
@@ -102,11 +110,12 @@ export function DiagramTools({
         type="button"
         className={iconButton}
         disabled={!enabled}
-        title={tr('mermaid.zoom')}
-        aria-label={tr('mermaid.zoom')}
+        title={zoomLabel}
+        aria-label={zoomLabel}
+        aria-pressed={zoomPressed}
         onClick={onZoom}
       >
-        <Maximize2 size={13} strokeWidth={1.5} />
+        {zoomPressed ? <Minimize2 size={13} strokeWidth={1.5} /> : <Maximize2 size={13} strokeWidth={1.5} />}
       </button>
     </>
   )

@@ -1,4 +1,5 @@
 // 演示数据汇总：只由 main.tsx 在演示模式下动态加载，装进 data/demo.ts（docs/restructure.md §9.3）
+import { DEMO_IMAGES } from './pixelSprites'
 import type { DemoSource } from '@/data/demo'
 import { demoAccount } from './account'
 import { demoArtifactChanges, demoArtifactPreview, demoArtifacts } from './artifacts'
@@ -80,7 +81,13 @@ export const demoSource: DemoSource = {
   artifacts: { response: demoArtifacts, changes: demoArtifactChanges, preview: demoArtifactPreview },
   context: demoContext,
   quota: demoQuota(),
-  files: { contents: DEMO_FILES, editorState: DEMO_EDITOR_STATE, directory: demoDirectory, document: demoDocument },
+  files: {
+    contents: DEMO_FILES,
+    images: DEMO_IMAGES,
+    editorState: DEMO_EDITOR_STATE,
+    directory: demoDirectory,
+    document: demoDocument,
+  },
   git: {
     status: demoGitStatus,
     branches: demoGitBranches,

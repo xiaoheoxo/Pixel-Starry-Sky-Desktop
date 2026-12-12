@@ -157,6 +157,8 @@ export interface DemoSource {
   quota: Record<EngineQuotaProvider, AccountQuota>
   files: {
     contents: Record<string, string>
+    /** 回复里引用的图片：路径 → data URL（docs/ui/chat-images.md） */
+    images: Record<string, string>
     editorState: EditorState
     directory(path: string): DirectoryListing
     document(path: string): FileDocument
