@@ -41,6 +41,15 @@ export const sidebarMessages = {
   'sidebar.layout.machine': { zh: '本机 | 云端', en: 'Local | Cloud' },
   'sidebar.layout.machineFixed': { zh: '本机 | 云端（固定）', en: 'Local | Cloud switch (fixed)' },
   'sidebar.layout.panelFixed': { zh: '右侧面板开关（固定）', en: 'Right panel toggle (fixed)' },
+  'sidebar.layout.moreFixed': { zh: '对话的「⋯」（固定）', en: 'Conversation “⋯” menu (fixed)' },
+  'sidebar.layout.elsewhereIcon': {
+    zh: '「{action}」在对话页不显示（面板标签和「⋯」里有），只在频道页、任务看板、代码模式的顶栏出现',
+    en: '{action} isn’t shown on the conversation page (it’s in the panel tabs or “⋯”); it appears in the top bar of channels, the task board and code mode',
+  },
+  'sidebar.layout.elsewhereHint': {
+    zh: '带点的在对话页不显示（在面板标签和「⋯」里），只在频道页、任务看板、代码模式的顶栏出现。',
+    en: 'Dotted icons aren’t shown on the conversation page (they’re in the panel tabs or “⋯”); they appear in the top bar of channels, the task board and code mode.',
+  },
   'sidebar.layout.full': { zh: '{row}已满，最多放 {n} 个图标', en: '{row} is full ({n} icons max)' },
   'sidebar.layout.accountFixed': { zh: '账号（固定）', en: 'Account (fixed)' },
   'sidebar.layout.drag': { zh: '拖动调整「{action}」的位置', en: 'Drag to move {action}' },

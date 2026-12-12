@@ -7,7 +7,12 @@ import { isMac } from '@/features/layout/keybindings'
 import { TOGGLE_PANEL, TOGGLE_SIDEBAR, withShortcut } from '@/features/layout/shortcuts'
 import { useI18n } from '@/i18n/I18nProvider'
 import { MachineSwitch } from '@/features/machines/MachineSwitch'
-import { headerActions, MINIMAL_HEADER, useSidebarPrefs } from '@/features/appearance/sidebar'
+import {
+  headerActions,
+  hiddenOnConversationHeader,
+  MINIMAL_HEADER,
+  useSidebarPrefs,
+} from '@/features/appearance/sidebar'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { useAppMode } from '@/features/coding/mode'
 import { useChannelUnreadTotal } from '@/features/channels/store'
@@ -74,9 +79,7 @@ export function SessionHeader({
   // 对话页（标签放顶栏）：面板标签和「+」菜单里已经有的工具（概况、终端、Git、浏览器、文件）不再在顶栏重复放一遍，
   // 「打开方式」在对话的「⋯」里
   // （docs/ui/top-rows-relayout-mockup.html「重复的入口」）
-  const items = paneTabs
-    ? headerItems.filter(action => action !== 'openIn' && action !== 'git' && !action.startsWith('tool:'))
-    : headerItems
+  const items = paneTabs ? headerItems.filter(action => !hiddenOnConversationHeader(action)) : headerItems
   // 工具放进最右上那组标签的「⋯」前面，跟着对话卡片右边走；那组还没挂上时先放在顶栏右边
   const toolsHost = useToolsHost()
   const host = paneMode ? toolsHost : null

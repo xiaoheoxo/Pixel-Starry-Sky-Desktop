@@ -17,6 +17,7 @@ import {
   LAYOUT_PLACEMENTS,
   MINIMAL_HEADER,
   headerActions,
+  hiddenOnConversationHeader,
   canPlace,
   isRowFull,
   moveSidebarActionInLayout,
@@ -757,5 +758,15 @@ describe('侧边栏外观偏好', () => {
     expect(parseSidebarPrefs({ version: 4, showModel: true }).showModel).toBe(true)
     expect(parseSidebarPrefs({ version: 4, showModel: false }).showModel).toBeUndefined()
     expect(parseSidebarPrefs({ version: 4, showModel: 'yes' }).showModel).toBeUndefined()
+  })
+})
+
+describe('对话页顶栏不放的（D444，图标位置里打记号）', () => {
+  it('打开方式、Git、面板工具不放；页面入口和侧栏底部的入口照放', () => {
+    expect(hiddenOnConversationHeader('openIn')).toBe(true)
+    expect(hiddenOnConversationHeader('git')).toBe(true)
+    for (const tool of TOOL_ACTIONS) expect(hiddenOnConversationHeader(tool)).toBe(true)
+    for (const page of PAGE_ACTIONS) expect(hiddenOnConversationHeader(page)).toBe(false)
+    for (const footer of FOOTER_ACTIONS) expect(hiddenOnConversationHeader(footer)).toBe(false)
   })
 })

@@ -72,6 +72,12 @@ export const MINIMAL_HEADER: readonly LayoutAction[] = [
 /** 顶栏摆哪些：极简模式下没在「图标位置」里改过顶栏的，用极简的默认摆法；改过的按用户摆的来 */
 export const headerActions = (layout: SidebarLayout, minimal: boolean): readonly LayoutAction[] =>
   minimal && layout.header.join() === DEFAULT_SIDEBAR_LAYOUT.header.join() ? MINIMAL_HEADER : layout.header
+/**
+ * 对话页（标签放在顶栏）的顶栏不放的：面板标签和「+」里已有的工具、Git，「打开方式」在对话的「⋯」里（D444）。
+ * 频道页、任务看板、代码模式的顶栏照样显示；设置 › 图标位置给它们打记号（layout-editor-header-mockup.html A）
+ */
+export const hiddenOnConversationHeader = (action: LayoutAction): boolean =>
+  action === 'openIn' || action === 'git' || action.startsWith('tool:')
 /** 侧栏最窄 240px 时底部一排放得下的可移动图标（账号还占一格） */
 export const SIDEBAR_ROW_LIMIT = 5
 /** 顶栏最多几个：入口多了不能把标题挤没；「不显示」不限 */

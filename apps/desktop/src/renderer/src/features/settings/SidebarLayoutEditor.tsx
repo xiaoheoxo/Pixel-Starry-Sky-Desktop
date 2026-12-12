@@ -6,6 +6,7 @@ import {
   type PointerEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -16,6 +17,7 @@ import {
   ArrowUp,
   ChartNoAxesColumn,
   Check,
+  Ellipsis,
   History,
   MessagesSquare,
   Monitor,
@@ -41,6 +43,7 @@ import { tr } from '@/i18n/core'
 import {
   DEFAULT_SIDEBAR_LAYOUT,
   canPlace,
+  hiddenOnConversationHeader,
   isRowFull,
   moveSidebarActionInLayout,
   resetSidebarIcons,
@@ -63,6 +66,19 @@ import {
   isFooterAction,
   type SidebarAction,
 } from '@/features/appearance/sidebarIcons'
+
+/** 顶栏那一排：图标和面板开关放进轨道（同对话页顶栏的 SEGMENT_TRACK）；别的排原样 */
+function HeaderTrack({ on, children }: { on: boolean; children: ReactNode }) {
+  if (!on) return <>{children}</>
+  return (
+    <span
+      data-layout-track
+      className="inline-flex min-w-0 shrink items-center gap-0.5 rounded-lg border border-line p-[3px]"
+    >
+      {children}
+    </span>
+  )
+}
 
 /** 侧栏顶部的入口：位置固定，只能换图标 */
 const TOP_ACTIONS = ['newTask', 'search', 'board', 'channels', 'addProject'] as const satisfies readonly SidebarAction[]
@@ -494,95 +510,145 @@ export function SidebarLayoutEditor() {
                     <span className="h-1.5 w-10 rounded-full bg-current opacity-40" aria-hidden="true" />
                   </span>
                 )}
-                <div
-                  data-layout-items
-                  className={cn(
-                    'flex min-h-8 min-w-1 flex-wrap items-center gap-1',
-                    (placement === 'bottom' || placement === 'composer') && 'ml-auto',
-                  )}
-                >
-                  {placement === 'hidden' && !rows.hidden.length && (
-                    <span className="px-1 text-meta text-fg-faint">{tr('sidebar.layout.hiddenEmpty')}</span>
-                  )}
-                  {shownRows[placement].map(item => {
-                    if (item === SLOT)
-                      return (
-                        <span
-                          key={SLOT}
-                          data-layout-slot
-                          aria-hidden="true"
-                          className="size-8 shrink-0 rounded-md border border-dashed border-accent-line"
-                        />
-                      )
-                    const Icon = iconOf(item)
-                    const action = toolOf(item) ? null : (item as LayoutAction)
-                    const swapTarget = drop?.swap === item
-                    return (
-                      <button
-                        type="button"
-                        key={item}
-                        data-layout-action={item}
-                        aria-label={label(item)}
-                        aria-pressed={selected === item}
-                        title={
-                          swapTarget && !drop.refuse
-                            ? tr('sidebar.layout.swapTo', {
-                                other: label(item),
-                                row: rowLabel(rowOf(drag!.item)),
-                              })
-                            : tr(action && isFooterAction(action) ? 'sidebar.layout.dragIcon' : 'sidebar.layout.drag', {
-                                action: label(item),
-                              })
-                        }
-                        onContextMenu={
-                          action && isFooterAction(action) ? event => openIconMenu(event, action) : undefined
-                        }
-                        onFocus={() => setSelected(item)}
-                        onClick={() => {
-                          if (suppressClick.current) {
-                            suppressClick.current = false
-                            return
-                          }
-                          setSelected(item)
-                        }}
-                        onPointerDown={event => start(event, item)}
-                        onKeyDown={event => onKey(event, item)}
-                        className={cn(
-                          'no-drag relative inline-flex size-8 shrink-0 touch-none items-center justify-center rounded-md border border-transparent text-fg-muted hover:bg-hover',
-                          selected === item && !drag && 'border-accent-line bg-accent-soft text-accent-fg',
-                          drag?.item === item
-                            ? pushing
-                              ? '-ml-1 w-0 cursor-grabbing overflow-hidden border-0 opacity-0'
-                              : 'cursor-grabbing opacity-40'
-                            : 'cursor-grab',
-                          swapTarget &&
-                            (drop.refuse
-                              ? 'border-dashed border-danger'
-                              : 'border-dashed border-accent-line bg-accent-soft text-accent-fg'),
-                        )}
-                      >
-                        <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
-                        {swapTarget && !drop.refuse && (
-                          <ArrowLeftRight
-                            size={10}
-                            strokeWidth={2}
+                {/* 顶栏照对话页的样子画（layout-editor-header-mockup.html A）：本机 | 云端 · 轨道里的图标 | 面板开关 · ⋯ */}
+                <HeaderTrack on={placement === 'header'}>
+                  <div
+                    data-layout-items
+                    className={cn(
+                      'flex min-h-8 min-w-1 flex-wrap items-center gap-1',
+                      (placement === 'bottom' || placement === 'composer') && 'ml-auto',
+                    )}
+                  >
+                    {placement === 'hidden' && !rows.hidden.length && (
+                      <span className="px-1 text-meta text-fg-faint">{tr('sidebar.layout.hiddenEmpty')}</span>
+                    )}
+                    {shownRows[placement].map(item => {
+                      if (item === SLOT)
+                        return (
+                          <span
+                            key={SLOT}
+                            data-layout-slot
                             aria-hidden="true"
-                            className="absolute -top-1 -right-1 rounded-full bg-popover text-accent-fg"
+                            className="size-8 shrink-0 rounded-md border border-dashed border-accent-line"
                           />
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
+                        )
+                      const Icon = iconOf(item)
+                      const action = toolOf(item) ? null : (item as LayoutAction)
+                      const swapTarget = drop?.swap === item
+                      // 顶栏里在对话页不显示的（面板工具、Git、打开方式）：虚线框 + 橙点，悬停说只在别的页出现
+                      const elsewhere = placement === 'header' && !!action && hiddenOnConversationHeader(action)
+                      return (
+                        <button
+                          type="button"
+                          key={item}
+                          data-layout-action={item}
+                          aria-label={label(item)}
+                          aria-pressed={selected === item}
+                          title={
+                            swapTarget && !drop.refuse
+                              ? tr('sidebar.layout.swapTo', {
+                                  other: label(item),
+                                  row: rowLabel(rowOf(drag!.item)),
+                                })
+                              : [
+                                  elsewhere ? tr('sidebar.layout.elsewhereIcon', { action: label(item) }) : '',
+                                  tr(
+                                    action && isFooterAction(action)
+                                      ? 'sidebar.layout.dragIcon'
+                                      : 'sidebar.layout.drag',
+                                    {
+                                      action: label(item),
+                                    },
+                                  ),
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')
+                          }
+                          onContextMenu={
+                            action && isFooterAction(action) ? event => openIconMenu(event, action) : undefined
+                          }
+                          onFocus={() => setSelected(item)}
+                          onClick={() => {
+                            if (suppressClick.current) {
+                              suppressClick.current = false
+                              return
+                            }
+                            setSelected(item)
+                          }}
+                          onPointerDown={event => start(event, item)}
+                          onKeyDown={event => onKey(event, item)}
+                          className={cn(
+                            'no-drag relative inline-flex size-8 shrink-0 touch-none items-center justify-center rounded-md border hover:bg-hover',
+                            // 边框颜色只给一个：样式表里 border-transparent 排在别的边框色后面，叠着写就看不见
+                            swapTarget
+                              ? drop.refuse
+                                ? 'border-dashed border-danger text-fg-muted'
+                                : 'border-dashed border-accent-line bg-accent-soft text-accent-fg'
+                              : selected === item && !drag
+                                ? 'border-transparent bg-accent-soft text-accent-fg'
+                                : elsewhere
+                                  ? 'border-dashed border-line text-fg-faint'
+                                  : 'border-transparent text-fg-muted',
+                            drag?.item === item
+                              ? pushing
+                                ? '-ml-1 w-0 cursor-grabbing overflow-hidden border-0 opacity-0'
+                                : 'cursor-grabbing opacity-40'
+                              : 'cursor-grab',
+                          )}
+                        >
+                          <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
+                          {elsewhere && (
+                            <span
+                              data-layout-elsewhere
+                              aria-hidden="true"
+                              className="absolute right-1 bottom-1 size-1.5 rounded-full bg-warn"
+                            />
+                          )}
+                          {swapTarget && !drop.refuse && (
+                            <ArrowLeftRight
+                              size={10}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                              className="absolute -top-1 -right-1 rounded-full bg-popover text-accent-fg"
+                            />
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {placement === 'header' && (
+                    <>
+                      {shownRows.header.length > 0 && (
+                        <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-line" />
+                      )}
+                      <span
+                        title={tr('sidebar.layout.panelFixed')}
+                        className="inline-flex size-8 shrink-0 items-center justify-center text-fg-faint"
+                      >
+                        <PanelRight size={16} strokeWidth={1.5} />
+                      </span>
+                    </>
+                  )}
+                </HeaderTrack>
                 {placement === 'header' && (
                   <span
-                    title={tr('sidebar.layout.panelFixed')}
-                    className="ml-auto inline-flex size-8 shrink-0 items-center justify-center text-fg-faint"
+                    title={tr('sidebar.layout.moreFixed')}
+                    className="inline-flex size-8 shrink-0 items-center justify-center text-fg-faint"
                   >
-                    <PanelRight size={16} strokeWidth={1.5} />
+                    <Ellipsis size={16} strokeWidth={1.5} />
                   </span>
                 )}
               </div>
+              {placement === 'header' &&
+                rows.header.some(i => !toolOf(i) && hiddenOnConversationHeader(i as LayoutAction)) && (
+                  <p
+                    data-layout-elsewhere-hint
+                    className="flex items-baseline gap-1.5 px-1 pb-1 text-meta text-fg-muted"
+                  >
+                    <span aria-hidden="true" className="size-1.5 shrink-0 translate-y-[-1px] rounded-full bg-warn" />
+                    {tr('sidebar.layout.elsewhereHint')}
+                  </p>
+                )}
             </div>
           )
         })}
