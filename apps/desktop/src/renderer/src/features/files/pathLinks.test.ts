@@ -17,6 +17,8 @@ const files: Record<string, string[]> = {
   // multi 开头的会话是多文件夹项目：附加文件夹 D:/shared（远程是 /shared）里有 src/a.ts
   '::1': ['src/'],
   '::1/src': ['a.ts'],
+  // 条目太多的文件夹：列表截断，只列到 a.md；z.md 要单独问（kind）
+  big: ['a.md'],
 }
 // 目录不存在时 listExisting 返回 null，不报错（报错的话主进程会把每一次都记成 ERROR）
 const list = vi.fn(async (_ref: unknown, dir: string) =>
@@ -26,10 +28,11 @@ const list = vi.fn(async (_ref: unknown, dir: string) =>
           const name = raw.replace(/\/$/, '')
           return { name, path: dir ? `${dir}/${name}` : name, kind: raw.endsWith('/') ? 'directory' : 'file' }
         }),
-        truncated: false,
+        truncated: dir === 'big',
       }
     : null,
 )
+const kind = vi.fn(async (_ref: unknown, path: string) => (path === 'big/z.md' ? 'file' : null))
 // 项目外：C:\elsewhere 是文件夹，C:\elsewhere\a.ts 是文件，其余不存在
 const statOutside = vi.fn(async (path: string) =>
   path === 'C:\\elsewhere' ? 'folder' : path === 'C:\\elsewhere\\a.ts' ? 'file' : null,
@@ -45,6 +48,7 @@ vi.stubGlobal('window', {
             ? { path: 'D:\\repo', folders: [{ path: 'D:\\shared' }] }
             : { path: 'D:\\repo' },
       listExisting: list,
+      kind,
     },
     editor: { statOutside },
   },
@@ -75,6 +79,16 @@ describe('workspaceFilePath', () => {
     await workspaceFilePath(ref, 'src/a.ts')
     await workspaceFilePath(ref, 'src/b.ts')
     expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('文件夹条目太多、列表没列到的名字单独问；列表完整时不问', async () => {
+    const ref = { sessionId: 's-big' }
+    expect(await workspaceFilePath(ref, 'big/z.md')).toBe('big/z.md')
+    expect(await workspaceFilePath(ref, 'big/missing.md')).toBeNull()
+    expect(await workspaceFilePath(ref, 'big/a.md')).toBe('big/a.md')
+    expect(kind.mock.calls.map(c => c[1])).toEqual(['big/z.md', 'big/missing.md'])
+    await workspaceFilePath(ref, 'src/missing.ts')
+    expect(kind).toHaveBeenCalledTimes(2)
   })
 })
 

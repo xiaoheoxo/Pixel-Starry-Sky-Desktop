@@ -24,5 +24,6 @@ export const FILE_OPS = {
   'files:create': (c, ref, path, kind) => c.files.create(workspaceRef(ref), path, kind),
   'files:rename': (c, ref, from, to) => c.files.rename(workspaceRef(ref), from, to),
   'files:copy': (c, ref, from, to) => c.files.copy(workspaceRef(ref), from, to),
+  'files:kind': (c, ref, path) => c.files.kind(workspaceRef(ref), path as string),
   'files:remove': (c, ref, path) => c.files.remove(workspaceRef(ref), path),
 } satisfies OpTable<FileOpContext>

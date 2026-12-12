@@ -771,6 +771,7 @@ export const IPC_CONTRACT = {
   'files:remove': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:remove', trust: 'sender' },
   'files:rename': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:rename', trust: 'sender' },
   'files:copy': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:copy', trust: 'sender' },
+  'files:kind': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:kind', trust: 'sender' },
   'files:reveal': { kind: 'invoke', route: 'selected', picker: true, trust: 'sender' },
   'files:save': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:save', trust: 'sender' },
   'files:search': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:search', trust: 'sender' },

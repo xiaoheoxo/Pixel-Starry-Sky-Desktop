@@ -722,6 +722,20 @@ export class WorkspaceFiles {
     }
   }
 
+  /**
+   * 一个路径是文件、文件夹还是不存在：路径链接平时看所在文件夹的列表，列表只给前 PAGE_LIMIT 个，
+   * 条目太多的文件夹（docs/ui 有六百多个）后面的名字要单独问。不存在、出了项目、读不到都算 null
+   */
+  async kind(ref: WorkspaceRef, path: string): Promise<'file' | 'directory' | null> {
+    try {
+      const at = locateFolder(this.target(ref), path)
+      const info = await stat(await workspacePath(at.root, at.rel))
+      return info.isDirectory() ? 'directory' : info.isFile() ? 'file' : null
+    } catch {
+      return null
+    }
+  }
+
   async search(ref: WorkspaceRef, name: string): Promise<DirectoryListing> {
     if (typeof name !== 'string' || name.length > 160) throw new Error('筛选名称过长')
     const term = name.trim().toLocaleLowerCase()

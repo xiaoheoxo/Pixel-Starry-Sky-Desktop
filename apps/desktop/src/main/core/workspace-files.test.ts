@@ -49,6 +49,15 @@ describe('项目文件', () => {
     await expect(service.list(ref, 'not/created/yet')).rejects.toThrow('files.notFound')
     await expect(service.listExisting(ref, '../outside')).rejects.toThrow('files.outsideProject')
   })
+  it('kind：单问一个路径（列表截断时的路径链接）；不存在、出了项目、不合法都是 null', async () => {
+    await mkdir(join(root, 'src'))
+    await writeFile(join(root, 'src', 'main.ts'), '')
+    expect(await service.kind(ref, 'src/main.ts')).toBe('file')
+    expect(await service.kind(ref, 'src')).toBe('directory')
+    expect(await service.kind(ref, 'src/nope.ts')).toBeNull()
+    expect(await service.kind(ref, '../outside')).toBeNull()
+    expect(await service.kind(ref, 'C:/x')).toBeNull()
+  })
   it('保存保留 UTF-8 BOM 和 CRLF；过期版本及同时保存不覆盖', async () => {
     const file = join(root, '文本 & 文件.txt')
     await writeFile(file, Buffer.concat([Buffer.from([239, 187, 191]), Buffer.from('旧内容\r\n')]))

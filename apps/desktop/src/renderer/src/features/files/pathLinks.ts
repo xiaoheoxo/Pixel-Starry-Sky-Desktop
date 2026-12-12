@@ -10,8 +10,8 @@ const LIST_TTL = 5000
 /** 项目的附加文件夹可能改（docs/ui/multi-root-projects.md §3），目标只缓存一会儿 */
 const TARGET_TTL = 30_000
 const targets = new Map<string, { at: number; target: Promise<WorkspaceTarget | null> }>()
-/** 目录里的条目：名字（Windows 上小写）→ 文件还是文件夹 */
-type Entries = Map<string, 'file' | 'directory'>
+/** 目录里的条目：名字（Windows 上小写）→ 文件还是文件夹；truncated：条目太多，列表只有前面一部分 */
+type Entries = { kinds: Map<string, 'file' | 'directory'>; truncated: boolean }
 const listings = new Map<string, { at: number; names: Promise<Entries | null> }>()
 
 const refKey = (ref: WorkspaceRef): string => (ref.sessionId ? `s:${ref.sessionId}` : `p:${ref.projectId}`)
@@ -37,7 +37,12 @@ function entriesIn(ref: WorkspaceRef, dir: string, windows: boolean): Promise<En
   const names = window
     .pixelsky!.files.listExisting(ref, dir)
     .then(list =>
-      list ? (new Map(list.entries.map(e => [windows ? e.name.toLowerCase() : e.name, e.kind])) as Entries) : null,
+      list
+        ? {
+            kinds: new Map(list.entries.map(e => [windows ? e.name.toLowerCase() : e.name, e.kind] as const)),
+            truncated: list.truncated,
+          }
+        : null,
     )
     .catch(() => null)
   listings.set(key, { at: Date.now(), names })
@@ -89,7 +94,10 @@ async function entryKind(ref: WorkspaceRef, relative: string, windows: boolean):
   const parts = relative.split('/'),
     name = parts.pop()!
   const entries = await entriesIn(ref, parts.join('/'), windows)
-  return entries?.get(windows ? name.toLowerCase() : name) ?? null
+  const kind = entries?.kinds.get(windows ? name.toLowerCase() : name) ?? null
+  if (kind || !entries?.truncated) return kind
+  // 文件夹条目太多，列表没列到它：单独问这一个
+  return window.pixelsky!.files.kind(ref, relative).catch(() => null)
 }
 
 /** 末尾的 :行 / :行:列 拆出来（E:/x 的盘符冒号后面不是数字，不会被拆） */
