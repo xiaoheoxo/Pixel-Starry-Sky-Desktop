@@ -4,6 +4,12 @@ export const voiceMessages = {
   'voice.stop': { zh: '结束录音并识别（{key}；Esc 取消）', en: 'Stop and transcribe ({key}; Esc to cancel)' },
   'voice.shortcut': { zh: '语音输入：开始 / 结束并识别', en: 'Voice input: start / stop and transcribe' },
   'voice.cancel': { zh: '正在识别，点击取消', en: 'Transcribing — click to cancel' },
+  'voice.capsule.stop': { zh: '结束', en: 'stop' },
+  'voice.capsule.cancel': { zh: '取消', en: 'cancel' },
+  'voice.capsule.discard': { zh: '取消录音', en: 'Discard recording' },
+  'voice.capsule.silent': { zh: '没听到声音，检查麦克风', en: 'No sound — check the microphone' },
+  'voice.capsule.left': { zh: '还剩 {n} 秒', en: '{n}s left' },
+  'voice.capsule.transcribing': { zh: '正在识别…', en: 'Transcribing…' },
   'voice.setup': {
     zh: '语音输入还没有填识别用的接口地址和 Key',
     en: 'Voice input has no transcription endpoint and key set up yet',

@@ -53,6 +53,28 @@ export function insertSpoken(text: string, from: number, to: number, spoken: str
 }
 
 /** 录音时长显示成 0:07 */
+/**
+ * 一段麦克风采样的音量，0–1（输入框上方的音量条，docs/ui/voice-aura.md）：均方根放大 5 倍再封顶，
+ * 正常说话大约 0.3–0.8，安静的房间不到 0.05
+ */
+export function voiceLevel(samples: Float32Array): number {
+  if (!samples.length) return 0
+  let sum = 0
+  for (const v of samples) sum += v * v
+  return Math.min(1, Math.sqrt(sum / samples.length) * 5)
+}
+
+/**
+ * 音量条往前推一格：新的一格放最右，最老的掉出去。上升快、回落慢，一个字一个字地起伏但不抖；
+ * smooth 是上一格平滑后的音量，返回新的平滑值
+ */
+export function pushVoiceLevel(history: number[], smooth: number, raw: number): number {
+  const next = smooth + (raw - smooth) * (raw > smooth ? 0.6 : 0.3)
+  history.shift()
+  history.push(next)
+  return next
+}
+
 export const voiceClock = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 

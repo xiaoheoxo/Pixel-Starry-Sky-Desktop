@@ -65,6 +65,7 @@ import { useStopBackgroundAgents } from '@/features/settings/stopBackgroundAgent
 import { ComposerStatusBar } from './ComposerStatusBar'
 import { insertSpoken } from '@/features/voice/model'
 import { VoiceButton, useVoiceInput } from '@/features/voice/useVoiceInput'
+import { VoiceBars } from '@/features/voice/VoiceBars'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import './composerCompact.css'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -1065,7 +1066,7 @@ export function Composer({
         </button>
       )}
       {/* 麦克风在输入框里、发送按钮右边：正常模式和极简模式都是（极简小一号）。ChatGPT 风格的在下面一排 */}
-      {!chatgpt && <VoiceButton voice={voice} size={minimal ? 24 : 32} />}
+      {!chatgpt && <VoiceButton voice={voice} size={minimal ? 24 : 32} stopOnly />}
     </div>
   )
 
@@ -1149,6 +1150,8 @@ export function Composer({
 
   return (
     <>
+      {/* 语音输入时的悬浮胶囊（时长、音量条、提示、取消）：按 ComposerArea 的 .composer-area 定位，浮在整个输入区（状态栏、排队消息）上面，不压住它们（docs/ui/voice-aura.md §6） */}
+      <VoiceBars voice={voice} />
       {live && (
         <GoalBar
           sessionId={live.sessionId}
@@ -1554,7 +1557,7 @@ export function Composer({
               </span>
             </>
           )}
-          {chatgpt && <VoiceButton voice={voice} />}
+          {chatgpt && <VoiceButton voice={voice} stopOnly />}
           {/* 窄宽时 composerCompact.css 靠 data-composer-quota 把额度按钮收成只剩图标 */}
           <span data-composer-quota data-composer-fold className="contents">
             <QuotaButton

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_VOICE, encodeWav, insertSpoken, parseVoiceSettings, voiceClock } from './model'
+import {
+  DEFAULT_VOICE,
+  encodeWav,
+  insertSpoken,
+  parseVoiceSettings,
+  pushVoiceLevel,
+  voiceClock,
+  voiceLevel,
+} from './model'
 
 describe('语音输入', () => {
   it('设置：坏的值回到默认，模型去空白；旧版存的 providerId 丢掉', () => {
@@ -33,5 +41,22 @@ describe('语音输入', () => {
   it('时长', () => {
     expect(voiceClock(7)).toBe('0:07')
     expect(voiceClock(125)).toBe('2:05')
+  })
+
+  it('音量：均方根放大 5 倍，封顶 1；没有采样是 0', () => {
+    expect(voiceLevel(new Float32Array())).toBe(0)
+    expect(voiceLevel(new Float32Array([0, 0, 0]))).toBe(0)
+    expect(voiceLevel(new Float32Array([0.1, -0.1]))).toBeCloseTo(0.5)
+    expect(voiceLevel(new Float32Array([0.9, -0.9]))).toBe(1)
+  })
+
+  it('音量条：新的一格放最右、长度不变；上升快、回落慢', () => {
+    const history = [0, 0, 0]
+    const up = pushVoiceLevel(history, 0, 1)
+    expect(up).toBeCloseTo(0.6)
+    expect(history).toEqual([0, 0, up])
+    const down = pushVoiceLevel(history, up, 0)
+    expect(down).toBeCloseTo(0.42)
+    expect(history).toEqual([0, up, down])
   })
 })

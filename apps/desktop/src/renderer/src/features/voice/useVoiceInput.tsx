@@ -5,7 +5,7 @@ import { Spinner, cn } from '@/ui'
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { TOGGLE_VOICE, withShortcut } from '@/features/layout/shortcuts'
-import { VOICE_MAX_SECONDS, VOICE_SAMPLE_RATE, encodeWav, useVoiceSettings, voiceClock } from './model'
+import { VOICE_MAX_SECONDS, VOICE_SAMPLE_RATE, encodeWav, useVoiceSettings, voiceClock, voiceLevel } from './model'
 import { useVoiceConfig } from './voiceConfig'
 
 /** 浏览器录的是 webm，有的接口（小米 MiMo）只收 wav：解码成 16 kHz，多声道取平均 */
@@ -32,6 +32,21 @@ interface Recording {
   recorder: MediaRecorder
   /** 结束后不识别（取消、组件卸载） */
   discard: boolean
+  /** 读音量用的分析器（输入框上方的音量条）；开不成是 null，录音照常 */
+  meter: { ctx: AudioContext; analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> } | null
+}
+
+/** 同一路麦克风声音接一个分析器读音量：不用再要权限，也不影响录音 */
+function openMeter(stream: MediaStream): Recording['meter'] {
+  try {
+    const ctx = new AudioContext()
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 1024
+    ctx.createMediaStreamSource(stream).connect(analyser)
+    return { ctx, analyser, samples: new Float32Array(analyser.fftSize) }
+  } catch {
+    return null
+  }
 }
 
 export function useVoiceInput(handlers: Handlers) {
@@ -113,7 +128,7 @@ export function useVoiceInput(handlers: Handlers) {
     if (!alive.current) return release()
     const recorder = new MediaRecorder(stream)
     const chunks: Blob[] = []
-    const current: Recording = { recorder, discard: false }
+    const current: Recording = { recorder, discard: false, meter: openMeter(stream) }
     const began = Date.now()
     const timer = window.setInterval(() => {
       const elapsed = Math.floor((Date.now() - began) / 1000)
@@ -125,6 +140,7 @@ export function useVoiceInput(handlers: Handlers) {
     }
     recorder.onstop = () => {
       window.clearInterval(timer)
+      void current.meter?.ctx.close().catch(() => undefined)
       release()
       if (recording.current === current) recording.current = null
       if (current.discard) {
@@ -175,13 +191,21 @@ export function useVoiceInput(handlers: Handlers) {
     else void start()
   }
 
-  return { state, seconds, toggle, cancel }
+  /** 录音中的音量 0–1，音量条每格读一次；没在录、分析器没开成是 0 */
+  const level = (): number => {
+    const m = recording.current?.meter
+    if (!m) return 0
+    m.analyser.getFloatTimeDomainData(m.samples)
+    return voiceLevel(m.samples)
+  }
+
+  return { state, seconds, toggle, cancel, level }
 }
 
 export type VoiceInput = ReturnType<typeof useVoiceInput>
 
-/** 麦克风按钮：录音中是红点 + 时长，识别中转圈 */
-export function VoiceButton({ voice, size = 32 }: { voice: VoiceInput; size?: number }) {
+/** 麦克风按钮：录音中是红点 + 时长，识别中转圈；`stopOnly`：上方有胶囊（VoiceBars）显示时长，录音中只剩红色停止方块 */
+export function VoiceButton({ voice, size = 32, stopOnly }: { voice: VoiceInput; size?: number; stopOnly?: boolean }) {
   useI18n()
   const { state } = voice
   const label =
@@ -201,10 +225,12 @@ export function VoiceButton({ voice, size = 32 }: { voice: VoiceInput; size?: nu
       style={{ height: size, minWidth: size }}
       className={cn(
         'press no-drag inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md text-fg-muted hover:bg-hover hover:text-fg',
-        state === 'recording' && 'px-1.5 text-danger hover:text-danger',
+        state === 'recording' && !stopOnly && 'px-1.5 text-danger hover:text-danger',
       )}
     >
-      {state === 'recording' ? (
+      {state === 'recording' && stopOnly ? (
+        <span className="size-2.5 rounded-[3px] bg-danger" />
+      ) : state === 'recording' ? (
         <>
           <span className="size-2 animate-pulse rounded-full bg-danger" />
           <span className="text-meta tabular-nums">{voiceClock(voice.seconds)}</span>
