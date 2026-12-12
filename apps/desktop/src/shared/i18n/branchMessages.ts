@@ -220,6 +220,7 @@ export const branchMessages = {
   'annotate.box': { zh: '框', en: 'Box' },
   'annotate.arrow': { zh: '箭头', en: 'Arrow' },
   'annotate.text': { zh: '文字', en: 'Text' },
+  'annotate.mosaic': { zh: '马赛克', en: 'Pixelate' },
   'annotate.color': { zh: '颜色', en: 'Color' },
   'annotate.red': { zh: '红色', en: 'Red' },
   'annotate.orange': { zh: '橙色', en: 'Orange' },

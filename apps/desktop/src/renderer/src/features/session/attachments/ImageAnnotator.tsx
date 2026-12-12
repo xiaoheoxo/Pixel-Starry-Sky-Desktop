@@ -1,7 +1,7 @@
-// 截图标注窗口（docs/ui/rewind-fork-sidechat.md §6）：框、箭头、文字；颜色、粗细；撤销、用原图；完成后替换输入框里的图
+// 截图标注窗口（docs/ui/rewind-fork-sidechat.md §6）：框、箭头、文字、马赛克（docs/ui/feature-gaps-batch1.md §1）；颜色、粗细；撤销、用原图；完成后替换输入框里的图
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUpRight, ImageOff, Square, Type, Undo2, X } from 'lucide-react'
+import { ArrowUpRight, Grid3x3, ImageOff, Square, Type, Undo2, X } from 'lucide-react'
 import { MAX_IMAGE_BYTES, type ImageAttachment } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
@@ -29,10 +29,15 @@ function rememberOriginal(id: string, original: ImageAttachment): void {
   while (originals.size > MAX_ORIGINALS) originals.delete(originals.keys().next().value!)
 }
 
-const TOOLS: { id: Tool; icon: typeof Square; label: 'annotate.box' | 'annotate.arrow' | 'annotate.text' }[] = [
+const TOOLS: {
+  id: Tool
+  icon: typeof Square
+  label: 'annotate.box' | 'annotate.arrow' | 'annotate.text' | 'annotate.mosaic'
+}[] = [
   { id: 'box', icon: Square, label: 'annotate.box' },
   { id: 'arrow', icon: ArrowUpRight, label: 'annotate.arrow' },
   { id: 'text', icon: Type, label: 'annotate.text' },
+  { id: 'mosaic', icon: Grid3x3, label: 'annotate.mosaic' },
 ]
 const SIZES: Size[] = ['small', 'medium', 'large']
 
@@ -161,7 +166,13 @@ export function ImageAnnotator({
             />
           ))}
           <span className="mx-1 h-5 w-px bg-line" />
-          <span role="radiogroup" aria-label={tr('annotate.color')} className="flex items-center gap-1">
+          {/* 马赛克不用颜色：灰掉 */}
+          <span
+            role="radiogroup"
+            aria-label={tr('annotate.color')}
+            aria-disabled={tool === 'mosaic' || undefined}
+            className={cn('flex items-center gap-1', tool === 'mosaic' && 'pointer-events-none opacity-40')}
+          >
             {COLOR_NAMES.map(name => (
               <button
                 key={name}

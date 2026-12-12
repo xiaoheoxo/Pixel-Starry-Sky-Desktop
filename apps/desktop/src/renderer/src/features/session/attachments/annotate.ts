@@ -1,5 +1,5 @@
-// 截图标注的图形和绘制（docs/ui/rewind-fork-sidechat.md §6）：纯数据 + 画到 canvas 上，坐标都是图片像素
-export type Tool = 'box' | 'arrow' | 'text'
+// 截图标注的图形和绘制（docs/ui/rewind-fork-sidechat.md §6，马赛克见 docs/ui/feature-gaps-batch1.md §1）：纯数据 + 画到 canvas 上，坐标都是图片像素
+export type Tool = 'box' | 'arrow' | 'text' | 'mosaic'
 export type Size = 'small' | 'medium' | 'large'
 
 /** 画进图片里的颜色：设计变量 --annotate-*（深浅主题一样，因为是图片内容） */
@@ -14,7 +14,7 @@ function resolve(name: ColorName | 'outline'): string {
 }
 
 export type Shape =
-  | { kind: 'box' | 'arrow'; x1: number; y1: number; x2: number; y2: number; color: ColorName; size: Size }
+  | { kind: 'box' | 'arrow' | 'mosaic'; x1: number; y1: number; x2: number; y2: number; color: ColorName; size: Size }
   | { kind: 'text'; x: number; y: number; text: string; color: ColorName; size: Size }
 
 /** 线宽随图片大小：小图细、大截图粗一些 */
@@ -32,8 +32,58 @@ export function tooSmall(shape: Shape): boolean {
   return shape.kind !== 'text' && Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) < 4
 }
 
+/** 马赛克的块边长：跟着粗细档位，最小 8px */
+export function mosaicBlock(width: number, height: number, size: Size): number {
+  return Math.max(8, lineWidth(width, height, size) * 4)
+}
+
+/**
+ * 把 RGBA 像素按 block × block 的块换成块内平均色（就地改）。w、h 是这块数据的宽高；
+ * 写回的是同一份数据，原像素不留
+ */
+export function pixelate(data: Uint8ClampedArray, w: number, h: number, block: number): void {
+  for (let by = 0; by < h; by += block)
+    for (let bx = 0; bx < w; bx += block) {
+      const ex = Math.min(bx + block, w),
+        ey = Math.min(by + block, h)
+      const sum = [0, 0, 0, 0]
+      for (let y = by; y < ey; y++)
+        for (let x = bx; x < ex; x++) {
+          const i = (y * w + x) * 4
+          for (let c = 0; c < 4; c++) sum[c] += data[i + c]
+        }
+      const n = (ex - bx) * (ey - by)
+      const avg = sum.map(v => Math.round(v / n))
+      for (let y = by; y < ey; y++)
+        for (let x = bx; x < ex; x++) {
+          const i = (y * w + x) * 4
+          for (let c = 0; c < 4; c++) data[i + c] = avg[c]
+        }
+    }
+}
+
+function drawMosaic(
+  ctx: CanvasRenderingContext2D,
+  s: { x1: number; y1: number; x2: number; y2: number; size: Size },
+  width: number,
+  height: number,
+): void {
+  const x = Math.max(0, Math.floor(Math.min(s.x1, s.x2))),
+    y = Math.max(0, Math.floor(Math.min(s.y1, s.y2)))
+  const w = Math.min(width, Math.ceil(Math.max(s.x1, s.x2))) - x,
+    h = Math.min(height, Math.ceil(Math.max(s.y1, s.y2))) - y
+  if (w <= 0 || h <= 0) return
+  const image = ctx.getImageData(x, y, w, h)
+  pixelate(image.data, w, h, mosaicBlock(width, height, s.size))
+  ctx.putImageData(image, x, y)
+}
+
 export function drawShapes(ctx: CanvasRenderingContext2D, shapes: Shape[], width: number, height: number): void {
   for (const s of shapes) {
+    if (s.kind === 'mosaic') {
+      drawMosaic(ctx, s, width, height)
+      continue
+    }
     const color = resolve(s.color)
     ctx.strokeStyle = color
     ctx.fillStyle = color
