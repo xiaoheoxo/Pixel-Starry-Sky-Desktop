@@ -261,6 +261,15 @@ export class Store {
     writeJson(join(this.dir, 'engine-accounts.json'), data)
   }
 
+  /** 「始终允许」的规则（docs/ui/always-allow-scopes.md）：用户可改的 JSON，读的一方再校验 */
+  loadApprovalRules(): unknown {
+    return readJson<unknown>(join(this.dir, 'approval-rules.json'))
+  }
+
+  saveApprovalRules(rules: unknown): void {
+    writeJson(join(this.dir, 'approval-rules.json'), { version: VERSION, rules })
+  }
+
   loadProjects(): ProjectRecord[] {
     const data = readJson<{ projects?: ProjectRecord[] }>(join(this.dir, 'projects.json'))
     return Array.isArray(data?.projects) ? data.projects : []

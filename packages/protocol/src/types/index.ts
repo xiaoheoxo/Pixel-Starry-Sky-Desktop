@@ -91,7 +91,7 @@ export type {
   TodoStep,
   ToolKind,
 } from './item'
-export type { ApprovalDecision, ApprovalRequest, Question, QuestionOption } from './approval'
+export type { ApprovalDecision, ApprovalRequest, ApprovalRule, AutoAllowed, Question, QuestionOption } from './approval'
 export type {
   AgentRun,
   AgentRuns,

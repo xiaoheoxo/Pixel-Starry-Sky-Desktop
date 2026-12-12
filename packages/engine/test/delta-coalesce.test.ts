@@ -26,7 +26,7 @@ function setup(ids: string[] = ['a']) {
     records: new Map(),
     store: { appendItem() {}, saveRecord() {} },
     opts: { emit: (e: HostEvent) => emitted.push(e) },
-    m: { sessions: { sessions: () => [] } },
+    m: { sessions: { sessions: () => [] }, approvalRules: { decorate: (_id: string, e: unknown) => e } },
   } as unknown as HostContext
   const events = new HostEvents(ctx)
   const text = (id: string, itemId: string) => {

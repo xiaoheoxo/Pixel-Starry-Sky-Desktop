@@ -120,6 +120,7 @@ export class HostProjects {
   removeProject(id: string): void {
     this.list = this.list.filter(p => p.id !== id)
     this.ctx.store.saveProjects(this.list)
+    this.ctx.m.approvalRules.dropProject(id)
     this.ctx.opts.emit({ kind: 'projects', projects: this.projects() })
   }
 }

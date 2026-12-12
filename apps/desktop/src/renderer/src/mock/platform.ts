@@ -1,5 +1,12 @@
 // 演示模式下的平台目录（--demo）。真实目录来自适配层 /v1/platform/groups（docs/ui/platform-groups.md）
-import { ENGINES, type Effort, type EngineCatalog, type EngineConfig, type EngineLocalConfig } from '@pixelsky/protocol'
+import {
+  ENGINES,
+  type ApprovalRule,
+  type Effort,
+  type EngineCatalog,
+  type EngineConfig,
+  type EngineLocalConfig,
+} from '@pixelsky/protocol'
 import type { EngineLite } from '@/data/types'
 import type { PlatformGroupInfo, PlatformGroupKey, PlatformKeyMode } from '../../../shared/types/platform-catalog'
 import type { CcSwitchScan, ProvidersState } from '../../../shared/types/providers'
@@ -284,6 +291,46 @@ const demoLocal = (): EngineLocalConfig => ({
 })
 
 /** 演示模式下本机引擎的配置（设置 › 本机引擎 › 详情；只改内存） */
+/** 设置 › 本机引擎 › 始终允许的规则（演示）：projectId 对不上演示项目时界面写「项目已移除」 */
+export const demoApprovalRules: ApprovalRule[] = [
+  {
+    id: 'r1',
+    engine: 'codex',
+    scope: 'project',
+    projectId: 'p-demo',
+    kind: 'command',
+    value: 'pnpm test',
+    createdAt: 0,
+  },
+  {
+    id: 'r2',
+    engine: 'codex',
+    scope: 'user',
+    projectId: null,
+    kind: 'command',
+    value: 'git status --short',
+    createdAt: 0,
+  },
+  {
+    id: 'r3',
+    engine: 'codex',
+    scope: 'user',
+    projectId: null,
+    kind: 'tool',
+    value: 'github / search_issues',
+    createdAt: 0,
+  },
+  {
+    id: 'r4',
+    engine: 'pixel',
+    scope: 'user',
+    projectId: null,
+    kind: 'tool',
+    value: 'mcp__context7__query-docs',
+    createdAt: 0,
+  },
+]
+
 export const demoEngineConfig: EngineConfig = {
   dot: demoLocal(),
   claude: demoLocal(),

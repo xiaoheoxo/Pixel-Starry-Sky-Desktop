@@ -182,6 +182,8 @@ type ItemVariant =
       /** 后台子智能体的工具：这一轮结束时还在跑，不跟着这一轮收尾 */
       background?: boolean
       review?: ItemReview
+      /** 命中了像素星空记的「始终允许」规则，没问就放行（docs/ui/always-allow-scopes.md） */
+      autoAllowed?: import('./approval').AutoAllowed
     }
   | {
       kind: 'file_change'
@@ -209,6 +211,8 @@ type ItemVariant =
       review?: ItemReview
       /** 结果里的图片（例如 Read 了一张图片），有大小上限；超出的只在 output 里留「[图片]」 */
       images?: ImageAttachment[]
+      /** 命中了像素星空记的「始终允许」规则，没问就放行（docs/ui/always-allow-scopes.md） */
+      autoAllowed?: import('./approval').AutoAllowed
     }
   | {
       kind: 'todo'

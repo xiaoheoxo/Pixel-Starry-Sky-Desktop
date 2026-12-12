@@ -139,6 +139,8 @@ export interface DemoSource {
   ccSwitch: CcSwitchScan
   engines: {
     status: EngineLite[]
+    /** 设置 › 本机引擎里「始终允许的规则」（docs/ui/always-allow-scopes.md） */
+    approvalRules: import('@pixelsky/protocol').ApprovalRule[]
     catalog: EngineCatalog
     /** Codex 的模型目录（③ ChatGPT 授权列的模型，docs/ui/model-channels.md） */
     codexCatalog: EngineCatalog

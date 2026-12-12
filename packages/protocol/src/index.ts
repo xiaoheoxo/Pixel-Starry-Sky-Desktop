@@ -52,6 +52,8 @@ export type {
   SubagentUsage,
   AlwaysScope,
   ApprovalDecision,
+  ApprovalRule,
+  AutoAllowed,
   ApprovalRequest,
   BackgroundTask,
   CacheWarning,

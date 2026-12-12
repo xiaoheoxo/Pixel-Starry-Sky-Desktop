@@ -143,6 +143,9 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     // 删对话时它的文件夹里有文件：移到系统回收站
     trash: path => shell.trashItem(path),
     checkpoints: true,
+    // 「始终允许」的规则（docs/ui/always-allow-scopes.md）：和频道有关系的会话不用（队友能往里派活）；
+    // 频道服务还没就绪时认不出来，也不用
+    approvalRules: record => !!ctx.channels && !ctx.channels.touchesSession(record.id),
     pixelCli: bundledPixelCli(),
     agnesDispatchBundle: bundledAgnesDispatch(),
     // 有 SSH 机器时由它合并本机与远端的项目 / 会话再广播
@@ -271,6 +274,11 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     copyPath: async (projectId, copyId) => ctx.projectTools?.copyPath(projectId, copyId),
     projectTools: () => ctx.projectTools ?? undefined,
   }
+  ipc.handle('engine:approvalRules', () => h.approvalRules())
+  ipc.handle('engine:removeApprovalRule', (_e, id) => {
+    if (typeof id !== 'string' || !id) throw new Error('参数不对')
+    return h.removeApprovalRule(id)
+  })
   ipc.handle('engine:handoffCodexToMobile', (_e, sessionId) => {
     if (typeof sessionId !== 'string' || !sessionId || machineOf(sessionId) !== 'local') return 'unsupported'
     return h.handoffCodexToMobile(sessionId)

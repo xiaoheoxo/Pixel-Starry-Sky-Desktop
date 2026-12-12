@@ -22,6 +22,39 @@ export const approvalMessages = {
   },
   'approvals.alwaysOne': { zh: '始终允许 {tool}', en: 'Always allow {tool}' },
   'approvals.allowOnce': { zh: '允许一次', en: 'Allow once' },
+  // 像素星空自己记的「始终允许」规则（docs/ui/always-allow-scopes.md）
+  'approvals.rules.scopeProject': {
+    zh: '由像素星空记住，只在这个项目里生效',
+    en: 'Remembered by PixelSky for this project only',
+  },
+  'approvals.rules.scopeUser': {
+    zh: '由像素星空记住，这个引擎的所有项目都生效',
+    en: 'Remembered by PixelSky for every project on this engine',
+  },
+  'approvals.rules.exact': {
+    zh: '只放行完全相同的这一条，可在设置 › 本机引擎里删除',
+    en: 'Only this exact request is allowed; remove it in Settings › Engines',
+  },
+  'approvals.rules.hit': { zh: '按规则允许', en: 'Allowed by rule' },
+  'approvals.rules.hitProject': {
+    zh: '按「本项目」的始终允许规则放行，没有再问你',
+    en: 'Allowed by an always-allow rule for this project, without asking',
+  },
+  'approvals.rules.hitUser': {
+    zh: '按「所有项目」的始终允许规则放行，没有再问你',
+    en: 'Allowed by an always-allow rule for all projects, without asking',
+  },
+  'approvals.rules.title': { zh: '始终允许的规则', en: 'Always-allow rules' },
+  'approvals.rules.note': {
+    zh: '在审批卡片上选「本项目」或「所有项目」时记下的。命中的请求不再问你，直接放行；频道里的会话、计划档、远端机器上不用这些规则。',
+    en: 'Saved when you pick “This project” or “All projects” on an approval. Matching requests are allowed without asking. Not used in channel sessions, plan mode, or on remote machines.',
+  },
+  'approvals.rules.empty': { zh: '还没有规则', en: 'No rules yet' },
+  'approvals.rules.kindCommand': { zh: '命令', en: 'Command' },
+  'approvals.rules.kindTool': { zh: 'MCP 工具', en: 'MCP tool' },
+  'approvals.rules.allProjects': { zh: '所有项目', en: 'All projects' },
+  'approvals.rules.projectGone': { zh: '项目已移除', en: 'Project removed' },
+  'approvals.rules.remove': { zh: '删除这条规则', en: 'Remove this rule' },
   'approvals.onlyDeny': { zh: '这一项只能拒绝', en: 'Can only be denied' },
   'approvals.outside': { zh: '项目外', en: 'Outside project' },
   'approvals.wrapped': { zh: '外层带参数', en: 'Shell args' },

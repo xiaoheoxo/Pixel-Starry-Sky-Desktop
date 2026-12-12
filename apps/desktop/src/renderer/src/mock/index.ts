@@ -34,6 +34,7 @@ import {
   demoAgyCatalog,
   demoEngineCatalog,
   demoCodexCatalog,
+  demoApprovalRules,
   demoEngineConfig,
   demoEngineStatus,
   demoPlatformGroups,
@@ -73,6 +74,7 @@ export const demoSource: DemoSource = {
   ccSwitch: demoCcSwitch,
   engines: {
     status: demoEngineStatus,
+    approvalRules: demoApprovalRules,
     catalog: demoEngineCatalog,
     codexCatalog: demoCodexCatalog,
     agyCatalog: demoAgyCatalog,

@@ -287,6 +287,12 @@ export class HostEvents {
     const m = ctx.m
     const rt = ctx.runtimes.get(id)
     if (!rt) return
+    // 像素星空记的「始终允许」规则（approval-rules.ts）：命中的不出卡片，直接替用户回允许
+    if (event.type === 'approval_request') {
+      const request = m.approvalRules.intercept(id, rt, event.request)
+      if (!request) return
+      event = { ...event, request }
+    } else event = m.approvalRules.decorate(id, event)
     this.trackTurn(id, rt, event)
     // 额度用完的报错（Codex usageLimitExceeded）：这一轮失败时看要不要自动换订阅账号（accounts.ts autoSwitch）
     if (

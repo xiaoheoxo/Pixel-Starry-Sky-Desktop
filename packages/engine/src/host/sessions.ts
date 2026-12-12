@@ -682,6 +682,7 @@ export class HostSessions {
         if (rt.idleTimer) clearTimeout(rt.idleTimer)
         if (rt.reconnectTimer) clearTimeout(rt.reconnectTimer)
         ctx.runtimes.delete(id)
+        m.approvalRules.forget(id)
         await rt.session?.close()
       }
       const record = ctx.records.get(id)

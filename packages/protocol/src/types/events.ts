@@ -167,6 +167,8 @@ export type HostEvent =
   | { kind: 'session'; sessionId: string; seq: number; event: EngineEvent }
   | { kind: 'sessions'; sessions: SessionSummary[] }
   | { kind: 'projects'; projects: ProjectRecord[] }
+  /** 像素星空记的「始终允许」规则变了（整份，docs/ui/always-allow-scopes.md） */
+  | { kind: 'approval_rules'; rules: import('./approval').ApprovalRule[] }
   | { kind: 'engines'; engines: EngineInfo[] }
   /** 安装 / 更新引擎的进度（设置 › 本机引擎） */
   | { kind: 'engine_job'; job: EngineJob }

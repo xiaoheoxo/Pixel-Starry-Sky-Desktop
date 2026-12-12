@@ -3594,6 +3594,14 @@ export class Channels {
     return { memberId: caller.member.id, tools: caller.member.bound ? null : (caller.member.tools ?? null) }
   }
 
+  /**
+   * 这个会话和频道有关系（频道开的、派过活的、用户自己的会话加进了频道）：队友能往里派活，
+   * 「始终允许」的规则不在这种会话里用（docs/ui/always-allow-scopes.md §5）
+   */
+  touchesSession(sessionId: string): boolean {
+    return this.store.members.some(m => m.sharedSessionId === sessionId) || this.ownsSession(sessionId)
+  }
+
   /** 这个会话是频道开的（派活开的或共用的，任何机器上）：会话自己的自动检查交给频道 */
   ownsSession(sessionId: string): boolean {
     if (this.store.members.some(m => m.sharedSessionId === sessionId && !m.bound)) return true

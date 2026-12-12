@@ -4,6 +4,7 @@ import type {
   AccountAutoSwitch,
   AccountPatch,
   ApprovalDecision,
+  ApprovalRule,
   CloudModelReference,
   EngineAccountQuota,
   EngineAccounts,
@@ -229,6 +230,9 @@ export interface EngineBridge {
   sideQuestion(id: string, question: string, history: import('@pixelsky/protocol').SideTurn[]): Promise<string>
   cancelSideQuestion(id: string): Promise<void>
   handoffCodexToMobile(sessionId: string): Promise<'released' | 'busy' | 'unsupported'>
+  /** 像素星空记的「始终允许」规则（本机，docs/ui/always-allow-scopes.md） */
+  approvalRules(): Promise<ApprovalRule[]>
+  removeApprovalRule(id: string): Promise<ApprovalRule[]>
   /** 切到终端模式（docs/ui/tui-toggle.md）：返回终端 id */
   /** 切终端前的灰态原因；能切返回 null */
   /** takeRestore：对话区显示时取走「重启前在终端里」的标记，有就返回 'restore'（docs/ui/tui-toggle.md §3.4） */

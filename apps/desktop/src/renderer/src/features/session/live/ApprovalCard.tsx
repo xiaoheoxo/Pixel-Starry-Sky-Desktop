@@ -64,15 +64,38 @@ export const SCOPE_INFO: Record<AlwaysScope, { label: string; desc: string }> = 
   },
 }
 
+/** 范围的说明：像素星空自己记的规则（Claude Code 之外的引擎）不写 Claude 的设置文件 */
+export function scopeDesc(scope: AlwaysScope, app: boolean): string {
+  if (app && scope === 'project') return tr('approvals.rules.scopeProject')
+  if (app && scope === 'user') return tr('approvals.rules.scopeUser')
+  return SCOPE_INFO[scope].desc
+}
+
+/** 像素星空会记下的那条规则（只在它自己记时写出来；多项一起放行时各记各的，不写） */
+export function AppRuleNote({ rule }: { rule?: string }) {
+  if (!rule) return null
+  return (
+    <div data-always-rule className="mx-2 mb-1 rounded-md bg-subtle px-2 py-1.5">
+      <div className="text-label text-fg-faint">{tr('approvals.rules.exact')}</div>
+      <code className="mt-0.5 line-clamp-3 font-mono text-meta break-all text-fg-secondary">{rule}</code>
+    </div>
+  )
+}
+
 /** 「始终允许…」：只有一个范围时直接是按钮，多个时弹出范围菜单 */
 function AlwaysAllowButton({
   scopes,
+  app,
+  rule,
   keyScope,
   shortcut,
   disabled,
   onPick,
 }: {
   scopes: AlwaysScope[]
+  /** 「本项目 / 所有项目」由像素星空自己记 */
+  app: boolean
+  rule?: string
   /** 快捷键（Ctrl+Shift+Enter）对应的范围，写进悬停提示；没有为 null */
   keyScope: AlwaysScope | null
   shortcut: string[]
@@ -119,6 +142,7 @@ function AlwaysAllowButton({
         <div className="px-2 pt-1.5 pb-1 text-label font-medium text-fg-faint">
           {tr('session.live.ApprovalCard.alwaysAllowScope')}
         </div>
+        {app && <AppRuleNote rule={rule} />}
         {scopes.map(scope => (
           <button
             key={scope}
@@ -130,7 +154,7 @@ function AlwaysAllowButton({
             className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-hover"
           >
             <span className="text-ui text-fg">{SCOPE_INFO[scope].label}</span>
-            <span className="text-meta text-fg-muted">{SCOPE_INFO[scope].desc}</span>
+            <span className="text-meta text-fg-muted">{scopeDesc(scope, app)}</span>
           </button>
         ))}
       </Popover>
@@ -552,6 +576,8 @@ export function ApprovalCard({
                   {request.alwaysScopes.length > 0 && (
                     <AlwaysAllowButton
                       scopes={request.alwaysScopes}
+                      app={request.alwaysStore === 'app'}
+                      rule={request.alwaysRule}
                       keyScope={alwaysScope}
                       shortcut={[mod, 'Shift', 'Enter']}
                       disabled={sent}

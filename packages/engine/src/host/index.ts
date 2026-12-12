@@ -15,6 +15,7 @@ import type {
   EngineAccountQuota,
   EngineAccounts,
   ApprovalDecision,
+  ApprovalRule,
   ContextDetailLevel,
   ContextDiagnostic,
   EngineCatalog,
@@ -74,6 +75,7 @@ import { supportsChatGptDot } from '@pixelsky/protocol'
 import { Store, type IdleReleaseMinutes } from '../store'
 import { UsageStore, type UsageQuery } from '../usage'
 import { HostAccounts } from './accounts'
+import { HostApprovalRules } from './approval-rules'
 import { HostBranch } from './branch'
 import { HostCheckpoints } from './checkpoints'
 import { OneShotError } from '../oneshot'
@@ -248,6 +250,7 @@ export class EngineHost {
       native: new HostNative(ctx),
       quota: new HostQuota(ctx),
       accounts: new HostAccounts(ctx),
+      approvalRules: new HostApprovalRules(ctx),
     }
     for (const r of store.loadRecords()) ctx.records.set(r.id, r)
     this.ctx = ctx
@@ -507,6 +510,15 @@ export class EngineHost {
   /** 改项目的附加文件夹（只对之后新建的对话生效） */
   setProjectFolders(id: string, folders: unknown): ProjectRecord {
     return this.m.projects.setProjectFolders(id, folders)
+  }
+
+  /** 像素星空记的「始终允许」规则（docs/ui/always-allow-scopes.md） */
+  approvalRules(): ApprovalRule[] {
+    return this.m.approvalRules.list()
+  }
+
+  removeApprovalRule(id: string): ApprovalRule[] {
+    return this.m.approvalRules.remove(id)
   }
 
   /** 从列表里移除项目（不删除磁盘上的任何文件，会话记录保留） */

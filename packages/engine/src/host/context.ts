@@ -32,6 +32,7 @@ import type { HostQuota } from './quota'
 import type { HostQueue } from './queue'
 import type { HostSessions } from './sessions'
 import type { HostSettings } from './settings'
+import type { HostApprovalRules } from './approval-rules'
 import type { HostTurn } from './turn'
 import type { HostUsage } from './usage'
 import type { NodeRuntime } from '../npm'
@@ -47,6 +48,11 @@ export interface EngineHostOptions {
   platformCalls?: (q: { account: string; from: number; to: number }, signal: AbortSignal) => Promise<RemoteCall[]>
   /** 按项目准备插件 / MCP 配置；返回的临时资源由引擎连接关闭时释放。 */
   extensions?: (record: SessionRecord) => ExtensionLaunch | Promise<ExtensionLaunch>
+  /**
+   * 这个会话能不能用像素星空记的「始终允许」规则（docs/ui/always-allow-scopes.md）：不传就是都不用。
+   * 桌面本机宿主传：频道里的会话（队友派来的活）不用；远端宿主不传
+   */
+  approvalRules?: (record: SessionRecord) => boolean
   /** 这个会话的引擎能不能用 pixelsky_history 工具；交接材料里据此提示新引擎去查更早的对话 */
   historyTool?: (record: SessionRecord) => boolean
   /** 宿主为单个会话提供平台代理环境，空值使用本机认证。 */
@@ -188,6 +194,7 @@ export interface HostModules {
   native: HostNative
   quota: HostQuota
   accounts: HostAccounts
+  approvalRules: HostApprovalRules
 }
 
 export interface HostContext {

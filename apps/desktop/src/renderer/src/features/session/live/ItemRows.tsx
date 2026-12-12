@@ -33,7 +33,7 @@ import {
   ShieldCheck,
   ShieldX,
 } from 'lucide-react'
-import type { FileChange, Item, ItemReview, ItemStatus, ToolKind } from '@pixelsky/protocol'
+import type { AutoAllowed, FileChange, Item, ItemReview, ItemStatus, ToolKind } from '@pixelsky/protocol'
 import { withoutShownImagePlaceholders } from '@pixelsky/protocol'
 import { CopyButton, DiffStat, IconButton, cn, runMotion, useToast } from '@/ui'
 import { DiffView } from '@/ui/code/DiffView'
@@ -550,14 +550,30 @@ function ReviewNote({ item, review }: { item: ItemOf<'command' | 'file_change' |
   )
 }
 
+/** 按「始终允许」的规则放行的（像素星空自己记的规则，docs/ui/always-allow-scopes.md）：没问过用户，行上留个记号 */
+function RuleMark({ auto }: { auto: AutoAllowed }) {
+  return (
+    <span
+      data-auto-allowed={auto.scope}
+      title={`${tr(auto.scope === 'project' ? 'approvals.rules.hitProject' : 'approvals.rules.hitUser')}
+${auto.rule}`}
+      className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-subtle px-1.5 text-label text-fg-muted"
+    >
+      <ShieldCheck size={12} strokeWidth={1.75} />
+      {tr('approvals.rules.hit')}
+    </span>
+  )
+}
+
 /** 行尾的说明：进行中、完成、失败在行首的状态点上（StatusDot），这里只写被拒绝、中断和审查结果 */
-function StatusMark({ status, review }: { status: ItemStatus; review?: ItemReview }) {
+function StatusMark({ status, review, auto }: { status: ItemStatus; review?: ItemReview; auto?: AutoAllowed }) {
   useI18n()
   if (review?.status === 'denied') return <ReviewMark review={review} />
   return (
     <>
       <StatusText status={status} />
       {review && <ReviewMark review={review} />}
+      {auto && <RuleMark auto={auto} />}
     </>
   )
 }
@@ -1147,8 +1163,8 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
           }
           trailing={
             <>
-              {(processStyle !== 'claude' || needsStatusMark(item.status, item.review)) && (
-                <StatusMark status={item.status} review={item.review} />
+              {(processStyle !== 'claude' || needsStatusMark(item.status, item.review) || item.autoAllowed) && (
+                <StatusMark status={item.status} review={item.review} auto={item.autoAllowed} />
               )}
               {hasWrapperExtra(item.wrapper) && (
                 <span className="shrink-0 rounded-sm bg-warn/12 px-1.5 py-px text-label text-warn">
@@ -1304,7 +1320,7 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
         onToggle={toggle}
         trailing={
           <>
-            <StatusMark status={item.status} review={item.review} />
+            <StatusMark status={item.status} review={item.review} auto={item.autoAllowed} />
             {integration && integrationStatus && (
               <span className="shrink-0 text-meta text-fg-muted">{integrationStatus}</span>
             )}

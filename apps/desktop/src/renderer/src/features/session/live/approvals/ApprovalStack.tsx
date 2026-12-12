@@ -31,7 +31,7 @@ import type { AlwaysScope, ApprovalDecision, ApprovalRequest } from '@pixelsky/p
 import { Button, DiffStat, Popover, Spinner, cn } from '@/ui'
 import { settledResizeObserver } from '@/features/panes/motion'
 import { FullAccessConfirm } from '../../FullAccessConfirm'
-import { ApprovalBody, ApprovalCard, SCOPE_INFO } from '../ApprovalCard'
+import { AppRuleNote, ApprovalBody, ApprovalCard, SCOPE_INFO, scopeDesc } from '../ApprovalCard'
 import type { PlanActions } from '../PlanReview'
 import {
   allowAllDecisions,
@@ -732,9 +732,14 @@ function ScopeMenu({
   onClose,
   note,
   scopes,
+  app = false,
+  rule,
   onPick,
   onAllowOnce,
 }: {
+  /** 「本项目 / 所有项目」由像素星空自己记（说明换一套；rule 是会记下的那条，只有一项时给） */
+  app?: boolean
+  rule?: string
   open: boolean
   onClose: () => void
   note: string
@@ -759,6 +764,7 @@ function ScopeMenu({
         </>
       )}
       <div className="px-2 pt-1 pb-1 text-label font-medium text-fg-faint">{note}</div>
+      {app && <AppRuleNote rule={rule} />}
       {scopes.map(scope => (
         <button
           key={scope}
@@ -772,7 +778,7 @@ function ScopeMenu({
           className="flex w-full flex-col items-start rounded-md px-2 py-1.5 text-left hover:bg-hover"
         >
           <span className="text-ui text-fg">{SCOPE_INFO[scope].label}</span>
-          <span className="text-meta text-fg-muted">{SCOPE_INFO[scope].desc}</span>
+          <span className="text-meta text-fg-muted">{scopeDesc(scope, app)}</span>
         </button>
       ))}
     </Popover>
@@ -835,6 +841,7 @@ function GroupHeader({
             onClose={() => setOpen(false)}
             note={tr('approvals.alwaysGroupNote', { n: live.length })}
             scopes={scopes}
+            app={live.every(r => r.alwaysStore === 'app')}
             onPick={scope => onAlways(live, scope)}
           />
         </span>
@@ -933,6 +940,8 @@ function ApprovalRow({
           canDeny={canDeny}
           disabled={disabled || !idle}
           scopes={request.alwaysScopes}
+          app={request.alwaysStore === 'app'}
+          rule={request.alwaysRule}
           toolName={summary.label || toolLabel(request.toolName, request.description) || request.title}
           menu={menu}
           setMenu={setMenu}
@@ -964,11 +973,15 @@ function RowActions({
   canDeny,
   disabled,
   scopes,
+  app,
+  rule,
   toolName,
   menu,
   setMenu,
   onAnswer,
 }: {
+  app: boolean
+  rule?: string
   state: RowState
   canAllow: boolean
   canDeny: boolean
@@ -1051,6 +1064,8 @@ function RowActions({
                 onClose={() => setMenu(false)}
                 note={tr('approvals.alwaysOne', { tool: toolName })}
                 scopes={scopes}
+                app={app}
+                rule={rule}
                 onPick={scope => onAnswer({ type: 'allow_always', scope })}
                 onAllowOnce={() => onAnswer({ type: 'allow' })}
               />

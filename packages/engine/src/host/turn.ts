@@ -484,7 +484,8 @@ export class HostTurn {
     if (!rt?.session) return
     const request = rt.snapshot.pending.find(p => p.requestId === requestId)
     rt.planApproved = request?.kind === 'plan' && decision.type !== 'deny'
-    rt.session.answer(requestId, decision)
+    // 选了我们加的「本项目 / 所有项目」：存规则，交给引擎的换成它认得的决定（approval-rules.ts）
+    rt.session.answer(requestId, this.ctx.m.approvalRules.resolve(id, rt, request, decision))
   }
 
   async approveReview(id: string, itemId: string): Promise<void> {

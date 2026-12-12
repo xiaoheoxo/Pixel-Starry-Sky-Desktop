@@ -30,6 +30,7 @@ import { EFFORT_LABEL, PERMISSION_INFO, bridge, isLive, redetectEngines } from '
 import { envLines, parseEnvLines } from './envLines'
 import { migrateEnv, providerEnvKeys } from './migrateEnv'
 import { LaunchCard } from './LaunchCard'
+import { APPROVAL_RULE_ENGINES, ApprovalRulesGroup } from './ApprovalRulesGroup'
 import { splitInstallCommand } from './installCommand'
 import { AUTH_CHANNEL_OF, DefaultBadge, ENGINE_INTRO, ENGINE_STATUS, FIELD } from './parts'
 import { openAuthDialog } from '@/features/model-channels/authDialogStore'
@@ -478,6 +479,8 @@ export function EngineDetail({
           )}
         </Group>
       )}
+
+      {APPROVAL_RULE_ENGINES.includes(e.id) && <ApprovalRulesGroup engine={e.id} onError={setError} />}
 
       <Group title={tr('settings.engines.EngineDetail.advanced')}>
         <Row
