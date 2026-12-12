@@ -117,7 +117,8 @@ export function WorkspaceTabs({
         ref={strip}
         role="tablist"
         aria-label={t('workspace.title')}
-        className="relative flex min-w-0 items-end gap-2 overflow-x-auto pt-1 [scrollbar-width:none]"
+        // 右边留 8 给当前标签的右脚：标签条只有内容那么宽，脚伸出去会被当成放不下，缩成图标又展开，来回死循环
+        className="relative flex min-w-0 items-end gap-2 overflow-x-auto pt-1 pr-2 [scrollbar-width:none]"
       >
         {layout.tabs.map(id => {
           const Icon = toolIcon(id) ?? FileText,
