@@ -105,6 +105,30 @@ describe('oh-my-pi 的子智能体（docs/omp-engine.md §18）', () => {
       problem: '平台线路已经不在了',
     })
   })
+
+  it('会话单独设过（输入框上方的按钮）：强度、模型盖过所有类型，线路和对话同一条；关了带 off', async () => {
+    const own = (subagent: SessionRecord['subagent']) => ({ subagent })
+    // 只设强度：各类型都用这一档，模型照各类型的
+    const effort = run({ type: 'scout', spawn: true }, own({ model: null, effort: 'high', off: false }))
+    expect((await effort.reply).omp).toMatchObject({
+      efforts: { scout: 'high', task: 'high', '*': 'high' },
+      route: { model: { id: 'other' } },
+    })
+    // 设了模型：不看类型指定的，用对话这条线路上的那个模型
+    const model = run({ type: 'scout', spawn: true }, own({ model: 'gpt-6-luna', effort: null, off: false }))
+    expect((await model.reply).omp).toMatchObject({ efforts: { scout: 'low' }, route: { model: { id: 'gpt-6-luna' } } })
+    expect(model.issue.mock.calls[0]![1]).toEqual(target('1', 'gpt-6-luna'))
+    // 就是对话的模型、用自己登录的会话：不换线路
+    for (const r of [
+      run({ type: 'scout', spawn: true }, own({ model: 'gpt-6-sol', effort: null, off: false })),
+      run({ type: 'scout', spawn: true }, { platform: null, ...own({ model: 'x', effort: null, off: false }) }),
+    ]) {
+      expect((await r.reply).omp.route).toBeUndefined()
+      expect(r.issue).not.toHaveBeenCalled()
+    }
+    expect((await run({}, own({ model: null, effort: null, off: true })).reply).omp.off).toBe(true)
+    expect((await run({}).reply).omp.off).toBeUndefined()
+  })
 })
 
 describe('staleSubagentKey', () => {

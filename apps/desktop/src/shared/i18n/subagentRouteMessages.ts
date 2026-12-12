@@ -80,6 +80,25 @@ export const subagentRouteMessages = {
     zh: '只影响这个会话，下一条消息起生效。',
     en: 'Applies to this conversation, from the next message.',
   },
+  // oh-my-pi 会话里的按钮（docs/ui/omp-subagent-button.md）：默认值按类型分，这里设了盖过所有类型
+  'subagentChat.byType': { zh: '按类型', en: 'By type' },
+  'subagentChat.byTypeHint': {
+    zh: '设置 › 子智能体 › oh-my-pi 里各类型的',
+    en: 'Per type, from Settings › Subagents › oh-my-pi',
+  },
+  'subagentChat.resetHintOmp': { zh: '回到按类型的设置', en: 'Back to per-type settings' },
+  'subagentChat.applyHintOmp': {
+    zh: '只影响这个会话，所有类型的子代理都用这里选的；下一个派出去的起生效。',
+    en: 'This conversation only; every subagent type uses what you pick here, from the next one dispatched.',
+  },
+  'subagentChat.ompOwnLogin': {
+    zh: '用自己登录的 oh-my-pi 会话换不了子代理的模型，只能改思考强度和开关。',
+    en: 'Conversations on your own oh-my-pi login can’t change the subagent model; only effort and the switch.',
+  },
+  'subagentChat.ompOverride': {
+    zh: '会话里用输入框上方的「子代理」按钮单独改过的，盖过这里所有类型。',
+    en: 'Changes made with the Subagents button above the composer override every type here.',
+  },
   'subagentChat.set.title': { zh: '{engine} 会话的子代理', en: 'Subagents in {engine} conversations' },
   'subagentChat.set.hint': {
     zh: '派不派、派给谁由引擎自己决定，这里只定派出去的子代理用哪个模型、想多深。',

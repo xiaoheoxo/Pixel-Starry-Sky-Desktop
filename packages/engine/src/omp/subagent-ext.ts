@@ -18,6 +18,8 @@ export interface OmpSubagentSnapshot {
   efforts: Record<string, string>
   /** pick 时主模型最高能选到的档 */
   maxEffort: string
+  /** 这个会话关了子代理（输入框上方的按钮，docs/ui/omp-subagent-button.md）：派活的调用拦下 */
+  off?: boolean
 }
 
 /** 宿主给的快照；没有或不对返回 null */
@@ -85,11 +87,18 @@ export default function pixelskySubagents(pi) {
   const plain = text => String(text ?? '').replace(/\\s+/g, ' ').trim()
   const ruleOf = (settings, type) => settings.efforts[type] ?? settings.efforts['*'] ?? 'follow'
 
-  // 派活：记下主模型给每个任务选的强度；不让它选的类型，填了的拿掉
+  // 派活：会话关了子代理就拦下（说明的开头照计划档拦工具的写法，宿主按它认成「没运行」）；
+  // 记下主模型给每个任务选的强度，不让它选的类型，填了的拿掉
   pi.on('tool_call', async event => {
     const input = event.input
-    if (event.toolName !== 'task' || !state.picks || !input) return undefined
+    if (event.toolName !== 'task') return undefined
     const settings = (await ask({ omp: true })) ?? state.snapshot
+    if (settings.off)
+      return {
+        block: true,
+        reason: 'Tool "task" is blocked: the user turned subagents off for this conversation. Do the work yourself instead of delegating it.',
+      }
+    if (!state.picks || !input) return undefined
     for (const task of Array.isArray(input.tasks) ? input.tasks : [input]) {
       if (!task || typeof task !== 'object') continue
       if (ruleOf(settings, task.agent || 'task') !== 'pick') delete task.effort

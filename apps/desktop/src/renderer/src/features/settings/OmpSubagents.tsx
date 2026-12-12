@@ -102,7 +102,9 @@ export function OmpSubagents({
       >
         {tr('ompSubagents.title')}
       </GroupTitle>
-      <p className="-mt-1 text-meta text-fg-muted">{tr('ompSubagents.hint')}</p>
+      <p className="-mt-1 text-meta text-fg-muted">
+        {tr('ompSubagents.hint')} {tr('subagentChat.ompOverride')}
+      </p>
 
       <div className="mt-3 divide-y divide-line-subtle rounded-xl bg-surface shadow-sm">
         {OMP_SUBAGENT_TYPES.map(type => {

@@ -601,7 +601,7 @@ export async function initPlatform(
   /** oh-my-pi 会话的子智能体（docs/omp-engine.md §18）：强度规则的快照；派活、启动时扩展再问网关最新的 */
   const ompSubagentEnv = (record: SessionRecord): Record<string, string> => ({
     ...optionsEnv(record),
-    [OMP_SUBAGENTS_ENV]: JSON.stringify(ompSubagentSnapshot(subagents().omp)),
+    [OMP_SUBAGENTS_ENV]: JSON.stringify(ompSubagentSnapshot(subagents().omp, record.subagent)),
   })
   const sessionEnv = (record: SessionRecord): NodeJS.ProcessEnv => {
     const provider = checkProvider(record, providers)

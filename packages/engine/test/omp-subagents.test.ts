@@ -178,6 +178,24 @@ describe('扩展', () => {
     expect(s.pi.level).toBe('low')
   })
 
+  it('会话关了子代理：派活的调用拦下并说明；网关问不到时看启动时的快照；没关的照常', async () => {
+    const blocked = { block: true, reason: expect.stringMatching(/^Tool "task" is blocked: /) }
+    const call = (e: Awaited<ReturnType<typeof setup>>, toolName = 'task') =>
+      e.main.on.tool_call!({ toolName, input: { tasks: [{ task: 'x' }] } }, {})
+    expect(await call(await setup({ '*': 'follow' }, () => ({ efforts: {}, maxEffort: 'max', off: true })))).toEqual(
+      blocked,
+    )
+    delete (globalThis as Record<string, unknown>).__pixelskyOmpSub
+    process.env[OMP_SUBAGENTS_ENV] = JSON.stringify({ efforts: { '*': 'follow' }, maxEffort: 'max', off: true })
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('offline')
+    })
+    const offline = await load()
+    expect(await call(offline)).toEqual(blocked)
+    expect(await call(offline, 'read')).toBeUndefined()
+    expect(await call(await setup({ '*': 'follow' }, () => ({ efforts: {}, maxEffort: 'max' })))).toBeUndefined()
+  })
+
   it('没开 enableEffort 时不动派活的参数', async () => {
     const e = await setup({ '*': 'follow' })
     expect((await e.dispatch([{ task: 'x', effort: 'hi' }]))[0]!.effort).toBe('hi')

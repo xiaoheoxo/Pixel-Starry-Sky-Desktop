@@ -67,11 +67,27 @@ export const recordSite = (record: SessionRecord): SubagentSite | null =>
       ? { kind: 'custom', providerId: record.provider.id }
       : null
 
-/** 交给 omp 扩展的强度规则（engine omp/subagent-ext.ts） */
-export const ompSubagentSnapshot = (settings: OmpSubagentSettings): OmpSubagentSnapshot => ({
-  efforts: Object.fromEntries(OMP_SUBAGENT_TYPES.map(t => [t, settings.types[t].effort])),
+/**
+ * 交给 omp 扩展的强度规则（engine omp/subagent-ext.ts）。会话用输入框上方的「子代理」按钮单独设过的
+ * （docs/ui/omp-subagent-button.md）盖过所有类型：设了强度就都用这一档，关了就带 off
+ */
+export const ompSubagentSnapshot = (
+  settings: OmpSubagentSettings,
+  own?: SessionRecord['subagent'],
+): OmpSubagentSnapshot => ({
+  efforts: Object.fromEntries(OMP_SUBAGENT_TYPES.map(t => [t, own?.effort ?? settings.types[t].effort])),
   maxEffort: settings.maxEffort,
+  ...(own?.off ? { off: true } : {}),
 })
+
+/** 会话单独设的子代理模型：和对话同一条线路；用自己登录的会话、没设、就是对话的模型时没有 */
+function ownOmpTarget(record: SessionRecord): SubagentTarget | null {
+  const model = record.subagent?.model
+  if (!model || model === record.model) return null
+  if (record.platform)
+    return { kind: 'platform', groupId: record.platform.groupId, account: record.platform.account, model }
+  return record.provider ? { kind: 'custom', providerId: record.provider.id, model } : null
+}
 
 export interface OmpSubagentReply {
   omp: OmpSubagentSnapshot & {
@@ -93,9 +109,15 @@ export async function answerOmpSubagent(deps: {
   issue: (typeId: string, target: SubagentTarget) => { route: unknown; secret: string } | null
 }): Promise<OmpSubagentReply> {
   const { settings, record, request } = deps
-  const omp: OmpSubagentReply['omp'] = ompSubagentSnapshot(settings)
+  const omp: OmpSubagentReply['omp'] = ompSubagentSnapshot(settings, record.subagent)
   const type = str(request.type)
-  const target = request.spawn === true && type && recordSite(record) ? ompRuleOf(settings, type).target : null
+  // 会话设了模型：所有类型都用它，不看各类型指定的
+  const target =
+    request.spawn !== true || !type || !recordSite(record)
+      ? null
+      : record.subagent?.model
+        ? ownOmpTarget(record)
+        : ompRuleOf(settings, type).target
   if (target) {
     const problem = await deps.problem(target)
     const issued = problem ? null : deps.issue(`omp:${type.replace(/[^\w-]/g, '_').slice(0, 64)}`, target)

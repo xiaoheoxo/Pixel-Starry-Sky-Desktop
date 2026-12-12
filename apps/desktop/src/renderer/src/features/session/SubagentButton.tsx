@@ -1,4 +1,5 @@
-// 输入框上方的「子代理」按钮（Claude Code / Codex 会话）：这个会话派出的子代理用哪个模型、想多深、让不让派。
+// 输入框上方的「子代理」按钮（Claude Code / Codex / oh-my-pi 会话）：这个会话派出的子代理用哪个模型、想多深、让不让派。
+// oh-my-pi 的默认值按类型分（设置 › 子智能体 › oh-my-pi），这里设了就盖过所有类型（docs/ui/omp-subagent-button.md）。
 // 派不派、派给谁是命令行自己的事，这里只定这三项；没单独改过时跟着设置 › 子智能体 › 对话里的子代理的默认值。
 // 菜单两级，第二级只往右展开：整块右边对齐按钮，左半是主菜单，右半是模型 / 强度
 import { useRef, useState, type ReactNode } from 'react'
@@ -19,7 +20,7 @@ import { effortLabel } from '@/features/engine/labels'
 import { usePlatform } from '@/features/account/platform'
 import { useProviders } from '@/features/account/providers'
 import { useSettings } from '@/features/settings/SettingsProvider'
-import { requestChatSubagentsTab, useSubagentButtonShown } from './subagentButtonPrefs'
+import { requestSubagentsPlace, useSubagentButtonShown } from './subagentButtonPrefs'
 
 /** 模型目录还没读到时给的档位 */
 const FALLBACK_EFFORTS: readonly Effort[] = ['low', 'medium', 'high']
@@ -125,7 +126,8 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
   const anchor = useRef<HTMLButtonElement>(null)
   const record = snapshot.record
   const engine = record.engine
-  const usable = engine === 'claude' || engine === 'codex'
+  const omp = engine === 'omp'
+  const usable = engine === 'claude' || engine === 'codex' || omp
   const config = useEngineState(s => s.config?.[engine] ?? null)
   const catalog = useEngineCatalog(engine, usable && open)
   const { providers } = useProviders()
@@ -150,11 +152,16 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
       : tr('subagentChat.sourceOwn')
   const listed = value.model && !models.includes(value.model) ? [value.model, ...models] : models
   const main = source.model ?? tr('subagentChat.mainDefault')
+  // oh-my-pi：没设时各类型照设置里的；用自己登录的会话换不了子代理的模型（扩展只会换到我们网关上的线路）
+  const follow = tr(omp ? 'subagentChat.byType' : 'subagentChat.follow')
+  const followMain = tr(omp ? 'subagentChat.byType' : 'subagentChat.followMain')
+  const noModel = omp && !source.provider && !source.platform
+  const mainEffort = omp ? null : source.effort
   const known = catalog?.models?.find(m => m.id === (value.model ?? source.model))?.efforts
   const efforts = (known ?? FALLBACK_EFFORTS).filter(e => SUBAGENT_EFFORTS.includes(e))
   const levelOf = (e: Effort): number => efforts.indexOf(e) + 1
   // 关掉子代理时思考强度那行收起了，右栏回到模型列表
-  const panel = value.off ? 'model' : sub
+  const panel = noModel ? 'effort' : value.off ? 'model' : sub
 
   const save = (next: SessionSubagent | null): void => {
     void bridge?.updateSession(record.id, { subagent: next }).catch((e: Error) => toast(e.message))
@@ -168,8 +175,8 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
   const title = value.off
     ? tr('subagentChat.titleOff')
     : tr('subagentChat.title', {
-        model: value.model ?? tr('subagentChat.follow'),
-        effort: value.effort ? effortLabel(value.effort) : tr('subagentChat.follow'),
+        model: value.model ?? follow,
+        effort: value.effort ? effortLabel(value.effort) : follow,
       })
 
   return (
@@ -206,7 +213,7 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
         className="flex w-[32rem] max-w-[calc(100vw-1rem)] items-stretch rounded-xl"
       >
         <div className="w-[55%] min-w-0 p-1.5">
-          <div className={cn(value.off && 'pointer-events-none opacity-40')}>
+          <div className={cn((value.off || noModel) && 'pointer-events-none opacity-40')}>
             <button
               type="button"
               data-menu-item
@@ -221,9 +228,11 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
                     value.model ? 'text-fg-secondary' : 'font-medium text-accent-fg',
                   )}
                 >
-                  {tr('subagentChat.followMain')}
+                  {followMain}
                 </span>
-                <span className="block truncate font-mono text-meta text-fg-faint">{main}</span>
+                <span className={cn('block truncate text-meta text-fg-faint', !omp && 'font-mono')}>
+                  {omp ? tr('subagentChat.byTypeHint') : main}
+                </span>
               </span>
               {!value.model && <Check size={14} strokeWidth={2.2} className="shrink-0 text-accent-fg" />}
             </button>
@@ -246,6 +255,11 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
             </Row>
             <Divider />
           </div>
+          {noModel && (
+            <p data-subagent-no-model className="mx-1 mb-1.5 rounded-md bg-warn/12 px-2.5 py-1.5 text-meta text-warn">
+              {tr('subagentChat.ompOwnLogin')}
+            </p>
+          )}
           {/* 开关和思考强度是一组：强度挂在开关下面，关掉子代理时这一行收起 */}
           <div className={cn('rounded-lg', !value.off && 'bg-subtle')}>
             <div className="flex items-center gap-0.5">
@@ -266,7 +280,7 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
                 title={tr('subagentChat.openSettings')}
                 onClick={() => {
                   setOpen(false)
-                  requestChatSubagentsTab()
+                  requestSubagentsPlace(omp ? 'omp' : 'chat')
                   settings.openSettings('subagents')
                 }}
                 className="press grid size-8 shrink-0 place-items-center rounded-md text-fg-faint hover:bg-hover hover:text-fg"
@@ -295,14 +309,12 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
                   {value.effort ? (
                     <EffortBars level={levelOf(value.effort)} total={efforts.length} />
                   ) : (
-                    source.effort && <EffortBars level={levelOf(source.effort)} total={efforts.length} inherited />
+                    mainEffort && <EffortBars level={levelOf(mainEffort)} total={efforts.length} inherited />
                   )}
                   <span className="truncate">
                     {value.effort
                       ? effortLabel(value.effort)
-                      : [tr('subagentChat.follow'), source.effort && effortLabel(source.effort)]
-                          .filter(Boolean)
-                          .join(' · ')}
+                      : [follow, mainEffort && effortLabel(mainEffort)].filter(Boolean).join(' · ')}
                   </span>
                 </span>
                 <ChevronRight size={13} className="-mr-1 shrink-0 text-fg-faint" />
@@ -310,7 +322,7 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
             )}
           </div>
           {own && (
-            <Row hint={tr('subagentChat.resetHint')} onClick={() => save(null)}>
+            <Row hint={tr(omp ? 'subagentChat.resetHintOmp' : 'subagentChat.resetHint')} onClick={() => save(null)}>
               {tr('subagentChat.reset')}
             </Row>
           )}
@@ -322,6 +334,7 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
             'flex h-80 w-[45%] min-w-0 flex-col border-l border-line-subtle p-1.5',
             value.off && 'pointer-events-none opacity-40',
           )}
+          data-subagent-panel={panel}
         >
           <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
             {panel === 'model' ? (
@@ -339,11 +352,11 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
                 <div className="px-2.5 pt-1.5 pb-1 text-label text-fg-faint">{tr('subagentChat.effortTitle')}</div>
                 <EffortRow
                   selected={!value.effort}
-                  bars={source.effort && <EffortBars level={levelOf(source.effort)} total={efforts.length} inherited />}
-                  hint={source.effort ? effortLabel(source.effort) : undefined}
+                  bars={mainEffort && <EffortBars level={levelOf(mainEffort)} total={efforts.length} inherited />}
+                  hint={mainEffort ? effortLabel(mainEffort) : undefined}
                   onClick={() => set({ effort: null })}
                 >
-                  {tr('subagentChat.followMain')}
+                  {followMain}
                 </EffortRow>
                 {efforts.map(e => (
                   <EffortRow
@@ -361,7 +374,7 @@ export function SubagentButton({ snapshot }: { snapshot: SessionSnapshot }) {
           <div className="mx-2 my-1 h-px shrink-0 bg-line-subtle" />
           <p className="flex shrink-0 gap-1.5 px-2.5 pt-1 pb-1 text-label text-fg-faint">
             <Info size={12} strokeWidth={1.6} className="mt-[3px] shrink-0" />
-            <span>{tr('subagentChat.applyHint')}</span>
+            <span>{tr(omp ? 'subagentChat.applyHintOmp' : 'subagentChat.applyHint')}</span>
           </p>
         </div>
       </Popover>
