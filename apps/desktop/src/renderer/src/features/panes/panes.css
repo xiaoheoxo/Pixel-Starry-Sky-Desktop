@@ -497,7 +497,7 @@
   height: 12px;
 }
 /* 不是当前的窗格那组整组变淡；当前标签的底色也跟着淡，顶栏上没有要接的内容 */
-.session-header [data-header-pane][data-dim] > :not([data-pane-more]) {
+.session-header [data-header-pane][data-dim] > :not([data-pane-more], [data-pane-close]) {
   opacity: 0.55;
 }
 /* 插槽跟着窗格的位置走：窗格有过渡时一起过渡，拖分隔线时跟手 */

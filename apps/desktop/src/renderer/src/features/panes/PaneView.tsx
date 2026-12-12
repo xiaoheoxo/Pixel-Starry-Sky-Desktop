@@ -319,6 +319,18 @@ function HeaderBar({
       <span aria-hidden className="h-full min-w-12 flex-1" />
       {tools && <ToolsHost />}
       <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />
+      {/* 空窗格没有标签可关，给一个和下面窗格一样的 ×（有标签的关掉最后一个标签窗格就跟着关） */}
+      {multi && leaf.tabs.length === 0 && (
+        <span data-pane-close className="no-drag mr-1 inline-flex shrink-0">
+          <IconButton
+            icon={X}
+            label={tr('panes.PaneView.closePaneConversationContinues')}
+            size={28}
+            iconSize={15}
+            onClick={() => paneActions.closePane(leaf.id)}
+          />
+        </span>
+      )}
     </div>
   )
 }
