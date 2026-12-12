@@ -109,7 +109,7 @@
     "selfUpdate": true,
     "launchSettings": false,
     "pluginCommands": false,
-    "platformSwitch": false
+    "platformSwitch": true
    }
   },
   {
@@ -193,7 +193,7 @@
     "selfUpdate": true,
     "launchSettings": false,
     "pluginCommands": false,
-    "platformSwitch": false
+    "platformSwitch": true
    }
   },
   {

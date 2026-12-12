@@ -88,7 +88,8 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       selfUpdate: true,
       launchSettings: false,
       pluginCommands: false,
-      platformSwitch: false,
+      // 自有 / 自定义接口报错时给「改用平台」：有这个引擎的平台线路才换得成，没有时点了说原因
+      platformSwitch: true,
     },
     wireApi: 'responses',
     platformVendors: ['openai'],
@@ -176,7 +177,8 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       selfUpdate: true,
       launchSettings: false,
       pluginCommands: false,
-      platformSwitch: false,
+      // 自有 / 自定义接口报错时给「改用平台」：有这个引擎的平台线路才换得成，没有时点了说原因
+      platformSwitch: true,
     },
     wireApi: 'gemini',
     platformVendors: [],

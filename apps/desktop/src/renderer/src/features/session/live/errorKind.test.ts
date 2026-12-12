@@ -120,6 +120,17 @@ describe('noticeActions', () => {
     ])
     expect(actionsFor('auth', platform, 'codex')).toEqual(['sign-in', 'use-self'])
   })
+
+  it('自有 / 自定义接口报错：有平台线路的引擎（Claude Code、Codex、Antigravity）给「改用平台」，别的不给', () => {
+    const custom = { platform: null, provider: { id: 'p1' } } as never
+    for (const engine of ['claude', 'codex', 'antigravity'] as const) {
+      expect(actionsFor('auth', own, engine)).toEqual(['use-platform'])
+      expect(actionsFor('balance', custom, engine)).toEqual(['edit-provider', 'use-platform'])
+      // 上下文超限和来源无关
+      expect(actionsFor('overflow', own, engine)).toEqual([])
+    }
+    for (const engine of ['pixel', 'omp', 'dot'] as const) expect(actionsFor('auth', own, engine)).toEqual([])
+  })
 })
 
 describe('按文字猜时认状态码（和协议的 classifyErrorText 一致）', () => {
@@ -249,7 +260,12 @@ describe('上游限流（docs/ui/upstream-429.md §2）', () => {
       'retry',
       'open-menu',
       'edit-provider',
+      'use-platform',
     ])
-    expect(noticeActions('busy', custom, 'codex', { retry: true, compact: false })).toEqual(['retry', 'edit-provider'])
+    expect(noticeActions('busy', custom, 'codex', { retry: true, compact: false })).toEqual([
+      'retry',
+      'edit-provider',
+      'use-platform',
+    ])
   })
 })

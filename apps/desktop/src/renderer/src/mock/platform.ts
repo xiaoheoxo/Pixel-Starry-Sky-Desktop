@@ -99,7 +99,7 @@ export const demoEngineStatus: EngineLite[] = [
       selfUpdate: false,
       launchSettings: false,
       pluginCommands: false,
-      platformSwitch: false,
+      platformSwitch: true,
     },
   },
   {
@@ -143,7 +143,7 @@ export const demoEngineStatus: EngineLite[] = [
       selfUpdate: true,
       launchSettings: false,
       pluginCommands: false,
-      platformSwitch: false,
+      platformSwitch: true,
     },
   },
   {

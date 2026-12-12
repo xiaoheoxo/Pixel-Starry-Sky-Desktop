@@ -316,7 +316,8 @@ export function EngineDetail({
             <OutputStyleRow engine={e} value={config.outputStyle} onChange={outputStyle => run({ outputStyle })} />
           )}
           {/* Antigravity 的提问、自动列任务靠追加系统提示（docs/antigravity-engine.md §12） */}
-          {(e.caps.launchSettings || e.id === 'antigravity') && (
+          {/* Codex 引擎一直读这个开关（request_user_input、异步提问），以前设置里没露出来 */}
+          {(e.caps.launchSettings || e.id === 'antigravity' || e.id === 'codex') && (
             <>
               <Row
                 title={tr('settings.engines.EngineDetail.allowQuestionsDuringTasks')}
