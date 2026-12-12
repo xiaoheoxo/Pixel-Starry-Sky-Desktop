@@ -90,6 +90,10 @@
   --omp-1: #c2259a;
   --omp-2: #7a35e0;
   --omp-3: #0e8a9c;
+  /* Codex 的 Persistent 档：蓝、紫、青慢流动（docs/ui/persistent-effort.md） */
+  --persist-1: #2f5bd3;
+  --persist-2: #6b3fd6;
+  --persist-3: #0f8a8f;
   --avatar-bg: #f0e2d6;
   --avatar-text: #7a5a43;
 
@@ -260,6 +264,9 @@
   --omp-1: #f472cf;
   --omp-2: #b27dff;
   --omp-3: #5ad8e6;
+  --persist-1: #7aa2ff;
+  --persist-2: #b39bff;
+  --persist-3: #5fd3d0;
   --avatar-bg: #3a332d;
   --avatar-text: #e8d9cb;
 

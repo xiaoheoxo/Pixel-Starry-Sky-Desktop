@@ -3,6 +3,7 @@ import { tr } from '../../i18n/core'
 // 推理强度滑块（参考 JuCode 桌面版）：引擎支持几档就有几个停靠点，档位名写在下面。
 // 拖动时圆点跟手，松手才提交（拖过几档也只改一次）；方向键 / Home / End 也能调。样式在 globals.css 的 .effort-*
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { Hourglass } from 'lucide-react'
 import type { Effort, EngineId } from '@pixelsky/protocol'
 import { cn } from '@/ui'
 import { EFFORT_LABEL, effortLook } from '@/features/engine'
@@ -78,6 +79,7 @@ export function EffortSlider({
         data-tinted={accent ? true : undefined}
         data-top={top || undefined}
         data-ultra={ultra || undefined}
+        data-persist={efforts[shown] === 'persistent' || undefined}
         data-omp={engine === 'omp' || undefined}
         data-dragging={drag !== null || undefined}
         role="slider"
@@ -125,7 +127,8 @@ export function EffortSlider({
           <span className="effort-thumb" style={{ left: `${pct(shown)}%` }} />
         </div>
       </div>
-      {/* 档位名：都居中在各自停靠点的正下方（和轨道用同一套 15px 内缩坐标） */}
+      {/* 档位名：都居中在各自停靠点的正下方（和轨道用同一套 15px 内缩坐标）；Persistent 名字长、挨着 Ultra，只放沙漏，
+          全名在菜单标题和悬停提示里（docs/ui/persistent-effort.md） */}
       <div className="relative mx-[15px] mt-1.5 h-4">
         {efforts.map((e, i) => (
           <button
@@ -140,8 +143,13 @@ export function EffortSlider({
               '-translate-x-1/2',
             )}
             style={{ left: `${pct(i)}%` }}
+            {...(e === 'persistent' ? { title: EFFORT_LABEL[e], 'aria-label': EFFORT_LABEL[e] } : {})}
           >
-            {EFFORT_LABEL[e]}
+            {e === 'persistent' ? (
+              <Hourglass size={12} strokeWidth={1.75} className={cn('mt-0.5', i === shown && 'text-(--persist-2)')} />
+            ) : (
+              EFFORT_LABEL[e]
+            )}
           </button>
         ))}
       </div>

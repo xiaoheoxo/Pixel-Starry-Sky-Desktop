@@ -1451,13 +1451,67 @@ section:has([data-session-row], [data-project-row])
     -6px 0 16px color-mix(in oklab, var(--ultra-1) 50%, transparent),
     6px 0 16px color-mix(in oklab, var(--ultra-5) 50%, transparent);
 }
+/* Codex 的 Persistent 档（docs/ui/persistent-effort.md）：蓝 → 紫 → 青慢流动（6 秒一圈），圆点外一圈慢呼吸，
+   和 Ultra 的彩虹分开；关动画时只剩静态渐变 */
+.effort-persist {
+  background: linear-gradient(
+    90deg,
+    var(--persist-1),
+    var(--persist-2),
+    var(--persist-3),
+    var(--persist-2),
+    var(--persist-1)
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: effort-sweep 6s linear infinite;
+}
+.effort-slider[data-persist] {
+  --persist-mix: 48%;
+}
+:root[data-theme='dark'] .effort-slider[data-persist] {
+  --persist-mix: 62%;
+}
+:root[data-theme='dark'] .effort-slider[data-persist] .effort-fill,
+.effort-slider[data-persist] .effort-fill {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--persist-1) var(--persist-mix), transparent),
+    color-mix(in oklab, var(--persist-2) var(--persist-mix), transparent),
+    color-mix(in oklab, var(--persist-3) var(--persist-mix), transparent),
+    color-mix(in oklab, var(--persist-2) var(--persist-mix), transparent),
+    color-mix(in oklab, var(--persist-1) var(--persist-mix), transparent)
+  );
+  background-size: 200% 100%;
+  animation: effort-sweep 6s linear infinite;
+}
+.effort-slider[data-persist] .effort-thumb {
+  animation: effort-breathe 3s ease-in-out infinite;
+}
+@keyframes effort-breathe {
+  0%,
+  100% {
+    box-shadow:
+      var(--shadow-popover),
+      0 0 0 3px color-mix(in oklab, var(--persist-2) 26%, transparent),
+      0 0 10px color-mix(in oklab, var(--persist-1) 30%, transparent);
+  }
+  50% {
+    box-shadow:
+      var(--shadow-popover),
+      0 0 0 5px color-mix(in oklab, var(--persist-2) 34%, transparent),
+      0 0 22px color-mix(in oklab, var(--persist-3) 55%, transparent);
+  }
+}
 /* !important：深色主题最高档的填充规则选择器更长，不加的话关了动画还在流动 */
-:root[data-motion='off'] :is(.effort-slider *, .effort-max, .effort-ultra, .effort-omp) {
+:root[data-motion='off'] :is(.effort-slider *, .effort-max, .effort-ultra, .effort-omp, .effort-persist) {
   transition: none;
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-motion='system'] :is(.effort-slider *, .effort-max, .effort-ultra, .effort-omp) {
+  :root[data-motion='system'] :is(.effort-slider *, .effort-max, .effort-ultra, .effort-omp, .effort-persist) {
     transition: none;
     animation: none !important;
   }
@@ -2354,8 +2408,10 @@ svg[data-run='bot'] > :nth-last-child(-n + 2) {
     .effort-max,
     .effort-ultra,
     .effort-omp,
+    .effort-persist,
     .effort-slider[data-top] .effort-fill,
     .effort-slider[data-ultra] .effort-fill,
+    .effort-slider[data-persist] :is(.effort-fill, .effort-thumb),
     .compaction-icon,
     .compaction-text,
     .compaction-squeeze,

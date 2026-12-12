@@ -1,6 +1,6 @@
 // 一句话建成员（docs/ui/channels-member-quickstart-memory.md §A）：把一句描述交给模型，回一份添加成员表单的草稿。
 // 通道和 AI 写提交信息共用（askModel）；这里只按格式收字段，能不能用由渲染层对着可选项再收窄
-import { EFFORTS, type Effort, type EngineId } from '@pixelsky/protocol'
+import { EFFORTS, isSessionOnlyEffort, type Effort, type EngineId } from '@pixelsky/protocol'
 import type { AiMemberDraft, AiMemberDraftResult, AiPromptRequest, MemberDraftField } from '../../../shared/types/ai'
 import { isReservedMentionName } from '../../../shared/channels/mentions'
 import { jsonObjects } from '../json-reply'
@@ -52,7 +52,8 @@ export function parseMemberDraft(reply: string): AiMemberDraft | null {
     if (raw.permission === 'full') draft.fullAsked = true
     if (raw.permission === 'full' || raw.permission === 'edits') draft.permission = 'edits'
     else if (raw.permission === 'ask' || raw.permission === 'plan') draft.permission = raw.permission
-    if (EFFORTS.includes(raw.effort as Effort)) draft.effort = raw.effort as Effort
+    if (EFFORTS.includes(raw.effort as Effort) && !isSessionOnlyEffort(raw.effort as Effort))
+      draft.effort = raw.effort as Effort
     if (typeof raw.fast === 'boolean') draft.fast = raw.fast
     if (typeof raw.ultracode === 'boolean') draft.ultracode = raw.ultracode
     const instructions = str(raw.instructions, 2000)

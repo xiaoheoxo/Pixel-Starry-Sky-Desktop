@@ -11,6 +11,7 @@ import {
   parseSubagentAdvisor,
   PROVIDER_ENV,
   EFFORTS,
+  isSessionOnlyEffort,
   INPUT_PREDICTIONS,
   BROWSER_TOOLS_LEVELS,
   PEEK_SCOPES,
@@ -272,7 +273,10 @@ export class HostSettings {
       peerSend: o.peerSend === true,
       browserTools: o.browserTools === 'read' || o.browserTools === 'act' ? o.browserTools : 'off',
       subagentModel: typeof o.subagentModel === 'string' && o.subagentModel ? o.subagentModel : null,
-      subagentEffort: EFFORTS.includes(o.subagentEffort as Effort) ? (o.subagentEffort as Effort) : null,
+      subagentEffort:
+        EFFORTS.includes(o.subagentEffort as Effort) && !isSessionOnlyEffort(o.subagentEffort as Effort)
+          ? (o.subagentEffort as Effort)
+          : null,
       subagentOff: o.subagentOff === true,
       subagentFollowAdvisor: engine === 'codex' && o.subagentFollowAdvisor === true,
       subagentAdvisor: engine === 'codex' ? parseSubagentAdvisor(o.subagentAdvisor) : null,
@@ -493,7 +497,7 @@ export class HostSettings {
     }
     if (patch.subagentEffort !== undefined) {
       const e = patch.subagentEffort
-      if (e !== null && !EFFORTS.includes(e)) throw new Error('子智能体推理强度不对')
+      if (e !== null && (!EFFORTS.includes(e) || isSessionOnlyEffort(e))) throw new Error('子智能体推理强度不对')
       if (e) options.subagentEffort = e
       else delete options.subagentEffort
     }
@@ -899,7 +903,9 @@ function checkDefaults(patch: Partial<SessionDefaults>): Partial<SessionDefaults
     out.model = patch.model?.trim() || null
   }
   if (patch.effort !== undefined) {
-    if (patch.effort !== null && !EFFORTS.includes(patch.effort)) throw new Error('默认推理强度不对')
+    // Persistent 只对一个会话（docs/ui/persistent-effort.md）
+    if (patch.effort !== null && (!EFFORTS.includes(patch.effort) || isSessionOnlyEffort(patch.effort)))
+      throw new Error('默认推理强度不对')
     out.effort = patch.effort
   }
   if (patch.permissionMode !== undefined) {

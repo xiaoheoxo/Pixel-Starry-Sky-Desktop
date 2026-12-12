@@ -1,6 +1,6 @@
 // 流程（docs/ui/channels-pipeline.md §4）的纯函数：清洗草稿、校验、哪些步骤能开始、把拆好的流程变成步骤。
 // 不碰磁盘和引擎；调度（开始一步、交付后接着走）在 service.ts
-import { EFFORTS, type Effort } from '@pixelsky/protocol'
+import { EFFORTS, isSessionOnlyEffort, type Effort } from '@pixelsky/protocol'
 import type {
   ChannelFlow,
   FlowBrief,
@@ -31,7 +31,7 @@ export function cleanSettings(raw: unknown): FlowStepSettings | null {
   const r = (raw ?? {}) as Record<string, unknown>
   const out: FlowStepSettings = {}
   if (typeof r.model === 'string' && r.model.trim()) out.model = r.model.trim().slice(0, 200)
-  if (EFFORTS.includes(r.effort as Effort)) out.effort = r.effort as Effort
+  if (EFFORTS.includes(r.effort as Effort) && !isSessionOnlyEffort(r.effort as Effort)) out.effort = r.effort as Effort
   if (typeof r.fast === 'boolean') out.fast = r.fast
   if (typeof r.ultracode === 'boolean') out.ultracode = r.ultracode
   return Object.keys(out).length ? out : null

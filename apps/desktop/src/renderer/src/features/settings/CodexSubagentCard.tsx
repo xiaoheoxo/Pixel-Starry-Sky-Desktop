@@ -1,3 +1,4 @@
+import { defaultableEfforts } from '@pixelsky/protocol'
 // 设置 › 本机引擎 › Codex › Codex 子智能体（docs/ui/codex-subagent-model.md）：Codex 派出的子智能体统一用哪个模型 / 强度，
 // 主会话不变。存在引擎级设置（engine:setConfig 的 subagentModel / subagentEffort / subagentFollowAdvisor）
 import type { Effort, SubagentAdvisor } from '@pixelsky/protocol'
@@ -43,7 +44,7 @@ export function CodexSubagentCard({ onError }: { onError: (message: string | nul
   const followsAdvisor = config?.subagentFollowAdvisor === true
   const advisorEnabled = !!config?.subagentAdvisor
   // 强度档只有自有目录报；只在平台 / 接口里有的模型不给选，跟着模型自己的默认
-  const efforts = own.find(m => m.id === model)?.efforts ?? []
+  const efforts = defaultableEfforts(own.find(m => m.id === model)?.efforts ?? [])
   const save = (patch: {
     subagentModel?: string | null
     subagentEffort?: Effort | null

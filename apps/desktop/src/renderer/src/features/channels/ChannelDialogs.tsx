@@ -3,7 +3,13 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, Trash2 } from 'lucide-react'
-import { PERMISSION_MODES, type Effort, type EngineId, type PermissionMode } from '@pixelsky/protocol'
+import {
+  defaultableEfforts,
+  PERMISSION_MODES,
+  type Effort,
+  type EngineId,
+  type PermissionMode,
+} from '@pixelsky/protocol'
 import { Button, cn, EngineIcon, IconButton, Segmented, Select, Switch, useToast, type SelectOption } from '@/ui'
 import { formatTime } from '@/features/usage/format'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
@@ -985,7 +991,10 @@ export function AgentDialog({
   })
   // 推理强度那几项按执行者能力显示（和会话里的菜单同一套：模型目录里的档位优先，没有就用引擎能力表）
   const caps = engines.find(e => e.id === engine)?.caps
-  const efforts = (model && catalog?.models?.find(m => m.id === model)?.efforts) || caps?.efforts || []
+  // Persistent 只对一个会话，不给频道成员（docs/ui/persistent-effort.md）
+  const efforts = defaultableEfforts(
+    (model && catalog?.models?.find(m => m.id === model)?.efforts) || caps?.efforts || [],
+  )
   // 换了执行者或模型、原来的档位不在了：退回跟随默认；引擎还没加载出能力表时原样保留
   const effortValue: Effort | '' = effort && (!caps || efforts.includes(effort)) ? effort : ''
   const hasFast = caps ? caps.fast : true

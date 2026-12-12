@@ -143,6 +143,13 @@ describe('本机引擎详情设置', () => {
     await host.update(a.id, { effort: 'xhigh', thinkingSummaries: false })
     expect(host.engineConfig().claude.defaults).toMatchObject({ effort: 'xhigh', thinkingSummaries: false })
     expect(events.some(e => e.kind === 'engine_config' && e.config.claude.defaults.effort === 'xhigh')).toBe(true)
+    // Persistent 只对这个会话：会话里、新会话界面上选了都不记成默认，直接设成默认报错（docs/ui/persistent-effort.md）
+    await host.update(a.id, { effort: 'persistent' })
+    host.createSession({ projectId: p.id, effort: 'persistent' })
+    expect(host.engineConfig().claude.defaults.effort).toBe('xhigh')
+    await expect(host.setEngineConfig('claude', { defaults: { effort: 'persistent' } })).rejects.toThrow(
+      '默认推理强度不对',
+    )
     expect(host.syncableSettings()['desktop.engine.options'].engines.claude?.rememberChoices).toBe(true)
     await host.applySyncableSetting('desktop.engine.options', { engines: { claude: {} } })
     expect(host.engineConfig().claude.rememberChoices).toBe(false)

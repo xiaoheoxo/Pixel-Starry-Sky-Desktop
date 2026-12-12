@@ -1,7 +1,14 @@
 // AI 成员模板：由原 4 个固定胶囊升级为用户可增删改、排序、导入导出的完整成员模板。
 // 存在本机（localStorage），未修改的预置模板随界面语言动态显示文案。
 import { useSyncExternalStore } from 'react'
-import { EFFORTS, PERMISSION_MODES, type Effort, type EngineId, type PermissionMode } from '@pixelsky/protocol'
+import {
+  EFFORTS,
+  PERMISSION_MODES,
+  isSessionOnlyEffort,
+  type Effort,
+  type EngineId,
+  type PermissionMode,
+} from '@pixelsky/protocol'
 import { tr, type TranslationKey } from '../../i18n/core'
 import { cleanAvatar } from '../../../../shared/channels/avatar'
 import type { AgentAvatar, AgentTools } from '../../../../shared/types/channels'
@@ -168,7 +175,8 @@ export function parseMemberTemplate(raw: unknown): MemberTemplate | null {
   if (src !== undefined) out.source = src
   if (typeof p.model === 'string') out.model = p.model
   if (typeof p.groupId === 'string' || p.groupId === null) out.groupId = p.groupId
-  if (p.effort === '' || EFFORTS.includes(p.effort as Effort)) out.effort = p.effort as Effort | ''
+  if (p.effort === '' || (EFFORTS.includes(p.effort as Effort) && !isSessionOnlyEffort(p.effort as Effort)))
+    out.effort = p.effort as Effort | ''
   if (p.permission === '' || PERMISSION_MODES.includes(p.permission as PermissionMode))
     out.permission = p.permission as PermissionMode | ''
   const fast = parseToggle(p.fast)

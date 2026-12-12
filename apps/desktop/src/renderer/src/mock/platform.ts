@@ -1,5 +1,5 @@
 // 演示模式下的平台目录（--demo）。真实目录来自适配层 /v1/platform/groups（docs/ui/platform-groups.md）
-import { ENGINES, type EngineCatalog, type EngineConfig, type EngineLocalConfig } from '@pixelsky/protocol'
+import { ENGINES, type Effort, type EngineCatalog, type EngineConfig, type EngineLocalConfig } from '@pixelsky/protocol'
 import type { EngineLite } from '@/data/types'
 import type { PlatformGroupInfo, PlatformGroupKey, PlatformKeyMode } from '../../../shared/types/platform-catalog'
 import type { CcSwitchScan, ProvidersState } from '../../../shared/types/providers'
@@ -196,10 +196,15 @@ export const demoEngineCatalog: EngineCatalog = {
 }
 
 /** 演示模式下 Codex 报上来的模型（和真机 Codex 0.162 的 model/list 一样的形状） */
-const codexModel = (id: string, label: string, isDefault = false) => ({
+const codexModel = (
+  id: string,
+  label: string,
+  isDefault = false,
+  efforts: Effort[] = ['low', 'medium', 'high', 'xhigh'],
+) => ({
   id,
   label,
-  efforts: ['low', 'medium', 'high', 'xhigh'] as Array<'low' | 'medium' | 'high' | 'xhigh'>,
+  efforts,
   defaultEffort: 'medium' as const,
   inputModalities: ['text', 'image'],
   isDefault,
@@ -208,6 +213,16 @@ export const demoCodexCatalog: EngineCatalog = {
   outputStyles: [],
   currentOutputStyle: null,
   models: [
+    // GPT-6.3 Astra 报 Persistent（docs/ui/persistent-effort.md）
+    codexModel('gpt-6.3-astra', 'GPT-6.3 Astra', false, [
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+      'ultra',
+      'persistent',
+    ]),
     codexModel('gpt-6.1-sol', 'GPT-6.1-Sol', true),
     codexModel('gpt-6-astra', 'GPT-6-Astra'),
     codexModel('gpt-6-sol', 'GPT-6-Sol'),

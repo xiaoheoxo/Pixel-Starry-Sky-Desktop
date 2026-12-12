@@ -93,7 +93,9 @@ const firstTurn = (p: string, minutesAgo: number): Item[] => [
 
 const doneRecord = sessionRecord('demo-codex-flow-done', CODEX_FLOW_SESSIONS[0].title, CODEX_FLOW_PROJECT, {
   engine: 'codex',
-  model: 'gpt-5-codex',
+  // 演示 Persistent 档（docs/ui/persistent-effort.md）
+  model: 'gpt-6.3-astra',
+  effort: 'persistent',
 })
 const runningRecord = sessionRecord('demo-codex-flow-running', CODEX_FLOW_SESSIONS[1].title, CODEX_FLOW_PROJECT, {
   engine: 'codex',

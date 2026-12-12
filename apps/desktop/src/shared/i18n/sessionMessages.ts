@@ -487,6 +487,13 @@ export const sessionMessages = {
     en: 'Use this effort and these switches for new {p0} sessions',
   },
   'effortDefaults.isDefault': { zh: '已是默认', en: 'Already the default' },
+  // Codex 的 Persistent 档（docs/ui/persistent-effort.md）
+  'effort.persistent.long': { zh: '可能跑几小时', en: 'May run for hours' },
+  'effort.persistent.desc': {
+    zh: '不按固定强度，模型自己决定想多久，一轮可能跑几小时到一天多（最长 24 小时）。按实际用量扣额度。',
+    en: 'No fixed effort: the model decides how long to think. A turn can run for hours, sometimes more than a day (up to 24 hours). Usage is charged as it runs.',
+  },
+  'effort.persistent.sessionOnly': { zh: 'Persistent 只对这个会话', en: 'Persistent applies to this session only' },
   'session.settingUpdateFailed': { zh: '设置没改成：{p0}', en: "Couldn't change the setting: {p0}" },
   'effortDefaults.saveFailed': { zh: '没有设成默认：{p0}', en: 'Could not set as default: {p0}' },
   'engineDefaults.note': {

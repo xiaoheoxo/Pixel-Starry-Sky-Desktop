@@ -18,6 +18,7 @@ export const EFFORT_LABEL: Record<Effort, string> = {
   xhigh: 'XHigh',
   max: 'Max',
   ultra: 'Ultra',
+  persistent: 'Persistent',
 }
 
 /** 新会话默认的推理强度，也是「恢复默认」按钮回到的档位 */
@@ -48,6 +49,8 @@ export interface EffortLook {
  * （docs/engines.md §15.7）。oh-my-pi 的颜色是渐变，不是一个强调色，滑块自己画（data-omp）
  */
 export function effortLook(effort: Effort | null, efforts: readonly Effort[], engine: EngineId): EffortLook {
+  // Persistent（GPT-6.3 Astra）：蓝 → 紫 → 青慢流动，和 Ultra 的彩虹分开（docs/ui/persistent-effort.md）；滑块按档位名自己画
+  if (effort === 'persistent') return { className: 'effort-persist', accent: '', top: false, ultra: false }
   if (engine === 'codex' && effort === 'ultra')
     return { className: 'effort-ultra', accent: '', top: false, ultra: true }
   if (engine === 'codex' && effort === 'max')

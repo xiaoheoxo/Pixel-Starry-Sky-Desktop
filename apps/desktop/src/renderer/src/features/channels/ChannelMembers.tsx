@@ -1,7 +1,7 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage, type TranslationKey } from '../../i18n/core'
 import { useEffect, useState, type ReactNode } from 'react'
-import { codexPlainText } from '@pixelsky/protocol'
+import { defaultableEfforts, codexPlainText } from '@pixelsky/protocol'
 import {
   Archive,
   BookmarkPlus,
@@ -375,8 +375,9 @@ function AgentRow({
       () => toast(tr('channels.quick.saved', { name: member.name, value })),
       (e: unknown) => toast(translateMessage((e as Error)?.message ?? String(e))),
     )
-  const efforts =
-    (settings?.model && catalog?.models?.find(m => m.id === settings.model)?.efforts) || caps?.efforts || []
+  const efforts = defaultableEfforts(
+    (settings?.model && catalog?.models?.find(m => m.id === settings.model)?.efforts) || caps?.efforts || [],
+  )
   const models = quick && sourceKeyOf(settings) === 'self' ? (catalog?.models ?? []) : []
   const quickActions: MenuAction[] = !quick
     ? []

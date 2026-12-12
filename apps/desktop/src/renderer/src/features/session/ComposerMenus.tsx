@@ -19,13 +19,14 @@ import {
   type LucideIcon,
   ShieldEllipsis,
   X,
+  Hourglass,
 } from 'lucide-react'
 import type { EngineId, PermissionMode } from '@pixelsky/protocol'
 import { IconButton, Popover, cn, useToast } from '@/ui'
 import { PERMISSION_HINTS, PERMISSION_INFO, effortLabel, effortLook, type ComposerController } from '@/features/engine'
 import { EffortSlider } from './EffortSlider'
 import { SwitchStrip } from './SwitchStrip'
-import { effortSwitches } from './effortSwitches'
+import { effortSwitches, type EffortSwitchSource } from './effortSwitches'
 import { SwitchRow } from './SwitchRow'
 import { useSessionCheckSwitch } from '@/features/checks/sessionChecks'
 import { effortDiff } from '@/features/engine/effortDefaults'
@@ -89,12 +90,28 @@ export const TRIGGER =
  * 推理强度：滑块 + 下面的会话开关（Ultracode、Fast 模式、显示思考摘要，引擎支持时才出现）。
  * 配色和 JuCode 同步：强度名、滑块用引擎品牌色，最高档时流动（docs/engines.md §15）。
  */
+/** 推理强度菜单用到的部分（演示模式用 demoEffort.ts 给的假的） */
+export type EffortMenuController = EffortSwitchSource &
+  Pick<
+    ComposerController,
+    | 'effort'
+    | 'efforts'
+    | 'setEffort'
+    | 'effortDefaults'
+    | 'saveEffortDefaults'
+    | 'longCacheDefault'
+    | 'running'
+    | 'sessionId'
+    | 'draftAutoCheck'
+    | 'setDraftAutoCheck'
+  > & { engine: { name: string } | null }
+
 export function EffortMenu({
   live,
   open: controlled,
   onOpenChange,
 }: {
-  live: ComposerController
+  live: EffortMenuController
   /** 由外面控制开合（输入框的 /effort 打开它）；不传时自己管 */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -109,6 +126,8 @@ export function EffortMenu({
   }
   const { effort, efforts, ultracode, ultracodeSupported, effortEngine } = live
   const look = effortLook(effort, efforts, effortEngine)
+  // Persistent 只对这个会话：底部不给「设为默认」，滑块下面一块说明（docs/ui/persistent-effort.md）
+  const persistent = effort === 'persistent'
   const accentStyle = { '--effort-accent': look.accent || 'var(--text)' } as CSSProperties
   const toast = useToast()
   const [saving, setSaving] = useState(false)
@@ -175,6 +194,7 @@ export function EffortMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
       >
+        {persistent && <Hourglass size={14} strokeWidth={1.5} className="text-(--persist-2)" aria-hidden />}
         <span key={effort ?? ''} className={look.className} style={accentStyle}>
           {effortLabel(effort)}
         </span>
@@ -245,11 +265,36 @@ export function EffortMenu({
         ) : (
           <p className="text-meta text-fg-muted">{tr('session.ComposerMenus.modelHasNoEffortLevels')}</p>
         )}
+        {persistent && (
+          <div
+            data-effort-persistent
+            role="note"
+            className={cn(
+              'mt-2.5 rounded-lg px-2.5 py-2 text-meta leading-normal text-fg-muted',
+              'bg-[color-mix(in_srgb,var(--persist-2)_10%,transparent)]',
+              'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--persist-2)_22%,transparent)]',
+            )}
+          >
+            <p className="mb-0.5 flex flex-wrap items-center gap-1.5 font-semibold text-fg-secondary">
+              <Hourglass size={13} strokeWidth={1.75} className="text-(--persist-2)" aria-hidden />
+              {effortLabel(effort)}
+              <span className="rounded-sm bg-[color-mix(in_srgb,var(--persist-2)_14%,transparent)] px-1.5 text-label leading-5 font-normal whitespace-nowrap text-(--persist-2)">
+                {tr('effort.persistent.long')}
+              </span>
+              <span className="rounded-sm bg-[color-mix(in_srgb,var(--warn)_13%,transparent)] px-1.5 text-label leading-5 font-normal whitespace-nowrap text-warn-fg">
+                {tr('session.ComposerMenus.usesMore')}
+              </span>
+            </p>
+            <p>{tr('effort.persistent.desc')}</p>
+          </div>
+        )}
         {switches.length > 0 && <SwitchStrip items={switches} />}
         {/* 会话里调整只影响这个会话；要改新会话的默认值点这里（GitHub #6） */}
         <div className="mt-2 flex min-h-[calc(var(--text-meta)*1.4+17px)] items-center justify-end border-t border-line-subtle pt-2">
-          {live.ultrafast ? (
-            <span className="px-2 py-1 text-meta text-fg-muted">{tr('speed.sessionOnly')}</span>
+          {live.ultrafast || persistent ? (
+            <span className="px-2 py-1 text-meta text-fg-muted">
+              {tr(persistent ? 'effort.persistent.sessionOnly' : 'speed.sessionOnly')}
+            </span>
           ) : (
             <button
               type="button"

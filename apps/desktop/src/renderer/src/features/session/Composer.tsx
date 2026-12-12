@@ -2,7 +2,6 @@ import { translateMessage } from '../../i18n/core'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import {
   AtSign,
-  ChevronDown,
   CornerDownLeft,
   FastForward,
   ImageIcon,
@@ -47,6 +46,7 @@ import { useSettings } from '@/features/settings/SettingsProvider'
 import { AgnesChip } from './AgnesChip'
 import { AttachmentChip } from './AttachmentChip'
 import { EffortMenu, PermissionMenu } from './ComposerMenus'
+import { useDemoEffortController } from './demoEffort'
 import { ModelSourceMenu } from './ModelSourceMenu'
 import { SourceHintBar } from './SourceHintBar'
 import { FullAccessStrip } from './FullAccessStrip'
@@ -271,6 +271,7 @@ export function Composer({
   const account = useAccount()
   const settings = useSettings()
   const demoSource = useDemoSourceController()
+  const demoEffort = useDemoEffortController(demoSource)
   const commands = useCommands(live?.sessionId, live?.engine?.id),
     listId = useId()
   // 扩展提示词跟技能命令一起出现在「/」菜单里；要选中内容的提示词只在编辑器里有选中时才列出
@@ -1548,15 +1549,9 @@ export function Composer({
                 onOpenChange={setMenuOpen}
                 onRequestChoice={c => void demoSource.applyChoice(c)}
               />
-              <button
-                type="button"
-                data-composer-fold
-                onClick={() => comingSoon(translate('推理强度'))}
-                className="press no-drag inline-flex h-8 items-center gap-1 rounded-md px-2 text-list text-fg-secondary hover:bg-hover hover:text-fg"
-              >
-                <span>{composer.effort}</span>
-                <ChevronDown size={14} strokeWidth={1.5} className="text-fg-muted" />
-              </button>
+              <span data-composer-fold className="contents">
+                <EffortMenu live={demoEffort} open={effortOpen} onOpenChange={setEffortOpen} />
+              </span>
             </>
           )}
           {chatgpt && <VoiceButton voice={voice} />}

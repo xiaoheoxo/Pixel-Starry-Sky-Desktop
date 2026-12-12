@@ -16,7 +16,14 @@ import {
   X,
 } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import { EFFORTS, PERMISSION_MODES, type Effort, type EngineId, type PermissionMode } from '@pixelsky/protocol'
+import {
+  defaultableEfforts,
+  EFFORTS,
+  PERMISSION_MODES,
+  type Effort,
+  type EngineId,
+  type PermissionMode,
+} from '@pixelsky/protocol'
 import { Button, cn, Popover, Select, Switch, useToast } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { DiscardBar } from '@/ui/DiscardBar'
@@ -691,8 +698,9 @@ export function ManageMemberTemplatesDialog({
   const targetEngine = (draft?.engine || ready[0]?.id || 'claude') as EngineId
   const catalog = useEngineCatalog(targetEngine)
   const caps = engines.find(e => e.id === targetEngine)?.caps
-  const efforts =
-    (draft?.model && catalog?.models?.find(m => m.id === draft.model)?.efforts) || caps?.efforts || EFFORTS
+  const efforts = defaultableEfforts(
+    (draft?.model && catalog?.models?.find(m => m.id === draft.model)?.efforts) || caps?.efforts || EFFORTS,
+  )
   const permModes = PERMISSION_MODES.filter(m => caps?.permissionModes.includes(m) ?? true)
   const memberCtrl = memberSourceController({
     engine: targetEngine,

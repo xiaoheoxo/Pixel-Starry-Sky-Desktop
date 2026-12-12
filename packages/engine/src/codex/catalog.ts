@@ -1,4 +1,11 @@
-import { EFFORTS, autoImageInput, type EngineCatalog, type EngineModel, type Effort } from '@pixelsky/protocol'
+import {
+  EFFORTS,
+  autoImageInput,
+  isSessionOnlyEffort,
+  type EngineCatalog,
+  type EngineModel,
+  type Effort,
+} from '@pixelsky/protocol'
 import { describeError, logger } from '../log'
 import { CodexProcess, array, object, string } from './process'
 
@@ -24,9 +31,12 @@ export async function codexCatalog(proc: CodexProcess): Promise<EngineCatalog> {
         : array(model.additionalSpeedTiers).map(string).includes('fast')
           ? 'fast'
           : undefined
-      const defaultEffort = EFFORTS.includes(model.defaultReasoningEffort as Effort)
-        ? (model.defaultReasoningEffort as Effort)
-        : null
+      // Persistent（GPT-6.3 Astra 起）照模型报的列出来；它只对一个会话，不当模型默认（docs/ui/persistent-effort.md）
+      const defaultEffort =
+        EFFORTS.includes(model.defaultReasoningEffort as Effort) &&
+        !isSessionOnlyEffort(model.defaultReasoningEffort as Effort)
+          ? (model.defaultReasoningEffort as Effort)
+          : null
       models.push({
         id,
         label: string(model.displayName) || id,

@@ -14,7 +14,16 @@ export const AUTO_REVIEW_TEXT = {
 export const PERMISSION_MODES: readonly PermissionMode[] = ['ask', 'edits', 'auto', 'plan', 'full']
 
 /** 推理强度，从低到高 */
-export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+
+/**
+ * 只对一个会话的档位（docs/ui/persistent-effort.md）：Persistent 一轮可能跑一天，不能设为新会话默认，
+ * 也不给频道成员、子智能体、派活用
+ */
+export const isSessionOnlyEffort = (effort: Effort | null | undefined): boolean => effort === 'persistent'
+
+/** 能设为默认、能给频道成员 / 子智能体用的档位 */
+export const defaultableEfforts = (efforts: readonly Effort[]): Effort[] => efforts.filter(e => !isSessionOnlyEffort(e))
 
 /** 汇总几处改动的增删行数 */
 export function diffStat(changes: readonly FileChange[]): { added: number; removed: number } {

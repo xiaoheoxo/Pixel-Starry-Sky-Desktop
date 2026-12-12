@@ -306,6 +306,8 @@ export {
 export {
   AUTO_COMPACT_PCTS,
   EFFORTS,
+  defaultableEfforts,
+  isSessionOnlyEffort,
   EFFORT_PANEL_FACTORY,
   EFFORT_PANEL_KEYS,
   LONG_CACHE_GROUPS,

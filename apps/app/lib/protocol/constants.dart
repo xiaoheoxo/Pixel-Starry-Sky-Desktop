@@ -9,7 +9,15 @@ const chatProjectId = 'chat';
 const permissionModes = ['ask', 'edits', 'auto', 'plan', 'full'];
 
 /// 推理强度，从低到高
-const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const efforts = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+  'persistent',
+];
 
 /// 引擎的说明（只留手机用到的能力）
 class EngineDescriptor {

@@ -7,6 +7,7 @@ import {
   cutItem,
   EFFORT_PANEL_KEYS,
   emptySnapshot,
+  isSessionOnlyEffort,
   normalizeSessionTitle,
   parseSessionSubagent,
   parseSubagentOverrides,
@@ -133,6 +134,7 @@ export class HostSessions {
     if (opts.rememberChoices !== false && m.settings.remembersChoices(engine)) {
       const picked: Partial<SessionSettings> = {}
       for (const k of EFFORT_PANEL_KEYS) Object.assign(picked, { [k]: record[k] })
+      if (isSessionOnlyEffort(picked.effort)) delete picked.effort
       m.settings.setDefaults({ ...picked, engine })
     }
     m.events.broadcastSessions()
@@ -482,6 +484,8 @@ export class HostSessions {
       if (remembered.permissionMode === 'full') delete remembered.permissionMode
       // 「先出计划」只管这个任务（docs/ui/plan-mode-split.md §3），不让以后的新任务都从计划开始
       if (remembered.permissionMode === 'plan') delete remembered.permissionMode
+      // Persistent 一轮可能跑一天，只对这个会话（docs/ui/persistent-effort.md）
+      if (isSessionOnlyEffort(remembered.effort)) delete remembered.effort
       if (patch.rememberChoices !== false && Object.keys(remembered).length > 0)
         m.settings.setDefaults({ ...remembered, engine: target })
       const live = { ...settings }

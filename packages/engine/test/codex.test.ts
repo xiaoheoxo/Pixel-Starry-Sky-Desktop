@@ -273,7 +273,8 @@ describe('Codex app-server adapter', () => {
   it('动态目录、流式、用量与空闲后恢复，不重复历史', async () => {
     const { adapter, session, messages } = setup()
     expect((await adapter.info()).status).toBe('ready')
-    expect((await adapter.catalog()).models?.[0].efforts).toContain('ultra')
+    // Persistent 照模型报的列出来（docs/ui/persistent-effort.md），不认识的档位丢掉
+    expect((await adapter.catalog()).models?.[0].efforts).toEqual(['low', 'high', 'ultra', 'persistent'])
     await host!.send(session.id, 'first')
     await wait(() => host!.open(session.id).items.some(i => i.kind === 'turn_stats'))
     expect(host!.open(session.id).items.filter(i => i.kind === 'assistant')).toHaveLength(1)

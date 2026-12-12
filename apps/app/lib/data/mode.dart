@@ -19,6 +19,7 @@ Map<String, String> _effort() => {
   'xhigh': L('超高', 'Extra high'),
   'max': L('最高', 'Max'),
   'ultra': L('极致', 'Ultra'),
+  'persistent': L('持久', 'Persistent'),
 };
 
 String permissionLabel(String mode) => _permission()[mode] ?? mode;

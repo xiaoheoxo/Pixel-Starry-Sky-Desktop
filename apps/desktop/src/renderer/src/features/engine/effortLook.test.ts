@@ -34,6 +34,17 @@ describe('推理强度的特效', () => {
     expect(effortLook('high', TO_MAX, 'omp')).toEqual({ className: '', accent: '', top: false, ultra: false })
   })
 
+  it('Persistent 有自己的慢流光，不算最高档也不是彩虹', () => {
+    expect(effortLook('persistent', [...TO_ULTRA, 'persistent'], 'codex')).toEqual({
+      className: 'effort-persist',
+      accent: '',
+      top: false,
+      ultra: false,
+    })
+    // 列表最后是 Persistent 时 Ultra 照旧彩虹
+    expect(effortLook('ultra', [...TO_ULTRA, 'persistent'], 'codex').ultra).toBe(true)
+  })
+
   it('像素星空不变：没有品牌色，最高档单色流光', () => {
     expect(effortLook('max', TO_MAX, 'pixel')).toEqual({ className: 'effort-max', accent: '', top: true, ultra: false })
   })

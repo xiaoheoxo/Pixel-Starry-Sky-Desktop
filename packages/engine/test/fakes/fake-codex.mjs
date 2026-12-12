@@ -268,7 +268,9 @@ const models = [
     id: 'fake-codex',
     model: 'fake-codex',
     displayName: 'Fake Codex',
-    supportedReasoningEfforts: ['low', 'high', 'ultra'].map(reasoningEffort => ({ reasoningEffort })),
+    supportedReasoningEfforts: ['low', 'high', 'ultra', 'persistent', 'future-effort'].map(reasoningEffort => ({
+      reasoningEffort,
+    })),
     defaultReasoningEffort: 'high',
     inputModalities: ['text', 'image'],
     isDefault: true,
