@@ -399,13 +399,13 @@ ${F}html
   .card img { width: 96px; image-rendering: pixelated; }
   a { color: #5fd3c6; }
 </style>
-<h2>钓鱼碎片</h2>
+<h2 id="top">钓鱼碎片</h2>
 <div class="row">
   <div class="card"><img src="assets/fish/tide-crystal.png"><p>潮汐海晶</p></div>
   <div class="card"><img src="assets/fish/pearl-shell.png"><p>珠光贝片</p></div>
   <div class="card"><img src="assets/fish/leaping-wave.png"><p>跃鲤碧浪</p></div>
 </div>
-<p>外链图片被挡：<img src="https://example.com/x.png" alt="外链"> · <a href="https://example.com">链接点了不动</a></p>
+<p>外链图片被挡：<img src="https://example.com/x.png" alt="外链"> · <a href="https://example.com">外链点了不动</a> · <a href="#top">回到标题</a></p>
 <script>document.body.style.background = 'red'</script>
 ${F}
 

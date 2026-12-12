@@ -33,4 +33,16 @@ describe('```html 预览文档', () => {
     expect(doc).toContain('src="https://example.com/d.png"')
     expect(doc.match(/base64,QQ/g)).toHaveLength(2)
   })
+
+  it('去掉 meta refresh，链接原样（页内锚点由 HtmlBlock 接住）', () => {
+    const doc = htmlPreviewDoc(
+      `<META http-equiv="Refresh" content="0;url=https://x.test"><meta http-equiv=refresh content=1>
+<a href="#fish">鱼</a><a class="n" href='#'>顶</a><a href="https://x.test">外</a><a target="_top" href="#a">a</a>`,
+      new Map(),
+    )
+    expect(doc).not.toMatch(/refresh/i)
+    expect(doc).toContain('<a href="#fish">')
+    expect(doc).toContain('<a href="https://x.test">')
+    expect(doc).toContain('<a target="_top" href="#a">')
+  })
 })

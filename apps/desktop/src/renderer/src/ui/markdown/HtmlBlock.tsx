@@ -75,7 +75,25 @@ function HtmlFrame({
     // 载回后是新的 iframe，重新挂上
   }, [measure, reloads])
   const onLoad = () => {
-    if (!measure() && reloads < MAX_RELOADS) setReloads(n => n + 1)
+    if (!measure()) {
+      if (reloads < MAX_RELOADS) setReloads(n => n + 1)
+      return
+    }
+    // 页内锚点（href="#…"）：srcdoc 里的 # 按应用自己的地址算，点了会整页跳走；在外面接住，滚到目标
+    frame.current?.contentDocument?.addEventListener('click', e => {
+      const link = (e.target as Element | null)?.closest?.('a[href^="#"]')
+      if (!link) return
+      e.preventDefault()
+      const page = link.ownerDocument
+      let id = link.getAttribute('href')!.slice(1)
+      try {
+        id = decodeURIComponent(id)
+      } catch {
+        // 解不开就按原样找
+      }
+      const target = id ? (page.getElementById(id) ?? page.getElementsByName(id)[0]) : page.documentElement
+      target?.scrollIntoView({ block: 'start' })
+    })
   }
   return (
     <div data-html-preview="">

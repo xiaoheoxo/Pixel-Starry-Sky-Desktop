@@ -30,8 +30,9 @@ function ChatImage({ src, alt, bytes }: { src: string; alt: string; bytes?: numb
   const tile = useContext(MarkdownGalleryContext)
   const [size, setSize] = useState<{ src: string; width: number; height: number } | null>(null)
   const natural = size?.src === src ? size : null
-  const scale = natural ? pixelScale(natural.width, natural.height, TILE_BOX) : null
   const svg = src.startsWith('data:image/svg+xml')
+  // SVG 是矢量图，放大也不糊；小图标夹在字里时也不该一下变大，按原来的样子显示
+  const scale = natural && !svg ? pixelScale(natural.width, natural.height, TILE_BOX) : null
   const image = (
     <ZoomableImage
       src={src}
