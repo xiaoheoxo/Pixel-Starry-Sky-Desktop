@@ -77,6 +77,15 @@ function ChatImage({ src, alt, bytes }: { src: string; alt: string; bytes?: numb
   )
 }
 
+/** 读不到、地址被过滤掉（data:、javascript: 等）的图：写一行「图片不可用」，alt 不丢 */
+function UnavailableImage({ alt, title }: { alt: string; title?: string }) {
+  return (
+    <span data-markdown-image="unavailable" className="text-meta text-fg-muted" title={title}>
+      {tr('markdown.image.unavailable', { p0: alt })}
+    </span>
+  )
+}
+
 function WorkspaceImage({ path, alt, reader }: { path: string; alt: string; reader: MarkdownImageReader | null }) {
   const [loaded, setLoaded] = useState<{
     reader: MarkdownImageReader
@@ -97,12 +106,7 @@ function WorkspaceImage({ path, alt, reader }: { path: string; alt: string; read
   }, [reader, path])
 
   const current = loaded?.reader === reader && loaded?.path === path ? loaded : null
-  if (!reader || (current && !current.image))
-    return (
-      <span data-markdown-image="unavailable" className="text-meta text-fg-muted" title={path}>
-        {tr('markdown.image.unavailable', { p0: alt })}
-      </span>
-    )
+  if (!reader || (current && !current.image)) return <UnavailableImage alt={alt} title={path} />
   if (!current?.image)
     return (
       <span data-markdown-image="loading" className="text-meta text-fg-muted" title={path}>
@@ -118,5 +122,5 @@ export function MarkdownImage({ src, alt, title }: { src?: string; alt?: string;
   const path = linkPathText(src, false)
   const name = alt || title || path?.split(/[\\/]/).pop() || tr('markdown.image.name')
   if (path) return <WorkspaceImage path={path} alt={name} reader={reader} />
-  return src ? <ChatImage src={src} alt={name} /> : null
+  return src ? <ChatImage src={src} alt={name} /> : <UnavailableImage alt={name} title={title} />
 }

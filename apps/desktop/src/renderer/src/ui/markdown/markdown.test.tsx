@@ -221,6 +221,12 @@ describe('图廊和 ```html（docs/ui/chat-images.md）', () => {
     expect(html('![a](https://x.test/a.png)')).not.toContain('data-markdown-gallery')
   })
 
+  it('地址被过滤掉的图片：写「图片不可用」，alt 还在', () => {
+    const out = html('![鱼](data:image/png;base64,AA)')
+    expect(out).toContain('data-markdown-image="unavailable"')
+    expect(out).toContain('鱼')
+  })
+
   it('```html 先显示源码（预览在读完图片后才画）', () => {
     const out = html('```html\n<p>hi</p>\n```')
     expect(out).toContain('data-code-lang="html"')

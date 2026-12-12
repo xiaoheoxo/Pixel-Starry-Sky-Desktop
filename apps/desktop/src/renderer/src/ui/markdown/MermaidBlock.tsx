@@ -66,6 +66,7 @@ export function DiagramTools({
   viewLabel = tr('mermaid.view'),
   zoomLabel = tr('mermaid.zoom'),
   zoomPressed,
+  zoomEnabled = enabled,
 }: {
   enabled: boolean
   diagram: boolean
@@ -77,6 +78,8 @@ export function DiagramTools({
   /** 放大按钮的名字（```html 是展开 / 收起，带 zoomPressed） */
   zoomLabel?: string
   zoomPressed?: boolean
+  /** 放大按钮单独能不能点（```html 内容放得下时不能展开）；默认跟 enabled */
+  zoomEnabled?: boolean
 }) {
   return (
     <>
@@ -109,7 +112,7 @@ export function DiagramTools({
       <button
         type="button"
         className={iconButton}
-        disabled={!enabled}
+        disabled={!zoomEnabled}
         title={zoomLabel}
         aria-label={zoomLabel}
         aria-pressed={zoomPressed}

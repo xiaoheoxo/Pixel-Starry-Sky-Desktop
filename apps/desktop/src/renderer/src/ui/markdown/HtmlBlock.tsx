@@ -32,24 +32,46 @@ async function readImages(code: string, read: MarkdownImageReader | null): Promi
  * 沙盒预览：不给 allow-scripts（脚本、表单、弹窗、跳出顶层都不行）；allow-same-origin 只为量内容高度、
  * 看出页面被导航走了。底色白：页面没设背景时和浏览器里一样
  */
-function HtmlFrame({ doc, expanded }: { doc: string; expanded: boolean }) {
+function HtmlFrame({
+  doc,
+  expanded,
+  height,
+  onHeight,
+}: {
+  doc: string
+  expanded: boolean
+  /** 内容高度（量到之前 null） */
+  height: number | null
+  onHeight(height: number): void
+}) {
   const frame = useRef<HTMLIFrameElement>(null)
-  const [height, setHeight] = useState(120)
   const [reloads, setReloads] = useState(0)
   const measure = useCallback(() => {
     const el = frame.current
     const page = el?.contentDocument
     if (!el || !page || page.URL !== 'about:srcdoc') return false
-    const h = Math.ceil(page.documentElement.getBoundingClientRect().height)
-    if (h > 0) setHeight(h)
+    // 先把框压到 0 再量：页面里的 100vh 跟着框高变，直接量会「量多少给多少、给了又更高」一路涨到上限
+    const shown = el.style.height
+    el.style.height = '0px'
+    const h = page.documentElement.scrollHeight
+    el.style.height = shown
+    if (h > 0) onHeight(h)
     return true
-  }, [])
+  }, [onHeight])
   useEffect(() => {
     const el = frame.current
     if (!el) return
     const observer = new ResizeObserver(() => measure())
     observer.observe(el)
-    return () => observer.disconnect()
+    // 载好时不在屏幕上（对话行不画屏幕外的内容）量出来是 0：滚到眼前时再量
+    const visible = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) measure()
+    })
+    visible.observe(el)
+    return () => {
+      observer.disconnect()
+      visible.disconnect()
+    }
     // 载回后是新的 iframe，重新挂上
   }, [measure, reloads])
   const onLoad = () => {
@@ -65,7 +87,7 @@ function HtmlFrame({ doc, expanded }: { doc: string; expanded: boolean }) {
         referrerPolicy="no-referrer"
         srcDoc={doc}
         onLoad={onLoad}
-        style={{ height: Math.min(height, expanded ? EXPANDED_MAX : PREVIEW_MAX) }}
+        style={{ height: Math.min(height ?? 120, expanded ? EXPANDED_MAX : PREVIEW_MAX) }}
         className="block w-full border-0 bg-white"
       />
       <div className="border-t border-line-subtle px-3 py-1 text-label text-fg-faint">{tr('html.sandboxNote')}</div>
@@ -79,6 +101,8 @@ export const HtmlBlock = memo(function HtmlBlock({ code }: { code: string }) {
   const read = useContext(MarkdownImageContext)
   const [showSource, setShowSource] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  // 内容高度放在这里：切到源码再切回来不用从头量；放得下时展开按钮不能点
+  const [height, setHeight] = useState<number | null>(null)
   const [built, setBuilt] = useState<{ code: string; read: MarkdownImageReader | null; doc: string } | null>(null)
   useEffect(() => {
     if (streaming) return
@@ -103,6 +127,7 @@ export const HtmlBlock = memo(function HtmlBlock({ code }: { code: string }) {
       viewLabel={tr('html.preview')}
       zoomLabel={tr(expanded ? 'html.collapse' : 'html.expand')}
       zoomPressed={expanded}
+      zoomEnabled={preview && (expanded || (height ?? 0) > PREVIEW_MAX)}
     />
   )
   return (
@@ -110,7 +135,7 @@ export const HtmlBlock = memo(function HtmlBlock({ code }: { code: string }) {
       code={code}
       lang="html"
       tools={tools}
-      view={preview ? <HtmlFrame doc={doc} expanded={expanded} /> : undefined}
+      view={preview ? <HtmlFrame doc={doc} expanded={expanded} height={height} onHeight={setHeight} /> : undefined}
     />
   )
 })

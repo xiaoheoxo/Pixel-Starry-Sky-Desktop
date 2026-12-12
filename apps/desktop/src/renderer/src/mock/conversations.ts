@@ -393,7 +393,7 @@ ${F}
 
 ${F}html
 <style>
-  body { margin: 0; padding: 16px; background: #0e1726; color: #e8eef7; font: 13px system-ui, sans-serif; }
+  body { min-height: 100vh; margin: 0; padding: 16px; background: #0e1726; color: #e8eef7; font: 13px system-ui, sans-serif; }
   .row { display: flex; gap: 10px; }
   .card { flex: 1; padding: 10px; border: 1px solid #23344f; border-radius: 12px; background: #142238; text-align: center; }
   .card img { width: 96px; image-rendering: pixelated; }
