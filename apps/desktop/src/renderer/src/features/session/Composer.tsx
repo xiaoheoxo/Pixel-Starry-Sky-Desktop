@@ -76,9 +76,13 @@ import { fillPrompt } from '@/features/extpacks/prompts/model'
 import { loadPromptBody } from '@/features/extpacks/prompts/load'
 import { fileLanguage } from '@/features/editor/code/languages'
 import { getFiles } from '@/features/files/store'
-import { MentionMenu, useMentionEntries } from './MentionMenu'
-import { applyMention, folderMention, insertAt, insertMention, mentionAt } from './mention'
-import { machineOf } from '@/features/machines/store'
+import { MentionMenu, useMentionEntries, type SessionChoice } from './MentionMenu'
+import { applyMention, folderMention, insertAt, insertMention, mentionAt, QUOTE_LIMIT, rankSessions } from './mention'
+import { getMachines, machineOf } from '@/features/machines/store'
+import { useEngineState } from '@/features/engine/store'
+import { relativeTime } from '@/features/engine/labels'
+import { QuoteCards } from '@/features/session/attachments/QuoteCards'
+import { QUOTE_DEFAULT, quoteAttachment, quoteInfo } from '@/features/session/attachments/sessionQuote'
 import { usePlatformCatalog } from '@/features/account/platform'
 import {
   CloudImageBar,
@@ -350,7 +354,42 @@ export function Composer({
   const mention =
     mentionTarget && caret !== null && commandQuery === undefined && !mentionDismissed ? mentionAt(text, caret) : null
   const mentions = useMentionEntries(mentionTarget, mention?.query ?? null)
-  const activeMentionIndex = Math.min(mentionIndex, Math.max(0, mentions.entries.length - 1))
+  // 「对话」一节：引用别的会话（docs/ui/at-session.md §2），排在文件后面
+  const allSessions = useEngineState(s => s.sessions)
+  const allProjects = useEngineState(s => s.projects)
+  const quoted = textFiles.flatMap(file => quoteInfo(file.id)?.sessionId ?? [])
+  const projectId = status?.project?.id ?? null
+  const sessionChoices: SessionChoice[] =
+    !mention || quoted.length >= QUOTE_LIMIT
+      ? []
+      : rankSessions(
+          allSessions.map(s => s.record),
+          mention.query,
+          projectId,
+          live?.sessionId ? [...quoted, live.sessionId] : quoted,
+        ).map(r => {
+          const machine = machineOf(r.id)
+          return {
+            id: r.id,
+            title: r.title || tr('export.file.untitled'),
+            meta: [
+              relativeTime(r.updatedAt),
+              r.projectId !== projectId && allProjects.find(p => p.id === r.projectId)?.name,
+              machine !== 'local' && (getMachines().machines.find(m => m.id === machine)?.name || machine),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          }
+        })
+  const sessionNote = !mention
+    ? null
+    : quoted.length >= QUOTE_LIMIT
+      ? tr('composer.mention.quoteFull', { n: QUOTE_LIMIT })
+      : mention.query && !mention.query.includes('/') && !sessionChoices.length
+        ? tr('composer.mention.noSessions')
+        : null
+  const mentionCount = mentions.entries.length + sessionChoices.length
+  const activeMentionIndex = Math.min(mentionIndex, Math.max(0, mentionCount - 1))
   useEffect(() => {
     setCommandIndex(0)
     setCommandDismissed(false)
@@ -452,9 +491,31 @@ export function Composer({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  /** 读一个会话最后几轮放进附件（replace：改轮数，原地换掉这个会话的卡片，卡片已删就不加回）；await 之后按最新的草稿改，按会话找（连改两次时第一次已换掉了旧 id） */
+  const addQuote = async (sessionId: string, count: number, replace = false): Promise<void> => {
+    const bridge = window.pixelsky?.engine
+    if (!bridge) return
+    const quote = await bridge.quoteSession(sessionId, count)
+    if (!quote.turns) throw new Error(tr('composer.quote.empty'))
+    const file = quoteAttachment({ sessionId, count, at: Date.now() }, quote)
+    await fileDraft.update(current =>
+      replace
+        ? current.map(f => (quoteInfo(f.id)?.sessionId === sessionId ? file : f))
+        : [...current.filter(f => quoteInfo(f.id)?.sessionId !== sessionId), file],
+    )
+  }
   const chooseMention = (index: number): void => {
+    if (!mention || caret === null) return
+    const session = sessionChoices[index - mentions.entries.length]
+    if (session) {
+      // 去掉 @词，会话放进附件区的卡片
+      setText(text.slice(0, mention.start) + text.slice(caret))
+      placeCaret(mention.start)
+      void addQuote(session.id, QUOTE_DEFAULT).catch((err: Error) => setError(err.message))
+      return
+    }
     const entry = mentions.entries[index]
-    if (!entry || !mention || caret === null) return
+    if (!entry) return
     const next = applyMention(text, mention, caret, entry)
     setText(next.text)
     placeCaret(next.caret)
@@ -978,10 +1039,10 @@ export function Composer({
         return
       }
       // 列表还是上一次查询的结果（新的正在找）时，Enter / Tab 先不选，免得选中旧结果
-      if (mentions.entries.length && ['ArrowDown', 'ArrowUp', 'Tab', 'Enter'].includes(e.key) && !e.shiftKey) {
+      if (mentionCount && ['ArrowDown', 'ArrowUp', 'Tab', 'Enter'].includes(e.key) && !e.shiftKey) {
         e.preventDefault()
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          const n = mentions.entries.length
+          const n = mentionCount
           setMentionIndex(index => (Math.min(index, n - 1) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n)
         } else if (!mentions.loading) chooseMention(activeMentionIndex)
         return
@@ -1275,6 +1336,8 @@ export function Composer({
               loading={mentions.loading}
               selected={activeMentionIndex}
               onChoose={chooseMention}
+              sessions={sessionChoices}
+              sessionNote={sessionNote}
             />
           )}
           <ResizeHandle
@@ -1358,10 +1421,26 @@ export function Composer({
               />
             </div>
           )}
-          {textFiles.length > 0 && (
+          {textFiles.some(file => quoteInfo(file.id)) && (
+            <div data-composer-attachments className="px-4 pt-3.5">
+              <QuoteCards
+                files={textFiles.filter(file => quoteInfo(file.id))}
+                onCount={(id, count) => {
+                  const info = quoteInfo(id)
+                  if (info) void addQuote(info.sessionId, count, true).catch((err: Error) => setError(err.message))
+                }}
+                onRemove={id =>
+                  void fileDraft
+                    .update(current => current.filter(file => file.id !== id))
+                    .catch(error => setError((error as Error).message))
+                }
+              />
+            </div>
+          )}
+          {textFiles.some(file => !quoteInfo(file.id)) && (
             <div data-composer-attachments className="px-4 pt-3.5">
               <FileAttachments
-                files={textFiles}
+                files={textFiles.filter(file => !quoteInfo(file.id))}
                 audioNote={audioNote}
                 onRemove={id => {
                   // 这个输入框自己传的、还没发出去的副本跟着删；分叉 / 回退放回来的指向原消息的副本，不删（discardStaged）
@@ -1437,7 +1516,7 @@ export function Composer({
               ariaActiveDescendant={
                 commandMatches.length
                   ? `${listId}-${activeCommandIndex}`
-                  : mention && mentions.entries.length
+                  : mention && mentionCount
                     ? `${mentionListId}-${activeMentionIndex}`
                     : undefined
               }

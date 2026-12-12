@@ -49,6 +49,23 @@ export const systemMessages = {
   'composer.mention.label': { zh: '项目文件', en: 'Project files' },
   'composer.mention.loading': { zh: '正在查找…', en: 'Searching…' },
   'composer.mention.empty': { zh: '没有匹配的文件', en: 'No matching files' },
+  // 输入框 @ 引用别的对话（docs/ui/at-session.md）
+  'composer.mention.files': { zh: '文件', en: 'Files' },
+  'composer.mention.sessions': { zh: '对话', en: 'Conversations' },
+  'composer.mention.quoteFull': { zh: '一条消息最多引用 {n} 个对话', en: 'Up to {n} conversations per message' },
+  'composer.mention.noSessions': { zh: '没有匹配的对话', en: 'No matching conversations' },
+  'composer.quote.turns': { zh: '最后 {n} 轮', en: 'Last {n} turns' },
+  'composer.quote.count': { zh: '带几轮', en: 'Turns to include' },
+  'composer.quote.chars': { zh: '{n} 字', en: '{n} chars' },
+  'composer.quote.readAt': { zh: '读于 {time}', en: 'Read at {time}' },
+  'composer.quote.big': { zh: '内容较多，会占不少上下文', en: 'Long — takes a fair share of context' },
+  'composer.quote.preview': { zh: '查看引用的对话', en: 'View quoted conversation' },
+  'composer.quote.hint': {
+    zh: '选中时读的内容，之后那个对话再有新内容不会跟上；点开看发给 AI 的原文',
+    en: 'Read when picked; later messages there are not included. Click to see what the AI gets',
+  },
+  'composer.quote.remove': { zh: '移除引用', en: 'Remove quote' },
+  'composer.quote.empty': { zh: '这个对话还没有内容', en: 'This conversation is empty' },
   'settings.motion.off': { zh: '关闭', en: 'Off' },
   'system.versionMismatch': {
     zh: '版本不符',

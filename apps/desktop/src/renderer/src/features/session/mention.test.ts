@@ -1,7 +1,16 @@
 // 输入框里的 @ 引用文件（docs/ui/workbench-ux-3.md §2.6）
 import { describe, expect, it } from 'vitest'
 import type { FileEntry } from '../../../../shared/types/workspace'
-import { applyMention, folderMention, insertAt, insertMention, mentionAt, rankEntries, splitQuery } from './mention'
+import {
+  applyMention,
+  folderMention,
+  insertAt,
+  insertMention,
+  mentionAt,
+  rankEntries,
+  rankSessions,
+  splitQuery,
+} from './mention'
 
 const file = (path: string, kind: FileEntry['kind'] = 'file'): FileEntry => ({
   name: path.split('/').pop()!,
@@ -75,5 +84,34 @@ describe('拖进来的文件夹（GitHub #15）', () => {
   it('插在光标处，前面不是空白时补空格', () => {
     expect(insertAt('看下', 2, 2, '@src/ ')).toEqual({ text: '看下 @src/ ', caret: 9 })
     expect(insertAt('', 0, 0, '@src/ ')).toEqual({ text: '@src/ ', caret: 6 })
+  })
+})
+
+describe('@ 引用对话（docs/ui/at-session.md）', () => {
+  const row = (id: string, title: string, projectId: string, updatedAt: number, archivedAt: number | null = null) => ({
+    id,
+    title,
+    projectId,
+    updatedAt,
+    archivedAt,
+  })
+  const all = [
+    row('a', '登录页跳转', 'p1', 50),
+    row('b', '登录接口压测', 'p2', 90),
+    row('c', '支付回调', 'p1', 80),
+    row('d', '旧的登录', 'p1', 99, 1),
+    row('me', '登录当前', 'p1', 100),
+    ...Array.from({ length: 6 }, (_, i) => row(`x${i}`, `别的 ${i}`, 'p1', i)),
+  ]
+  const ids = (list: { id: string }[]) => list.map(s => s.id)
+
+  it('没写字：本项目最近 5 个，不含自己和归档的', () => {
+    expect(ids(rankSessions(all, '', 'p1', ['me']))).toEqual(['c', 'a', 'x5', 'x4', 'x3'])
+  })
+
+  it('写了字：按标题找全部项目，本项目排前面；已引用的不再列；带 / 不列', () => {
+    expect(ids(rankSessions(all, '登录', 'p1', ['me']))).toEqual(['a', 'b'])
+    expect(ids(rankSessions(all, '登录', 'p1', ['me', 'a']))).toEqual(['b'])
+    expect(rankSessions(all, 'src/登录', 'p1', [])).toEqual([])
   })
 })

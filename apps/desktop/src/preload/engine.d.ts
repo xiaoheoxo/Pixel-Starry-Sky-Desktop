@@ -259,6 +259,8 @@ export interface EngineBridge {
   goal(id: string, action: GoalAction): Promise<SessionGoal | null>
   /** 引擎自己的 HTML 导出（oh-my-pi）：返回整个网页 */
   exportHtml(id: string): Promise<string>
+  /** 读一个会话最后 count 轮（1–5），拼成引用文字（输入框 @ 引用别的对话，docs/ui/at-session.md） */
+  quoteSession(id: string, count: number): Promise<{ title: string; turns: number; text: string }>
   /** 读一个后台任务的输出（最后一段） */
   taskOutput(id: string, taskId: string): Promise<TaskOutput>
   /** 会话里的 MCP 服务器：取状态或做操作（docs/ui/connectors.md）；会话进程没在跑时刷新返回 report: null 或上次的状态 */

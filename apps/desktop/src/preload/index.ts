@@ -209,6 +209,7 @@ const engine: EngineBridge = {
   stopTask: (id, taskId) => call('engine:stopTask', id, taskId),
   goal: (id, action) => call('engine:goal', id, action),
   exportHtml: id => call('engine:exportHtml', id),
+  quoteSession: (id, count) => call('engine:quoteSession', id, count),
   taskOutput: (id, taskId) => call('engine:taskOutput', id, taskId),
   mcp: (id, op) => call('engine:mcp', id, op),
   subagentTranscript: (id, agentId) => call('engine:subagentTranscript', id, agentId),

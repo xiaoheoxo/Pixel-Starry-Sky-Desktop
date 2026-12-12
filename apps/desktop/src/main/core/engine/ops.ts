@@ -36,6 +36,7 @@ import { workspaceRef } from '../workspace-files'
 import { readArtifact } from '../artifact-files'
 import { itemDetail, sessionTail, tailOptions } from './tail'
 import { imageOf, itemWithoutImageData } from './desktop-images'
+import { QUOTE_MAX_TURNS, quoteSession } from './quote'
 
 export interface EngineOpContext {
   host: EngineHost
@@ -376,6 +377,8 @@ export const ENGINE_OPS = {
   'engine:stopTask': (c, id, taskId) => c.host.stopTask(str(id, 'id'), str(taskId, 'taskId')),
   'engine:goal': (c, id, action) => c.host.goal(str(id, 'id'), goalAction(action)),
   'engine:exportHtml': (c, id) => c.host.exportHtml(str(id, 'id')),
+  // 输入框 @ 引用别的对话（docs/ui/at-session.md）
+  'engine:quoteSession': (c, id, count) => quoteSession(c.host, str(id, 'id'), int(count, 3, QUOTE_MAX_TURNS)),
   // 右侧「连接器」（docs/ui/connectors.md）
   'engine:mcp': (c, id, op) => c.host.mcp(str(id, 'id'), mcpOp(op)),
   'engine:taskOutput': (c, id, taskId) => c.host.taskOutput(str(id, 'id'), str(taskId, 'taskId')),

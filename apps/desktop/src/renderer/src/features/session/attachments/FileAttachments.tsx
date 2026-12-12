@@ -36,7 +36,7 @@ const ICON: Partial<Record<FileSource, LucideIcon>> = {
 const tokens = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n))
 
 /** 预览：发给智能体的正文，截断处标出省略了多少行 */
-function FilePreview({ file, onClose }: { file: FileAttachment; onClose: () => void }) {
+export function FilePreview({ file, onClose }: { file: FileAttachment; onClose: () => void }) {
   const popup = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   close.current = onClose

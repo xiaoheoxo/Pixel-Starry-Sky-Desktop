@@ -586,6 +586,13 @@ export const IPC_CONTRACT = {
   'engine:stopTask': { kind: 'invoke', route: 'resource', ids: [0, 1], remote: 'engine:stopTask', trust: 'sender' },
   'engine:goal': { kind: 'invoke', route: 'resource', ids: [0], remote: 'engine:goal', trust: 'sender' },
   'engine:exportHtml': { kind: 'invoke', route: 'resource', ids: [0], remote: 'engine:exportHtml', trust: 'sender' },
+  'engine:quoteSession': {
+    kind: 'invoke',
+    route: 'resource',
+    ids: [0],
+    remote: 'engine:quoteSession',
+    trust: 'sender',
+  },
   'engine:subagentTranscript': {
     kind: 'invoke',
     route: 'resource',

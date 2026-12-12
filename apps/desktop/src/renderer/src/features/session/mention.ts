@@ -1,4 +1,5 @@
 // 输入框里的 @ 引用文件（docs/ui/workbench-ux-3.md §2.6）：找光标前的 @ 词、插入选中的路径、把查询拆成目录和名字。纯函数
+import type { SessionRecord } from '@pixelsky/protocol'
 import type { FileEntry } from '../../../../shared/types/workspace'
 
 /** 列表最多显示几条 */
@@ -77,4 +78,34 @@ export function insertAt(text: string, from: number, to: number, insert: string)
   const before = text.slice(0, from)
   const add = (before && !/\s$/.test(before) ? ' ' : '') + insert
   return { text: before + add + text.slice(to), caret: from + add.length }
+}
+
+/** @ 菜单「对话」一节（docs/ui/at-session.md §2）：没写字时列几个、写了字最多几个；一条消息最多引用几个 */
+export const SESSION_RECENT = 5
+export const SESSION_LIMIT = 8
+export const QUOTE_LIMIT = 3
+
+type SessionRow = Pick<SessionRecord, 'id' | 'title' | 'projectId' | 'updatedAt' | 'archivedAt'>
+
+/**
+ * 「对话」一节列哪些：不含自己、归档的、已经引用的。没写字时列本项目最近几个；写了字按标题找全部（不分大小写），
+ * 本项目的排前面，再按最近活动。查询里有「/」是在找路径，不列对话
+ */
+export function rankSessions<T extends SessionRow>(
+  sessions: readonly T[],
+  query: string,
+  projectId: string | null,
+  skip: readonly string[],
+): T[] {
+  if (query.includes('/')) return []
+  const term = query.trim().toLowerCase()
+  const pool = sessions.filter(s => !s.archivedAt && !skip.includes(s.id))
+  const hits = term
+    ? pool.filter(s => s.title.toLowerCase().includes(term))
+    : pool.filter(s => s.projectId === projectId)
+  return hits
+    .map(s => ({ s, mine: s.projectId === projectId ? 0 : 1 }))
+    .sort((a, b) => a.mine - b.mine || b.s.updatedAt - a.s.updatedAt)
+    .map(x => x.s)
+    .slice(0, term ? SESSION_LIMIT : SESSION_RECENT)
 }
