@@ -457,7 +457,8 @@ describe('成员的扩展设置（§5）', () => {
 
   it('频道的 load：一个成员在两个频道里，只有派了活的那个频道有它', async () => {
     const c = await open()
-    const a = await c.saveMember(null, agent('前端'))
+    // 排队等：同一个成员的第二项排着
+    const a = await c.saveMember(null, agent('前端', { sameDir: 'queue' }))
     const web = await c.create({ name: 'web', memberIds: [a] })
     const docs = await c.create({ name: 'docs', memberIds: [a] })
     const loadOf = (id: string) => c.state().channels.find(x => x.id === id)?.load
@@ -782,7 +783,8 @@ describe('主动提醒（§6）', () => {
     // 简报按本地钟点算：从某天上午 10 点开始
     now = new Date(2026, 9, 22, 10, 0).getTime()
     const c = await open()
-    const a = await c.saveMember(null, agent('前端'))
+    // 排队等：同一个成员的活一项一项做
+    const a = await c.saveMember(null, agent('前端', { sameDir: 'queue' }))
     const ch = await c.create({ name: 'web', memberIds: [a] })
     await c.update(ch, { alerts: { unclaimed: true, digest: true }, digestHour: 9 })
     await c.post(ch, { text: '@前端 第一项', clientId: '1' })

@@ -2662,6 +2662,42 @@ describe('牵头唤醒和同一目录排队（docs/multica-learn.md §11.2）', 
     expect(tasks(c, ch)[1]).toMatchObject({ dirWait: null, sessionId: expect.any(String) })
   })
 
+  it('同一个成员被几个频道同时叫：照常一起跑的各开会话同时做；排队等的一项一项做；一直用同一个会话的照旧排队', async () => {
+    const c = await open()
+    const t = await c.saveMember(null, { ...agent('测试'), sameDir: 'together' })
+    const q = await c.saveMember(null, agent('画师'))
+    const s = await c.saveMember(null, { ...agent('共用'), sameDir: 'together', mode: 'shared' })
+    const web = await c.create({ name: 'web', memberIds: [t, q, s] })
+    const app = await c.create({ name: 'app', memberIds: [t, q, s] })
+    await c.post(web, { text: '@测试 跑网页', clientId: '1' })
+    await c.post(app, { text: '@测试 跑应用', clientId: '2' })
+    await settle()
+    const [w1] = tasks(c, web)
+    const [a1] = tasks(c, app)
+    expect(w1.sessionId).toBeTruthy()
+    expect(a1.sessionId).toBeTruthy()
+    expect(a1.sessionId).not.toBe(w1.sessionId)
+    // 一直用同一个会话：同时只能做一项
+    await c.post(web, { text: '@共用 看一下', clientId: '5' })
+    await c.post(app, { text: '@共用 也看一下', clientId: '6' })
+    await settle()
+    expect(tasks(c, web)[1].sessionId).toBeTruthy()
+    expect(tasks(c, app)[1]).toMatchObject({ status: 'queued', ahead: 1 })
+    // 别人都做完，目录空出来：排队等的画师第一项开始，第二项等它
+    await endTurn(c, w1.sessionId!, '网页跑完了。')
+    await endTurn(c, a1.sessionId!, '应用跑完了。')
+    await endTurn(c, tasks(c, web)[1].sessionId!, '看完了。')
+    await endTurn(c, tasks(c, app)[1].sessionId!, '也看完了。')
+    await c.post(web, { text: '@画师 改首页', clientId: '3' })
+    await c.post(app, { text: '@画师 改图标', clientId: '4' })
+    await settle()
+    const first = tasks(c, web).at(-1)!
+    expect(first.sessionId).toBeTruthy()
+    expect(tasks(c, app).at(-1)).toMatchObject({ status: 'queued', ahead: 1 })
+    await endTurn(c, first.sessionId!, '首页好了。')
+    expect(tasks(c, app).at(-1)!.sessionId).toBeTruthy()
+  })
+
   it('用 Git 副本并行：给这张卡建副本马上开始；排队的卡点「改用副本马上开始」', async () => {
     const created: string[] = []
     const c = await open({

@@ -169,7 +169,8 @@ describe('成员每天花费上限', () => {
 
   it('第二天 0:00 后的巡检放出排着的活；调高上限也放出', async () => {
     const c = await open()
-    const fe = await c.saveMember(null, agent('前端', { limits: { dailyUsd: 1, warnAt80: false } }))
+    // 排队等：调高上限时只放出排在最前的一项
+    const fe = await c.saveMember(null, agent('前端', { limits: { dailyUsd: 1, warnAt80: false }, sameDir: 'queue' }))
     const ch = await c.create({ name: 'web', memberIds: [fe] })
     await c.post(ch, { text: '@前端 改登录页', clientId: 'a' })
     await settle()

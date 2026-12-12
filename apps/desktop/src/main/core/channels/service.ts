@@ -2771,30 +2771,55 @@ export class Channels {
     return { taskId }
   }
 
-  /** 成员空出来了就开始它最早排队的那项活；还在忙就更新排队的「前面还有 N 项」 */
+  /**
+   * 成员空出来了就开始它最早排队的那项活；还在忙就更新排队的「前面还有 N 项」。
+   * 每项活新开会话的成员（多个频道同时叫它）不用等自己手上那项：按「同一目录有活在做时」的设置排队、用副本或照常一起跑
+   */
   private async pump(memberId: string): Promise<void> {
-    const runs = [...this.store.runs.values()].filter(r => r.memberId === memberId)
-    const busy = runs.some(r => r.phase === 'sent')
-    // 被防刷规则拦下的接力等你放行，不排进队列
-    const waiting = runs
-      .filter(r => r.phase === 'waiting' && !this.taskOf(r)?.relay?.held)
-      .sort((a, b) => a.queuedAt - b.queuedAt)
-    waiting.forEach((r, i) => {
-      const ahead = i + (busy ? 1 : 0)
-      const t = this.taskOf(r)
-      // 等目录只记在马上要开始的那项上：成员自己在忙、排在后面的不算
-      const stale = (busy || i > 0) && !!t?.dirWait
-      if (t?.ahead !== ahead || stale) this.patch(r.channelId, r.taskId, { ahead, ...(stale ? { dirWait: null } : {}) })
-    })
+    const member = this.member(memberId)
+    const started: Promise<void>[] = []
+    for (;;) {
+      const runs = [...this.store.runs.values()].filter(r => r.memberId === memberId)
+      const sent = runs.filter(r => r.phase === 'sent')
+      // 被防刷规则拦下的接力等你放行，不排进队列
+      const waiting = runs
+        .filter(r => r.phase === 'waiting' && !this.taskOf(r)?.relay?.held)
+        .sort((a, b) => a.queuedAt - b.queuedAt)
+      const busy = sent.length > 0 && !(waiting[0] && member && this.parallelOk(member, sent, waiting[0]))
+      waiting.forEach((r, i) => {
+        const ahead = i + (sent.length ? 1 : 0)
+        const t = this.taskOf(r)
+        // 等目录只记在马上要开始的那项上：成员自己在忙（不能并行）、排在后面的不算
+        const stale = (busy || i > 0) && !!t?.dirWait
+        if (t?.ahead !== ahead || stale)
+          this.patch(r.channelId, r.taskId, { ahead, ...(stale ? { dirWait: null } : {}) })
+      })
+      if (busy || !waiting.length) break
+      // 执行机同时最多跑几件（§11.7）：满了就等别的做完（finish 里会再排一次）
+      const cap = this.deps.maxRunning
+      if (cap && [...this.store.runs.values()].filter(r => r.phase === 'sent').length >= cap) break
+      if (this.autoCapped(waiting[0])) break
+      if (this.dailyCapped(waiting[0])) break
+      const next = this.dirCheck(waiting[0])
+      if (!next) break
+      // start 在第一个 await 之前就把这项标成在做，下一圈看得到它
+      started.push(this.start(next))
+    }
     this.changed()
-    if (busy || !waiting.length) return
-    // 执行机同时最多跑几件（§11.7）：满了就等别的做完（finish 里会再排一次）
-    const cap = this.deps.maxRunning
-    if (cap && [...this.store.runs.values()].filter(r => r.phase === 'sent').length >= cap) return
-    if (this.autoCapped(waiting[0])) return
-    if (this.dailyCapped(waiting[0])) return
-    const next = this.dirCheck(waiting[0])
-    if (next) await this.start(next)
+    await Promise.all(started)
+  }
+
+  /**
+   * 成员手上有活时还能不能接着开始下一项：每项活新开会话、不是从已有会话加入的成员，
+   * 普通的活（不是团队活、不是流程里的）才可能并行。「同一目录有活在做时」选排队等（默认）的照旧一项一项做
+   * （每次都问的成员也是：不然排队等形同虚设）；每项活一个 Git 副本的本来就不在同一个目录。
+   * 用副本并行、照常一起跑的交给 dirCheck 按设置处理
+   */
+  private parallelOk(member: AgentConfig, sent: TaskRun[], next: TaskRun): boolean {
+    if (member.mode !== 'per-task' || member.bound) return false
+    if ((member.sameDir ?? 'queue') === 'queue' && !usesTaskCopies(member)) return false
+    const plain = (r: TaskRun) => !r.team && !r.flow
+    return plain(next) && sent.every(plain)
   }
 
   /**
