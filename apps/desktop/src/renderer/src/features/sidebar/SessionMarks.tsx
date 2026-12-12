@@ -13,6 +13,7 @@ import {
   Hand,
   Hourglass,
   KeyRound,
+  ListTodo,
   MessageCircleQuestionMark,
   RouteOff,
   TriangleAlert,
@@ -89,6 +90,7 @@ const ICON: Partial<Record<StatusKind, { icon: LucideIcon; tone: string }>> = {
   folder: { icon: FolderX, tone: 'text-danger' },
   offline: { icon: CloudOff, tone: 'text-warn' },
   paused: { icon: CirclePause, tone: 'text-fg-faint' },
+  unfinished: { icon: ListTodo, tone: 'text-warn' },
   limit: { icon: Clock, tone: 'text-active' },
   'pr-conflict': { icon: GitMergeConflict, tone: 'text-warn' },
 }

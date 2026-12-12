@@ -25,6 +25,22 @@ export function useSince(key: string | null, active: boolean): number {
   return Math.max(0, now - start)
 }
 
+/**
+ * 没动静多久了（docs/ui/session-stall.md §2）：key 是这一轮的样子（quietModel.activityKey），每次变化都从 0 数。
+ * 和 useSince 分开记：流式输出时 key 每个字都变，不能挤掉步骤计时的记录
+ */
+const quietSeen = new Map<string, number>()
+
+export function quietFor(key: string, now: number): number {
+  let start = quietSeen.get(key)
+  if (start === undefined) {
+    start = Date.now()
+    quietSeen.set(key, start)
+    if (quietSeen.size > 100) quietSeen.delete(quietSeen.keys().next().value!)
+  }
+  return Math.max(0, now - start)
+}
+
 /** active 时每秒刷新一次的当前时间（毫秒） */
 export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())

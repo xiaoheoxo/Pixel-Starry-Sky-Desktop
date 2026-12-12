@@ -372,7 +372,8 @@ export class HostBranch {
         engineSessions[key] = { id: null, seen: null }
     }
     // 列表里的「最后一句回复」跟着退回到保留的最后一轮（被回退掉的那条不再显示）
-    m.events.patchRecord(id, { ...patch, engineSessions, lastReply: lastTurnReply(kept) ?? null })
+    // 「没做完」的标记属于被回退掉的那一轮，一起去掉（docs/ui/session-stall.md §3）
+    m.events.patchRecord(id, { ...patch, engineSessions, lastReply: lastTurnReply(kept) ?? null, planLeft: null })
     if (!worked && thread && kept.length > 0)
       m.events.apply(id, {
         type: 'item_completed',

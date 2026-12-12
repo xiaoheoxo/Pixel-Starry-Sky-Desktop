@@ -254,6 +254,8 @@ export interface SessionRecord extends SessionSettings {
    * 用户消息不算；一轮结束时（完成 / 失败 / 中断）如果这一轮有回复就更新，没有回复的轮次保持旧值；还没有回复时不写或为 null
    */
   lastReply?: string | null
+  /** 最近一轮正常结束、计划还有没勾完的步骤（docs/ui/session-stall.md §3）；别的结果、勾完了、没有计划都为 null */
+  planLeft?: import('../planLeft').PlanLeft | null
   /** 回退后尚未生效的引擎截断点（Claude 记录里的条目 uuid）：下次启动引擎时使用，成功启动后清空 */
   pendingRewind?: string | null
   /** 分叉出来、还没启动过引擎的会话：第一次启动时从原引擎会话的截断点复制（docs/ui/rewind-fork-sidechat.md §2） */

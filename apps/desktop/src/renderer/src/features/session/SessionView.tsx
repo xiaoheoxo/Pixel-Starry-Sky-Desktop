@@ -25,6 +25,8 @@ import { LiveTranscript } from './live/LiveTranscript'
 import { ApprovalStack } from './live/approvals/ApprovalStack'
 import { AsyncQuestionCard, saveDismissedAsyncQuestion, useDismissedAsyncQuestions } from './live/AsyncQuestionCard'
 import { NextStepCard } from './live/NextStepCard'
+import { UnfinishedCard } from './live/UnfinishedCard'
+import { dismissPlan, openPlanLeft, useDismissedPlans } from './live/unfinished'
 import { Leaving } from '@/ui/Leaving'
 import { findActiveAsyncQuestion, findNextStep } from './live/asyncQuestionModel'
 import type { PlanActions } from './live/PlanReview'
@@ -545,6 +547,12 @@ function LiveSessionView({
       readOnly || !askQuestionsEnabled || !turnDone ? null : findNextStep(items, dismissedAsyncIds, snapshot?.queue),
     [readOnly, askQuestionsEnabled, turnDone, items, dismissedAsyncIds, snapshot?.queue],
   )
+  // 「没做完」卡（docs/ui/session-stall.md §3）：这一轮结束、计划还有没勾的；「下一步」框、异步提问在时让给它们
+  const dismissedPlans = useDismissedPlans()
+  const planLeft =
+    !readOnly && turnDone && sessionId && !snapshot?.queue.some(q => q.status === 'queued')
+      ? openPlanLeft(sessionId, record?.planLeft, dismissedPlans)
+      : null
   /** 异步提问卡、下一步框的回复：当作用户消息发出去 */
   const replyFromCard = async (text: string): Promise<void> => {
     if (!sessionId) return
@@ -829,6 +837,21 @@ function LiveSessionView({
                                           onDismiss={itemId => saveDismissedAsyncQuestion(sessionId, itemId)}
                                         />
                                       )}
+                                    </Leaving>
+                                    <Leaving>
+                                      {planLeft &&
+                                        sessionId &&
+                                        !nextStep &&
+                                        !activeAsyncQuestion &&
+                                        !snapshot?.pending.length && (
+                                          <UnfinishedCard
+                                            key={planLeft.itemId}
+                                            plan={planLeft}
+                                            items={items ?? []}
+                                            onContinue={replyFromCard}
+                                            onDismiss={() => dismissPlan(sessionId, planLeft.itemId)}
+                                          />
+                                        )}
                                     </Leaving>
                                   </>
                                 }

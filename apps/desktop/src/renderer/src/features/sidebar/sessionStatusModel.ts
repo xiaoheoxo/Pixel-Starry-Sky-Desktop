@@ -19,6 +19,7 @@ export type StatusKind =
   | 'folder'
   | 'offline'
   | 'paused'
+  | 'unfinished'
   | 'limit'
   | 'running'
   | 'unread'
@@ -39,6 +40,8 @@ const LABEL: Partial<Record<StatusKind, { key: TranslationKey; tone: LabelTone }
   folder: { key: 'sidebar.tree.tag.folder', tone: 'danger' },
   offline: { key: 'sidebar.tree.tag.offline', tone: 'warn' },
   paused: { key: 'sidebar.tree.tag.paused', tone: 'muted' },
+  // 正常结束但计划没勾完（docs/ui/session-stall.md §3）
+  unfinished: { key: 'sidebar.tree.tag.unfinished', tone: 'warn' },
   // 右边写的是剩余时间（StatusLabel 按 limitAt 画），这个词条只当没有时间时的兜底
   limit: { key: 'sidebar.tree.tag.limit', tone: 'warn' },
 }
@@ -117,6 +120,8 @@ export interface StatusInput {
   sessionId?: string
   /** 在等限流 / 额度恢复后自动继续：下一次继续的时间点（毫秒，QueueSummary.limitAt） */
   limitAt?: number | null
+  /** 最近一轮正常结束、计划还有没勾完的（record.planLeft，点过「算做完了」的不算） */
+  unfinished?: boolean
   now?: number
 }
 
@@ -145,7 +150,7 @@ export const errorKindOf = (error: string | null | undefined): Exclude<ErrorKind
 
 /**
  * 先后（一格只放一个）：approve / question > limit（在等额度恢复，报错已经由它接手）> auth / balance / route / failed / folder > busy / offline
- * > paused > running > unread。PR 不占左边格子，图标一律放右边（prInline）
+ * > paused > unfinished > running > unread。PR 不占左边格子，图标一律放右边（prInline）
  */
 export function statusOf(input: StatusInput): SessionStatus {
   const { card } = input
@@ -165,6 +170,7 @@ export function statusOf(input: StatusInput): SessionStatus {
   else if (error === 'busy') mark = 'busy'
   else if (offline) mark = 'offline'
   else if (card?.lane === 'paused') mark = 'paused'
+  else if (input.unfinished && !input.running) mark = 'unfinished'
   else if (input.running) mark = 'running'
   else if (input.unread || card?.lane === 'unread') mark = 'unread'
   return {

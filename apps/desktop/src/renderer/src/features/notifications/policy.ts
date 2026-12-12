@@ -127,6 +127,8 @@ export interface NotificationIntent {
   dedupeKey: string
   /** 等你处理：审批标题 / 命令；出错：错误原文 */
   detail: string | null
+  /** 完成但计划还有几步没勾（docs/ui/session-stall.md §3）：正文写「停在半截」 */
+  planLeft?: number
 }
 
 /** 引擎事件 → 要不要考虑提醒；用户主动打断的回合不提醒 */
@@ -141,6 +143,7 @@ export function notificationFor(event: HostEvent): NotificationIntent | null {
         sessionId: event.sessionId,
         dedupeKey: `c:${event.sessionId}:${e.turnId}`,
         detail: null,
+        ...(e.planLeft?.left ? { planLeft: e.planLeft.left } : {}),
       }
     if (e.outcome === 'failed')
       return {

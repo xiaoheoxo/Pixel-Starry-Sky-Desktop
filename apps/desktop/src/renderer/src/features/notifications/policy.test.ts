@@ -77,6 +77,21 @@ describe('引擎事件 → 提醒', () => {
     expect(
       notificationFor(session({ type: 'turn_completed', turnId: 't', outcome: 'completed', error: null })),
     ).toMatchObject({ kind: 'completed', dedupeKey: 'c:s1:t' })
+    // 计划没勾完：还是「完成」那一类（同一个开关），带上剩几步
+    expect(
+      notificationFor(
+        session({
+          type: 'turn_completed',
+          turnId: 't',
+          outcome: 'completed',
+          error: null,
+          planLeft: { itemId: 'p', left: 2, total: 5, next: 'b' },
+        }),
+      ),
+    ).toMatchObject({ kind: 'completed', planLeft: 2 })
+    expect(
+      notificationFor(session({ type: 'turn_completed', turnId: 't', outcome: 'completed', error: null })),
+    ).not.toHaveProperty('planLeft')
     expect(
       notificationFor(session({ type: 'turn_completed', turnId: 't', outcome: 'failed', error: '额度不足' })),
     ).toMatchObject({ kind: 'failed', detail: '额度不足' })

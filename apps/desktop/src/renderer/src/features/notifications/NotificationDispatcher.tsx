@@ -46,7 +46,9 @@ function payload(
   const detail = intent.detail ? clip(translateMessage(intent.detail).replace(/\s+/g, ' ').trim(), 120) : ''
   const body =
     intent.kind === 'completed'
-      ? tr('notifications.body.completed')
+      ? intent.planLeft
+        ? tr('session.unfinished.notify', { n: intent.planLeft })
+        : tr('notifications.body.completed')
       : intent.kind === 'failed'
         ? detail
           ? tr('notifications.body.failedWith', { error: detail })

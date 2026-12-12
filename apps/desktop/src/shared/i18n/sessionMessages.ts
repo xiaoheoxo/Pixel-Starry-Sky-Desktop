@@ -570,6 +570,29 @@ export const sessionMessages = {
   'session.live.verb.web': { zh: '正在浏览', en: 'Browsing' },
   'session.live.writing': { zh: '正在写回复', en: 'Writing the reply' },
   'session.live.elapsed': { zh: '本轮 {time}', en: 'This turn {time}' },
+  // 「为什么没动静」（docs/ui/session-stall.md §2）
+  'session.quiet.for': { zh: '{time} 没有新输出', en: 'No output for {time}' },
+  'session.quiet.command': { zh: '命令还在跑', en: 'command still running' },
+  'session.quiet.agent': { zh: '子智能体还在跑', en: 'subagent still running' },
+  'session.quiet.tool': { zh: '工具还在跑', en: 'tool still running' },
+  'session.quiet.thinking': { zh: '模型还在思考', en: 'model still thinking' },
+  'session.quiet.model': { zh: '在等模型回复', en: 'waiting for the model' },
+  // 「没做完」（docs/ui/session-stall.md §3）
+  'session.unfinished.title': {
+    zh: '这一轮停了，计划还有 {n} 步没做',
+    en: 'This turn stopped with {n} plan steps left',
+  },
+  'session.unfinished.more': { zh: '还有 {n} 步', en: '{n} more' },
+  'session.unfinished.continue': { zh: '接着做', en: 'Keep going' },
+  'session.unfinished.done': { zh: '算做完了', en: 'Mark as done' },
+  'session.unfinished.continueText': {
+    zh: '接着把计划里剩下的步骤做完',
+    en: 'Please finish the remaining steps in the plan',
+  },
+  'session.unfinished.notify': {
+    zh: '停在半截：计划还有 {n} 步没做',
+    en: 'Stopped midway: {n} plan steps left',
+  },
   // 批量归档旧会话（docs/ui/archive-old-sessions.md）
   'archiveOld.menu': { zh: '归档旧会话…', en: 'Archive old sessions…' },
   'archiveOld.menuHint': { zh: '{count} 个', en: '{count}' },

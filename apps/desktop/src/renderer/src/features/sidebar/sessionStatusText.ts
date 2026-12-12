@@ -11,7 +11,9 @@ export function describeTopic(
   topic: StatusKind,
   input: {
     card: SessionCard | null
-    record: (Pick<SessionRecord, 'platform' | 'provider'> & { cwd?: string }) | undefined
+    record:
+      | (Pick<SessionRecord, 'platform' | 'provider'> & { cwd?: string; planLeft?: SessionRecord['planLeft'] })
+      | undefined
     machineName?: string
     machineError?: string | null
     error: string
@@ -64,6 +66,13 @@ export function describeTopic(
         }),
         detail: '',
       }
+    case 'unfinished': {
+      const plan = input.record?.planLeft
+      return {
+        title: tr('session.unfinished.notify', { n: plan?.left ?? 0 }),
+        detail: plan?.next ? tr('sidebar.status.unfinished.next', { step: plan.next }) : '',
+      }
+    }
     case 'limit': {
       const now = input.now ?? Date.now()
       const at = input.limitAt ?? now

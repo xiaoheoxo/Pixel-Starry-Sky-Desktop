@@ -28,6 +28,7 @@ export const SHOWCASE_SESSIONS = [
   { id: 'demo-claude-errors', title: '报错：自有额度' },
   { id: 'demo-claude-platform', title: '报错：平台余额不足' },
   { id: 'demo-claude-send-failed', title: '报错：发送失败（消息队列）' },
+  { id: 'demo-claude-unfinished', title: '没做完：计划还剩几步就停了' },
   { id: 'demo-claude-rate-limit', title: '报错：额度用完，等到点自动继续' },
   { id: 'demo-claude-running', title: '运行中：进度卡片、后台任务、重试' },
   { id: 'demo-claude-compacting', title: '运行中：压缩上下文（循环播放）' },
@@ -1179,6 +1180,33 @@ const sendFailures = snapshot(
       }),
     ],
   },
+)
+
+// ---------- 5b2 没做完：一轮正常结束、计划还剩几步（docs/ui/session-stall.md §3） ----------
+
+const unfinished = snapshot(
+  record('demo-claude-unfinished', {
+    lastOutcome: 'completed',
+    updatedAt: T0 - 6 * MIN,
+    planLeft: { itemId: 'uf-todo', left: 3, total: 5, next: '补登录跳转的单元测试' },
+  }),
+  [
+    user('uf-u1', '把登录后的跳转改成回到原来的页面，测试和文档也补上', 12),
+    {
+      kind: 'todo',
+      id: 'uf-todo',
+      steps: [
+        { text: '读现有的登录流程', status: 'completed' },
+        { text: '改跳转逻辑，校验同源', status: 'completed' },
+        { text: '补登录跳转的单元测试', status: 'in_progress' },
+        { text: '注册页同样处理', status: 'pending' },
+        { text: '更新 README 里登录那节', status: 'pending' },
+      ],
+      status: 'completed',
+    },
+    assistant('uf-a1', '跳转逻辑改好了，外部地址会回到首页。测试写到一半，先停在这里。'),
+    stats('uf-s1', 'completed', { durationMs: 96_000, models: { 'claude-opus-5-5': opus(7_400, 1_900, 0.142, 6) } }),
+  ],
 )
 
 // ---------- 5c 额度用完：等到点自动继续（docs/ui/rate-limit-resume.md） ----------
@@ -2678,6 +2706,7 @@ export const showcaseSnapshots: Record<string, SessionSnapshot> = Object.fromEnt
     errors,
     platform,
     sendFailures,
+    unfinished,
     rateLimit,
     running,
     compacting,

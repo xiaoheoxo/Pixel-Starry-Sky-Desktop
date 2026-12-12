@@ -137,6 +137,14 @@ describe('statusOf：先后', () => {
     expect(markOf({ folderMissing: true, card: failed('余额不足') })).toBe('balance')
     expect(markOf({ machine: ssh, card: failed('429') })).toBe('busy')
   })
+
+  it('没做完：排在暂停后面、运行中和新回复前面；在跑时显示运行中', () => {
+    expect(markOf({ unfinished: true })).toBe('unfinished')
+    expect(markOf({ unfinished: true, unread: true })).toBe('unfinished')
+    expect(markOf({ unfinished: true, running: true })).toBe('running')
+    expect(markOf({ unfinished: true, card: paused })).toBe('paused')
+    expect(statusOf({ running: false, unread: false, unfinished: true }).label?.key).toBe('sidebar.tree.tag.unfinished')
+  })
 })
 
 describe('statusOf：等额度恢复', () => {

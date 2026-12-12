@@ -68,6 +68,8 @@ export type EngineEvent =
       error: string | null
       usage?: TurnUsage
       background?: number
+      /** 宿主补的：正常结束但计划还有没勾完的步骤（docs/ui/session-stall.md §3），通知据此写「停在半截」 */
+      planLeft?: import('../planLeft').PlanLeft | null
     }
 
 /** 引擎运行时才知道的能力；null 表示还不知道（引擎还没启动） */

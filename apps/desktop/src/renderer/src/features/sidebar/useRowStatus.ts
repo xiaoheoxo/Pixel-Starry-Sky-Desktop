@@ -6,6 +6,7 @@ import { machineOf, useMachines } from '@/features/machines/store'
 import { statusOf, type SessionStatus } from './sessionStatusModel'
 import { useSessionStatus } from './useSessionStatus'
 import { usePrDisplay } from './prDisplay'
+import { openPlanLeft, useDismissedPlans } from '@/features/session/live/unfinished'
 
 /** 一行对话的状态：看板卡片 + 机器 + 主进程算的文件夹 / PR 合起来，按 statusOf 的先后挑一个放左边格子；PR 图标按 prDisplay 筛 */
 export function useRowStatus(
@@ -22,9 +23,27 @@ export function useRowStatus(
   const mentioned = extra.mentioned[sessionId]?.length ?? 0
   const display = usePrDisplay()
   const limitAt = useEngineState(s => limitAtOf(s, sessionId))
+  const planLeft = useEngineState(
+    s => (s.snapshots[sessionId]?.record ?? s.sessions.find(x => x.record.id === sessionId)?.record)?.planLeft,
+  )
+  const dismissed = useDismissedPlans()
+  const unfinished = !!openPlanLeft(sessionId, planLeft, dismissed)
   return useMemo(
-    () => statusOf({ card, running, unread, folderMissing, machine, prs, mentioned, display, sessionId, limitAt }),
-    [card, running, unread, folderMissing, machine, prs, mentioned, display, sessionId, limitAt],
+    () =>
+      statusOf({
+        card,
+        running,
+        unread,
+        folderMissing,
+        machine,
+        prs,
+        mentioned,
+        display,
+        sessionId,
+        limitAt,
+        unfinished,
+      }),
+    [card, running, unread, folderMissing, machine, prs, mentioned, display, sessionId, limitAt, unfinished],
   )
 }
 

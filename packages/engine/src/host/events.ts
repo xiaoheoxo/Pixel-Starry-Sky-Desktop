@@ -6,6 +6,7 @@ import {
   cutItem,
   reduce,
   replyPreview,
+  turnPlanLeft,
   type ContextWindow,
   type EngineEvent,
   type Item,
@@ -311,6 +312,12 @@ export class HostEvents {
       this.ownLoginFailed(id, rt)
     // 已结束轮次的迟到 result 不能清理正在执行的新轮和审批。
     if (event.type === 'turn_completed' && event.turnId !== rt.snapshot.turnId) return
+    // 正常结束、计划还没勾完（docs/ui/session-stall.md §3）：事件带上给通知用，下面写进记录给侧栏用；后台还在跑的等它接着那一轮
+    if (event.type === 'turn_completed')
+      event = {
+        ...event,
+        planLeft: event.outcome === 'completed' && !event.background ? turnPlanLeft(rt.snapshot.items) : null,
+      }
     if (event.type === 'request_cache_reset') {
       m.cache.reset(id)
       return
@@ -397,6 +404,7 @@ export class HostEvents {
           },
           lastOutcome: event.outcome,
           lastError: event.outcome === 'failed' ? (event.error ?? '').slice(0, 500) || null : null,
+          planLeft: event.planLeft ?? null,
           // 这一轮没有回复（只有用户消息、或只有工具调用）时不写，保留上一次的预览
           ...(reply === undefined ? {} : { lastReply: reply }),
           updatedAt: Date.now(),

@@ -221,6 +221,7 @@ export type { ContextDetail, ContextDetailLevel, ContextDiagnostic, ContextPart,
 export { contextCount, contextDiagnostic } from './context'
 export { REPLY_PREVIEW_MAX, replyPreview } from './replyPreview'
 export { mergeableRun, mergeQueuedMessages, sameQueueSettings } from './queueMerge'
+export { turnPlanLeft, type PlanLeft } from './planLeft'
 export { citationName, codexPlainText, replaceCodexDirectives } from './codexDirectives'
 export type { CodexCitation } from './codexDirectives'
 export type {

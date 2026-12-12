@@ -8,7 +8,8 @@ import type { EngineId, Item } from '@pixelsky/protocol'
 import { RunIcon, cn } from '@/ui'
 import { formatDuration } from './agentTrace'
 import { clockText, liveIcon, liveStatus, turnElapsed, turnWindow } from './currentStep'
-import { useNow } from './stepClock'
+import { quietFor, useNow } from './stepClock'
+import { QUIET_SHOW_MS, activityKey, quietReason, quietWarn } from './quietModel'
 
 export function LiveStatusLine({
   items,
@@ -30,7 +31,14 @@ export function LiveStatusLine({
   const status = liveStatus(turn.items)
   const now = useNow(true)
   const elapsed = turnElapsed(turn.startedAt, now)
-  const text = status.object ? `${status.verb} ${status.object}` : status.verb
+  // 这一轮多久没动静了（docs/ui/session-stall.md §2）：30 秒起在用时后面说在等什么
+  const key = useMemo(() => activityKey(turn.items, turnId), [turn.items, turnId])
+  const quietMs = quietFor(key, now)
+  const quiet = quietMs >= QUIET_SHOW_MS ? quietReason(turn.items) : null
+  const quietText = quiet
+    ? `${tr('session.quiet.for', { time: clockText(quietMs, formatDuration) })} · ${tr(`session.quiet.${quiet}`)}`
+    : null
+  const text = [status.object ? `${status.verb} ${status.object}` : status.verb, quietText].filter(Boolean).join(' · ')
   const body = (
     <>
       <RunIcon kind={liveIcon(turn.items)} engine={engine} size={13} />
@@ -47,6 +55,21 @@ export function LiveStatusLine({
             ·
           </span>
           {tr('session.live.elapsed', { time: clockText(elapsed, formatDuration) })}
+        </span>
+      )}
+      {quiet && quietText && (
+        <span
+          data-quiet={quiet}
+          className={cn(
+            // 原因比前面的动作要紧：这段不截，窄时让动作文字去截
+            'shrink-0 text-meta tabular-nums',
+            quietWarn(quiet, quietMs) ? 'text-warn' : 'text-fg-faint',
+          )}
+        >
+          <span aria-hidden className="mr-1.5 text-fg-faint">
+            ·
+          </span>
+          {quietText}
         </span>
       )}
     </>
