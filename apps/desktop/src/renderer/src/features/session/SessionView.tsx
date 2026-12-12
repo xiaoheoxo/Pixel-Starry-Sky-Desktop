@@ -597,6 +597,7 @@ function LiveSessionView({
         onConfigure={snapshot?.record.engine === 'pixel' ? () => setSubagentSettings(true) : undefined}
         overrideCount={record?.subagentOverrides?.length ?? 0}
         onDock={appMode === 'code' ? undefined : () => openRightTab('overview')}
+        planEditing={readOnly ? undefined : { sessionId, send: replyFromCard }}
       />
     ) : null
 

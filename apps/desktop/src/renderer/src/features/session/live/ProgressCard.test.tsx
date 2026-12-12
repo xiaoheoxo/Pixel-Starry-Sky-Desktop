@@ -12,12 +12,19 @@ import type { TodoStep } from '@pixelsky/protocol'
 import { I18nProvider } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 import { ProgressCard, type Progress } from './ProgressCard'
+import { emptyEdits, planEditKey, setPlanEdits, toggleMark } from './planEdits'
 import type { Plan, ProgressAgent } from './progressData'
 
 const step = (text: string, status: TodoStep['status']): TodoStep => ({ text, status })
 const render = (
   plan: Plan,
-  extra: { docked?: boolean; onDock?: () => void; onConfigure?: () => void; overrideCount?: number } = {},
+  extra: {
+    docked?: boolean
+    onDock?: () => void
+    onConfigure?: () => void
+    overrideCount?: number
+    planEditing?: { sessionId: string; send: (text: string) => Promise<void> }
+  } = {},
   more: { plan?: Plan | null; agents?: ProgressAgent[]; background?: boolean } = {},
 ): string => {
   const progress: Progress = {
@@ -178,5 +185,33 @@ describe('ProgressCard', () => {
     expect(html).not.toContain(tr('session.progress.dismiss'))
     expect(html).not.toContain(tr('overview.dock'))
     expect(html).toContain('第四步')
+  })
+})
+
+describe('用户改计划（docs/ui/feature-gaps-batch1.md §2）', () => {
+  const plan: Plan = {
+    id: 'todo-1',
+    steps: [step('读登录流程', 'completed'), step('补单元测试', 'in_progress'), step('更新 README', 'pending')],
+    done: 1,
+  }
+  const planEditing = { sessionId: 's1', send: async () => {} }
+
+  it('能改时有「加一条」；没改动时不出「告诉 AI」；只读不出编辑入口', () => {
+    const html = render(plan, { planEditing })
+    expect(html).toContain(tr('session.planEdit.add'))
+    expect(html).not.toContain('data-plan-tell')
+    expect(render(plan)).not.toContain(tr('session.planEdit.add'))
+  })
+
+  it('攒了改动：行上标「你跳过」，底部出「改了 N 处」和「告诉 AI」；AI 换了步骤就作废', () => {
+    const key = planEditKey('s1', 'todo-1')
+    setPlanEdits(key, toggleMark(emptyEdits(plan.steps), 2, 'skipped'))
+    const html = render(plan, { planEditing })
+    expect(html).toContain(tr('session.planEdit.markedSkip'))
+    expect(html).toContain(tr('session.planEdit.count', { n: 1 }))
+    expect(html).toContain('data-plan-tell')
+    const changed: Plan = { ...plan, steps: [...plan.steps, step('跑 e2e', 'pending')] }
+    expect(render(changed, { planEditing })).not.toContain('data-plan-tell')
+    setPlanEdits(key, null)
   })
 })

@@ -12,13 +12,14 @@ import {
   CircleSlash,
   List,
   PanelRight,
+  Plus,
   SlidersHorizontal,
   Square,
   X,
 } from 'lucide-react'
 import { settledResizeObserver } from '@/features/panes/motion'
 import type { SessionSnapshot, TodoStep } from '@pixelsky/protocol'
-import { IconButton, cn } from '@/ui'
+import { Button, IconButton, cn } from '@/ui'
 import { elapsed, formatDuration, RUN_STATE_LABEL, shortModel, type RunState } from './agentTrace'
 import {
   activeStep,
@@ -38,6 +39,19 @@ import { markProgressOpen } from './progressOpen'
 import { useSubagentView } from '@/features/settings/subagentView'
 import { effortLabel } from '@/features/engine/labels'
 import { FeatureTip } from '@/features/tips/FeatureTip'
+import {
+  addStep,
+  editCount,
+  emptyEdits,
+  markSent,
+  planEditKey,
+  planEditMessage,
+  removeAdded,
+  setPlanEdits,
+  toggleMark,
+  usePlanEdits,
+  type PlanEdits,
+} from './planEdits'
 
 const COLLAPSED_KEY = 'pixelsky.progress.collapsed'
 /** 顶部那一条占的高度：上边距 12 + 条高 36 */
@@ -162,8 +176,38 @@ function summary(plan: Plan | null, agents: ProgressAgent[], finished: boolean):
   return parts.join(' · ')
 }
 
-function Steps({ plan, working }: { plan: Plan; working: boolean }) {
+/** 能改计划时给出：会话 id 和发消息（docs/ui/feature-gaps-batch1.md §2） */
+export interface PlanEditing {
+  sessionId: string
+  send: (text: string) => Promise<void>
+}
+
+/** 一行后面的小标：你勾的 / 你跳过 / 你加的 */
+function EditTag({ label }: { label: string }) {
+  return (
+    <span className="ml-1.5 rounded-sm bg-accent-soft px-1 text-meta whitespace-nowrap text-accent-fg">{label}</span>
+  )
+}
+
+function Steps({ plan, working, editing }: { plan: Plan; working: boolean; editing?: PlanEditing }) {
   const { steps } = plan
+  const key = editing ? planEditKey(editing.sessionId, plan.id) : null
+  const edits = usePlanEdits(key, steps)
+  const change = (next: (e: PlanEdits) => PlanEdits): void => {
+    if (key) setPlanEdits(key, next(edits ?? emptyEdits(steps)))
+  }
+  const [adding, setAdding] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const tell = async (): Promise<void> => {
+    if (!editing || !edits || !key) return
+    setSending(true)
+    try {
+      await editing.send(planEditMessage(steps, edits))
+      markSent(key, edits)
+    } finally {
+      setSending(false)
+    }
+  }
   const list = useRef<HTMLOListElement>(null)
   const active = activeStep(steps)
   const [doneOpen, setDoneOpen] = useState(false)
@@ -200,29 +244,75 @@ function Steps({ plan, working }: { plan: Plan; working: boolean }) {
       )}
       {steps.map((s, i) => {
         if (folded && s.status === 'completed') return null
+        const markedDone = !!edits?.done.includes(i)
+        const markedSkip = !!edits?.skipped.includes(i)
         return (
           <li
             key={i}
             aria-current={i === active ? 'step' : undefined}
-            className="flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list"
+            className="group/step flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list hover:bg-hover"
           >
-            <StepMark status={s.status} live={working} />
+            <StepMark status={markedDone ? 'completed' : s.status} live={working} />
             <span
               className={cn(
-                'min-w-0 break-words transition-colors duration-(--dur-base)',
+                'min-w-0 flex-1 break-words transition-colors duration-(--dur-base)',
                 // 三级：正在做最亮加粗，没开始次一级，做完的再淡一级（最淡的 fg-faint 在浅色下对比度不够）
-                i === active
-                  ? 'font-semibold text-fg'
-                  : s.status === 'completed'
-                    ? 'text-fg-muted'
-                    : 'text-fg-secondary',
+                markedSkip
+                  ? 'text-fg-muted line-through'
+                  : i === active && !markedDone
+                    ? 'font-semibold text-fg'
+                    : s.status === 'completed' || markedDone
+                      ? 'text-fg-muted'
+                      : 'text-fg-secondary',
               )}
             >
               {s.text}
+              {markedDone && <EditTag label={tr('session.planEdit.markedDone')} />}
+              {markedSkip && <EditTag label={tr('session.planEdit.markedSkip')} />}
             </span>
+            {editing && s.status !== 'completed' && (
+              <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity duration-(--dur-fast) group-focus-within/step:opacity-100 group-hover/step:opacity-100">
+                <IconButton
+                  icon={Check}
+                  label={tr('session.planEdit.done')}
+                  size={20}
+                  iconSize={12}
+                  active={markedDone}
+                  aria-pressed={markedDone}
+                  onClick={() => change(e => toggleMark(e, i, 'done'))}
+                />
+                <IconButton
+                  icon={CircleSlash}
+                  label={tr('session.planEdit.skip')}
+                  size={20}
+                  iconSize={12}
+                  active={markedSkip}
+                  aria-pressed={markedSkip}
+                  onClick={() => change(e => toggleMark(e, i, 'skipped'))}
+                />
+              </span>
+            )}
           </li>
         )
       })}
+      {edits?.added.map((text, j) => (
+        <li key={`added-${j}`} className="group/step flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list">
+          <StepMark status="pending" />
+          <span className="min-w-0 flex-1 break-words text-fg-secondary">
+            {text}
+            <EditTag label={tr('session.planEdit.added')} />
+          </span>
+          <span className="shrink-0 opacity-0 group-focus-within/step:opacity-100 group-hover/step:opacity-100">
+            <IconButton
+              icon={X}
+              label={tr('session.planEdit.removeAdded')}
+              size={20}
+              iconSize={12}
+              onClick={() => change(e => removeAdded(e, j))}
+            />
+          </span>
+        </li>
+      ))}
       {plan.carried?.map((s, i) => (
         <li key={`carried-${i}`} className="flex items-start gap-2 rounded-md px-1.5 py-[3px] text-list">
           {/* 停下时可能还是进行中：这里不再标，免得看着像正在做 */}
@@ -235,6 +325,67 @@ function Steps({ plan, working }: { plan: Plan; working: boolean }) {
           </span>
         </li>
       ))}
+      {editing && (
+        <li className="px-1.5 py-[3px]">
+          {adding === null ? (
+            <button
+              type="button"
+              onClick={() => setAdding('')}
+              className="press flex items-center gap-1.5 rounded-md py-0.5 text-meta text-fg-muted hover:text-fg"
+            >
+              <Plus size={13} strokeWidth={1.75} />
+              {tr('session.planEdit.add')}
+            </button>
+          ) : (
+            <input
+              autoFocus
+              value={adding}
+              aria-label={tr('session.planEdit.add')}
+              placeholder={tr('session.planEdit.addPlaceholder')}
+              onChange={e => setAdding(e.target.value)}
+              onBlur={() => setAdding(null)}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  const text = adding.trim()
+                  if (text) change(ed => addStep(ed, text))
+                  setAdding('')
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setAdding(null)
+                }
+              }}
+              className="w-full rounded-md border border-line bg-app px-2 py-1 text-list text-fg outline-none placeholder:text-fg-faint focus:border-accent"
+            />
+          )}
+        </li>
+      )}
+      {editing && edits && editCount(edits) > 0 && (
+        <li
+          data-plan-edits
+          className="mt-1 flex items-center gap-1.5 border-t border-line-subtle px-1.5 pt-1.5 text-meta"
+        >
+          <span className="min-w-0 flex-1 truncate text-fg-muted">
+            {edits.sent ? tr('session.planEdit.sent') : tr('session.planEdit.count', { n: editCount(edits) })}
+          </span>
+          <Button variant="ghost" className="h-6 px-2 text-meta" onClick={() => key && setPlanEdits(key, null)}>
+            {tr('session.planEdit.reset')}
+          </Button>
+          {!edits.sent && (
+            <Button
+              data-plan-tell
+              variant="primary"
+              className="h-6 rounded-md px-2 text-meta"
+              disabled={sending}
+              onClick={() => void tell()}
+            >
+              {tr('session.planEdit.tell')}
+            </Button>
+          )}
+        </li>
+      )}
     </ol>
   )
 }
@@ -395,6 +546,7 @@ export function ProgressCard({
   onDock,
   onConfigure,
   overrideCount = 0,
+  planEditing,
 }: {
   progress: Progress
   /** 对话内搜索条打开着：卡片挪到搜索条下面 */
@@ -414,6 +566,8 @@ export function ProgressCard({
   onDock?: () => void
   onConfigure?: () => void
   overrideCount?: number
+  /** 能改计划时给（只读会话不给）：悬停出完成 / 跳过、加一条、告诉 AI */
+  planEditing?: PlanEditing
 }) {
   useI18n()
   const probe = useRef<HTMLSpanElement>(null)
@@ -675,7 +829,7 @@ export function ProgressCard({
           )}
           {open && (
             <div className="flex min-h-0 flex-col overflow-y-auto">
-              {plan && <Steps key={plan.id} plan={plan} working={progress.working} />}
+              {plan && <Steps key={plan.id} plan={plan} working={progress.working} editing={planEditing} />}
               {agents.length > 0 && (
                 <Agents
                   agents={agents}
