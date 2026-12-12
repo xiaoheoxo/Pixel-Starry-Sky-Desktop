@@ -20,6 +20,33 @@ function readScrollback(): ScrollbackChoice {
   }
 }
 
+/** 光标样式（docs/ui/terminal-cursor-mockup.html，D448）：默认 2px 竖线，和编辑器一样 */
+export type CursorChoice = 'bar' | 'thin' | 'block' | 'underline'
+export const TERMINAL_CURSOR_KEY = 'pixelsky.terminal.cursor'
+export const DEFAULT_CURSOR: CursorChoice = 'bar'
+export const CURSOR_CHOICES: readonly CursorChoice[] = ['bar', 'thin', 'block', 'underline']
+
+function readCursor(): CursorChoice {
+  try {
+    const value = localStorage.getItem(TERMINAL_CURSOR_KEY)
+    return CURSOR_CHOICES.includes(value as CursorChoice) ? (value as CursorChoice) : DEFAULT_CURSOR
+  } catch {
+    return DEFAULT_CURSOR
+  }
+}
+
+/** 选项 → xterm 的光标设置；失焦时方块变空心框，竖线、细竖线也变空心框，下划线不变 */
+export function cursorOptions(choice: CursorChoice): {
+  cursorStyle: 'bar' | 'block' | 'underline'
+  cursorWidth: number
+  cursorInactiveStyle: 'outline' | 'bar' | 'underline'
+} {
+  if (choice === 'block') return { cursorStyle: 'block', cursorWidth: 1, cursorInactiveStyle: 'outline' }
+  if (choice === 'underline') return { cursorStyle: 'underline', cursorWidth: 1, cursorInactiveStyle: 'underline' }
+  if (choice === 'thin') return { cursorStyle: 'bar', cursorWidth: 1, cursorInactiveStyle: 'bar' }
+  return { cursorStyle: 'bar', cursorWidth: 2, cursorInactiveStyle: 'outline' }
+}
+
 /** 终端字号（docs/ui/terminal-small-polish.md §2）：Ctrl+= / Ctrl+- 调，所有终端共用；没设（null）跟随界面字号 */
 export const TERMINAL_FONT_SIZE_KEY = 'pixelsky.terminal.fontSize'
 export const FONT_SIZE_MIN = 8
@@ -43,6 +70,7 @@ let state = {
   scrollback: browser ? readScrollback() : DEFAULT_SCROLLBACK,
   screenReader: browser ? readStoredFlag(TERMINAL_SCREEN_READER_KEY) : false,
   fontSize: browser ? readFontSize() : null,
+  cursor: browser ? readCursor() : DEFAULT_CURSOR,
 }
 const listeners = new Set<() => void>()
 const emit = (): void => listeners.forEach(listener => listener())
@@ -52,11 +80,13 @@ function reload(): void {
     scrollback: readScrollback(),
     screenReader: readStoredFlag(TERMINAL_SCREEN_READER_KEY),
     fontSize: readFontSize(),
+    cursor: readCursor(),
   }
   if (
     next.scrollback === state.scrollback &&
     next.screenReader === state.screenReader &&
-    next.fontSize === state.fontSize
+    next.fontSize === state.fontSize &&
+    next.cursor === state.cursor
   )
     return
   state = next
@@ -85,6 +115,13 @@ export function setTerminalScreenReader(next: boolean): void {
   emit()
 }
 
+export function setTerminalCursor(next: CursorChoice): void {
+  if (!CURSOR_CHOICES.includes(next) || next === state.cursor) return
+  state = { ...state, cursor: next }
+  write(TERMINAL_CURSOR_KEY, next)
+  emit()
+}
+
 /** null：恢复跟随界面 */
 export function setTerminalFontSize(next: number | null): void {
   if (next !== null && (!Number.isInteger(next) || next < FONT_SIZE_MIN || next > FONT_SIZE_MAX)) return
@@ -107,6 +144,7 @@ function subscribe(listener: () => void): () => void {
       onStoredChange(TERMINAL_SCROLLBACK_KEY, reload),
       onStoredChange(TERMINAL_SCREEN_READER_KEY, reload),
       onStoredChange(TERMINAL_FONT_SIZE_KEY, reload),
+      onStoredChange(TERMINAL_CURSOR_KEY, reload),
     ]
   listeners.add(listener)
   return () => {

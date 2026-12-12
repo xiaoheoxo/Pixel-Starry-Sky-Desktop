@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { Plus, RefreshCw } from 'lucide-react'
+import { Minus, Plus, RefreshCw } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
-import { Select, Button, cn } from '@/ui'
+import { Select, Button, Segmented, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import {
   terminalProfile,
@@ -13,10 +13,17 @@ import {
 } from '@/features/terminal/store'
 import { SectionTitle, SettingGroup, SettingRow, Toggle } from './SettingRow'
 import {
+  CURSOR_CHOICES,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
   SCROLLBACK_CHOICES,
+  setTerminalCursor,
+  setTerminalFontSize,
   setTerminalScreenReader,
   setTerminalScrollback,
   useTerminalPrefs,
+  zoomedFontSize,
+  type CursorChoice,
   type ScrollbackChoice,
 } from '@/features/terminal/prefs'
 import { useSettings } from './SettingsProvider'
@@ -26,12 +33,78 @@ import { tr, translateMessage } from '@/i18n/core'
 import { useMachines } from '@/features/machines/store'
 import { useUnsavedCheck } from './unsavedEdits'
 
-/** 回滚行数、读屏支持（本机设置，SSH 机器上的终端也用） */
+/** 没单独设字号时，终端跟着界面字号（终端区域是 text-list，变量是 calc，要量一个元素才拿得到像素），从这里起加减 */
+function uiFontSize(): number {
+  const probe = document.createElement('span')
+  probe.className = 'text-list'
+  document.body.append(probe)
+  const size = parseFloat(getComputedStyle(probe).fontSize)
+  probe.remove()
+  return Math.round(size) || 13
+}
+
+/** 光标样式、字号、回滚行数、读屏支持（本机设置，SSH 机器上的终端也用） */
 function TerminalViewPrefs() {
   const { t } = useI18n()
   const prefs = useTerminalPrefs()
+  const step = (by: 1 | -1): void => setTerminalFontSize(zoomedFontSize(prefs.fontSize ?? uiFontSize(), by))
+  const stepButton =
+    'flex size-7 items-center justify-center text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent'
   return (
     <>
+      <SettingRow
+        title={t('terminal.cursor')}
+        description={t('terminal.cursorHint')}
+        control={
+          <Segmented<CursorChoice>
+            label={t('terminal.cursor')}
+            value={prefs.cursor}
+            options={CURSOR_CHOICES.map(value => ({ value, label: t(`terminal.cursor.${value}`) }))}
+            onChange={setTerminalCursor}
+          />
+        }
+      />
+      <SettingRow
+        title={t('terminal.fontSize')}
+        description={t('terminal.fontSizeHint')}
+        control={
+          <span className="flex items-center gap-2">
+            <span className="flex items-center overflow-hidden rounded-md border border-line">
+              <button
+                type="button"
+                aria-label={t('terminal.fontSmaller')}
+                title={t('terminal.fontSmaller')}
+                disabled={(prefs.fontSize ?? FONT_SIZE_MAX) <= FONT_SIZE_MIN}
+                onClick={() => step(-1)}
+                className={stepButton}
+              >
+                <Minus size={14} strokeWidth={1.75} />
+              </button>
+              <output
+                aria-live="polite"
+                className="min-w-[5.5em] border-x border-line px-2 text-center text-meta leading-7 tabular-nums"
+              >
+                {prefs.fontSize ? t('terminal.fontSizePx', { n: prefs.fontSize }) : t('terminal.fontFollow')}
+              </output>
+              <button
+                type="button"
+                aria-label={t('terminal.fontLarger')}
+                title={t('terminal.fontLarger')}
+                disabled={(prefs.fontSize ?? FONT_SIZE_MIN) >= FONT_SIZE_MAX}
+                onClick={() => step(1)}
+                className={stepButton}
+              >
+                <Plus size={14} strokeWidth={1.75} />
+              </button>
+            </span>
+            {prefs.fontSize !== null && (
+              <Button className="h-7 px-2.5 text-meta" onClick={() => setTerminalFontSize(null)}>
+                {t('terminal.fontFollow')}
+              </Button>
+            )}
+          </span>
+        }
+      />
       <SettingRow
         title={t('terminal.scrollback')}
         description={t('terminal.scrollbackHint')}

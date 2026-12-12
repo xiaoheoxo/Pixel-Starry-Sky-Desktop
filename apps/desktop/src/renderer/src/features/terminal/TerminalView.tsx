@@ -16,7 +16,7 @@ import { findUrls, terminalText } from './termLinks'
 import { COMMAND_PALETTE, NEW_TERMINAL, TOGGLE_TERMINAL, TOGGLE_TUI_MODE } from '@/features/layout/shortcuts'
 import { isMac } from '@/features/layout/keybindings'
 import { isCopyKey, isPasteKey, zoomKey } from './copyKey'
-import { setTerminalFontSize, terminalPrefs, useTerminalPrefs, zoomedFontSize } from './prefs'
+import { cursorOptions, setTerminalFontSize, terminalPrefs, useTerminalPrefs, zoomedFontSize } from './prefs'
 import { quotePath } from './dropPath'
 import { FILE_DRAG_TYPE, hasFileDrag, type DragSource } from '@/features/files/treeDrag'
 import { splitExtra } from '@/features/files/extraFolderPaths'
@@ -156,6 +156,7 @@ export function TerminalView({
     const winBuild = machineOf(initial.projectId) === 'local' ? terminalState().windowsBuild : undefined
     const term = new Terminal({
       cursorBlink: true,
+      ...cursorOptions(prefs.cursor),
       scrollback: Number(prefs.scrollback),
       allowProposedApi: true,
       minimumContrastRatio: MINIMUM_CONTRAST_RATIO,
@@ -540,6 +541,7 @@ export function TerminalView({
     if (!term) return
     term.options.scrollback = Number(prefs.scrollback)
     term.options.screenReaderMode = prefs.screenReader
+    Object.assign(term.options, cursorOptions(prefs.cursor))
   }, [prefs])
   useEffect(() => {
     if (instance.current) restyle.current()
