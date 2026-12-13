@@ -22,7 +22,16 @@ import {
   searchKeymap,
   selectNextOccurrence,
 } from '@codemirror/search'
-import { ClipboardPaste, Copy, MessageSquareQuote, Scissors, Sparkles, TextSelect } from 'lucide-react'
+import {
+  ClipboardPaste,
+  Copy,
+  LocateFixed,
+  MessageSquareQuote,
+  Scissors,
+  SearchCode,
+  Sparkles,
+  TextSelect,
+} from 'lucide-react'
 import {
   FILE_CLOSED_EVENT,
   FILE_RENAMED_EVENT,
@@ -48,6 +57,7 @@ import {
 import { isDemo } from '@/data'
 import { tr } from '@/i18n/core'
 import { useToast } from '@/ui'
+import type { ToastOptions } from '@/ui/ComingSoon'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { changeGutter, changedLines, setExternalLines, setGitChanges } from './gutter'
 import { loadLanguage } from './languages'
@@ -61,6 +71,13 @@ import { commandMenuActions } from '@/features/extpacks/commands/editorMenu'
 import { fileIndent, linePosition } from './positions'
 import { inlineEditExtension, startInlineEdit } from './inlineEdit/extension'
 import { InlineEdit } from './inlineEdit/InlineEditBox'
+import {
+  canGoToDefinition,
+  findReferences,
+  goToDefinition,
+  gotoDefinition,
+  symbolAt,
+} from '@/features/coding/editor/extras/gotoDefinition'
 
 type Runtime = {
   view: EditorView
@@ -221,10 +238,20 @@ export const clipboardWrite = (text: string): Promise<unknown> =>
 export const clipboardRead = (): Promise<string> =>
   isDemo ? navigator.clipboard.readText() : window.pixelsky!.terminal.clipboardRead()
 
-/** 右键菜单：引用到对话，再加上剪切、复制、粘贴、全选（编辑器原来没有右键菜单） */
-function menuActions(tabId: string, view: EditorView, toast: (message: string) => void): MenuAction[] {
+/**
+ * 右键菜单：引用到对话、转到定义 / 查引用，再加上剪切、复制、粘贴、全选（编辑器原来没有右键菜单）。
+ * at 是右键点的位置：转到定义、查引用先看点的那个名字，不在名字上再看光标
+ */
+function menuActions(
+  tabId: string,
+  view: EditorView,
+  toast: (message: string, options?: ToastOptions) => void,
+  at: number | null,
+): MenuAction[] {
   const tabPath = getFiles().tabs.find(t => t.id === tabId)?.path ?? ''
   const { state } = view
+  const head = state.selection.main.head
+  const symbolPos = at !== null && symbolAt(state, at) ? at : head
   const selected = state.selection.ranges.filter(r => !r.empty)
   const text = selected.map(r => state.sliceDoc(r.from, r.to)).join(state.lineBreak)
   const readonly = state.readOnly
@@ -245,6 +272,22 @@ function menuActions(tabId: string, view: EditorView, toast: (message: string) =
     },
     ...commandMenuActions(tabId, view),
     ...promptMenuActions({ tabId, path: tabPath, view, toast }),
+    // 跳定义、查引用（docs/ui/feature-gaps-batch2.md §3）
+    {
+      label: tr('coding.goto.definition'),
+      icon: LocateFixed,
+      hint: 'F12',
+      separator: true,
+      disabled: !canGoToDefinition(state, symbolPos),
+      run: () => void goToDefinition(view, symbolPos),
+    },
+    {
+      label: tr('coding.goto.references'),
+      icon: SearchCode,
+      hint: 'Shift+F12',
+      disabled: !symbolAt(state, symbolPos),
+      run: () => findReferences(view, symbolPos),
+    },
     {
       label: tr('editor.menu.cut'),
       icon: Scissors,
@@ -364,6 +407,14 @@ export function CodeEditor({
               () => getFiles().tabs.find(t => t.id === owner.id)?.path ?? '',
               message => toast(message),
             ),
+            // Ctrl+点击 / F12 跳定义、Shift+F12 查引用（docs/ui/feature-gaps-batch2.md §3）
+            gotoDefinition({
+              target: () => {
+                const current = getFiles().tabs.find(t => t.id === owner.id)
+                return current ? { ref: current.ref, path: current.path } : null
+              },
+              toast: (message, options) => toast(message, options),
+            }),
             extra.of(EMPTY),
             packs.of(editorPackExtensions(tab.path, firstLineOf(tab.draft))),
             indentUnit.of(fileIndent(tab.draft).unit),
@@ -512,7 +563,7 @@ export function CodeEditor({
           x={menu.x}
           y={menu.y}
           label={tr('editor.menu.label')}
-          actions={menuActions(tab.id, runtime.view, toast)}
+          actions={menuActions(tab.id, runtime.view, toast, runtime.view.posAtCoords(menu))}
           onClose={() => setMenu(null)}
         />
       )}

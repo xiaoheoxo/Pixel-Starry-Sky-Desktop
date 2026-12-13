@@ -4,7 +4,18 @@ import { openTask } from '@/features/panel/openTask'
 import { useI18n } from '@/i18n/I18nProvider'
 import { getLocale, tr, translateMessage } from '../../i18n/core'
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ChevronRight, CornerDownLeft, Folder, Hash, MessageSquare, Search, SquareTerminal, X } from 'lucide-react'
+import {
+  CaseSensitive,
+  ChevronRight,
+  CornerDownLeft,
+  Folder,
+  Hash,
+  MessageSquare,
+  Search,
+  SquareTerminal,
+  WholeWord,
+  X,
+} from 'lucide-react'
 import type { SearchQuery, SearchResponse, SearchResult, SearchScope } from '@pixelsky/protocol'
 import { IconButton, Spinner, cn } from '@/ui'
 import { OPEN_SESSION_EVENT, bridge, useEngineState } from '@/features/engine'
@@ -16,6 +27,8 @@ import { FileIcon } from '@/features/files/icons/FileIcon'
 import { isIgnoredPath, partitionIgnored, useIgnoredSet } from '@/features/files/ignored'
 import { useActiveWorkspace } from '@/features/editor/target'
 import { demoFileHits, searchFiles, type FileHit, type FileHits } from './fileSearch'
+import { NO_OPTIONS, type SearchOptions } from './replaceModel'
+import type { SearchRequest } from './openWith'
 import { groupResults, titleFragments, type ResultGroup } from './groupResults'
 import { fieldLabel, projectLabel } from './fieldLabel'
 import type { WorkspaceRef } from '../../../../shared/types/workspace'
@@ -66,6 +79,11 @@ const SCOPES: Array<{ id: Scope; name: string }> = [
   },
 ]
 const noFiles: FileHits = { hits: [], truncated: false }
+/** 「项目文件」范围的两个开关（查引用打开时都开着，docs/ui/feature-gaps-batch2.md §3） */
+const FILE_TOGGLES = [
+  { key: 'caseSensitive', icon: CaseSensitive, label: 'coding.files.search.caseSensitive' },
+  { key: 'wholeWord', icon: WholeWord, label: 'coding.files.search.wholeWord' },
+] as const
 /** 「全部」里带前几条频道消息（docs/ui/channels-local-ai.md §3.1 #8），「频道消息」范围最多 50 条 */
 const CHANNEL_BRIEF = 5
 const CHANNEL_FULL = 50
@@ -96,15 +114,21 @@ function Fragments({ parts }: { parts: SearchResult['snippet'] }) {
 }
 
 export function SearchDialog({
+  initial = null,
   inputRef,
   onClose,
 }: {
+  /** 带着查询打开（openWith.ts）：填好搜索词、范围和开关 */
+  initial?: SearchRequest | null
   inputRef: RefObject<HTMLInputElement | null>
   onClose: () => void
 }) {
   useI18n()
-  const [text, setText] = useState('')
-  const [scope, setScope] = useState<Scope>('all')
+  const [text, setText] = useState(initial?.text ?? '')
+  const [scope, setScope] = useState<Scope>(initial?.scope ?? 'all')
+  // 开关只管「项目文件」范围的内容搜索，和左栏搜索一样
+  const [matchOptions, setMatchOptions] = useState<SearchOptions>(initial?.options ?? NO_OPTIONS)
+  const fileOptions = scope === 'files' ? matchOptions : NO_OPTIONS
   const [fileHits, setFileHits] = useState<FileHits>(noFiles)
   const [channelHits, setChannelHits] = useState<ChannelSearchResult>(NO_HITS)
   const channelList = useChannels(s => s.channels)
@@ -120,9 +144,9 @@ export function SearchDialog({
   const request = useRef(0)
   const projects = useEngineState(s => s.projects)
   const options = isDemo ? demo().search.projects : projects
-  // 搜文件的项目：选了项目筛选就用它，否则用当前窗格的项目
+  // 搜文件的项目：选了项目筛选就用它，否则用打开时指定的（查引用：编辑器标签所属的），再否则用当前窗格的项目
   const workspace = useActiveWorkspace()
-  const fileRef: WorkspaceRef | null = projectId ? { projectId } : workspace.ref
+  const fileRef: WorkspaceRef | null = projectId ? { projectId } : (initial?.ref ?? workspace.ref)
   const fileRefKey = fileRef ? (fileRef.projectId ?? 'session:' + fileRef.sessionId) : ''
   // 被 .gitignore 忽略的文件排在后面、变暗
   const ignoredPaths = useIgnoredSet(fileRef)
@@ -191,7 +215,9 @@ export function SearchDialog({
   }
   useEffect(() => {
     inputRef.current?.focus()
-  }, [inputRef])
+    // 带着查询打开：选中搜索词，直接打字就换掉
+    if (initial) inputRef.current?.select()
+  }, [inputRef, initial])
   useEffect(() => {
     const requestId = ++requestSequence
     request.current = requestId
@@ -211,9 +237,15 @@ export function SearchDialog({
         const files = wantFiles
           ? isDemo
             ? Promise.resolve(
-                demoFileHits(fileRef!, demo().files.contents, text.trim(), scope === 'files' ? 'full' : 'brief'),
+                demoFileHits(
+                  fileRef!,
+                  demo().files.contents,
+                  text.trim(),
+                  scope === 'files' ? 'full' : 'brief',
+                  fileOptions,
+                ),
               )
-            : searchFiles(fileRef!, text, scope === 'files' ? 'full' : 'brief').catch(err =>
+            : searchFiles(fileRef!, text, scope === 'files' ? 'full' : 'brief', fileOptions).catch(err =>
                 // 「全部」里文件搜索出错不影响会话结果；「项目文件」范围直接显示错误
                 scope === 'files' ? Promise.reject(err) : noFiles,
               )
@@ -293,7 +325,7 @@ export function SearchDialog({
       window.clearTimeout(timer)
       if (!isDemo) void bridge?.cancelSearch(requestId).catch(() => undefined)
     }
-  }, [text, scope, projectId, composing, fileRefKey])
+  }, [text, scope, projectId, composing, fileRefKey, fileOptions.caseSensitive, fileOptions.wholeWord])
   useEffect(() => {
     scrollInPane(dialog.current?.querySelector(`[data-result-index="${selected}"]`), 'nearest')
   }, [selected, response, fileHits, channelHits])
@@ -405,6 +437,22 @@ export function SearchDialog({
               </button>
             ))}
           </div>
+          {scope === 'files' && (
+            <div className="flex items-center gap-0.5">
+              {FILE_TOGGLES.map(t => (
+                <IconButton
+                  key={t.key}
+                  icon={t.icon}
+                  label={tr(t.label)}
+                  aria-pressed={matchOptions[t.key]}
+                  active={matchOptions[t.key]}
+                  size={24}
+                  iconSize={14}
+                  onClick={() => setMatchOptions(o => ({ ...o, [t.key]: !o[t.key] }))}
+                />
+              ))}
+            </div>
+          )}
           <div className="min-w-2 flex-1" />
           <ProjectFilter projects={options} value={projectId} onChange={setProjectId} />
         </div>
