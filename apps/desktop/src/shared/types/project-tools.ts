@@ -269,6 +269,8 @@ export interface ProjectCopy {
   behind: number
   /** 分支已经并进项目主目录当前所在的分支（普通合并、快进或分支没有自己的提交）；squash 合并的 PR 认不出（docs/orca-learn.md 第四轮 18）。旧版远端辅助进程不给 */
   merged?: boolean
+  /** 从 fork 来的 PR 检出的副本（PR 工作区，docs/ui/feature-gaps-batch2.md §5）：分支推不回 PR，卡片上标出来 */
+  fork?: true
   sessions: { id: string; title: string; state: string }[]
   error: string | null
 }
@@ -283,6 +285,8 @@ export interface CopyInput {
   existingBranch: boolean
   base: string
   directory?: string
+  /** 检出 fork 来的 PR：副本记上 fork（只是标记） */
+  fork?: boolean
 }
 export interface CopyPreview {
   input: CopyInput

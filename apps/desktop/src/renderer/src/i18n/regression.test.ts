@@ -113,6 +113,7 @@ import { runnerMessages } from '../../../shared/i18n/runnerMessages'
 import { prAutofixMessages } from '../../../shared/i18n/prAutofixMessages'
 import { mdAnnotateMessages } from '../../../shared/i18n/mdAnnotateMessages'
 import { officeViewMessages } from '../../../shared/i18n/officeViewMessages'
+import { prWorkspaceMessages } from '../../../shared/i18n/prWorkspaceMessages'
 
 // 与 shared/i18n/translate.ts 的 allMessages 合并顺序一致
 const dictionaries: Record<string, Record<string, unknown>> = {
@@ -227,6 +228,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   prAutofixMessages,
   mdAnnotateMessages,
   officeViewMessages,
+  prWorkspaceMessages,
 }
 
 /** 中英文值不同、需要保持现状的重复 key（当前为空；新增重复必须先说明原因）。 */

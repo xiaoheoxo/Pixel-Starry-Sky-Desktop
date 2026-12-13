@@ -16,6 +16,7 @@ import { createGhRunner } from './gh'
 import { mergeOptions, mergePr } from './merge'
 import { createsPr } from './github'
 import { PrLinkStore } from './links'
+import { registerPrWorkspace } from './prs'
 import { SessionStatusService, type RestResponse } from './service'
 
 const MIN_FOLDER_FOCUS_MS = 2_000
@@ -199,6 +200,15 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
   )
   // 自动修检查的开关（设置 › 项目、PR 卡片「这个 PR 不自动修」）
   ipc.handle('sessionStatus:setAutofix', (_e, patch: unknown) => autofix.set(patch))
+  // 右栏「PR」页（docs/ui/feature-gaps-batch2.md §5）：合并后关联这个 PR 的对话马上重查
+  registerPrWorkspace(ctx, {
+    gh: createGhRunner(),
+    mergeGh,
+    merged: url => {
+      for (const [id, list] of Object.entries(service.state().prs))
+        if (list.some(pr => pr.url.toLowerCase() === url.toLowerCase())) void service.refreshPrs(id, true)
+    },
+  })
   // 手机（docs/mobile-app.md §15.4）：网关每次调用时再取
   ctx.prs = {
     state: () => service.state(),

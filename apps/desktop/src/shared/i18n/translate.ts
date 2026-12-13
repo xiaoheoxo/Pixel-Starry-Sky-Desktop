@@ -108,6 +108,7 @@ import { runnerMessages } from './runnerMessages'
 import { prAutofixMessages } from './prAutofixMessages'
 import { mdAnnotateMessages } from './mdAnnotateMessages'
 import { officeViewMessages } from './officeViewMessages'
+import { prWorkspaceMessages } from './prWorkspaceMessages'
 import { replaceCodedErrors } from '@pixelsky/protocol'
 import type { Locale } from './messages'
 
@@ -223,6 +224,7 @@ export const allMessages = {
   ...prAutofixMessages,
   ...mdAnnotateMessages,
   ...officeViewMessages,
+  ...prWorkspaceMessages,
 }
 export type TranslationKey = keyof typeof allMessages
 

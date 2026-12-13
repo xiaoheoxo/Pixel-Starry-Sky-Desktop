@@ -14,7 +14,8 @@ export interface ToolsTarget {
 export interface ToolsHost {
   resolve(ref: WorkspaceRef): ToolsTarget
   plans(projectId: string): AiPlan[] | Promise<AiPlan[]>
-  sessions(path: string): { id: string; title: string; state: string }[]
+  /** 工作目录是 path 的会话（含归档的）；archived、updatedAt 给检出 PR 挑「最近、没归档」的那个 */
+  sessions(path: string): { id: string; title: string; state: string; archived?: boolean; updatedAt?: number }[]
   create(projectId: string, cwd: string): SessionRecord
   withStopped<T>(path: string, action: () => Promise<T>): Promise<T>
 }

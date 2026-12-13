@@ -52,6 +52,7 @@ import type { CheckRun } from '../../../shared/types/checks'
 import type { ExtStoreBridge } from '../../../preload/extstore'
 import type { TerminalProfile } from '../../../shared/types/terminal'
 import type { SessionStatusState } from '../../../shared/types/session-status'
+import type { PrListFilter, PrListResult, PrRunJob } from '../../../shared/types/prs'
 import type { DirectoryListing, EditorState, FileDocument } from '../../../shared/types/workspace'
 import type { InboxItem } from '@/features/panel/inbox/inboxModel'
 import type { AppData, DemoSessionChange, EngineLite, Project } from './types'
@@ -183,6 +184,12 @@ export interface DemoSource {
   inbox: InboxItem[]
   /** 侧栏对话状态图标用的演示数据：文件夹没了、关联的 PR（docs/ui/sidebar-status-icons.md） */
   sessionStatus?: SessionStatusState
+  /** 右栏「PR」页（docs/ui/feature-gaps-batch2.md §5）：按筛选列的 PR、检查的步骤；sessions 是已经在副本里开了会话的 PR 地址 → 演示会话 */
+  prs: {
+    list(filter: PrListFilter): PrListResult
+    runSteps(url: string): PrRunJob[]
+    sessions: Record<string, string>
+  }
   /** 会话 id → 上一轮的自动检查（输入框上方、概况的「检查」，docs/ui/channels-collab-v2.md §8） */
   sessionChecks: Record<string, CheckRun>
   /** 改动卡片「AI 审查」在演示模式里回的问题（docs/ui/review-pr-actions.md §2），不调模型 */

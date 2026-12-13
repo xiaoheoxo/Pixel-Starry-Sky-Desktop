@@ -12,6 +12,7 @@ export const TOOL_IDS = [
   'copies',
   'connectors',
   'comments',
+  'prs',
 ] as const
 export type ToolId = (typeof TOOL_IDS)[number]
 export interface PanelLayout {

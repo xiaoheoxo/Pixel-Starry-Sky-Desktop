@@ -15,8 +15,8 @@ export function prRepo(url: unknown): string {
   return `${link.owner}/${link.repo}`
 }
 
-/** gh 的失败 → 给用户看的话：没装、没登录、超时，其余原样（比如分支保护要求审核） */
-function ghError(r: GhResult): Error {
+/** gh 的失败 → 给用户看的话：没装、没登录、超时，其余原样（比如分支保护要求审核）；PR 工作区（prList.ts）也用 */
+export function ghError(r: GhResult): Error {
   if (r.missing) return new Error('没找到 gh（GitHub CLI），装好并登录后再试')
   if (r.timedOut) return new Error('gh 超时了，稍后再试')
   const text = (r.stderr || r.stdout).trim()

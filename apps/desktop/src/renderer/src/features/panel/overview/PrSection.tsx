@@ -81,7 +81,7 @@ export function PrSection({ sessionId, active }: SectionProps) {
   )
 }
 
-const CHECK_ICON: Record<PrCheck['state'], { icon: typeof Check; tone: string; label: TranslationKey }> = {
+export const CHECK_ICON: Record<PrCheck['state'], { icon: typeof Check; tone: string; label: TranslationKey }> = {
   fail: { icon: X, tone: 'text-danger', label: 'overview.prCheckFailed' },
   pending: { icon: RefreshCw, tone: 'text-warn', label: 'overview.prCheckPending' },
   pass: { icon: Check, tone: 'text-success', label: 'overview.prCheckPassed' },
@@ -124,7 +124,18 @@ const METHOD_LABEL: Record<PrMergeMethod, TranslationKey> = {
 }
 
 /** 合并确认框：合并方式只列仓库允许的，默认第一项；默认勾上删除远端分支 */
-function MergeDialog({ pr, sessionId, onClose }: { pr: SessionPr; sessionId: string; onClose: () => void }) {
+/** merge：不经过对话合并（右栏「PR」页，docs/ui/feature-gaps-batch2.md §5）；不传就按这个对话的 PR 合并 */
+export function MergeDialog({
+  pr,
+  sessionId,
+  merge,
+  onClose,
+}: {
+  pr: SessionPr
+  sessionId?: string
+  merge?: (method: PrMergeMethod, deleteBranch: boolean) => Promise<void>
+  onClose: () => void
+}) {
   const toast = useToast()
   const [options, setOptions] = useState<PrMergeOptions | null>(null)
   const [method, setMethod] = useState<PrMergeMethod>('merge')
@@ -157,7 +168,7 @@ function MergeDialog({ pr, sessionId, onClose }: { pr: SessionPr; sessionId: str
     setBusy(true)
     setError(null)
     try {
-      await api.mergePr(sessionId, pr.url, method, deleteBranch)
+      await (merge ? merge(method, deleteBranch) : api.mergePr(sessionId ?? '', pr.url, method, deleteBranch))
       toast(tr('overview.prMerged', { number: pr.number }))
       onClose()
     } catch (e) {

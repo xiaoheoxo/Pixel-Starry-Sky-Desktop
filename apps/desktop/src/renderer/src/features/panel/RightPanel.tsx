@@ -6,6 +6,7 @@ import { TasksPanel } from './TasksPanel'
 import { CommentsPanel } from './CommentsPanel'
 import { EnvironmentPanel, OPEN_BROWSER } from './EnvironmentPanel'
 import { CopiesPanel } from './CopiesPanel'
+import { PrsPanel } from './prs/PrsPanel'
 import { ConnectorsPanel } from './connectors/ConnectorsPanel'
 import { OverviewPanel } from './overview/OverviewPanel'
 import { GitPanel } from './git/GitPanel'
@@ -233,7 +234,18 @@ export function RightPanel({ maximized = false, visible = true }: { maximized?: 
         </div>
         <TerminalPanel embedded visible={visible && layout.active === 'terminal'} />
         {(
-          ['overview', 'git', 'artifacts', 'comments', 'tasks', 'sandbox', 'copies', 'connectors', 'browser'] as const
+          [
+            'overview',
+            'git',
+            'artifacts',
+            'comments',
+            'prs',
+            'tasks',
+            'sandbox',
+            'copies',
+            'connectors',
+            'browser',
+          ] as const
         ).map(
           kind =>
             (visited.has(kind) || layout.active === kind) && (
@@ -250,6 +262,8 @@ export function RightPanel({ maximized = false, visible = true }: { maximized?: 
                   <ArtifactsPanel active={visible && layout.active === 'artifacts'} />
                 ) : kind === 'comments' ? (
                   <CommentsPanel />
+                ) : kind === 'prs' ? (
+                  <PrsPanel active={visible && layout.active === 'prs'} />
                 ) : kind === 'tasks' ? (
                   <TasksPanel />
                 ) : kind === 'sandbox' ? (

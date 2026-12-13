@@ -105,7 +105,13 @@ export function createToolsHost(opts: {
           .host()
           ?.sessions()
           .filter(s => samePath(s.record.cwd, path))
-          .map(s => ({ id: s.record.id, title: s.record.title, state: s.state })) ?? []
+          .map(s => ({
+            id: s.record.id,
+            title: s.record.title,
+            state: s.state,
+            archived: !!s.record.archivedAt,
+            updatedAt: s.record.updatedAt,
+          })) ?? []
       )
     },
     create(projectId, cwd) {

@@ -8,6 +8,7 @@ import { workspaceRef } from '../workspace-files'
 import { gitWorktrees, samePath, value, type GitWorktree, type ToolsHost } from './common'
 import type { GitTools } from './git'
 import { cancelGradleTasks, listGradleTasks } from './gradle-run'
+import { checkoutPr, prOrigin } from './pr-checkout'
 import { readRunTasks } from './run-tasks'
 import { portStatus } from './services'
 import type { ProjectTools } from './tools'
@@ -116,6 +117,9 @@ export const PROJECT_TOOL_OPS = {
   'projectTools:gitShow': (c, ref, hash) => c.tools.git.show(workspaceRef(ref), hash),
   'projectTools:gitCompare': (c, ref, kind) => c.tools.git.compare(workspaceRef(ref), kind),
   'projectTools:gitHistoryAction': (c, ref, input) => c.tools.git.historyAction(workspaceRef(ref), input),
+  // PR 工作区（docs/ui/feature-gaps-batch2.md §5）：读 origin、检出为副本开会话，按项目所在的机器跑
+  'prs:origin': (c, id) => prOrigin(c, value(id, 200, true)),
+  'prs:checkout': (c, id, input) => checkoutPr(c, value(id, 200, true), input),
 } satisfies OpTable<ToolsOpContext>
 
 /**

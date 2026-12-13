@@ -27,6 +27,7 @@ import { demoConnectors } from './connectors'
 import { demoAiReviewFindings, demoSessionChecks } from './checks'
 import { demoAccounts } from './accounts'
 import { statusDemoInbox, statusDemoSessionState } from './statusDemo'
+import { demoPrs } from './prs'
 import { demoMachines, demoMachineProjects, demoMachineWorkspaces } from './machines'
 import { DemoTuiPanel } from './DemoTuiPanel'
 import { demoBoardTasks } from './board'
@@ -100,6 +101,7 @@ export const demoSource: DemoSource = {
   extStore: demoExtStore,
   inbox: [...demoInbox, ...statusDemoInbox],
   sessionStatus: statusDemoSessionState,
+  prs: demoPrs,
   sessionChecks: demoSessionChecks,
   aiReviewFindings: demoAiReviewFindings,
   machines: demoMachines,

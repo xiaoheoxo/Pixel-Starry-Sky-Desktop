@@ -54,6 +54,8 @@ export interface PixelskyBridge {
   /** 语音输入识别用的地址和 Key（docs/ui/voice-input.md §10） */
   voice: import('../shared/types/voice').VoiceBridge
   sessionStatus: import('../shared/types/session-status').SessionStatusBridge
+  /** 右栏「PR」页：仓库的 PR 列表、CI 步骤、检出为副本开会话、合并（docs/ui/feature-gaps-batch2.md §5） */
+  prs: import('../shared/types/prs').PrsBridge
   /** 设置 › 子智能体（docs/ui/subagent-routing.md） */
   subagents: import('../shared/types/subagents').SubagentsBridge
   /** 账号额度（docs/ui/account-quota.md） */

@@ -207,6 +207,8 @@ describe('IPC contract vs preload', () => {
     'engine:itemDetail',
     'projectTools:syncIssue',
     'projectTools:gitCommitContext',
+    // PR 工作区：prs:list 在主进程里按项目所在的机器读 origin
+    'prs:origin',
   ])
   it('reaches every non-push channel', () => {
     const used = new Set([...found.invoke, ...found.send, ...found.sendSync])

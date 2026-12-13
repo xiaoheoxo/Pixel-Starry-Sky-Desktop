@@ -286,6 +286,15 @@ function CopiesBody({ projectId, name, demo }: { projectId: string; name: string
                 {tr('projectTools.copyMerged')}
               </span>
             )}
+            {copy.fork && (
+              <span
+                data-copy-fork
+                title={tr('prs.forkCopyHint')}
+                className="rounded bg-warn/18 px-1.5 text-label text-warn-fg"
+              >
+                {tr('prs.fork')}
+              </span>
+            )}
             <span className={'text-meta ' + (copy.dirty ? 'text-warn' : 'text-success')}>
               {copy.dirty ? tr('projectTools.copyDirty') : tr('projectTools.copyClean')}
             </span>

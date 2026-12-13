@@ -207,6 +207,7 @@ export class Copies {
             changedCount: 0,
             ahead: 0,
             behind: 0,
+            ...(input.fork === true ? { fork: true as const } : {}),
             sessions: [],
             error: null,
           }

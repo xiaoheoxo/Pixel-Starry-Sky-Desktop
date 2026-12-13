@@ -826,6 +826,12 @@ contextBridge.exposeInMainWorld('pixelsky', {
       return () => ipcRenderer.removeListener('sessionStatus:changed', listener)
     },
   } satisfies import('../shared/types/session-status').SessionStatusBridge,
+  prs: {
+    list: (projectId, filter) => call('prs:list', projectId, filter),
+    runSteps: url => call('prs:runSteps', url),
+    checkout: (projectId, pr) => call('prs:checkout', projectId, pr),
+    merge: (url, method, deleteBranch) => call('prs:merge', url, method, deleteBranch),
+  } satisfies import('../shared/types/prs').PrsBridge,
   storage: {
     usage: force => call('storage:usage', force === true),
     open: () => call('storage:open'),

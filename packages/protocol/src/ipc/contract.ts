@@ -895,6 +895,13 @@ export const IPC_CONTRACT = {
   'sessionStatus:refresh': { kind: 'invoke', route: 'local', trust: 'sender' },
   // PR 检查没过时自动让 AI 修的开关（docs/ui/feature-gaps-batch2.md §4）：只查本机对话的 PR，开关也在本机
   'sessionStatus:setAutofix': { kind: 'invoke', route: 'local', trust: 'sender' },
+  // PR 工作区第一期（docs/ui/feature-gaps-batch2.md §5）：列表、CI 步骤、合并用本机的 gh（只要 owner/repo）；
+  // 读 origin、检出为副本开会话按项目所在的机器（prs:origin 只有主进程自己调，界面不用）
+  'prs:list': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'prs:runSteps': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'prs:merge': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'prs:origin': { kind: 'invoke', route: 'resource', ids: [0], remote: 'prs:origin', trust: 'window' },
+  'prs:checkout': { kind: 'invoke', route: 'resource', ids: [0], remote: 'prs:checkout', trust: 'window' },
   // 设置 › 存储：本机数据目录的占用、清理旧会话 / 已归档的会话、清除缓存。只看本机，不跟随选中的机器
   'storage:clearCache': { kind: 'invoke', route: 'local', trust: 'sender' },
   // 删掉所有空闲会话的对话检查点（docs/ui/checkpoint-disk.md）
