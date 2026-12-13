@@ -14,5 +14,7 @@ export function composerCollapsed(s: {
   /** 正在读附件 / 上传 */
   reading: boolean
 }): boolean {
-  return s.autoHeight && !s.minimal && !s.focused && !s.text.trim() && s.composerHeight === null && !s.dragging && !s.reading
+  return (
+    s.autoHeight && !s.minimal && !s.focused && !s.text.trim() && s.composerHeight === null && !s.dragging && !s.reading
+  )
 }

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { composerCollapsed } from './composerGrow'
 
-const base = { minimal: false, focused: false, text: '', composerHeight: null, autoHeight: true, dragging: false, reading: false }
+const base = {
+  minimal: false,
+  focused: false,
+  text: '',
+  composerHeight: null,
+  autoHeight: true,
+  dragging: false,
+  reading: false,
+}
 
 describe('输入框什么时候收成一行', () => {
   it('没点进去、没有字时收着', () => {
