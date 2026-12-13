@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HostEvent } from '@pixelsky/protocol'
 import { ClaudeAdapter, EngineHost } from '../src'
+import { AUTO_PLAN_PROMPT, IMAGES_PROMPT } from '../src/claude/auto-plan'
 
 const FAKE = fileURLToPath(new URL('./fakes/fake-claude.mjs', import.meta.url))
 
@@ -184,8 +185,9 @@ describe('本机引擎详情设置', () => {
     await waitFor(() => turnsDone(s.id) === 1)
     const args = spawnArgs().at(-1)!
     expect(args.join(' ')).toContain('--disallowedTools AskUserQuestion')
-    // 关掉了自动列计划：不追加说明
-    expect(args).not.toContain('--append-system-prompt-file')
+    // 关掉了自动列计划：说明文件里只有图片那段（docs/ui/chat-images.md §5）
+    const promptFile = args[args.indexOf('--append-system-prompt-file') + 1]!
+    expect(readFileSync(promptFile, 'utf8')).toBe(IMAGES_PROMPT)
     const settings = args[args.indexOf('--settings') + 1]
     expect(JSON.parse(settings)).toMatchObject({ outputStyle: 'Explanatory' })
     expect(envLog().autoCompact).toBe('70')
@@ -212,8 +214,9 @@ describe('本机引擎详情设置', () => {
     await waitFor(() => turnsDone(s.id) === 1)
     const args = spawnArgs().at(-1)!
     expect(args).not.toContain('--disallowedTools')
-    // 默认自动列计划：带上说明文件
-    expect(args).toContain('--append-system-prompt-file')
+    // 默认自动列计划：说明文件里两段都有
+    const promptFile = args[args.indexOf('--append-system-prompt-file') + 1]!
+    expect(readFileSync(promptFile, 'utf8')).toContain(AUTO_PLAN_PROMPT)
     // 只有跨会话消息的收件设置（docs/ui/import-collab.md 第 5 项④）
     expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ crossSessionInbound: 'refuse' })
     expect(envLog().autoCompact).toBeUndefined()

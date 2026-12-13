@@ -89,7 +89,7 @@ import {
   type ReadOptions,
 } from './native'
 import { LONG_CONTEXT_ENV, claudeModelName, windowSettings } from './long-context'
-import { autoPlanFile } from './auto-plan'
+import { appPromptFile } from './auto-plan'
 
 export interface ClaudeAdapterOptions {
   sessionEnv?: (record: SessionRecord) => NodeJS.ProcessEnv
@@ -583,7 +583,7 @@ export class ClaudeAdapter implements EngineAdapter {
             subagentOff: subagent.off,
             modelSettings: this.windows(ctx.record())?.modelSettings ?? null,
             // 终端模式不加：Claude Code 自己的界面本来就显示任务清单，进度卡片只在界面模式里
-            planPromptFile: autoPlanFile(launch.autoPlan !== false, env, this.opts.dataDir),
+            promptFile: appPromptFile(launch.autoPlan !== false, env, this.opts.dataDir),
           }
         : undefined,
       launcher,
