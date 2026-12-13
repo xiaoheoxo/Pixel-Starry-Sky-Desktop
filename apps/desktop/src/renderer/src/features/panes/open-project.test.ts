@@ -37,14 +37,16 @@ vi.mock('@/features/machines/store', () => ({ getMachines: () => ({ currentId: '
 vi.mock('@/features/layout/page', () => ({ showWorkbench: () => {} }))
 
 const { paneActions, getPaneState } = await import('./store')
-const { focusedTab, isNewTab } = await import('./tree')
+const { focusedTab, isNewTab, leaves } = await import('./tree')
 const { draftWorkspace } = await import('@/features/machines/drafts')
 const { appendComposerDraft } = await import('@/features/engine/drafts')
 
 const focused = (): string => focusedTab(getPaneState().layout)!
+const tabCount = (): number => leaves(getPaneState().layout.root).flatMap(l => l.tabs).length
 
 describe('在指定项目下新建会话', () => {
   beforeEach(() => {
+    paneActions.prune(() => false)
     engine.state.currentProjectId = 'p1'
   })
 
@@ -89,6 +91,7 @@ describe('在指定项目下新建会话', () => {
 
 describe('不用项目的对话', () => {
   beforeEach(() => {
+    paneActions.prune(() => false)
     engine.state.currentProjectId = 'p1'
     engine.state.sessions = []
   })
@@ -110,5 +113,69 @@ describe('不用项目的对话', () => {
     expect(isNewTab(tab)).toBe(true)
     expect(draftWorkspace(tab)).toMatchObject({ projectId: 'chat', path: '' })
     expect(draftWorkspace(tab)?.sessionId).toBeUndefined()
+  })
+})
+
+// 项目「+」回到还没发出的新会话（docs/ui/project-new-reuse.md）
+describe('项目「+」回到这个项目还没发出的新会话', () => {
+  beforeEach(() => {
+    paneActions.prune(() => false)
+    engine.state.currentProjectId = 'p1'
+    engine.state.sessions = []
+  })
+
+  it('切到别的对话后再点：回到原来那个，不多开标签，草稿还在', () => {
+    paneActions.open(null, { project: 'p1' })
+    const draft = focused()
+    appendComposerDraft(draft, '没发出去的话')
+    paneActions.open('s-other')
+    expect(focused()).toBe('s-other')
+    const count = tabCount()
+    paneActions.open(null, { project: 'p1' })
+    expect(focused()).toBe(draft)
+    expect(tabCount()).toBe(count)
+  })
+
+  it('空的新会话也算：不再多开一个', () => {
+    paneActions.open(null, { project: 'p2' })
+    const blank = focused()
+    paneActions.open('s-other')
+    paneActions.open(null, { project: 'p2' })
+    expect(focused()).toBe(blank)
+    expect(engine.state.currentProjectId).toBe('p2')
+  })
+
+  it('别的项目的新会话不算：照旧开一个这个项目的', () => {
+    paneActions.open(null, { project: 'p1' })
+    const p1 = focused()
+    appendComposerDraft(p1, '甲项目的草稿')
+    paneActions.open('s-other')
+    paneActions.open(null, { project: 'p2' })
+    const next = focused()
+    expect(next).not.toBe(p1)
+    expect(draftWorkspace(next)?.projectId).toBe('p2')
+    expect(draftWorkspace(p1)?.projectId).toBe('p1')
+  })
+
+  it('当前是别的项目写了字的新会话：切到这个项目已有的那个，不另开', () => {
+    paneActions.open(null, { project: 'p1' })
+    const p1 = focused()
+    appendComposerDraft(p1, '甲')
+    paneActions.open(null, { project: 'p2' })
+    const p2 = focused()
+    appendComposerDraft(p2, '乙')
+    paneActions.open(null, { project: 'p1' })
+    expect(focused()).toBe(p1)
+    paneActions.open(null, { project: 'p2' })
+    expect(focused()).toBe(p2)
+  })
+
+  it('不指定项目（标签栏的「+」）照旧：当前不是新会话就另开一个', () => {
+    paneActions.open(null, { project: 'p1' })
+    const draft = focused()
+    paneActions.open('s-other')
+    paneActions.open(null)
+    expect(focused()).not.toBe(draft)
+    expect(isNewTab(focused())).toBe(true)
   })
 })

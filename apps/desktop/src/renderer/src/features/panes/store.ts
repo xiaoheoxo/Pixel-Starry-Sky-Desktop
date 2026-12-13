@@ -249,8 +249,8 @@ export const paneActions = {
 
   /**
    * 打开会话（侧栏点击）；null 表示新会话（欢迎页）。
-   * project：在这个项目下新建会话（侧栏项目行的「新建会话」）。当前窗格是还没写东西的新会话时直接换到这个项目，
-   * 写了东西的另开一个，免得草稿跟着换了项目。
+   * project：在这个项目下新建会话（侧栏项目行的「新建会话」）。这个项目在哪个窗格里已经有新会话就切过去；
+   * 没有时，当前窗格是还没写东西的新会话就直接换到这个项目，写了东西的另开一个，免得草稿跟着换了项目。
    * auto：程序自己开的空标签（编程模式右侧补的、打开任务时项目没有会话新开的），不按「新任务打开在：终端」直接开终端。
    */
   open(sessionId: string | null, opts: { project?: string; auto?: boolean } = {}): void {
@@ -266,6 +266,18 @@ export const paneActions = {
     // 新任务打开在终端：标记这个新标签，欢迎页接住后直接开终端（docs/ui/onboarding-guide.md §3）
     const mark = (tab: string): void => {
       if (!opts.auto && !isDemo) markTerminalStart(tab)
+    }
+    // 在项目里开新会话（项目「+」、newChatInProject 的各入口）：这个项目已经有还没发出的新会话
+    // （切到别的对话后留在标签栏里的）就切回去，草稿还在（docs/ui/project-new-reuse.md）；当前就是它的交给下面照旧处理
+    const project = opts.project
+    if (project && !isDemo && !(current && T.isNewTab(current) && draftWorkspace(current)?.projectId === project)) {
+      const tab = T.findTab(layout, t => T.isNewTab(t) && draftWorkspace(t)?.projectId === project)
+      if (tab) {
+        setCurrentProject(project)
+        setLayout(T.openTab(layout, tab))
+        if (fresh(tab)) mark(tab)
+        return
+      }
     }
     if (current && T.isNewTab(current)) {
       // 当前窗格已经在显示一个新会话：不再多开一个

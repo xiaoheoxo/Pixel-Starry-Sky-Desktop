@@ -139,6 +139,16 @@ export function parentSplit(node: PaneNode, id: string): Split | null {
   return parentOf(node, id)?.parent ?? null
 }
 
+/** 第一个满足条件的标签：先找当前窗格，再按窗格顺序；没有返回 null */
+export function findTab(layout: Layout, match: (tab: string) => boolean): string | null {
+  const focused = findLeaf(layout.root, layout.focused)
+  for (const leaf of focused ? [focused, ...leaves(layout.root)] : leaves(layout.root)) {
+    const hit = leaf.tabs.find(match)
+    if (hit) return hit
+  }
+  return null
+}
+
 /** 当前窗格正在显示的标签 */
 export function focusedTab(layout: Layout): string | null {
   return findLeaf(layout.root, layout.focused)?.active ?? null
