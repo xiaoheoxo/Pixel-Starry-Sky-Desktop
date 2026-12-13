@@ -111,6 +111,7 @@ import { channelLandUiMessages } from '../../../shared/i18n/channelLandUiMessage
 import { wakeupMessages } from '../../../shared/i18n/wakeupMessages'
 import { runnerMessages } from '../../../shared/i18n/runnerMessages'
 import { mdAnnotateMessages } from '../../../shared/i18n/mdAnnotateMessages'
+import { officeViewMessages } from '../../../shared/i18n/officeViewMessages'
 
 // 与 shared/i18n/translate.ts 的 allMessages 合并顺序一致
 const dictionaries: Record<string, Record<string, unknown>> = {
@@ -223,6 +224,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   wakeupMessages,
   runnerMessages,
   mdAnnotateMessages,
+  officeViewMessages,
 }
 
 /** 中英文值不同、需要保持现状的重复 key（当前为空；新增重复必须先说明原因）。 */

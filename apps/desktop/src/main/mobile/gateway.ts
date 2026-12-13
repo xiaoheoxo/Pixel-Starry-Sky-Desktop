@@ -1546,6 +1546,9 @@ export class MobileGateway {
     if (doc.kind === 'text' && doc.content.length > PHONE_TEXT_LIMIT)
       return { ...doc, content: cutText(doc.content, PHONE_TEXT_LIMIT), readonly: true, cut: true }
     if (doc.kind === 'pdf') return { kind: 'unsupported', path: doc.path, reason: 'PDF 请到电脑上看', bytes: doc.bytes }
+    // Office 文件（docs/ui/feature-gaps-batch2.md §2）：和 PDF 一样，手机协议不加新种类
+    if (doc.kind === 'office')
+      return { kind: 'unsupported', path: doc.path, reason: 'Office 文件请到电脑上看', bytes: doc.bytes }
     if (doc.kind !== 'image') return doc
     const dataUrl = this.fitDataUrl(doc.dataUrl, doc.bytes, IMAGE_INLINE)
     return dataUrl

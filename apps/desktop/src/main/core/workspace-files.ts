@@ -275,6 +275,28 @@ function decode(path: string, bytes: Buffer): Extract<FileDocument, { kind: 'tex
   }
 }
 
+/** OLE 复合文档的开头：旧版 Office（.doc / .xls / .ppt），或加了打开密码的新版 Office */
+const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+export const OFFICE_LEGACY =
+  '旧版 Office 格式（.doc / .xls / .ppt）这里看不了，可以用 Office 另存为 .docx / .xlsx / .pptx'
+export const OFFICE_LOCKED = '这个 Office 文件有打开密码，这里看不了'
+/** 加了打开密码的新版 Office：OLE 包的目录里有这个流（目录里的名字是 UTF-16LE） */
+const ENCRYPTED_STREAM = Buffer.from('EncryptedPackage', 'utf16le')
+
+/**
+ * .docx / .xlsx / .pptx 且内容是 zip（PK 开头）：交给界面解压显示（docs/ui/feature-gaps-batch2.md §2）。
+ * 是 OLE 包的：有 EncryptedPackage 的是加了密码，别的是改了扩展名的旧版格式，都直接说明看不了；
+ * 别的（改了扩展名的文本、被加密软件处理过的）照常往下走
+ */
+export function isOffice(file: string, bytes: Buffer): boolean {
+  const ole = bytes.subarray(0, OLE_MAGIC.length).equals(OLE_MAGIC)
+  if (/\.(docx|xlsx|pptx)$/i.test(file)) {
+    if (bytes.subarray(0, 2).toString('latin1') === 'PK') return true
+    if (ole) throw new Error(bytes.includes(ENCRYPTED_STREAM) ? OFFICE_LOCKED : OFFICE_LEGACY)
+  } else if (ole && /\.(doc|xls|ppt)$/i.test(file)) throw new Error(OFFICE_LEGACY)
+  return false
+}
+
 export interface WorkspaceFilesOptions {
   /** 删除时移到回收站：本机是系统回收站，远端是数据目录里的回收目录；不提供时拒绝删除 */
   trash?: (absolute: string, relative: string) => Promise<void>
@@ -811,6 +833,7 @@ export class WorkspaceFiles {
         return { kind: 'image', path, dataUrl: `data:${type};base64,${bytes.toString('base64')}`, bytes: bytes.length }
       if (/\.pdf$/i.test(file) && bytes.subarray(0, 5).toString('latin1') === '%PDF-')
         return { kind: 'pdf', path, data: bytes.toString('base64'), bytes: bytes.length }
+      if (isOffice(file, bytes)) return { kind: 'office', path, data: bytes.toString('base64'), bytes: bytes.length }
       return { ...decode(path, bytes), readonly: bytes.length > TEXT_LIMIT }
     } catch (e) {
       return { kind: 'unsupported', path, reason: (e as Error).message, bytes: info.size }

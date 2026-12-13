@@ -106,6 +106,7 @@ import { channelLandUiMessages } from './channelLandUiMessages'
 import { wakeupMessages } from './wakeupMessages'
 import { runnerMessages } from './runnerMessages'
 import { mdAnnotateMessages } from './mdAnnotateMessages'
+import { officeViewMessages } from './officeViewMessages'
 import { replaceCodedErrors } from '@pixelsky/protocol'
 import type { Locale } from './messages'
 
@@ -219,6 +220,7 @@ export const allMessages = {
   ...wakeupMessages,
   ...runnerMessages,
   ...mdAnnotateMessages,
+  ...officeViewMessages,
 }
 export type TranslationKey = keyof typeof allMessages
 

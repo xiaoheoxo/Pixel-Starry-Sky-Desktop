@@ -3,14 +3,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Minus, Plus, Send } from 'lucide-react'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
-import { MAX_FILE_COUNT } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import { cn, Spinner, useToast } from '@/ui'
 import { sizeText } from '@/ui/ImageViewer'
 import { loadPdfjs, PDF_OPTIONS, readPdf } from '@/features/session/attachments/extract/pdf'
-import { updateFiles } from '@/features/session/attachments/drafts'
-import { composerTarget, focusComposer } from '@/features/session/composerTarget'
+import { attachToComposer } from './attachToComposer'
 
 const STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
 /** 页和页之间、页和边的空隙（px） */
@@ -68,19 +66,9 @@ export function PdfPreview({ data, name, bytes }: { data: string; name: string; 
     if (next) setZoom(next)
   }
   const send = async () => {
-    const target = composerTarget()
-    if (!target) return toast(tr('editor.quote.noSession'))
     setSending(true)
     try {
-      const file = await readPdf(new File([decode(data)], name, { type: 'application/pdf' }))
-      let full = false
-      await updateFiles(target.key, list => {
-        full = list.length >= MAX_FILE_COUNT
-        return full ? list : [...list, file]
-      })
-      if (full) return toast(tr('composer.file.tooMany'))
-      focusComposer(target.key)
-      toast(tr('pdfView.sent', { name }))
+      toast(await attachToComposer(name, () => readPdf(new File([decode(data)], name, { type: 'application/pdf' }))))
     } catch (e) {
       toast((e as Error).message)
     } finally {

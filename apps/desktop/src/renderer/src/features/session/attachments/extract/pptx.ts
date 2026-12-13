@@ -71,7 +71,13 @@ function notesText(notes: XmlNode): string {
     .join('\n')
 }
 
-export function pptxText(zip: ZipEntries): string {
+const bullet = (line: string | undefined): boolean => !!line && /^\s*- /.test(line)
+
+/**
+ * view：给文件查看器按文档模式渲染，正文各块之间空一行（不然普通行并成一段、跟在要点后的行和表格被吞进要点），
+ * 只有挨着的要点留在同一个列表里；不传是给 AI 的附件原文（一行一个）
+ */
+export function pptxText(zip: ZipEntries, view = false): string {
   const presentation = zip.text('ppt/presentation.xml')
   if (!presentation) throw new Error('broken')
   const rels = new Map<string, string>()
@@ -95,7 +101,11 @@ export function pptxText(zip: ZipEntries): string {
     const heading = `## ${tr('composer.extract.slide', { p0: i + 1 })}${title ? `：${title}` : ''}`
     const lines = [heading, ...body]
     if (notes) lines.push(`> ${tr('composer.extract.notes')}：${notes.replace(/\n/g, '\n> ')}`)
-    sections.push(lines.join('\n'))
+    sections.push(
+      view
+        ? lines.reduce((out, line, n) => out + (bullet(line) && bullet(lines[n - 1]) ? '\n' : '\n\n') + line)
+        : lines.join('\n'),
+    )
   })
   return sections.join('\n\n')
 }

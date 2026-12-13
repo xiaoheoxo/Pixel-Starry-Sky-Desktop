@@ -59,19 +59,28 @@ function orderedLists(numbering: XmlNode | null): (numId: string, level: number)
   }
 }
 
-/** 一段里的字：w:t、制表、换行；脚注引用写成 [^n]；删除的修订（w:del）不要 */
-function runText(node: XmlNode): string {
+/**
+ * 查看器按 Markdown 渲染：字里会被当成格式的符号转义（__init__ 不变成加粗）；表格的 | 由 markdownTable 转。
+ * 反引号写成 \x60：i18n 防回归测试数字面量时不认正则，字面的反引号会被当成模板串开头
+ */
+const escapeMarkdown = (text: string): string => text.replace(/[\\\x60*_[\]<>#~&$]/g, '\\$&')
+
+/** 一段里的字：w:t、制表、换行；脚注引用写成 [^n]；删除的修订（w:del）不要；view 时字里的 Markdown 符号转义 */
+function runText(node: XmlNode, view: boolean): string {
   let out = ''
   for (const c of node.children) {
     if (typeof c === 'string') continue
     if (c.name === 't' || c.name === 'delText') {
-      if (c.name === 't') out += c.children.filter(x => typeof x === 'string').join('')
+      if (c.name === 't') {
+        const text = c.children.filter(x => typeof x === 'string').join('')
+        out += view ? escapeMarkdown(text) : text
+      }
     } else if (c.name === 'tab') out += '\t'
     else if (c.name === 'br' || c.name === 'cr') out += '\n'
     else if (c.name === 'noBreakHyphen') out += '-'
     else if (c.name === 'footnoteReference') out += `[^${c.attrs.id}]`
     else if (c.name === 'del' || c.name === 'instrText' || c.name === 'pPr' || c.name === 'rPr') continue
-    else out += runText(c)
+    else out += runText(c, view)
   }
   return out
 }
@@ -97,7 +106,8 @@ function table(tbl: XmlNode, paragraph: (p: XmlNode) => string): string {
   return markdownTable(rows)
 }
 
-export function docxText(zip: ZipEntries): string {
+/** view：给文件查看器按文档模式渲染（字里的符号转义、段首缩进去掉、段内换行变硬换行）；不传是给 AI 的附件原文 */
+export function docxText(zip: ZipEntries, view = false): string {
   const document = zip.text('word/document.xml')
   if (!document) throw new Error('broken')
   const parse = (path: string): XmlNode | null => {
@@ -109,9 +119,11 @@ export function docxText(zip: ZipEntries): string {
   const listStyles = styleLists(parse('word/styles.xml'))
   const counters = new Map<string, number>()
 
-  const plain = (p: XmlNode): string => runText(p).trim()
+  const plain = (p: XmlNode): string => runText(p, view).trim()
+  // 查看器：每行开头的缩进去掉（不然成了代码块），段内换行（w:br）写成硬换行（文档模式里单个换行会并成一行）
+  const lines = (text: string): string => (view ? text.trim().replace(/\n[ \t]*/g, '\\\n') : text)
   const paragraph = (p: XmlNode): string => {
-    const text = runText(p).replace(/[ \t]+$/gm, '')
+    const text = runText(p, view).replace(/[ \t]+$/gm, '')
     if (!text.trim()) return ''
     const props = first(p, 'pPr')
     const style = first(props, 'pStyle')?.attrs.val ?? ''
@@ -128,12 +140,12 @@ export function docxText(zip: ZipEntries): string {
           const key = `${numId}:${ilvl}`
           const n = (counters.get(key) ?? 0) + 1
           counters.set(key, n)
-          return `${indent}${n}. ${text.trim()}`
+          return `${indent}${n}. ${lines(text.trim())}`
         }
-        return `${indent}- ${text.trim()}`
+        return `${indent}- ${lines(text.trim())}`
       }
     }
-    return text
+    return lines(text)
   }
 
   const blocks: string[] = []

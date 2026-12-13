@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
 import { fileAttachmentBlock, FILE_INLINE_BYTES, validateFiles } from '@pixelsky/protocol'
 import { readTextFile } from '../files'
-import { columnIndex, compactRows, excelDate, widest } from './xlsx'
+import { columnIndex, compactRows, excelDate, sheetSection, SHEET_ROW_LIMIT, widest, xlsxText } from './xlsx'
+import { unzipEntries } from './zip'
 import { documentAttachment } from './index'
 import { parseXml, textOf } from './xml'
 
@@ -155,6 +156,19 @@ describe('Excel', () => {
     expect(excelDate(45352)).toBe('2024-03-01')
     // 设成日期格式的长编号超出日期范围：原样写，不让整本报坏
     expect(excelDate(1234567890123)).toBe('1234567890123')
+  })
+  it('行数上限是参数：不传是附件的 200 行，传了按传的截', async () => {
+    const rows = Array.from({ length: 8 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`).join(
+      '',
+    )
+    const file = workbook({ 表: sheet(rows) })
+    const entries = await unzipEntries(new Uint8Array(await file.arrayBuffer()), () => true)
+    expect(SHEET_ROW_LIMIT).toBe(200)
+    expect(xlsxText(entries)).not.toContain('只带了前')
+    const cut = xlsxText(entries, 5)
+    expect(cut).toContain('（只带了前 5 行，一共 8 行）')
+    expect(cut.split('\n')).toHaveLength(1 + 5 + 1)
+    expect(sheetSection('表', [['a'], ['b'], ['c']], 2)).toContain('（只带了前 2 行，一共 3 行）')
   })
   it('几十万行也不会因为展开参数报错', () => {
     const rows = Array.from({ length: 300_000 }, (_, i) => [String(i), i % 2 ? 'x' : ''])

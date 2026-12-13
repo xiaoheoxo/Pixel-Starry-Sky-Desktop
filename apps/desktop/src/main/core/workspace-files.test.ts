@@ -2,7 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { WorkspaceFiles, workspacePath, workspaceRef, TEXT_LIMIT, READ_LIMIT } from './workspace-files'
+import {
+  WorkspaceFiles,
+  workspacePath,
+  workspaceRef,
+  TEXT_LIMIT,
+  READ_LIMIT,
+  OFFICE_LEGACY,
+  OFFICE_LOCKED,
+} from './workspace-files'
+import { translateMessage } from '../../shared/i18n/translate'
 import { editorArgs, Editors } from './editors'
 
 let folder: string, root: string, service: WorkspaceFiles
@@ -119,6 +128,43 @@ describe('项目文件', () => {
     expect(await service.read(ref, 'doc.pdf')).toMatchObject({ kind: 'pdf', data: 'JVBERi0xLjcK', bytes: 9 })
     await writeFile(join(root, 'fake.pdf'), 'not a pdf')
     expect(await service.read(ref, 'fake.pdf')).toMatchObject({ kind: 'text' })
+  })
+  it('Office：.docx / .xlsx / .pptx 内容是 zip 才原样带回；不是 zip、旧版格式、有密码的说明看不了', async () => {
+    const zip = Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0, 0])
+    const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0])
+    for (const name of ['a.docx', 'b.XLSX', 'c.pptx']) {
+      await writeFile(join(root, name), zip)
+      expect(await service.read(ref, name)).toMatchObject({
+        kind: 'office',
+        path: name,
+        data: 'UEsDBAAAAAA=',
+        bytes: 8,
+      })
+    }
+    // 扩展名对、内容不是 zip：被加密软件处理过的仍是读不了的二进制，改了扩展名的文本照常是文本
+    await writeFile(join(root, 'scrambled.docx'), Buffer.from([1, 2, 0, 3]))
+    expect(await service.read(ref, 'scrambled.docx')).toMatchObject({ kind: 'unsupported' })
+    await writeFile(join(root, 'notes.xlsx'), 'just text')
+    expect(await service.read(ref, 'notes.xlsx')).toMatchObject({ kind: 'text' })
+    // OLE 包目录里有 EncryptedPackage 才是有密码；没有的是改了扩展名的旧版文件（.xls 改成 .xlsx）
+    await writeFile(join(root, 'locked.xlsx'), Buffer.concat([ole, Buffer.from('EncryptedPackage', 'utf16le')]))
+    expect(await service.read(ref, 'locked.xlsx')).toMatchObject({ kind: 'unsupported', reason: OFFICE_LOCKED })
+    for (const name of ['old.doc', 'old.xls', 'old.ppt', 'renamed.xlsx']) {
+      await writeFile(join(root, name), ole)
+      expect(await service.read(ref, name)).toMatchObject({ kind: 'unsupported', reason: OFFICE_LEGACY })
+    }
+    // 界面按原文查词典翻译（officeViewMessages），两边要一字不差
+    expect(translateMessage(OFFICE_LEGACY, 'en-US')).toMatch(/^Legacy Office/)
+    expect(translateMessage(OFFICE_LOCKED, 'en-US')).toMatch(/password-protected/)
+    // 别的扩展名的 zip 不算
+    await writeFile(join(root, 'pack.zip'), zip)
+    expect(await service.read(ref, 'pack.zip')).toMatchObject({ kind: 'unsupported' })
+    // 和 PDF 一样的读取上限
+    await writeFile(join(root, 'huge.docx'), Buffer.concat([zip, Buffer.alloc(READ_LIMIT)]))
+    expect(await service.read(ref, 'huge.docx')).toMatchObject({
+      kind: 'unsupported',
+      reason: '文件太大，请用外部编辑器打开',
+    })
   })
   it('Git 标记以项目为准，兼容项目位于仓库子目录', async () => {
     execFileSync('git', ['init', '--quiet'], { cwd: root, windowsHide: true })

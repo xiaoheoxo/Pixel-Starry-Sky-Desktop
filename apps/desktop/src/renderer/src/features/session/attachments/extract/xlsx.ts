@@ -1,5 +1,6 @@
 // Excel（.xlsx）→ 文字（docs/ui/composer-file-attachments.md §7）：每个工作表一节，按 CSV 写；公式带算好的值，
-// 日期格式的数字转成日期；整行整列空的去掉；每个表最多带 200 行，写明一共多少行
+// 日期格式的数字转成日期；整行整列空的去掉；每个表最多带 200 行，写明一共多少行。
+// 文件查看器（editor/officeView.ts）用 xlsxSheets 拿按真实位置放的格子，自己按 1000 行截
 import { tr } from '@/i18n/core'
 import { child, elements, first, parseXml, textOf, type XmlNode } from './xml'
 import { joinPath, type ZipEntries } from './zip'
@@ -18,6 +19,13 @@ export function columnIndex(ref: string): number {
   let n = 0
   for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64)
   return n - 1
+}
+
+/** 下标 → 列字母：0 → A、27 → AB（columnIndex 反过来） */
+export function columnLetter(index: number): string {
+  let out = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out
+  return out
 }
 
 /** 最长的一行有几格：行数可能有十几万，不能 Math.max(...) 展开成参数 */
@@ -62,8 +70,9 @@ export function excelTime(serial: number): string {
 
 const csvCell = (v: string): string => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
 
-export function sheetRows(sheet: XmlNode, strings: string[], dates: Kind[]): string[][] {
-  const rows: string[][] = []
+/** 一个表的格子按真实位置放：rows[行号 - 1][列下标]，没写出来的行、格是空位（查看器按 Excel 的行号列号显示） */
+export function sheetCells(sheet: XmlNode, strings: string[], dates: Kind[]): (string[] | undefined)[] {
+  const rows: (string[] | undefined)[] = []
   for (const row of elements(child(sheet, 'sheetData'), 'row')) {
     const r = Number(row.attrs.r ?? rows.length + 1) - 1
     const cells: string[] = []
@@ -84,7 +93,7 @@ export function sheetRows(sheet: XmlNode, strings: string[], dates: Kind[]): str
     }
     rows[r] = cells
   }
-  return compactRows(rows)
+  return rows
 }
 
 /** 去掉整行空的、整列空的 */
@@ -95,7 +104,15 @@ export function compactRows(rows: (string[] | undefined)[]): string[][] {
   return filled.map(r => used.flatMap((u, i) => (u ? [r[i] ?? ''] : [])))
 }
 
-export function xlsxText(zip: ZipEntries): string {
+/** 工作簿里的一个表：名字、按真实位置放的格子（sheetCells）、在 Excel 里是不是隐藏的（hidden / veryHidden） */
+export interface WorkbookSheet {
+  name: string
+  cells: (string[] | undefined)[]
+  hidden: boolean
+}
+
+/** 工作簿里的每个表，按工作簿里的顺序 */
+export function xlsxSheets(zip: ZipEntries): WorkbookSheet[] {
   const workbook = zip.text('xl/workbook.xml')
   if (!workbook) throw new Error('broken')
   const rels = new Map<string, string>()
@@ -113,25 +130,33 @@ export function xlsxText(zip: ZipEntries): string {
     : []
   const styles = zip.text('xl/styles.xml')
   const dates = dateStyles(styles ? parseXml(styles) : null)
-  const sections: string[] = []
+  const sheets: WorkbookSheet[] = []
   for (const sheet of elements(child(parseXml(workbook), 'sheets'), 'sheet')) {
     const path = rels.get(sheet.attrs.id)
     const xml = path && zip.text(path)
     if (!xml) continue
-    sections.push(sheetSection(sheet.attrs.name ?? '', sheetRows(parseXml(xml), strings, dates)))
+    sheets.push({
+      name: sheet.attrs.name ?? '',
+      cells: sheetCells(parseXml(xml), strings, dates),
+      hidden: /hidden/i.test(sheet.attrs.state ?? ''),
+    })
   }
-  return sections.join('\n\n')
+  return sheets
 }
 
-/** 一个表一节：名字、几行几列、CSV；最多带 200 行，写明一共多少行（OpenDocument 表格也用） */
-export function sheetSection(name: string, rows: string[][]): string {
+/** 附件的文字：每个表一节 CSV，空行空列去掉，每表最多带 limit 行 */
+export function xlsxText(zip: ZipEntries, limit = SHEET_ROW_LIMIT): string {
+  return xlsxSheets(zip)
+    .map(sheet => sheetSection(sheet.name, compactRows(sheet.cells), limit))
+    .join('\n\n')
+}
+
+/** 一个表一节：名字、几行几列、CSV；最多带 limit 行，写明一共多少行（OpenDocument 表格也用） */
+export function sheetSection(name: string, rows: string[][], limit = SHEET_ROW_LIMIT): string {
   const title = `## ${tr('composer.extract.sheet', { p0: name })}`
   if (!rows.length) return `${title}\n${tr('composer.extract.emptySheet')}`
-  const shown = rows.slice(0, SHEET_ROW_LIMIT)
-  const note =
-    rows.length > SHEET_ROW_LIMIT
-      ? `\n${tr('composer.extract.sheetLimit', { p0: SHEET_ROW_LIMIT, p1: rows.length })}`
-      : ''
+  const shown = rows.slice(0, limit)
+  const note = rows.length > limit ? `\n${tr('composer.extract.sheetLimit', { p0: limit, p1: rows.length })}` : ''
   return (
     `${title}（${tr('composer.extract.sheetSize', { p0: rows.length, p1: rows[0].length })}）\n` +
     shown.map(r => r.map(csvCell).join(',')).join('\n') +

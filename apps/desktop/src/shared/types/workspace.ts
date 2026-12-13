@@ -97,6 +97,8 @@ export type FileDocument =
   | { kind: 'image'; path: string; dataUrl: string; bytes: number }
   /** PDF 原样带回（base64），界面用 pdf.js 画（docs/orca-learn.md ⑩） */
   | { kind: 'pdf'; path: string; data: string; bytes: number }
+  /** .docx / .xlsx / .pptx 原样带回（base64），界面解压出文字、表格只读显示（docs/ui/feature-gaps-batch2.md §2） */
+  | { kind: 'office'; path: string; data: string; bytes: number }
   | { kind: 'unsupported'; path: string; reason: string; bytes: number }
 export type EditorKind = 'vscode' | 'cursor' | 'windsurf' | 'trae-cn' | 'trae' | 'jetbrains' | 'custom'
 export interface EditorItem {

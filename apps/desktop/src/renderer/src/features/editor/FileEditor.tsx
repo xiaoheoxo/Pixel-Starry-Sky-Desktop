@@ -23,6 +23,7 @@ import { fileIndent } from './code/positions'
 import { isMermaidPath, previewable, TextPreview } from './TextPreview'
 import { ImagePreview } from './ImagePreview'
 import { PdfPreview } from './PdfPreview'
+import { OfficePreview } from './OfficePreview'
 import { ExternalFileButton } from './ExternalFileButton'
 import { FileBreadcrumbs } from './FileBreadcrumbs'
 import { isDemo } from '@/data'
@@ -301,10 +302,14 @@ export function FileEditor({
             <ImagePreview key={id} id={id} name={tab.name} src={doc.dataUrl} bytes={doc.bytes} />
           ) : doc?.kind === 'pdf' ? (
             <PdfPreview key={id} data={doc.data} name={tab.name} bytes={doc.bytes} />
+          ) : doc?.kind === 'office' ? (
+            <OfficePreview key={id} data={doc.data} name={tab.name} bytes={doc.bytes} />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-ui text-fg-muted">
               <FileText size={24} />
-              <p>{doc?.kind === 'unsupported' ? doc.reason : tr('editor.FileEditor.couldNotReadThis')}</p>
+              <p>
+                {doc?.kind === 'unsupported' ? translateMessage(doc.reason) : tr('editor.FileEditor.couldNotReadThis')}
+              </p>
               <p className="text-meta">{tr('editor.FileEditor.useExternalEditorButton')}</p>
             </div>
           )}
