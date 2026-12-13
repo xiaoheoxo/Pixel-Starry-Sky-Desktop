@@ -6,6 +6,8 @@ export type {
   UsageGroupRow,
   UsageOutcome,
   UsagePage,
+  UsageCustomRange,
+  UsageRange,
   UsageRangeId,
   UsageRecord,
   UsageRoute,

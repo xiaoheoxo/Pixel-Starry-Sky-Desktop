@@ -94,6 +94,15 @@ export async function initEngine(ctx: AppContext): Promise<void> {
       const codex = ctx.engine?.engineConfig().codex
       return codex ? codexSubagentModels(codex) : []
     },
+    // 服务方换了模型（docs/ui/feature-gaps-batch3.md §3）：按本机设置决定提醒 / 停下 / 不管，报给会话所在的宿主
+    (record, swap) => {
+      const mode = ctx.engine?.modelMetadata().modelSwap ?? 'notice'
+      if (mode === 'off') return
+      const report = { ...swap, stop: mode === 'stop' }
+      const machine = machineOf(record.id)
+      if (machine === 'local') ctx.engine?.modelSwap(record.id, report)
+      else void ctx.machines?.call(machine, 'platform:modelSwap', [record.id, report]).catch(() => {})
+    },
   )
   // 对话历史 MCP 服务：第一次有换过引擎的对话要派发消息时才启动
   const history = historyServer(ctx)
@@ -165,6 +174,7 @@ export async function initEngine(ctx: AppContext): Promise<void> {
         ? ctx.providers?.get(record.provider.id)?.models.find(m => m.id === model.replace(/\[1m\]$/i, ''))?.priceRef
         : null,
     costMultiplier: record => (record.provider ? ctx.providers?.get(record.provider.id)?.costMultiplier : null),
+    providerName: record => (record.provider ? ctx.providers?.get(record.provider.id)?.name : null),
     extensions: record => extensions.prepare(record),
     historyTool: historyEnabled,
     platformCharges,
@@ -195,6 +205,7 @@ export async function initEngine(ctx: AppContext): Promise<void> {
   ipc.handle('modelMetadata:get', () => h.modelMetadata())
   ipc.handle('modelMetadata:setDetail', (_event, patch: unknown) => h.setModelDetail(patch))
   ipc.handle('modelMetadata:setCloudCatalog', (_event, enabled: unknown) => h.setCloudModelCatalog(enabled))
+  ipc.handle('modelMetadata:setModelSwap', (_event, mode: unknown) => h.setModelSwap(mode))
   ipc.handle('modelDisplay:references', (_event, values: unknown, force: unknown) => {
     const ids = Array.isArray(values)
       ? [

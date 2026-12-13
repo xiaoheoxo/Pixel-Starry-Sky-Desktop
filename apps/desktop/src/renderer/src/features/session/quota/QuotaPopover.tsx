@@ -13,6 +13,7 @@ import { notify } from '@/features/panes/store'
 import { useEngineState } from '@/features/engine'
 import { openRightTab } from '@/features/panel/workspaceStore'
 import { QuotaPanel } from './QuotaPanel'
+import { QuotaAccounts } from './QuotaAccounts'
 import { feeRatio, usePlanFee, useQuotaEstimate } from './useQuotaEstimate'
 import { OPEN_MAX_AGE_MS, useResetCredit, type QuotaSource } from './quotaStore'
 
@@ -113,6 +114,11 @@ export function QuotaPopover({
           openRightTab('overview')
         }}
         provider={provider}
+        accounts={
+          provider === 'claude' || provider === 'chatgpt' ? (
+            <QuotaAccounts engine={provider === 'claude' ? 'claude' : 'codex'} now={now} />
+          ) : null
+        }
         quota={source.quota}
         loading={source.loading}
         refreshed={refreshed}

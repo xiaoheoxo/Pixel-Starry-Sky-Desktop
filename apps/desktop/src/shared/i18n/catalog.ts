@@ -5624,6 +5624,50 @@ export const catalog = {
     zh: '未归属项目',
     en: 'No project',
   },
+  'usage.dim.account': {
+    zh: '账号',
+    en: 'Account',
+  },
+  'usage.dim.tier': {
+    zh: '档位',
+    en: 'Tier',
+  },
+  'usage.actualModel': {
+    zh: '实际返回的模型',
+    en: 'Model actually returned',
+  },
+  'usage.format.defaultEffort': {
+    zh: '默认强度',
+    en: 'Default effort',
+  },
+  'usage.range.custom': {
+    zh: '自定义',
+    en: 'Custom',
+  },
+  'usage.range.customTitle': {
+    zh: '自定义日期',
+    en: 'Custom dates',
+  },
+  'usage.range.from': {
+    zh: '开始',
+    en: 'From',
+  },
+  'usage.range.to': {
+    zh: '结束',
+    en: 'To',
+  },
+  'usage.range.apply': {
+    zh: '应用',
+    en: 'Apply',
+  },
+  'usage.range.tooLong': {
+    zh: '最多选 {p0} 天',
+    en: 'Up to {p0} days',
+  },
+  'usage.range.invalid': {
+    zh: '选好开始和结束日期',
+    en: 'Pick a start and end date',
+  },
   'quota.title.claude': {
     zh: 'Claude 账号额度',
     en: 'Claude usage limits',

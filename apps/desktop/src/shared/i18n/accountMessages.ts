@@ -125,6 +125,43 @@ export const accountMessages = {
   'accounts.notice.autoOff': { zh: '关闭自动切换', en: 'Turn off auto-switch' },
   'accounts.notice.autoIsOff': { zh: '已关闭自动切换', en: 'Auto-switch is off' },
   'accounts.notice.settings': { zh: '设置', en: 'Settings' },
+  // 换之前读到的剩余、没换成时每个账号为什么不行（docs/ui/feature-gaps-batch3.md §1）
+  'accounts.notice.toLeft': { zh: '{name}（剩 {left}%）', en: '{name} ({left}% left)' },
+  'accounts.blocked.text': {
+    zh: '没换成账号：另外 {count} 个账号：{list}',
+    en: "Couldn't switch accounts. The other {count}: {list}",
+  },
+  'accounts.blocked.join': { zh: '、', en: '; ' },
+  'accounts.blocked.expired': { zh: '{name} 已登出', en: '{name} is signed out' },
+  'accounts.blocked.used': { zh: '{name} 也用完了', en: '{name} is also out of quota' },
+  'accounts.blocked.usedUntil': {
+    zh: '{name} 也用完了（{time} 恢复）',
+    en: '{name} is also out of quota (resets {time})',
+  },
+  'accounts.blocked.error': { zh: '{name} 读不到额度', en: "couldn't read {name}'s quota" },
+  'accounts.blocked.relogin': { zh: '重新登录 {name}', en: 'Sign in to {name} again' },
+  'quota.accounts.title': { zh: '其它账号', en: 'Other accounts' },
+  'quota.accounts.current': { zh: '{used}% · 当前', en: '{used}% · current' },
+  'quota.accounts.resetsIn': { zh: '{used}% · {time}后恢复', en: '{used}% · resets in {time}' },
+  'quota.accounts.used': { zh: '{used}%', en: '{used}%' },
+  'quota.accounts.expired': { zh: '已登出', en: 'Signed out' },
+  'quota.accounts.unknown': { zh: '还没读到', en: 'Not read yet' },
+  // 服务方换了模型（docs/ui/feature-gaps-batch3.md §3）
+  'modelSwap.notice': {
+    zh: '模型不一致：选的 {requested}，这一轮实际返回 {actual}（来源：{source}）',
+    en: 'Model mismatch: you picked {requested}, but this turn returned {actual} (source: {source})',
+  },
+  'modelSwap.stopped': { zh: '已停下这一轮。', en: 'This turn was stopped.' },
+  'modelSwap.sourcePlatform': { zh: '像素星空平台', en: 'Pixel Starry Sky platform' },
+  'modelSwap.sourceCustom': { zh: '自定义接口「{name}」', en: 'custom API "{name}"' },
+  'modelSwap.setting.title': { zh: '模型被换掉时', en: 'When the model is swapped' },
+  'modelSwap.setting.hint': {
+    zh: '走平台、自定义接口（中转站）时，比对选的模型和上游实际返回的；别名、日期后缀算同一个。直连官方的不比',
+    en: 'For platform and custom API (relay) routes, compares the model you picked with the one the upstream returns. Aliases and date suffixes count as the same. Direct official connections are not checked',
+  },
+  'modelSwap.setting.notice': { zh: '提醒', en: 'Remind me' },
+  'modelSwap.setting.stop': { zh: '直接停下这一轮', en: 'Stop the turn' },
+  'modelSwap.setting.off': { zh: '不管', en: 'Ignore' },
   // 订阅额度都用完、改用了平台的提示条（docs/ui/engine-accounts.md §5.2）
   'accounts.fallback.used': {
     zh: '{from} 的订阅额度用完了，已改用平台（{group} · {model}）继续。',

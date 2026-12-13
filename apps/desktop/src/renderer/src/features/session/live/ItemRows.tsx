@@ -71,7 +71,13 @@ import { STEP_CLOCK_MS, baseName, clockText, noteReviewRetry, reviewRetryDone, r
 import { useSince } from './stepClock'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { NativeNoticeAction } from '@/features/resume/NativeNoticeAction'
-import { AccountNoticeActions, accountNoticeText } from '@/features/model-channels/AccountNoticeActions'
+import {
+  AccountNoticeActions,
+  BlockedNoticeActions,
+  accountNoticeText,
+  blockedNoticeText,
+} from '@/features/model-channels/AccountNoticeActions'
+import { ModelSwapSettingsLink, modelSwapNoticeText } from './modelSwapNotice'
 import {
   PlatformFallbackNoticeActions,
   fallbackNoticeText,
@@ -1513,7 +1519,11 @@ export function NoticeRow({ item, sessionId }: { item: ItemOf<'notice'>; session
       ? accountNoticeText(item.account, Date.now())
       : item.fallback
         ? fallbackNoticeText(item.fallback, Date.now())
-        : translateMessage(item.text)
+        : item.swap
+          ? modelSwapNoticeText(item.swap)
+          : item.blocked
+            ? blockedNoticeText(item.blocked, Date.now())
+            : translateMessage(item.text)
   // 引擎给了原始报错详情（附加说明、错误类型、HTTP 状态码）时可展开查看和复制
   const detail = item.detail?.trim() || null
   // 很长的提示（子智能体带回的整份报告）只显示前几行，展开后按 Markdown 显示（docs/ui/minimal-mode.md §7）
@@ -1540,6 +1550,7 @@ export function NoticeRow({ item, sessionId }: { item: ItemOf<'notice'>; session
         {item.action && sessionId && (
           <NativeNoticeAction action={item.action} sessionId={sessionId} onError={setActionError} />
         )}
+        {item.swap && <ModelSwapSettingsLink />}
         {(detail || long) && (
           <button
             type="button"
@@ -1565,6 +1576,12 @@ export function NoticeRow({ item, sessionId }: { item: ItemOf<'notice'>; session
       {item.account && (
         <div className="mt-1 ml-[23px]">
           <AccountNoticeActions account={item.account} onError={setActionError} />
+        </div>
+      )}
+      {/* 没换成账号：有已登出的给「重新登录」 */}
+      {item.blocked && (
+        <div className="mt-1 ml-[23px]">
+          <BlockedNoticeActions blocked={item.blocked} />
         </div>
       )}
       {/* 改用了平台：换回订阅 / 关闭自动改用平台 */}

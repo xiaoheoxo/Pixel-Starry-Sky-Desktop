@@ -18,6 +18,7 @@ import {
   type EngineQuotaProvider,
   type QuotaWindow,
   type NoticeAccountSwitch,
+  type NoticeAccountsBlocked,
   type NoticePlatformFallback,
   type QueuedMessage,
   type SessionRecord,
@@ -26,6 +27,7 @@ import type { AccountProbe } from '../adapter'
 import { logger } from '../log'
 import type { HostContext, PlatformRouteResult } from './context'
 import { providerOfEngine } from './quota'
+import { limitKind } from '../retry'
 
 const log = logger('engine.accounts')
 
@@ -40,6 +42,8 @@ const LABEL_MAX = 40
 const QUOTA_TTL = 60_000
 /** 改用平台时挑线路最多等多久：平台目录读不到也不能让这条一直挂着 */
 const ROUTE_TIMEOUT_MS = 30_000
+/** 换账号之前读一个账号的登录和额度最多等多久 */
+const PROBE_TIMEOUT_MS = 15_000
 
 export const DEFAULT_AUTO: AccountAutoSwitch = {
   enabled: false,
@@ -171,6 +175,8 @@ export class HostAccounts {
   /** 改用了平台的会话，每轮结束看订阅额度恢复没有：上次去读的时间、正在读的 */
   private readonly fallbackCheckedAt = new Map<string, number>()
   private readonly fallbackChecking = new Set<string>()
+  /** 原来的账号（没添加过别的账号时不在列表里）检测到的邮箱：用量记录写账号用 */
+  private readonly defaultEmail = new Map<AccountEngine, string>()
 
   constructor(private readonly ctx: HostContext) {
     this.state = readAccountsFile(ctx.store.loadAccounts())
@@ -279,6 +285,7 @@ export class HostAccounts {
     if (this.currentId(e) === DEFAULT_ACCOUNT && info) {
       const email = text(info.account?.email),
         plan = text(info.account?.plan, 40)
+      if (email) this.defaultEmail.set(e, email)
       const row = s.accounts.find(a => a.id === DEFAULT_ACCOUNT)
       if (row && (row.email !== email || row.plan !== plan) && email) {
         Object.assign(row, { email, plan, status: 'ok' as const })
@@ -672,30 +679,12 @@ export class HostAccounts {
     })()
   }
 
-  /** 下一个还有额度的账号：跳过当前的、登录失效的、上次读到已用完的 */
-  private pickNext(engine: AccountEngine): EngineAccount | null {
-    const s = this.engineState(engine)
-    const current = this.currentId(engine)
-    const i = s.accounts.findIndex(a => a.id === current)
-    const ordered = [...s.accounts.slice(i + 1), ...s.accounts.slice(0, Math.max(0, i))]
-    const usable = ordered.filter(a => {
-      if (a.id === current || a.status === 'expired') return false
-      const used = usedOf(this.quotas.get(`${engine}:${a.id}`))
-      return used === null || used < 100
-    })
-    if (s.auto.order === 'most') {
-      // 读到过额度的按已用从少到多，没读到的排在后面
-      const rank = (a: EngineAccount): number => usedOf(this.quotas.get(`${engine}:${a.id}`)) ?? 101
-      usable.sort((a, b) => rank(a) - rank(b))
-    }
-    return usable[0] ?? null
-  }
-
   /**
    * 一轮因为额度用完失败（usageLimitExceeded：Codex 报的、Claude 收到 rejected 额度事件）：开了自动切换、会话走的是
-   * 自己的订阅时换到下一个账号。返回提示条要用的信息；没换返回 null。同一条消息只换一次
+   * 自己的订阅时，排好要试的账号（docs/ui/feature-gaps-batch3.md §1）。同一条消息只换一次；不换返回 null。
+   * 之后 events.ts 让这条在队首等着，switchVerified 换之前一个个读目标账号的登录和额度，能用的才换过去
    */
-  autoSwitch(sessionId: string, queueId: string): NoticeAccountSwitch | null {
+  switchPlan(sessionId: string, queueId: string): SwitchPlan | null {
     const rt = this.ctx.runtimes.get(sessionId)
     if (!rt) return null
     const record = rt.execution ?? rt.snapshot.record
@@ -716,30 +705,184 @@ export class HostAccounts {
     const currentRow = from !== current ? s.accounts.find(a => a.id === current) : undefined
     const stay =
       currentRow && currentRow.status !== 'expired' && (usedOf(this.quotas.get(`${e}:${current}`)) ?? 0) < 100
-    const next = stay ? currentRow : this.pickNext(e)
-    if (!next) return null
+    const ordered = this.ordered(e)
+    // 上次读到已登出、已用完的不再读，直接写进「没换成」的原因
+    const skipped = ordered.filter(a => a.id !== from && !this.usable(e, a)).map(a => this.blockedOf(e, a))
+    // 别的会话已经换到的那个上次读到还能用：先读它，不行再按顺序读其它的
+    const candidates = [...(stay ? [currentRow] : []), ...ordered.filter(a => this.usable(e, a))]
+    if (!candidates.length && !skipped.length) return null
     this.autoSwitched.add(queueId)
     if (this.autoSwitched.size > 500) this.autoSwitched.delete(this.autoSwitched.values().next().value!)
-    if (s.switchedFrom === null && !stay && fromRow) {
-      s.switchedFrom = from
-      s.switchedFromResetsAt = used.resetsAt
-    }
-    // 刚用完：不知道恢复时间时也先等 10 分钟再去看
-    this.backCheckedAt.set(e, Date.now())
-    if (!stay) {
-      s.current = next.id
-      log.info('auto switched account', { engine: e, sessionId })
-      this.changed(e, true)
-    } else this.publish(e)
     return {
       engine: e,
       from,
-      to: next.id,
       fromName: nameOf(fromRow) ?? '原来的账号',
-      toName: nameOf(next) ?? '另一个账号',
+      current,
+      candidates: candidates.map(a => a.id),
+      skipped,
       window: used.window,
       resetsAt: used.resetsAt,
+      hadFrom: !!fromRow,
     }
+  }
+
+  /** 按设置的顺序排其它账号（「剩余最多」按读到的已用从少到多，没读到的排后面） */
+  private ordered(engine: AccountEngine): EngineAccount[] {
+    const s = this.engineState(engine)
+    const current = this.currentId(engine)
+    const i = s.accounts.findIndex(a => a.id === current)
+    const list = [...s.accounts.slice(i + 1), ...s.accounts.slice(0, Math.max(0, i))].filter(a => a.id !== current)
+    if (s.auto.order === 'most') {
+      const rank = (a: EngineAccount): number => usedOf(this.quotas.get(`${engine}:${a.id}`)) ?? 101
+      list.sort((a, b) => rank(a) - rank(b))
+    }
+    return list
+  }
+
+  /** 按上次读到的：没登出、没用完（没读过的算能用，换之前会再读） */
+  private usable(engine: AccountEngine, a: EngineAccount): boolean {
+    return a.status !== 'expired' && (usedOf(this.quotas.get(`${engine}:${a.id}`)) ?? 0) < 100
+  }
+
+  private blockedOf(engine: AccountEngine, a: EngineAccount, error = false): NoticeAccountsBlocked['accounts'][number] {
+    const name = nameOf(a) ?? '另一个账号'
+    if (error) return { id: a.id, name, reason: 'error', resetsAt: null }
+    if (a.status === 'expired') return { id: a.id, name, reason: 'expired', resetsAt: null }
+    return { id: a.id, name, reason: 'used', resetsAt: resetOf(this.quotas.get(`${engine}:${a.id}`)) }
+  }
+
+  /**
+   * 换之前读一次目标账号（switchPlan 之后，这条已经在队首等着重发；rt.sourceSwitching 挡着派发，免得用旧账号又发一次）。
+   * 按顺序读，第一个登录着、没用完的就换过去，提示里写它还剩多少；都不行时在对话里写清楚每个账号为什么不行，
+   * 再走原来的路：改用平台 → 等额度恢复 → 失败。等的时候停止了、删了这条：账号照换，这条不再管
+   */
+  async switchVerified(
+    sessionId: string,
+    queueId: string,
+    plan: SwitchPlan,
+    error: string | null,
+    usageLimited: boolean,
+  ): Promise<void> {
+    const { ctx } = this
+    const rt = ctx.runtimes.get(sessionId)
+    if (!rt) return
+    const e = plan.engine
+    const s = this.engineState(e)
+    rt.sourceSwitching = true
+    const blocked = [...plan.skipped]
+    let picked: { row: EngineAccount; left: number | null } | null = null
+    try {
+      for (const id of plan.candidates) {
+        if (ctx.closing) break
+        const row = s.accounts.find(a => a.id === id)
+        if (!row) continue
+        try {
+          this.applyProbe(
+            e,
+            row,
+            await withTimeout(this.adapter(e).accountProbe(this.dir(e, id)), PROBE_TIMEOUT_MS, '读取账号额度超时'),
+          )
+        } catch (err) {
+          log.warn('probe account before switch failed', { engine: e, error: (err as Error).message })
+          blocked.push(this.blockedOf(e, row, true))
+          continue
+        }
+        if (!this.usable(e, row)) {
+          blocked.push(this.blockedOf(e, row))
+          continue
+        }
+        const used = usedOf(this.quotas.get(`${e}:${id}`))
+        picked = { row, left: used === null ? null : Math.max(0, Math.round(100 - used)) }
+        break
+      }
+    } finally {
+      rt.sourceSwitching = false
+    }
+    if (ctx.closing || ctx.runtimes.get(sessionId) !== rt) return
+    const m = ctx.m
+    // await 之后重新读：这条还在不在队首等着、会话来源和引擎有没有被改
+    const item = rt.snapshot.queue.find(q => q.id === queueId)
+    const record = rt.snapshot.record
+    const waiting =
+      !!item?.reconnect?.account &&
+      item.status === 'queued' &&
+      !rt.snapshot.queuePaused &&
+      !viaGateway(record) &&
+      (record.nextEngine ?? record.engine) === e
+    // 读的时候手动换了账号、删了换到的账号：按用户的来，不再换
+    const moved = this.currentId(e) !== plan.current
+    if (picked && !moved && s.accounts.some(a => a.id === picked.row.id)) {
+      const switching = picked.row.id !== plan.current
+      if (s.switchedFrom === null && switching && plan.hadFrom) {
+        s.switchedFrom = plan.from
+        s.switchedFromResetsAt = plan.resetsAt
+      }
+      // 刚用完：不知道恢复时间时也先等 10 分钟再去看
+      this.backCheckedAt.set(e, Date.now())
+      if (switching) {
+        s.current = picked.row.id
+        log.info('auto switched account', { engine: e, sessionId })
+        this.changed(e, true)
+      } else this.publish(e)
+      const account: NoticeAccountSwitch = {
+        engine: e,
+        from: plan.from,
+        to: picked.row.id,
+        fromName: plan.fromName,
+        toName: nameOf(picked.row) ?? '另一个账号',
+        window: plan.window,
+        resetsAt: plan.resetsAt,
+        toLeft: picked.left,
+      }
+      // 提示条：界面按 account 字段拼文字、给「换回去」「关闭自动切换」（docs/ui/engine-accounts-claude.md §3）
+      if (this.noticeOn(e))
+        m.events.apply(sessionId, {
+          type: 'item_completed',
+          item: {
+            kind: 'notice',
+            id: `account-switch-${randomUUID()}`,
+            level: 'info',
+            text: `${account.fromName} 的额度用完了，已自动换到 ${account.toName}${picked.left === null ? '' : `（剩 ${picked.left}%）`} 并重新发送这条消息`,
+            account,
+          },
+        })
+      void m.turn.pump(sessionId)
+      return
+    }
+    if (moved) {
+      void m.turn.pump(sessionId)
+      return
+    }
+    // 没换成：对话里写清楚每个账号为什么不行（docs/ui/feature-gaps-batch3.md §1）
+    if (blocked.length)
+      m.events.apply(sessionId, {
+        type: 'item_completed',
+        item: {
+          kind: 'notice',
+          id: `account-blocked-${randomUUID()}`,
+          level: 'warn',
+          text: blockedText(blocked),
+          blocked: { engine: e, accounts: blocked },
+        },
+      })
+    if (!waiting || !item) {
+      void m.turn.pump(sessionId)
+      return
+    }
+    // 接原来的路：改用平台 → 等额度恢复 → 失败
+    const fallback = usageLimited ? this.platformFallback(sessionId, queueId) : null
+    if (fallback) {
+      void this.fallbackToPlatform(sessionId, queueId, fallback, error)
+      return
+    }
+    const kind = limitKind(error, usageLimited)
+    const limited = kind
+      ? m.queue.limitWait(sessionId, queueId, error, { kind, ...this.limitReading(sessionId, kind) })
+      : false
+    // 和原来一样：这条算失败，后面排着的照常发
+    if (!limited)
+      m.queue.changeQueue(sessionId, queueId, { status: 'failed', error: error ?? '额度用完了', reconnect: undefined })
+    void m.turn.pump(sessionId)
   }
 
   /**
@@ -1013,10 +1156,57 @@ export class HostAccounts {
       })
   }
 
+  /**
+   * 用量记录里的账号名（docs/ui/feature-gaps-batch3.md §2）：邮箱优先，没有用备注；原来的账号没进列表时用检测到的邮箱，
+   * 还没检测过时后台读一次（这一轮结束前多半就有了），这次返回 null
+   */
+  usageName(engine: EngineId, id: string): string | null {
+    if (!(ENGINES as readonly string[]).includes(engine)) return null
+    const e = engine as AccountEngine
+    const name = nameOf(this.engineState(e).accounts.find(a => a.id === id))
+    if (name) return name
+    if (id !== DEFAULT_ACCOUNT) return null
+    const known = this.defaultEmail.get(e)
+    if (!known) void this.list(e).catch(() => {})
+    return known ?? null
+  }
+
   /** 自动换了账号、改用了平台要不要在对话里提示 */
   noticeOn(engine: AccountEngine): boolean {
     return this.engineState(engine).auto.notice
   }
+}
+
+/** 自动换账号的计划（switchPlan → switchVerified，docs/ui/feature-gaps-batch3.md §1） */
+export interface SwitchPlan {
+  engine: AccountEngine
+  /** 用完的账号 */
+  from: string
+  fromName: string
+  /** 排计划时的当前账号：读的时候用户手动换了就不再换 */
+  current: string
+  /** 按顺序要读的账号（当前账号已经不是用完的那个、上次读到还能用时它排第一） */
+  candidates: string[]
+  /** 上次读到就不能用的（不再读） */
+  skipped: NoticeAccountsBlocked['accounts']
+  window: NoticeAccountSwitch['window']
+  resetsAt: number | null
+  /** 用完的账号还在列表里（删了的不记 switchedFrom） */
+  hadFrom: boolean
+}
+
+/** 「没换成」提示的中文原文（给旧版本、手机端、搜索；界面按 blocked 字段拼当前语言的） */
+export function blockedText(accounts: NoticeAccountsBlocked['accounts']): string {
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  const clock = (t: number): string => `${pad(new Date(t).getHours())}:${pad(new Date(t).getMinutes())}`
+  const parts = accounts.map(a =>
+    a.reason === 'expired'
+      ? `${a.name} 已登出`
+      : a.reason === 'error'
+        ? `${a.name} 读不到额度`
+        : `${a.name} 也用完了${a.resetsAt && a.resetsAt > Date.now() ? `（${clock(a.resetsAt)} 恢复）` : ''}`,
+  )
+  return `没换成账号：另外 ${accounts.length} 个账号：${parts.join('、')}`
 }
 
 /** 列表里没有这个账号（只登了原来的一个）时提示条里的名字 */
@@ -1041,10 +1231,10 @@ function queuedOn(
   )
 }
 
-function withTimeout<T>(task: Promise<T>, ms: number): Promise<T> {
+function withTimeout<T>(task: Promise<T>, ms: number, message = '读取平台线路超时'): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('读取平台线路超时')), ms)
+    timer = setTimeout(() => reject(new Error(message)), ms)
     timer.unref?.()
   })
   return Promise.race([task, timeout]).finally(() => clearTimeout(timer))

@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describeError, logger, type CompactionRequestReport } from '@pixelsky/engine'
-import { SHRINK_IMAGE_FROM, type SessionRecord } from '@pixelsky/protocol'
+import { SHRINK_IMAGE_FROM, USAGE_ACCOUNT_PIXELSKY, type SessionRecord } from '@pixelsky/protocol'
 import type { ResolvedProvider } from '../core/providers/store'
 import {
   balanceProblem,
@@ -23,6 +23,7 @@ import { BIG_REQUEST_BYTES } from '../account/cloud-route'
 import { chatUsage, withUsageOption } from './chat-usage'
 import { CacheUsageFix } from './usageFix'
 import { compactionTap, type CompactionTap } from './compaction-tap'
+import { WATCH_LIMIT, responseModel, sameModel } from './model-swap'
 import { platformModelApi } from '../../shared/platform-models'
 import { vendorFallbackModel } from './vendor-models'
 import type { SubagentTarget } from '../../shared/types/subagents'
@@ -220,6 +221,11 @@ export function platformGateway(options: {
   shrinkImage?: (dataUrl: string) => string | null
   /** 主模型调度：命令行问现在能选哪些模型；密钥不对时返回 null（这把密钥不在 sessions 里，发不了模型请求） */
   subagentOptions?: (token: string, request: unknown) => Promise<unknown | null>
+  /**
+   * 上游回的模型和这次发出去的不一样（docs/ui/feature-gaps-batch3.md §3）：source 是自定义接口名，平台为 USAGE_ACCOUNT_PIXELSKY。
+   * 别名、日期后缀算同一个（model-swap.ts sameModel）
+   */
+  modelSwap?: (record: SessionRecord, swap: { requested: string; actual: string; source: string }) => void
 }): Server {
   /** 没有计数接口的自定义接口地址 → 发现的时间；过一小时再试一次（接口可能补上了） */
   const noCountTokens = new Map<string, number>()
@@ -251,6 +257,12 @@ export function platformGateway(options: {
     }
     /** 是压缩请求时读出进度报给会话 */
     let tap: CompactionTap | null = null
+    /** 要比对模型的请求（§3）：哪个会话、发出去的 model、来源；计数接口、Gemini 不比 */
+    let watch: { record: SessionRecord; sent: string; source: string } | null = null
+    const watchModel = (record: SessionRecord, body: string, source: string): void => {
+      const sent = (JSON.parse(body) as { model?: unknown }).model
+      watch = options.modelSwap && !countTokens && typeof sent === 'string' && sent ? { record, sent, source } : null
+    }
     const startTap = (record: SessionRecord, body: string, requested: unknown): CompactionTap | null => {
       const report = options.compaction
       return report && !responses && !chat && !countTokens
@@ -396,6 +408,9 @@ export function platformGateway(options: {
       const rewriter = usageKey === null ? null : usageFix.request(usageKey)
       const whole = rewriter !== null && !sse && upstream.ok && output['Content-Type'].includes('json')
       const held: Buffer[] = []
+      // 读响应开头的 model 和发出去的比（§3）：只看成功的流式响应，看到第一个事件或超过 WATCH_LIMIT 就不再看
+      const swap = watch && upstream.ok && output['Content-Type'].includes('text/event-stream') ? watch : null
+      let swapText = swap ? '' : null
       // Chat Completions：留下末尾一段，收尾时读最后一个 usage chunk 记进日志
       let chatTail = ''
       let tail: Buffer = Buffer.alloc(0)
@@ -407,6 +422,17 @@ export function platformGateway(options: {
             tap?.touch()
             let out = Buffer.from(chunk)
             if (chat) chatTail = (chatTail + out.toString('utf8')).slice(-256 * 1024)
+            if (swap && swapText !== null) {
+              swapText += out.toString('utf8')
+              const actual = responseModel(swapText)
+              if (actual !== undefined || swapText.length > WATCH_LIMIT) {
+                swapText = null
+                if (actual && !sameModel(swap.sent, actual)) {
+                  log.info('上游回的模型和请求的不一样', { ...trace(), requested: swap.sent, actual })
+                  options.modelSwap?.(swap.record, { requested: swap.sent, actual, source: swap.source })
+                }
+              }
+            }
             if (whole) {
               held.push(out)
               continue
@@ -574,6 +600,7 @@ export function platformGateway(options: {
         noCountTokens.set(url, Date.now())
       }
       const model = (JSON.parse(body) as { model?: unknown }).model
+      watchModel(record, body, p.name)
       await pipe(
         upstream,
         responses || chat || countTokens ? null : `custom:${p.id}|${String(model ?? record.model ?? '')}`,
@@ -949,6 +976,7 @@ export function platformGateway(options: {
         await Promise.resolve(trackRequest?.(requestId, model, chargeId)).catch(error =>
           log.warn('记不上平台请求的计费 ID', { ...trace(error), chargeId }),
         )
+      watchModel(record, body, USAGE_ACCOUNT_PIXELSKY)
       await pipe(upstream, responses ? null : `platform:${platform.groupId}|${model}`)
     } catch (error) {
       if (abort.signal.aborted) tap?.end()

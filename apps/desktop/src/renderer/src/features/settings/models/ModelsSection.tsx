@@ -26,6 +26,7 @@ import { KeyChip, KeyLegend, KeyModeRow } from './PlatformKeyMode'
 import { useKeyMode } from '@/features/account/keyMode'
 import { CustomModelWindows } from './CustomModelWindows'
 import { ModelDetailsSection } from './ModelDetailsSection'
+import { ModelSwapSetting } from './ModelSwapSetting'
 import { setContextWindow, useContextWindows } from './contextWindows'
 import {
   backfillId,
@@ -203,6 +204,9 @@ export function ModelsSection() {
 
       {/* 自定义 API 的模型也能在这里填窗口（docs/ui/context-settings-branch-switch.md §2.3.1） */}
       <CustomModelWindows />
+
+      {/* 服务方换了模型时怎么办（docs/ui/feature-gaps-batch3.md §3） */}
+      <ModelSwapSetting />
 
       {/* 联网公开目录开关与按通道模型明细编辑（docs/ui/agnes-model-guide-plan.md §4） */}
       <ModelDetailsSection />

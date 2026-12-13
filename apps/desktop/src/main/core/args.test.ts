@@ -9,6 +9,7 @@ import {
   str,
   usageListQuery,
   usageQuery,
+  usageRange,
   value,
 } from './args'
 
@@ -142,5 +143,25 @@ describe('shared argument checks', () => {
       order: 'most',
     })
     expect(() => accountAuto({ platform: 'yes' })).toThrow('参数 platform 不对')
+  })
+})
+
+describe('usageRange（docs/ui/feature-gaps-batch3.md §2）', () => {
+  it('固定范围原样；自定义日期开始晚于结束时对调；认不出的按今天', () => {
+    expect(usageRange('90d')).toBe('90d')
+    expect(usageRange({ from: 200, to: 100 })).toEqual({ from: 100, to: 200 })
+    expect(usageRange({ from: 'x', to: 1 })).toBe('today')
+    expect(usageRange({ from: -5, to: 1 })).toBe('today')
+    expect(usageQuery({ range: { from: 1, to: 2 }, now: 3 }).range).toEqual({ from: 1, to: 2 })
+  })
+
+  it('超过 366 天从结束那天往前截', () => {
+    const to = new Date(2026, 11, 13, 9).getTime()
+    const r = usageRange({ from: new Date(2020, 0, 1).getTime(), to })
+    expect(typeof r).toBe('object')
+    const span = r as { from: number; to: number }
+    expect(span.to).toBe(to)
+    expect(new Date(span.from).getFullYear()).toBe(2025)
+    expect(Math.round((span.to - span.from) / 86400000)).toBeLessThanOrEqual(366)
   })
 })

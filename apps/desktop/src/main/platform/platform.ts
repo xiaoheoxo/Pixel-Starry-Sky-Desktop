@@ -390,6 +390,8 @@ export async function initPlatform(
   codexReviewModel: () => string | null = () => null,
   /** 设置里 Codex 子智能体会用的模型（指定的、Agnes 候选，docs/ui/codex-subagent-model.md §10）：经平台线路时放行 */
   codexSubagentModels: () => readonly string[] = () => [],
+  /** 上游回的模型和发出去的不一样（docs/ui/feature-gaps-batch3.md §3），报给会话所在的宿主 */
+  modelSwap?: (record: SessionRecord, swap: { requested: string; actual: string; source: string }) => void,
 ): Promise<(record: SessionRecord) => NodeJS.ProcessEnv> {
   clearGatewaySettings(join(localRoot(), 'gateway'))
   // 重启后续接的会话要在界面读分组目录之前选协议：先用上次存的，登录后再读一次新的
@@ -471,6 +473,7 @@ export async function initPlatform(
     shrinkImage: shrinkDataUrl,
     requestContext,
     compaction,
+    modelSwap,
     routeModels,
     reviewModel: codexReviewModel,
     subagentModels: codexSubagentModels,

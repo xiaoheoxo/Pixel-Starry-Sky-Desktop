@@ -235,6 +235,7 @@ export const IPC_CONTRACT = {
   'modelMetadata:get': { kind: 'invoke', route: 'local', trust: 'sender' },
   'modelMetadata:setDetail': { kind: 'invoke', route: 'local', trust: 'sender' },
   'modelMetadata:setCloudCatalog': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'modelMetadata:setModelSwap': { kind: 'invoke', route: 'local', trust: 'sender' },
   'modelDisplay:references': { kind: 'invoke', route: 'local', trust: 'sender' },
   'engine:context': { kind: 'invoke', route: 'resource', ids: [0], remote: 'engine:context', trust: 'sender' },
   'engine:createSession': {

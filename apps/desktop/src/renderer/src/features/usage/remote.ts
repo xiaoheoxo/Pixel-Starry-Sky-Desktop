@@ -9,13 +9,14 @@ import type { RemoteUsageQuery, RemoteUsageSummary } from '@pixelsky/protocol'
 import { callTiming, remoteDays, statTotals, summarizeCalls, toUsageSummary, type CallTiming } from './remoteSummary'
 import { heatmapDays, mergeTotals, emptyTotals } from './aggregate'
 import type { UsageBucket, UsageSummary } from './types'
-import type { UsageRangeId } from './types'
+import type { UsageRange } from './types'
+import { rangeWindow } from './aggregate'
 import { demo } from '@/data/demo'
 
 export const NOT_IMPLEMENTED = 'not_implemented'
 
 export interface RemoteCallsQuery {
-  range: UsageRangeId
+  range: UsageRange
   /** 按模型筛选；null 表示不筛选。远端现在只支持模型和时间，传输更简单 */
   model: string | null
   offset: number
@@ -47,23 +48,12 @@ export interface RemoteCallsResult {
   status: 'ready' | 'not-implemented' | 'error' | 'loading'
 }
 
-const DAY = 24 * 60 * 60 * 1000
-
 /** 本地筛选 + 分页：演示数据，将来也可以在接口只给「整段数据」时用 */
 function queryLocal(query: RemoteCallsQuery, now: number): RemoteCallPage {
-  const today = new Date(now)
-  today.setHours(0, 0, 0, 0)
-  const from =
-    query.range === 'today'
-      ? today.getTime()
-      : query.range === '7d'
-        ? today.getTime() - 6 * DAY
-        : query.range === '30d'
-          ? today.getTime() - 29 * DAY
-          : today.getTime() - 89 * DAY
+  const w = rangeWindow(query.range, now)
   const all = demo()
     .remoteCalls(now)
-    .filter(c => c.createdAt >= from && c.createdAt <= now && (query.model === null || c.model === query.model))
+    .filter(c => c.createdAt >= w.from && c.createdAt <= w.to && (query.model === null || c.model === query.model))
     .sort((a, b) => b.createdAt - a.createdAt)
   return {
     calls: all.slice(query.offset, query.offset + query.limit),
@@ -115,7 +105,7 @@ export interface RemoteSummaryResult {
 }
 
 /** 读取账号调用的合计（卡片、图表、按模型分布）；读不到时不挡住明细表 */
-export function useRemoteSummary(query: { range: UsageRangeId; model: string | null }): RemoteSummaryResult {
+export function useRemoteSummary(query: { range: UsageRange; model: string | null }): RemoteSummaryResult {
   const [result, setResult] = useState<RemoteSummaryResult>({ summary: null, status: 'loading' })
   const key = JSON.stringify(query)
 
@@ -196,7 +186,7 @@ const TIMING_PAGES = 10
 
 /** 账号调用的速度和首字（云端没有合计，docs/ui/usage-learn.md §1.3）；读不到时为 null，这两列显示「—」 */
 export function useRemoteCallTiming(
-  query: { range: UsageRangeId; model: string | null },
+  query: { range: UsageRange; model: string | null },
   enabled: boolean,
 ): { total: CallTiming; models: Map<string, CallTiming> } | null {
   const [timing, setTiming] = useState<ReturnType<typeof callTiming> | null>(null)

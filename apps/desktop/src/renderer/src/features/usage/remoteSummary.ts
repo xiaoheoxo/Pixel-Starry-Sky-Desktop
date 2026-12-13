@@ -2,7 +2,7 @@
 // 账号调用没有「轮次」：每次请求算一条记录、一轮；金额都是实扣，所以 costKnown = costActual = 请求数。
 import { SPEED_MIN_GEN_MS, type RemoteCall, type RemoteUsageStat, type RemoteUsageSummary } from '@pixelsky/protocol'
 import { emptyTotals, heatmapDays, mergeTotals, outputSpeed, rangeWindow, summarize, totalTokens } from './aggregate'
-import type { UsageBucket, UsageGroupRow, UsageRangeId, UsageSummary, UsageTotals } from './types'
+import type { UsageBucket, UsageGroupRow, UsageRange, UsageSummary, UsageTotals } from './types'
 
 export function statTotals(s: RemoteUsageStat): UsageTotals {
   return {
@@ -19,7 +19,7 @@ export function statTotals(s: RemoteUsageStat): UsageTotals {
   }
 }
 
-export function toUsageSummary(remote: RemoteUsageSummary, range: UsageRangeId, now: number): UsageSummary {
+export function toUsageSummary(remote: RemoteUsageSummary, range: UsageRange, now: number): UsageSummary {
   // 格子和本机记录一样（没有调用的格子补 0）
   const grid = summarize([], range, {}, now)
   const buckets = grid.buckets.map(b => ({ ...b, costActual: 0 }))
@@ -37,7 +37,7 @@ export function toUsageSummary(remote: RemoteUsageSummary, range: UsageRangeId, 
     prevTotals: statTotals(remote.prevTotal),
     bucket: grid.bucket,
     buckets,
-    groups: { model: models, project: [], engine: [], route: [], cost: [], session: [] },
+    groups: { model: models, project: [], engine: [], route: [], cost: [], session: [], account: [], tier: [] },
   }
 }
 
@@ -119,7 +119,7 @@ function addCall(s: RemoteUsageStat, c: RemoteCall): void {
 /** 演示模式：把假调用记录按云端接口的样子合计 */
 export function summarizeCalls(
   calls: RemoteCall[],
-  range: UsageRangeId,
+  range: UsageRange,
   model: string | null,
   now: number,
 ): RemoteUsageSummary {

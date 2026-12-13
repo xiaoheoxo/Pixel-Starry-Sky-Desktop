@@ -1,5 +1,6 @@
 // 演示模式的用量记录：按固定种子生成近一年的数据（每次打开都一样），只在 pnpm dev:demo 时使用。
 import type { UsageRecord } from '@/features/usage/types'
+import { USAGE_ACCOUNT_PIXELSKY } from '@pixelsky/protocol'
 
 /** 固定种子的伪随机数（mulberry32） */
 function rng(seed: number): () => number {
@@ -136,6 +137,13 @@ export function demoUsageRecords(now: number): UsageRecord[] {
             ? { genMs: Math.round((output / int(sub ? 120 : 45, sub ? 190 : 110)) * 1000), genOutput: output }
             : {}),
           ...(day < 60 && model === models[0] ? { firstTokenMs: int(700, 6000) } : {}),
+          // 最近 45 天的记录才有账号、档位（更早的演示「未知」）；按天和轮次排，不动随机数，别的数字不变
+          ...(day < 45
+            ? {
+                account: codex ? 'me@chatgpt.dev' : (day + k) % 3 === 0 ? 'home@me.dev' : 'work@corp.dev',
+                tier: `${k % 4 === 0 ? 'xhigh' : k % 5 === 0 ? 'medium' : 'high'}${k % 6 === 0 ? '+fast' : ''}`,
+              }
+            : {}),
         })
       }
     }
@@ -196,8 +204,13 @@ function noCost(date: number, now: number): UsageRecord[] {
     }
   }
   return [
-    { ...base(0, 'anthropic/claude-v4.1flash', 'api-key'), costSource: 'estimate' },
-    { ...base(1, 'anthropic/claude-v4.1flash', 'api-key'), costSource: 'estimate' },
-    { ...base(2, 'claude-sonnet-5-5', 'pixelsky'), costSource: 'unavailable' },
+    { ...base(0, 'anthropic/claude-v4.1flash', 'api-key'), costSource: 'estimate', account: '中转站 A', tier: 'high' },
+    { ...base(1, 'anthropic/claude-v4.1flash', 'api-key'), costSource: 'estimate', account: '中转站 A', tier: 'high' },
+    {
+      ...base(2, 'claude-sonnet-5-5', 'pixelsky'),
+      costSource: 'unavailable',
+      account: USAGE_ACCOUNT_PIXELSKY,
+      tier: 'high',
+    },
   ]
 }

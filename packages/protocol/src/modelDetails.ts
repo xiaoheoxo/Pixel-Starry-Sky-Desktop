@@ -41,7 +41,12 @@ export interface ModelDetailPatch {
 export interface ModelMetadataSettings {
   details: Record<string, ModelDetail>
   cloudCatalog: boolean
+  /** 经本机网关时上游回的模型和选的不一样（docs/ui/feature-gaps-batch3.md §3）：提醒 / 停下这一轮 / 不管；旧版本没有，按提醒 */
+  modelSwap?: ModelSwapMode
 }
+
+export type ModelSwapMode = 'notice' | 'stop' | 'off'
+export const MODEL_SWAP_MODES: readonly ModelSwapMode[] = ['notice', 'stop', 'off']
 export const modelDetailKey = (target: ModelDetailTarget): string =>
   JSON.stringify([target.channel, target.sourceId, target.model])
 

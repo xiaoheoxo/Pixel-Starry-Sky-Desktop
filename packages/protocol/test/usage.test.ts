@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cacheHitRate,
   costState,
+  customDays,
   dimValue,
   emptyTotals,
   listRecords,
@@ -11,6 +12,8 @@ import {
   summarize,
   toCsv,
   totalTokens,
+  USAGE_ACCOUNT_PIXELSKY,
+  usageTier,
   type UsageRecord,
 } from '../src/usage'
 
@@ -250,11 +253,11 @@ describe('listRecords', () => {
 })
 
 describe('toCsv', () => {
-  it('以 BOM 开头、CRLF 分行、结尾带换行；表头 14 列', () => {
+  it('以 BOM 开头、CRLF 分行、结尾带换行；表头 17 列', () => {
     const csv = toCsv([])
     expect(csv.startsWith('﻿')).toBe(true)
     expect(csv.endsWith('\r\n')).toBe(true)
-    expect(csv.slice(1).split('\r\n')[0].split(',')).toHaveLength(14)
+    expect(csv.slice(1).split('\r\n')[0].split(',')).toHaveLength(17)
   })
   it('逗号、引号、换行被转义，引号翻倍', () => {
     const csv = toCsv([rec({ sessionTitle: 'a,b', project: 'say "hi"', model: 'x\ny' })])
@@ -275,12 +278,12 @@ describe('toCsv', () => {
       rec({ costUsd: 0.5, costSource: 'platform', outcome: 'completed' }),
     ])
     const lines = csv.slice(1).split('\r\n')
-    expect(lines[1]).toBe('2026-01-02 03:04:05,标题,,claude,sonnet,cli,,10,20,5,7,0.1235,1.5,失败')
+    expect(lines[1]).toBe('2026-01-02 03:04:05,标题,,claude,sonnet,cli,,10,20,5,7,0.1235,1.5,失败,,,')
     expect(lines[2].split(',')[6]).toBe('2')
     expect(lines[2].split(',')[11]).toBe('')
-    expect(lines[2].endsWith('已中断')).toBe(true)
+    expect(lines[2].split(',')[13]).toBe('已中断')
     expect(lines[3].split(',')[11]).toBe('0.500000')
-    expect(lines[3].endsWith('完成')).toBe(true)
+    expect(lines[3].split(',')[13]).toBe('完成')
   })
 })
 
@@ -318,5 +321,53 @@ describe('按会话维度（docs/ui/usage.md §13）', () => {
     expect(other).toMatchObject({ key: SESSION_OTHERS_KEY, others: 3, turns: 3, records: 3, input: 30 })
     expect(other.costUsd).toBe(100 - 50 + 100 - 51 + 100 - 52)
     expect(rows.reduce((s, r) => s + r.records, 0)).toBe(records.length)
+  })
+})
+
+describe('自定义日期、账号、档位（docs/ui/feature-gaps-batch3.md §2）', () => {
+  it('自定义日期：开始那天零点到结束那天 24 点，上一段是紧挨着的同样天数', () => {
+    const from = new Date(2026, 2, 1, 15).getTime()
+    const to = new Date(2026, 2, 10, 9).getTime()
+    expect(customDays({ from, to })).toBe(10)
+    const w = rangeWindow({ from, to }, NOW)
+    expect(w.from).toBe(new Date(2026, 2, 1).getTime())
+    expect(w.to).toBe(new Date(2026, 2, 11).getTime() - 1)
+    expect(w.prevFrom).toBe(new Date(2026, 1, 19).getTime())
+    expect(w.bucket).toBe('day')
+    expect(summarize([], { from, to }, {}, NOW).buckets).toHaveLength(10)
+  })
+
+  it('自定义日期包含今天时截到现在；只有一天时按小时', () => {
+    const w = rangeWindow({ from: NOW, to: NOW }, NOW)
+    expect(w).toMatchObject({ from: MIDNIGHT, to: NOW, prevFrom: MIDNIGHT - DAY, bucket: 'hour' })
+    const page = listRecords(
+      [rec({ id: 'a', endedAt: NOW - 1000 }), rec({ id: 'b', endedAt: MIDNIGHT - 1000 })],
+      { from: NOW, to: NOW },
+      {},
+      NOW,
+      0,
+      10,
+    )
+    expect(page.records.map(r => r.id)).toEqual(['a'])
+  })
+
+  it('按账号、档位分组；旧记录归空串（界面显示「未知」）', () => {
+    const records = [
+      rec({ id: '1', account: 'work@x', tier: usageTier('high', false) }),
+      rec({ id: '2', turnId: 't2', account: USAGE_ACCOUNT_PIXELSKY, tier: usageTier(null, true) }),
+      rec({ id: '3', turnId: 't3' }),
+    ]
+    const s = summarize(records, 'today', {}, NOW)
+    expect(s.groups.account.map(r => r.key).sort()).toEqual(['', USAGE_ACCOUNT_PIXELSKY, 'work@x'])
+    expect(s.groups.tier.map(r => r.key).sort()).toEqual(['', 'default+fast', 'high'])
+    expect(dimValue(records[2], 'account')).toBe('')
+    expect(summarize(records, 'today', { account: 'work@x' }, NOW).totals.records).toBe(1)
+  })
+
+  it('CSV 多实际模型、账号、档位三列', () => {
+    const csv = toCsv([rec({ account: USAGE_ACCOUNT_PIXELSKY, tier: 'xhigh+fast', actualModel: 'other' })])
+    const [head, row] = csv.replace('\ufeff', '').split('\r\n')
+    expect(head.split(',').slice(-3)).toEqual(['实际模型', '账号', '档位'])
+    expect(row.split(',').slice(-3)).toEqual(['other', '像素星空', 'xhigh+fast'])
   })
 })

@@ -71,6 +71,25 @@ export interface NoticeAccountSwitch {
   window: 'five_hour' | 'seven_day' | null
   /** 原账号恢复时间（毫秒）；不知道为 null */
   resetsAt: number | null
+  /** 换之前读到的换到的账号还剩多少（百分比，docs/ui/feature-gaps-batch3.md §1）；读不到、旧提示没有 */
+  toLeft?: number | null
+}
+
+/**
+ * 额度用完、开着自动换账号，但别的账号换之前一个个读过都不能用（docs/ui/feature-gaps-batch3.md §1）：
+ * 每个账号为什么不行。expired 已登出、used 也用完了（resetsAt 几点恢复）、error 读不到
+ */
+export interface NoticeAccountsBlocked {
+  engine: 'codex' | 'claude'
+  accounts: Array<{ id: string; name: string; reason: 'expired' | 'used' | 'error'; resetsAt: number | null }>
+}
+
+/** 服务方把模型换掉了（docs/ui/feature-gaps-batch3.md §3）：选的、实际返回的、来源（平台 / 自定义接口名）；stopped：按设置停下了这一轮 */
+export interface NoticeModelSwap {
+  requested: string
+  actual: string
+  source: string
+  stopped: boolean
 }
 
 /**
@@ -246,8 +265,12 @@ type ItemVariant =
       action?: { kind: 'native-earlier' | 'native-sync'; count: number }
       /** 额度用完自动换了账号 */
       account?: NoticeAccountSwitch
+      /** 额度用完想换账号，别的账号都不能用 */
+      blocked?: NoticeAccountsBlocked
       /** 订阅额度都用完、自动改用了平台（或恢复后换回了订阅） */
       fallback?: NoticePlatformFallback
+      /** 服务方换了模型 */
+      swap?: NoticeModelSwap
       /** 合并回来的分支（docs/ui/branch-merge.md §5.2）：显示成「分支合并」卡片 */
       merge?: NoticeBranchMerge
     }

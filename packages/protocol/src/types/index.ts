@@ -84,6 +84,8 @@ export type {
   ItemStatus,
   NoticeAccountSwitch,
   NoticePlatformFallback,
+  NoticeModelSwap,
+  NoticeAccountsBlocked,
   NoticeBranchMerge,
   NoticeError,
   NoticeErrorKind,

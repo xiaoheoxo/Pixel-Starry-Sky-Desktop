@@ -23,6 +23,7 @@ import type {
   MessageInput,
   ModelDetailPatch,
   ModelMetadataSettings,
+  ModelSwapMode,
   SendReceipt,
   SearchQuery,
   SearchResponse,
@@ -58,6 +59,8 @@ export interface EngineBridge {
   modelMetadata(): Promise<ModelMetadataSettings>
   setModelDetail(patch: ModelDetailPatch): Promise<ModelMetadataSettings>
   setCloudModelCatalog(enabled: boolean): Promise<ModelMetadataSettings>
+  /** 服务方换了模型时：提醒 / 停下这一轮 / 不管（docs/ui/feature-gaps-batch3.md §3） */
+  setModelSwap(mode: ModelSwapMode): Promise<ModelMetadataSettings>
   modelDisplayReferences(ids: readonly string[], force?: boolean): Promise<Record<string, CloudModelReference>>
   /** 检查更新（Claude Code：claude update），结束后重新检测 */
   updateEngine(engine: EngineId): Promise<EngineUpdateResult>

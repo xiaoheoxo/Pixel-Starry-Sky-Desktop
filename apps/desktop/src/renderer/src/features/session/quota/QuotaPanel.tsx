@@ -60,6 +60,8 @@ export interface QuotaPanelProps {
   feeRatio?: string | null
   /** 「明细」：打开概况 */
   onOpenDetail?: () => void
+  /** 多个订阅账号时每个账号的已用和恢复时间（QuotaAccounts，docs/ui/feature-gaps-batch3.md §1） */
+  accounts?: ReactNode
 }
 
 /**
@@ -88,6 +90,7 @@ export function QuotaPanel({
   estimate = null,
   feeRatio = null,
   onOpenDetail,
+  accounts = null,
 }: QuotaPanelProps) {
   useI18n()
   const title = providerTitle(provider)
@@ -287,6 +290,7 @@ export function QuotaPanel({
           </>
         )}
       </div>
+      {accounts}
       <div className="mt-2.5 flex items-center gap-2.5 border-t border-line px-0.5 pt-2 text-label">
         {provider === 'platform' ? (
           <FootButton onClick={onOpenAccount} tone="accent">

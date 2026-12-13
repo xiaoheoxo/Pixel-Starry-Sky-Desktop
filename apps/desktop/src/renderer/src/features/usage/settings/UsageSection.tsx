@@ -19,7 +19,8 @@ import { USAGE_METRICS, type UsageMetric } from '@/features/usage/chartGeometry'
 import { setChartMetric, useChartPrefs } from '@/features/usage/chartStyle'
 import { COST_MISSING } from '@pixelsky/protocol'
 import { DIMENSION_LABEL, dimLabel } from '@/features/usage/format'
-import type { UsageBucket, UsageDimension, UsageFilter, UsageRangeId } from '@/features/usage/types'
+import type { UsageBucket, UsageDimension, UsageFilter, UsageRange, UsageRangeId } from '@/features/usage/types'
+import { CustomRangeButton } from './CustomRange'
 import { SectionTitle } from '../../settings/SettingRow'
 import { UsageChart, metricLabel } from './UsageChart'
 import { UsageHeatmap } from './UsageHeatmap'
@@ -78,7 +79,7 @@ const RANGE_OPTIONS: Array<SegmentedOption<UsageRangeId>> = [
  */
 export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: string) => void }) {
   useI18n()
-  const [range, setRange] = useState<UsageRangeId>('7d')
+  const [range, setRange] = useState<UsageRange>('7d')
   const [filter, setFilter] = useState<UsageFilter>({})
   const [dim, setDim] = useState<UsageDimension>('model')
   /** 费用明细「按模型分布 ›」滚到分布表 */
@@ -119,7 +120,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
     </div>
   )
 
-  const changeRange = (r: UsageRangeId) => {
+  const changeRange = (r: UsageRange) => {
     setRange(r)
     setOffset(0)
     setAccountOffset(0)
@@ -157,9 +158,10 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
           <Segmented
             label={tr('settings.usage.UsageSection.timeRange')}
             options={RANGE_OPTIONS}
-            value={range}
+            value={typeof range === 'string' ? range : ('' as UsageRangeId)}
             onChange={changeRange}
           />
+          <CustomRangeButton value={typeof range === 'string' ? null : range} onChange={changeRange} />
           {chips.map(([d, v]) => (
             <span
               key={d}

@@ -1,5 +1,4 @@
 // 事件：apply 是唯一写快照的入口（先落盘再广播，seq 递增）；适配器发来的事件在这里推导运行状态
-import { randomUUID } from 'node:crypto'
 import {
   AUTO_REVIEW_TEXT,
   backgroundAgents,
@@ -430,30 +429,22 @@ export class HostEvents {
               reconnect: undefined,
             })
           } else if (item && event.outcome === 'failed' && event.error !== AUTO_REVIEW_TEXT.tooMany) {
-            // 额度用完、开了自动换账号：换到下一个账号，这条马上重新派发（下一条消息前按新账号换进程）
-            const switched = rt.turn?.usageLimited ? m.accounts.autoSwitch(id, item.id) : null
-            // 没换成账号（订阅账号都用完了）、开了「订阅额度都用完时改用平台」：这条先在队首等着，挑好平台线路再重发
+            // 额度用完、开了自动换账号：排好要试的账号，这条在队首等着；换之前读一次目标账号的登录和额度，能用的才换过去，
+            // 都不行时在对话里写清楚为什么，再改用平台 / 等额度恢复（accounts.ts switchVerified，docs/ui/feature-gaps-batch3.md §1）
+            const usageLimited = !!rt.turn?.usageLimited
+            const plan = usageLimited ? m.accounts.switchPlan(id, item.id) : null
+            // 不用换账号（没开、只有一个）、开了「订阅额度都用完时改用平台」：这条先在队首等着，挑好平台线路再重发
             // （docs/ui/engine-accounts.md §5.2）
-            const fallback = rt.turn?.usageLimited && !switched ? m.accounts.platformFallback(id, item.id) : null
-            // 提示条：界面按 account 字段拼文字、给「换回去」「关闭自动切换」（docs/ui/engine-accounts-claude.md §3）
-            if (switched && m.accounts.noticeOn(switched.engine))
-              this.apply(id, {
-                type: 'item_completed',
-                item: {
-                  kind: 'notice',
-                  id: `account-switch-${randomUUID()}`,
-                  level: 'info',
-                  text: `${switched.fromName} 的额度用完了，已自动换到 ${switched.toName} 并重新发送这条消息`,
-                  account: switched,
-                },
-              })
+            const fallback = usageLimited && !plan ? m.accounts.platformFallback(id, item.id) : null
             reconnecting =
-              switched || fallback
+              plan || fallback
                 ? m.queue.reconnect(id, item.id, event.error ?? null, undefined, { account: true })
                 : m.queue.reconnect(id, item.id, event.error ?? null)
+            // 这条没法重发（斜杠命令、暂停了）也照样换账号，下一条消息用新账号
+            if (plan) void m.accounts.switchVerified(id, item.id, plan, event.error ?? null, usageLimited)
             if (fallback && reconnecting) void m.accounts.fallbackToPlatform(id, item.id, fallback, event.error ?? null)
             // 限流 / 额度用完又没有别的账号可换：留在队首，等到恢复时间再发「继续」（docs/ui/rate-limit-resume.md）
-            if (!reconnecting && !switched && !fallback) {
+            if (!reconnecting && !plan && !fallback) {
               const kind = limitKind(event.error, rt.turn?.usageLimited)
               if (kind)
                 reconnecting = m.queue.limitWait(id, item.id, event.error ?? null, {

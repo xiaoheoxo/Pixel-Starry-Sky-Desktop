@@ -60,7 +60,7 @@ export interface RemoteCallPage {
   nextCursor: string | null
 }
 export interface RemoteCallsQuery {
-  range: 'today' | '7d' | '30d' | '90d'
+  range: import('./usage').UsageRange
   model: string | null
   offset: number
   limit: number
@@ -86,7 +86,7 @@ export interface RemoteUsageSummary {
 }
 export interface RemoteUsageQuery {
   /** 'year'：热力图用，只要按天的格子（docs/ui/usage-learn.md §1.3） */
-  range: 'today' | '7d' | '30d' | '90d' | 'year'
+  range: import('./usage').UsageRange | 'year'
   model: string | null
   now: number
 }

@@ -562,8 +562,45 @@ describe('额度用完自动换账号', () => {
       toName: 'work@example.com',
       window: null,
       resetsAt: null,
+      // 换之前读到的剩余（docs/ui/feature-gaps-batch3.md §1）
+      toLeft: 90,
     })
+    expect(notice && notice.kind === 'notice' && notice.text).toContain('（剩 90%）')
     expect(env.host.open(id).queue).toEqual([])
+  })
+
+  it('换之前读一次目标账号：已登出的跳过，换到下一个能用的（docs/ui/feature-gaps-batch3.md §1）', async () => {
+    const env = setup({ limited: n => n === 1 })
+    await env.addAccount('work@example.com')
+    const list = await env.addAccount('third@example.com')
+    // work@ 在别处退出了，列表里还以为它登录着
+    for (const [dir, email] of env.emails) if (email === 'work@example.com') env.emails.delete(dir)
+    env.host.setAccountAuto('codex', { enabled: true })
+    const id = await send(env)
+    await vi.waitFor(() => expect(env.sends).toHaveLength(2))
+    await vi.waitFor(() => expect(env.host.open(id).state).toBe('idle'))
+    const after = await env.host.accounts('codex')
+    expect(after.current).toBe(list.accounts[2].id)
+    expect(after.accounts[1].status).toBe('expired')
+    const notice = env.host.open(id).items.find(i => i.kind === 'notice' && i.id.startsWith('account-switch-'))
+    expect(notice && notice.kind === 'notice' && notice.account?.toName).toBe('third@example.com')
+  })
+
+  it('别的账号都不能用：不换，对话里写清楚每个账号为什么不行，这条转成等额度恢复', async () => {
+    const env = setup({ limited: n => n === 1 })
+    const list = await env.addAccount('work@example.com')
+    for (const [dir, email] of env.emails) if (email === 'work@example.com') env.emails.delete(dir)
+    env.host.setAccountAuto('codex', { enabled: true })
+    const id = await send(env)
+    await vi.waitFor(() => expect(env.host.open(id).queue[0]?.limit).toMatchObject({ kind: 'quota' }))
+    expect((await env.host.accounts('codex')).current).toBe('default')
+    expect(env.sends).toHaveLength(1)
+    const notice = env.host.open(id).items.find(i => i.kind === 'notice' && i.id.startsWith('account-blocked-'))
+    expect(notice && notice.kind === 'notice' && notice.blocked).toEqual({
+      engine: 'codex',
+      accounts: [{ id: list.accounts[1].id, name: 'work@example.com', reason: 'expired', resetsAt: null }],
+    })
+    expect(notice && notice.kind === 'notice' && notice.text).toBe('没换成账号：另外 1 个账号：work@example.com 已登出')
   })
 
   it('Claude 会话也一样：额度事件里的恢复时间带进提示条；到了恢复时间、下一轮结束时换回原账号', async () => {
@@ -648,6 +685,26 @@ describe('额度用完自动换账号', () => {
     expect((await env.host.accounts('codex')).current).toBe(b.id)
     const notice = env.host.open(id).items.find(i => i.kind === 'notice' && i.id.startsWith('account-switch-'))
     expect(notice && notice.kind === 'notice' && notice.account).toMatchObject({ to: b.id })
+  })
+
+  it('别的会话已经换到 B、B 其实也不能用了：接着读 C，换到 C（审查补的）', async () => {
+    const gate = latch()
+    const env = setup({ limited: n => n === 1, gate: n => (n === 1 ? gate.wait() : Promise.resolve()) })
+    await env.addAccount('work@example.com')
+    const list = await env.addAccount('third@example.com')
+    const [, b, c] = list.accounts
+    env.host.setAccountAuto('codex', { enabled: true })
+    const id = await send(env)
+    await vi.waitFor(() => expect(env.sends).toHaveLength(1))
+    await env.host.switchAccount('codex', b.id)
+    // B 在别处退出了，列表里还以为它登录着
+    for (const [dir, email] of env.emails) if (email === 'work@example.com') env.emails.delete(dir)
+    gate.open()
+    await vi.waitFor(() => expect(env.sends).toHaveLength(2))
+    await vi.waitFor(() => expect(env.host.open(id).state).toBe('idle'))
+    expect((await env.host.accounts('codex')).current).toBe(c.id)
+    const notice = env.host.open(id).items.find(i => i.kind === 'notice' && i.id.startsWith('account-switch-'))
+    expect(notice && notice.kind === 'notice' && notice.account).toMatchObject({ to: c.id })
   })
 
   it('同一账号的两个会话一起用完：只换一次（到 B），第二个也在 B 上重发，不把 B 记成用完', async () => {

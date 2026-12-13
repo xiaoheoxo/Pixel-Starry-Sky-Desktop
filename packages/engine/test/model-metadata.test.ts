@@ -41,7 +41,7 @@ describe('Host modelMetadata (top-level cross-channel storage & cloud catalog to
       emit: e => events.push(e),
     })
 
-    expect(host.modelMetadata()).toEqual({ details: {}, cloudCatalog: true })
+    expect(host.modelMetadata()).toEqual({ details: {}, cloudCatalog: true, modelSwap: 'notice' })
 
     // 保存自定义接口与 Claude 通道的明细（不再依赖 codex 引擎）
     const customTarget = { channel: 'custom' as const, sourceId: 'relay-1', model: 'gpt-6.2-sol' }

@@ -41,10 +41,35 @@ export interface UsageRecord {
   genOutput?: number
   /** 这一轮从开始到第一次收到内容（毫秒） */
   firstTokenMs?: number
+  /**
+   * 用的哪个账号（docs/ui/feature-gaps-batch3.md §2）：自己的订阅是邮箱或备注，平台是 USAGE_ACCOUNT_PIXELSKY，
+   * 自定义接口是接口名字；旧记录没有（归「未知」）
+   */
+  account?: string
+  /** 档位：推理强度（没选为 default），开了 Fast 加 +fast；旧记录没有 */
+  tier?: string
+  /** 经本机网关时上游实际返回的模型和 model 不一样时才有（服务方换了模型，§3） */
+  actualModel?: string
+}
+
+/** 用量记录里平台线路的账号值（界面显示「像素星空」） */
+export const USAGE_ACCOUNT_PIXELSKY = '@pixelsky'
+
+/** 档位的值：强度 + 是否 Fast */
+export function usageTier(effort: string | null | undefined, fast: boolean | undefined): string {
+  return `${effort || 'default'}${fast ? '+fast' : ''}`
 }
 
 export type UsageRangeId = 'today' | '7d' | '30d' | '90d'
-export type UsageDimension = 'model' | 'project' | 'engine' | 'route' | 'cost' | 'session'
+/** 自定义日期：开始、结束那天（本地时间里那天的任意时刻，毫秒），两头都包含 */
+export interface UsageCustomRange {
+  from: number
+  to: number
+}
+export type UsageRange = UsageRangeId | UsageCustomRange
+/** 自定义日期最多跨多少天 */
+export const USAGE_CUSTOM_MAX_DAYS = 366
+export type UsageDimension = 'model' | 'project' | 'engine' | 'route' | 'cost' | 'session' | 'account' | 'tier'
 
 /** 筛选条件：每个维度一个值，可以叠加；费用情况（cost）多一个值 'missing' = 所有没有费用的记录 */
 export type UsageFilter = Partial<Record<UsageDimension, string>>
@@ -151,8 +176,23 @@ function startOfDay(t: number): number {
   return d.getTime()
 }
 
-/** 时间范围：「今天」从本地零点到现在；N 天包含今天 */
-export function rangeWindow(range: UsageRangeId, now: number): TimeWindow {
+/** 自定义日期有几天（两头都算） */
+export function customDays(r: UsageCustomRange): number {
+  return Math.round((startOfDay(r.to) - startOfDay(r.from)) / DAY) + 1
+}
+
+/**
+ * 时间范围：「今天」从本地零点到现在；N 天包含今天。
+ * 自定义：开始那天零点到结束那天 24 点（不超过现在）；一天按小时，多天按天；比较的是紧挨着的前一段同样天数
+ */
+export function rangeWindow(range: UsageRange, now: number): TimeWindow {
+  if (typeof range === 'object') {
+    const from = startOfDay(range.from)
+    const days = customDays(range)
+    const end = startOfDay(startOfDay(range.to) + DAY + HOUR) - 1
+    const prevFrom = startOfDay(from - days * DAY + HOUR)
+    return { from, to: Math.min(end, Math.max(now, from)), prevFrom, bucket: days === 1 ? 'hour' : 'day' }
+  }
   const today = startOfDay(now)
   if (range === 'today') return { from: today, to: now, prevFrom: today - DAY, bucket: 'hour' }
   const days = range === '7d' ? 7 : range === '30d' ? 30 : 90
@@ -253,6 +293,9 @@ export function dimValue(r: UsageRecord, dim: UsageDimension): string {
   if (dim === 'project') return r.project ?? ''
   if (dim === 'cost') return costState(r)
   if (dim === 'session') return r.sessionId
+  // 旧记录没有账号、档位：空串，界面显示「未知」
+  if (dim === 'account') return r.account ?? ''
+  if (dim === 'tier') return r.tier ?? ''
   return r[dim]
 }
 
@@ -267,7 +310,7 @@ export function cacheHitRate(t: Pick<UsageTotals, 'input' | 'cacheRead' | 'cache
   return all > 0 ? t.cacheRead / all : null
 }
 
-export function summarize(records: UsageRecord[], range: UsageRangeId, filter: UsageFilter, now: number): UsageSummary {
+export function summarize(records: UsageRecord[], range: UsageRange, filter: UsageFilter, now: number): UsageSummary {
   const w = rangeWindow(range, now)
   const totals = emptyTotals()
   const prevTotals = emptyTotals()
@@ -290,6 +333,8 @@ export function summarize(records: UsageRecord[], range: UsageRangeId, filter: U
     route: new Map(),
     cost: new Map(),
     session: new Map(),
+    account: new Map(),
+    tier: new Map(),
   }
   const sessionLatest = new Map<string, number>()
 
@@ -336,6 +381,8 @@ export function summarize(records: UsageRecord[], range: UsageRangeId, filter: U
       route: sortRows(groupMaps.route),
       cost: sortRows(groupMaps.cost),
       session: sessionRows(groupMaps.session),
+      account: sortRows(groupMaps.account),
+      tier: sortRows(groupMaps.tier),
     },
   }
 }
@@ -391,7 +438,7 @@ export function heatmapDays(parts: UsageBucket[], now: number): UsageBucket[] {
 /** 明细：最新在前，分页 */
 export function listRecords(
   records: UsageRecord[],
-  range: UsageRangeId,
+  range: UsageRange,
   filter: UsageFilter,
   now: number,
   offset: number,
@@ -427,6 +474,10 @@ export function toCsv(records: UsageRecord[]): string {
     '费用(USD)',
     '耗时(秒)',
     '结果',
+    // 新加的列放最后，按列号读旧导出的表格不受影响
+    '实际模型',
+    '账号',
+    '档位',
   ]
   const esc = (v: string | number) => {
     const s = String(v)
@@ -453,6 +504,9 @@ export function toCsv(records: UsageRecord[]): string {
       r.costUsd === null ? '' : r.costUsd.toFixed(r.costSource === 'platform' ? 6 : 4),
       (r.durationMs / 1000).toFixed(1),
       OUTCOME_TEXT[r.outcome],
+      r.actualModel ?? '',
+      r.account === USAGE_ACCOUNT_PIXELSKY ? '像素星空' : (r.account ?? ''),
+      r.tier ?? '',
     ]
       .map(esc)
       .join(','),

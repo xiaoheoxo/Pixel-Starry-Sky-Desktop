@@ -74,7 +74,10 @@ export const COLUMNS: Array<UsageColumn<UsageRecord>> = [
       return `${tr('session.ModelSourceMenu.model')} · ${tr('settings.usage.RecordsTable.conversation')}`
     },
     render: r => (
-      <ModelCell model={r.model} source={r.sessionTitle || tr('settings.usage.RecordsTable.untitledConversation')} />
+      <ModelCell
+        model={r.actualModel ? `${r.model} → ${r.actualModel}` : r.model}
+        source={r.sessionTitle || tr('settings.usage.RecordsTable.untitledConversation')}
+      />
     ),
   },
   {
@@ -231,6 +234,9 @@ function RecordDetail({ r, onOpenSession }: { r: UsageRecord; onOpenSession: (id
         [tr('sidebar.Sidebar.projects'), dimLabel('project', r.project ?? '')],
         [tr('session.ModelSourceMenu.engine'), dimLabel('engine', r.engine)],
         [tr('session.ModelSourceMenu.route'), dimLabel('route', r.route)],
+        [tr('usage.dim.account'), dimLabel('account', r.account ?? '')],
+        [tr('usage.dim.tier'), dimLabel('tier', r.tier ?? '')],
+        ...(r.actualModel ? [[tr('usage.actualModel'), r.actualModel] as [string, string]] : []),
         [tr('settings.usage.RecordsTable.requestCount'), String(r.requests)],
         [tr('settings.usage.RecordsTable.inputCacheMisses'), formatTokens(r.input)],
         [tr('session.turnStatsData.cacheWrite'), formatTokens(r.cacheWrite)],

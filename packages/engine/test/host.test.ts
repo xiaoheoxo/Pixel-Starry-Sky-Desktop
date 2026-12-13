@@ -1361,6 +1361,9 @@ describe('EngineHost + Claude（假引擎）', () => {
       outcome: 'completed',
       sessionTitle: '第一句',
     })
+    // 档位：强度 + Fast（docs/ui/feature-gaps-batch3.md §2）
+    expect(page.records[0].tier).toBe(`${record.effort ?? 'default'}${record.fast ? '+fast' : ''}`)
+    expect(sum.groups.tier).toHaveLength(1)
 
     const csv = host.usageCsv({ range: '30d', filter: {}, now })
     // 表头 + 3 条记录

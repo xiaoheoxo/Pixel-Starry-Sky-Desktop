@@ -38,6 +38,8 @@ import {
   type SessionDefaults,
   type SessionRecord,
   type SubagentAdvisor,
+  MODEL_SWAP_MODES,
+  type ModelSwapMode,
 } from '@pixelsky/protocol'
 import { logger } from '../log'
 import { ENGINE_ORDER, unsupportedInfo } from '../registry'
@@ -559,7 +561,24 @@ export class HostSettings {
   }
 
   modelMetadata(): ModelMetadataSettings {
-    return { details: this.modelDetails(), cloudCatalog: this.cloudModelCatalog() }
+    return {
+      details: this.modelDetails(),
+      cloudCatalog: this.cloudModelCatalog(),
+      modelSwap: this.file.modelSwap ?? 'notice',
+    }
+  }
+
+  /** 模型被换掉时怎么办（docs/ui/feature-gaps-batch3.md §3）：只存不是默认（提醒）的 */
+  setModelSwap(mode: unknown): ModelMetadataSettings {
+    if (!MODEL_SWAP_MODES.includes(mode as ModelSwapMode)) throw new Error('模型被换掉时的设置不对')
+    const next: EngineSettingsFile = { ...this.file }
+    if (mode === 'notice') delete next.modelSwap
+    else next.modelSwap = mode as Exclude<ModelSwapMode, 'notice'>
+    this.ctx.store.saveSettings(next)
+    this.file = next
+    const metadata = this.modelMetadata()
+    this.ctx.opts.emit({ kind: 'model_metadata', metadata })
+    return metadata
   }
 
   setModelDetail(raw: unknown): ModelMetadataSettings {

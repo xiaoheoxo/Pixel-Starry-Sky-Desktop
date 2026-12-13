@@ -23,7 +23,7 @@ import { useEngineState } from '@/features/engine/store'
 import type { UsageDimension, UsageGroupRow } from '@/features/usage/types'
 
 const DIM_OPTIONS: Array<SegmentedOption<UsageDimension>> = (
-  ['model', 'project', 'engine', 'route', 'cost', 'session'] as const
+  ['model', 'project', 'account', 'tier', 'engine', 'route', 'cost', 'session'] as const
 ).map(d => ({
   value: d,
   get label() {

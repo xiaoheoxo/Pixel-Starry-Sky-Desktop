@@ -29,6 +29,7 @@ const HELPER_METHODS = [
   'platform:request',
   'platform:record',
   'platform:compaction',
+  'platform:modelSwap',
   'stats',
   // 执行机（docs/multica-learn.md §11.7）：桌面的 machines 服务直接调，不对应 IPC 通道
   'runner:install',

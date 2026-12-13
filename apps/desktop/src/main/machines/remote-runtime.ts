@@ -60,6 +60,7 @@ type HelperMethod =
   | 'platform:request'
   | 'platform:record'
   | 'platform:compaction'
+  | 'platform:modelSwap'
   | 'tunnel:listen'
   | 'tunnel:connect'
   | 'stats'
@@ -182,6 +183,7 @@ export async function createRemoteRuntime(
     },
     'platform:record': id => host.executionRecord(id),
     'platform:compaction': (id, report) => host.compactionRequest(id, report),
+    'platform:modelSwap': (id, report) => host.modelSwap(id, report),
     ...tunnel.methods,
     stats: () => collectStats(),
     // 执行机（docs/multica-learn.md §11.7）：桌面经 SSH 在这台机器上装、配置、查看、升级、停用。

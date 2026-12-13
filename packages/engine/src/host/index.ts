@@ -81,6 +81,7 @@ import { HostCheckpoints } from './checkpoints'
 import { OneShotError } from '../oneshot'
 import { HostCache } from './cache'
 import { HostCompaction } from './compaction'
+import { reportModelSwap } from './modelSwap'
 import type { EngineHostOptions, HostContext, HostModules, Runtime } from './context'
 import { HostEvents } from './events'
 import { HostGuard } from './guard'
@@ -263,6 +264,16 @@ export class EngineHost {
     record: SessionRecord,
   ): ((requestId: string, model: string, chargeId?: string) => void) | undefined {
     return this.m.usage.platformRequestContext(record)
+  }
+
+  /** 本机网关比出服务方换了模型（docs/ui/feature-gaps-batch3.md §3） */
+  modelSwap(id: string, report: unknown): void {
+    reportModelSwap(this.ctx, id, report)
+  }
+
+  /** 设置 › 模型与额度 › 模型被换掉时 */
+  setModelSwap(mode: unknown) {
+    return this.m.settings.setModelSwap(mode)
   }
 
   /** 本机网关转发压缩请求时报来的进度（压缩上下文的实时进度） */

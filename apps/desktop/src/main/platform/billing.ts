@@ -1,4 +1,4 @@
-import { heatmapStart, rangeWindow } from '@pixelsky/protocol'
+import { USAGE_CUSTOM_MAX_DAYS, customDays, heatmapStart, rangeWindow, type UsageRange } from '@pixelsky/protocol'
 import type {
   PlatformCharge,
   PlatformSettlement,
@@ -24,6 +24,15 @@ async function query(params: URLSearchParams, signal: AbortSignal, path = '/v1/o
   return response.json()
 }
 
+/** 固定的几个范围，或天数不超上限的自定义日期（docs/ui/feature-gaps-batch3.md §2） */
+function validRange(r: unknown): r is UsageRange {
+  if (typeof r === 'string') return ['today', '7d', '30d', '90d'].includes(r)
+  const o = r && typeof r === 'object' ? (r as Record<string, unknown>) : null
+  if (!o || typeof o.from !== 'number' || typeof o.to !== 'number') return false
+  if (!Number.isFinite(o.from) || !Number.isFinite(o.to) || o.from > o.to) return false
+  return customDays({ from: o.from, to: o.to }) <= USAGE_CUSTOM_MAX_DAYS
+}
+
 export async function platformCharges(settlement: PlatformSettlement, signal: AbortSignal): Promise<PlatformCharge[]> {
   if (signedInEmail() !== settlement.account) throw new Error('平台账号已退出或切换，请登录原账号后重试')
   const charges: PlatformCharge[] = []
@@ -47,7 +56,7 @@ export async function accountCalls(value: unknown): Promise<RemoteCallPage> {
   const q = value as RemoteCallsQuery
   if (
     !q ||
-    !['today', '7d', '30d', '90d'].includes(q.range) ||
+    !validRange(q.range) ||
     !Number.isFinite(q.now) ||
     !Number.isInteger(q.offset) ||
     q.offset < 0 ||
@@ -58,11 +67,12 @@ export async function accountCalls(value: unknown): Promise<RemoteCallPage> {
     (q.model !== null && (typeof q.model !== 'string' || q.model.length > 200))
   )
     throw new Error('无效的调用记录查询')
+  const w = rangeWindow(q.range, q.now)
   const params = new URLSearchParams({
     offset: String(q.offset),
     limit: String(q.limit),
-    start_date: localDate(rangeWindow(q.range, q.now).from),
-    end_date: localDate(q.now),
+    start_date: localDate(w.from),
+    end_date: localDate(w.to),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })
   if (q.model) params.set('model', q.model)
@@ -107,7 +117,7 @@ export async function accountSummary(value: unknown): Promise<RemoteUsageSummary
   const q = value as RemoteUsageQuery
   if (
     !q ||
-    !['today', '7d', '30d', '90d', 'year'].includes(q.range) ||
+    (q.range !== 'year' && !validRange(q.range)) ||
     !Number.isFinite(q.now) ||
     (q.model !== null && (typeof q.model !== 'string' || q.model.length > 200))
   )
@@ -141,7 +151,7 @@ export async function accountSummary(value: unknown): Promise<RemoteUsageSummary
   }
   const w = rangeWindow(q.range, q.now)
   const [current, prev] = await Promise.all([
-    read(params(w.from, q.now, w.bucket)),
+    read(params(w.from, w.to, w.bucket)),
     read(params(w.prevFrom, w.from - 1, 'day')),
   ])
   return { buckets: current.buckets, models: current.models, total: current.total, prevTotal: prev.total }

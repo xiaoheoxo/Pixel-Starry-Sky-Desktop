@@ -113,6 +113,7 @@ const engine: EngineBridge = {
   modelMetadata: () => call('modelMetadata:get'),
   setModelDetail: patch => call('modelMetadata:setDetail', patch),
   setCloudModelCatalog: enabled => call('modelMetadata:setCloudCatalog', enabled),
+  setModelSwap: mode => call('modelMetadata:setModelSwap', mode),
   modelDisplayReferences: (ids, force) => call('modelDisplay:references', ids, force),
   updateEngine: engine => call('engine:update', engine),
   installEngine: engine => call('engine:install', engine),

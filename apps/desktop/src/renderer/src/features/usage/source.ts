@@ -4,11 +4,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { isDemo } from '@/data'
 import { groupByDay, heatmapDays, listRecords, summarize, toCsv } from './aggregate'
-import type { UsageBucket, UsageFilter, UsagePage, UsageRangeId, UsageRecord, UsageSummary, UsageTotals } from './types'
+import type { UsageBucket, UsageFilter, UsagePage, UsageRange, UsageRecord, UsageSummary, UsageTotals } from './types'
 import { demo } from '@/data/demo'
 
 export interface UsageQuery {
-  range: UsageRangeId
+  range: UsageRange
   filter: UsageFilter
 }
 

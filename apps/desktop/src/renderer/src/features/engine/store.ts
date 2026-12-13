@@ -12,6 +12,7 @@ import {
   type EngineInfo,
   type HostEvent,
   type ModelDetail,
+  type ModelSwapMode,
   type NativeAction,
   type NativeActionResult,
   type NativeImportResult,
@@ -46,6 +47,8 @@ export interface EngineState {
   modelDetails: Record<string, ModelDetail>
   /** 是否允许联网拉取 Models.dev / OpenRouter 公开模型说明与参考价 */
   cloudModelCatalog: boolean
+  /** 服务方换了模型时怎么办（docs/ui/feature-gaps-batch3.md §3） */
+  modelSwap: ModelSwapMode
   projects: ProjectRecord[]
   sessions: SessionSummary[]
   /** 打开过的会话快照 */
@@ -64,6 +67,7 @@ let state: EngineState = {
   config: null,
   modelDetails: {},
   cloudModelCatalog: true,
+  modelSwap: 'notice',
   projects: [],
   sessions: [],
   snapshots: isDemo ? { ...demo().conversations.snapshots } : {},
@@ -241,7 +245,11 @@ function onHostEvent(e: HostEvent): void {
       void refreshDefaults()
       return
     case 'model_metadata':
-      set({ modelDetails: e.metadata.details, cloudModelCatalog: e.metadata.cloudCatalog })
+      set({
+        modelDetails: e.metadata.details,
+        cloudModelCatalog: e.metadata.cloudCatalog,
+        modelSwap: e.metadata.modelSwap ?? 'notice',
+      })
       return
   }
 }
@@ -263,7 +271,9 @@ export function startEngineStore(): void {
   void bridge.config().then(config => set({ config }))
   void bridge
     .modelMetadata?.()
-    .then(meta => set({ modelDetails: meta.details, cloudModelCatalog: meta.cloudCatalog }))
+    .then(meta =>
+      set({ modelDetails: meta.details, cloudModelCatalog: meta.cloudCatalog, modelSwap: meta.modelSwap ?? 'notice' }),
+    )
     .catch(() => {})
 }
 

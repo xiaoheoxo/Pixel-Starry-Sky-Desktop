@@ -14,7 +14,7 @@ import type {
 import { randomUUID } from 'node:crypto'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CHAT_PROJECT_ID, estimateCost, officialPrice } from '@pixelsky/protocol'
+import { CHAT_PROJECT_ID, USAGE_ACCOUNT_PIXELSKY, estimateCost, officialPrice, usageTier } from '@pixelsky/protocol'
 import { settleUsage } from '../billing'
 import { backfillRows, clockOffset, matchCalls, type BackfillTurn } from '../backfill'
 import type { UsageQuery } from '../usage'
@@ -194,6 +194,9 @@ export class HostUsage {
     const endedAt = Date.now()
     // 对话不算项目：写 null，用量页显示「未归属项目」（存的名字不随界面语言变）
     const project = record.projectId === CHAT_PROJECT_ID ? null : (ctx.m.projects.find(record.projectId)?.name ?? null)
+    const account = this.accountOf(id, record)
+    const swaps = rt.turn?.turnId === turnId ? rt.turn.swaps : undefined
+    const tier = usageTier(record.effort, record.fast)
     const rows: UsageRecord[] = Object.entries(usage.models).map(([model, m]) => ({
       v: 1,
       id: `${id}:${turnId}:${model}`,
@@ -220,6 +223,9 @@ export class HostUsage {
       genMs: m.genMs,
       genOutput: m.genOutput,
       firstTokenMs: m.firstTokenMs,
+      ...(account ? { account } : {}),
+      tier,
+      ...(actualOf(swaps, model) ? { actualModel: actualOf(swaps, model) } : {}),
     }))
     try {
       ctx.usage.append(rows)
@@ -232,6 +238,15 @@ export class HostUsage {
     })
     ctx.opts.emit({ kind: 'usage_recorded' })
     if (usage.settlement) this.startSettlement(id, turnId, outcome, usage)
+  }
+
+  /** 用量记录的账号（docs/ui/feature-gaps-batch3.md §2）：平台、自定义接口名、这个进程启动时的订阅账号；不知道为 null */
+  private accountOf(id: string, record: SessionRecord): string | null {
+    if (record.platform) return USAGE_ACCOUNT_PIXELSKY
+    if (record.provider) return this.ctx.opts.providerName?.(record) || record.provider.id
+    const rt = this.ctx.runtimes.get(id)
+    const account = rt?.sessionAccount ?? this.ctx.m.accounts.currentId(record.engine)
+    return this.ctx.m.accounts.usageName(record.engine, account)
   }
 
   /**
@@ -448,4 +463,12 @@ export class HostUsage {
     this.ctx.usage.clear()
     this.ctx.opts.emit({ kind: 'usage_recorded' })
   }
+}
+
+/**
+ * 这个模型这一轮上游实际返回的（服务方换了模型，docs/ui/feature-gaps-batch3.md §3）：网关按发出去的 model 记，
+ * Claude Code 用量里的键可能带 [1m] 之类的后缀，去掉再找
+ */
+export function actualOf(swaps: Map<string, string> | undefined, model: string): string | undefined {
+  return swaps?.get(model) ?? swaps?.get(model.replace(/\[[^\]]*\]$/, ''))
 }

@@ -1,7 +1,7 @@
 // 渲染进程 / 远端调用传来的参数校验：本机 IPC 和远端辅助进程共用同一份（docs/restructure.md §8.3 P6）
 import { isAbsolute } from 'node:path'
 import type { UsageQuery } from '@pixelsky/engine'
-import { COST_MISSING, COST_STATES } from '@pixelsky/protocol'
+import { COST_MISSING, COST_STATES, USAGE_CUSTOM_MAX_DAYS, customDays } from '@pixelsky/protocol'
 import type {
   AccountAutoSwitch,
   AccountPatch,
@@ -11,6 +11,7 @@ import type {
   McpOp,
   UsageDimension,
   UsageFilter,
+  UsageRange,
   UsageRangeId,
 } from '@pixelsky/protocol'
 
@@ -102,14 +103,41 @@ export function goalAction(v: unknown): GoalAction {
 }
 
 const RANGES: readonly UsageRangeId[] = ['today', '7d', '30d', '90d']
-const DIMENSIONS: readonly UsageDimension[] = ['model', 'project', 'engine', 'route', 'cost', 'session']
+const DIMENSIONS: readonly UsageDimension[] = [
+  'model',
+  'project',
+  'engine',
+  'route',
+  'cost',
+  'session',
+  'account',
+  'tier',
+]
 /** 费用情况只认这几个值（docs/ui/usage.md §12） */
 const COST_VALUES: readonly string[] = [COST_MISSING, ...COST_STATES]
+
+/**
+ * 时间范围：固定的几个，或自定义日期 { from, to }（docs/ui/feature-gaps-batch3.md §2）。
+ * 自定义的开始晚于结束时对调，跨度超过 USAGE_CUSTOM_MAX_DAYS 天时从结束那天往前截；认不出的按「今天」
+ */
+export function usageRange(v: unknown): UsageRange {
+  if (RANGES.includes(v as UsageRangeId)) return v as UsageRangeId
+  const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : null
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
+  if (!o || !ok(o.from) || !ok(o.to)) return 'today'
+  const [from, to] = o.from <= o.to ? [o.from, o.to] : [o.to, o.from]
+  const span = { from, to }
+  if (customDays(span) <= USAGE_CUSTOM_MAX_DAYS) return span
+  // 往前数 365 天，落在那天中午（避开夏令时把它算到前一天）
+  const end = new Date(to)
+  end.setHours(12, 0, 0, 0)
+  return { from: end.getTime() - (USAGE_CUSTOM_MAX_DAYS - 1) * 24 * 60 * 60 * 1000, to }
+}
 
 /** 用量查询参数（docs/ui/usage.md §6.3）：只取认识的字段 */
 export function usageQuery(v: unknown): UsageQuery {
   const q = (v ?? {}) as { range?: unknown; filter?: unknown; now?: unknown }
-  const range = RANGES.includes(q.range as UsageRangeId) ? (q.range as UsageRangeId) : 'today'
+  const range = usageRange(q.range)
   const filter: UsageFilter = {}
   const raw = (q.filter ?? {}) as Record<string, unknown>
   for (const d of DIMENSIONS) if (typeof raw[d] === 'string') filter[d] = raw[d] as string

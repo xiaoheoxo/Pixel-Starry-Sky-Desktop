@@ -15,7 +15,7 @@ import {
   type UsageBucket,
   type UsageFilter,
   type UsagePage,
-  type UsageRangeId,
+  type UsageRange,
   type UsageRecord,
   type UsageSummary,
 } from '@pixelsky/protocol'
@@ -26,7 +26,7 @@ const DAY = 24 * 60 * 60 * 1000
 const FILE = /^usage-(\d{4})-(\d{2})\.jsonl$/
 
 export interface UsageQuery {
-  range: UsageRangeId
+  range: UsageRange
   filter: UsageFilter
   /** 毫秒时间戳（界面传入，保证和它显示的「今天」一致） */
   now: number

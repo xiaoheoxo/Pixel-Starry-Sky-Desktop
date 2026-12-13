@@ -86,6 +86,8 @@ export interface EngineSettingsFile {
   modelDetails?: Record<string, import('@pixelsky/protocol').ModelDetail>
   /** 是否允许联网拉取 Models.dev / OpenRouter 公开模型说明与参考价（默认 true） */
   cloudModelCatalog?: boolean
+  /** 服务方换了模型时：只存 stop / off，没有为提醒（docs/ui/feature-gaps-batch3.md §3） */
+  modelSwap?: 'stop' | 'off'
 }
 
 /** 设置 › 本机引擎 › 详情里的引擎级选项；没写的项用默认值 */
@@ -306,6 +308,7 @@ export class Store {
         ? { modelDetails: { ...data.modelDetails } }
         : {}),
       ...(typeof data?.cloudModelCatalog === 'boolean' ? { cloudModelCatalog: data.cloudModelCatalog } : {}),
+      ...(data?.modelSwap === 'stop' || data?.modelSwap === 'off' ? { modelSwap: data.modelSwap } : {}),
     }
   }
 

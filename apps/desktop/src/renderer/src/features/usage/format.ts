@@ -1,6 +1,7 @@
 import { tr, getLocale, type TranslationKey } from '../../i18n/core'
 // 用量相关的数字格式（docs/ui/usage.md）：「不知道」显示「—」，估算加「≈」，有缺失加「≥」
-import { costState, type CostState } from '@pixelsky/protocol'
+import { USAGE_ACCOUNT_PIXELSKY, costState, type CostState, type Effort } from '@pixelsky/protocol'
+import { EFFORT_LABEL } from '@/features/engine/labels'
 import type { UsageDimension, UsageGroupRow, UsageRecord, UsageRoute, UsageTotals } from './types'
 
 /** 1234 → 1.2k，3456789 → 3.5M */
@@ -192,6 +193,19 @@ export const DIMENSION_LABEL: Record<UsageDimension, string> = {
   get session() {
     return tr('settings.usage.Distribution.session')
   },
+  get account() {
+    return tr('usage.dim.account')
+  },
+  get tier() {
+    return tr('usage.dim.tier')
+  },
+}
+
+/** 档位（usageTier 写的「强度」或「强度+fast」）显示成「High · Fast」；default 是没选强度 */
+export function tierLabel(key: string): string {
+  const [effort, fast] = key.split('+')
+  const name = effort === 'default' ? tr('usage.format.defaultEffort') : (EFFORT_LABEL[effort as Effort] ?? effort)
+  return fast === 'fast' ? `${name} · Fast` : name
 }
 
 const ROUTE_LABEL: Record<UsageRoute, string> = {
@@ -228,6 +242,14 @@ export function dimLabel(dim: UsageDimension, key: string): string {
   if (dim === 'engine') return ENGINE_LABEL[key] ?? key
   if (dim === 'project') return key || tr('usage.format.noProject')
   if (dim === 'session') return shortId(key)
+  // 旧记录没存账号、档位：「未知」
+  if (dim === 'account')
+    return !key
+      ? tr('settings.usage.RemoteCallsTable.unknown')
+      : key === USAGE_ACCOUNT_PIXELSKY
+        ? tr('usage.format.pixelStarrySkyAccount')
+        : key
+  if (dim === 'tier') return key ? tierLabel(key) : tr('settings.usage.RemoteCallsTable.unknown')
   if (dim === 'cost') {
     const t = COST_TEXT[key as CostState]
     return t ? tr(t[0]) : key

@@ -22,6 +22,7 @@ export {
   MODEL_PRICE_CURRENCIES,
   currentCloudModelPrice,
   modelDetailKey,
+  MODEL_SWAP_MODES,
   parseModelDetailPatch,
   type CloudModelReference,
   type ModelDetail,
@@ -29,6 +30,7 @@ export {
   type ModelDetailPatch,
   type ModelDetailTarget,
   type ModelMetadataSettings,
+  type ModelSwapMode,
   type ModelTokenPrice,
 } from './modelDetails'
 export { GPT56_SOL_PROMO_END, openAiApiReference, publicApiPriceReference } from './modelEvidence'
@@ -156,6 +158,8 @@ export type {
   ToolKind,
   NoticeAccountSwitch,
   NoticePlatformFallback,
+  NoticeModelSwap,
+  NoticeAccountsBlocked,
   NoticeBranchMerge,
   NoticeError,
   NoticeErrorKind,
@@ -260,6 +264,8 @@ export type {
   UsageGroupRow,
   UsageOutcome,
   UsagePage,
+  UsageCustomRange,
+  UsageRange,
   UsageRangeId,
   UsageRecord,
   UsageRoute,
@@ -279,9 +285,12 @@ export {
   COST_STATES,
   HEATMAP_WEEKS,
   SPEED_MIN_GEN_MS,
+  USAGE_ACCOUNT_PIXELSKY,
+  USAGE_CUSTOM_MAX_DAYS,
   averageFirstToken,
   cacheHitRate,
   costState,
+  customDays,
   dimValue,
   emptyTotals,
   groupByDay,
@@ -295,6 +304,7 @@ export {
   summarize,
   toCsv,
   totalTokens,
+  usageTier,
 } from './usage'
 export type { CostState, TimeWindow } from './usage'
 export { EMPTY_FLAGS, emptySnapshot, reduce, settle } from './reduce'

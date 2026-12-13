@@ -1527,3 +1527,53 @@ describe('Codex 大请求：图片缩小、失败写明大小（docs/ui/pixel-re
     )
   })
 })
+
+it('服务方换了模型：流式响应的 message_start 里的模型和发出去的不一样时报一次；一样（带日期后缀）的不报（docs/ui/feature-gaps-batch3.md §3）', async () => {
+  const sse = (model: string) =>
+    `event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { model, usage: { input_tokens: 1, output_tokens: 1 } } })}\n\n` +
+    'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+  let answer = 'claude-sonnet-4-6'
+  const swaps: Array<{ requested: string; actual: string; source: string }> = []
+  let record = { id: 's', engine: 'claude', model: 'm', platform: null, provider: { id: 'p1' } } as SessionRecord
+  server = platformGateway({
+    sessions: new Map([['s', { recordId: 's', secret: 'local-secret' }]]),
+    record: () => record,
+    account: () => 'user',
+    fetch: async () => new Response(sse(answer), { headers: { 'Content-Type': 'text/event-stream' } }),
+    upstream: async () => new Response(sse(answer), { headers: { 'Content-Type': 'text/event-stream' } }),
+    modelSwap: (_record, swap) => swaps.push(swap),
+    provider: () =>
+      ({
+        id: 'p1',
+        name: 'Relay',
+        protocol: 'anthropic',
+        baseUrl: 'https://relay.example.com',
+        auth: 'x-api-key',
+        models: [{ id: 'claude-opus-4-7' }],
+        modelFallback: false,
+        apiKey: 'sk',
+        headers: {},
+      }) as unknown as ResolvedProvider,
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const post = async (model: string) =>
+    (
+      await fetch('http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/messages', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer local-secret' },
+        body: JSON.stringify({ model }),
+      })
+    ).text()
+  // 转发内容不变
+  expect(await post('claude-opus-4-7')).toBe(sse(answer))
+  expect(swaps).toEqual([{ requested: 'claude-opus-4-7', actual: 'claude-sonnet-4-6', source: 'Relay' }])
+  answer = 'claude-opus-4-7-20251001'
+  await post('claude-opus-4-7')
+  expect(swaps).toHaveLength(1)
+  // 平台线路：来源是平台
+  record = { id: 's', engine: 'claude', model: 'm', platform: { groupId: '2', account: 'user' } } as SessionRecord
+  answer = 'glm-5'
+  await post('claude-opus-4-7')
+  expect(swaps[1]).toEqual({ requested: 'claude-opus-4-7', actual: 'glm-5', source: '@pixelsky' })
+})
