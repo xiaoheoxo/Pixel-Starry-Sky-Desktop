@@ -501,7 +501,14 @@ export async function codexLaunchConfig(
           asyncAsk,
           extraModels: routeSubagents,
         }
-      : { ...(reviewModel ? { reviewModel } : {}), asyncAsk, extraModels: routeSubagents, ...input }
+      : {
+          ...(reviewModel ? { reviewModel } : {}),
+          asyncAsk,
+          extraModels: routeSubagents,
+          ...input,
+          // 自己登录：以刷新后的模型表为底，不盖掉远程下发的模型和档位（docs/ui/persistent-effort.md §8）
+          ...(gatewayProvider ? {} : { live: true }),
+        }
     const file = await options.modelCatalog(model, context.window, pixelAutoWindow(model), extras).catch(() => null)
     if (file) config('model_catalog_json', file)
     audio = !!file && extras.audio === true

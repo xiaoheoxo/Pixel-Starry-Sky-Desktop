@@ -130,6 +130,11 @@ export interface CatalogExtras {
    * Codex 才知道它的窗口和强度档
    */
   extraModels?: readonly string[]
+  /**
+   * 自己登录、不经网关（docs/ui/persistent-effort.md §8）：以 Codex 刷新后的模型表为底（codex debug models，含登录后远程下发的
+   * 模型和档位，如 GPT-6.3 Astra 的 Persistent），读不到再用自带表。Codex 拿到目录文件后就不再用远程表，只用自带表会盖掉它们
+   */
+  live?: boolean
 }
 
 /** 按 asyncAsk 增删目录项的 send_user_message_async，无变化时返回原引用 */
@@ -242,23 +247,42 @@ function removeLater(dir: string): void {
   }, 500).unref?.()
 }
 
-/** 自带目录（codex debug models --bundled）；旧版 Codex 没有这个命令、出错时 null */
-export async function readBundledCatalog(launcher: Launcher, env: NodeJS.ProcessEnv): Promise<CatalogModel[] | null> {
-  const home = mkdtempSync(join(tmpdir(), 'pixelsky-codex-catalog-'))
+/** codex debug models 的输出；不是目录时 null */
+function parseCatalog(stdout: string): CatalogModel[] | null {
   try {
-    const r = await run(launcher, ['debug', 'models', '--bundled'], isolated(env, home), 20_000)
-    if (!r.ok) return null
-    const parsed = JSON.parse(r.stdout) as { models?: unknown }
+    const parsed = JSON.parse(stdout) as { models?: unknown }
     if (!Array.isArray(parsed.models)) return null
     return parsed.models.filter(
       (m): m is CatalogModel => !!m && typeof m === 'object' && typeof (m as CatalogModel).slug === 'string',
     )
   } catch {
     return null
+  }
+}
+
+/** 自带目录（codex debug models --bundled）；旧版 Codex 没有这个命令、出错时 null */
+export async function readBundledCatalog(launcher: Launcher, env: NodeJS.ProcessEnv): Promise<CatalogModel[] | null> {
+  const home = mkdtempSync(join(tmpdir(), 'pixelsky-codex-catalog-'))
+  try {
+    const r = await run(launcher, ['debug', 'models', '--bundled'], isolated(env, home), 20_000)
+    return r.ok ? parseCatalog(r.stdout) : null
   } finally {
     removeLater(home)
   }
 }
+
+/**
+ * 刷新后的目录（codex debug models，不带 --bundled）：用会话真实的环境（用户的 CODEX_HOME 和登录），
+ * Codex 先按登录拉远程模型表、再输出它实际会用的目录。没登录时 Codex 自己退回自带表；出错、超时 null
+ */
+export async function readRefreshedCatalog(launcher: Launcher, env: NodeJS.ProcessEnv): Promise<CatalogModel[] | null> {
+  const r = await run(launcher, ['debug', 'models'], env, 15_000)
+  const models = r.ok ? parseCatalog(r.stdout) : null
+  return models?.length ? models : null
+}
+
+/** 刷新后的目录缓存多久：远程表会变，不能像自带表那样按版本一直用 */
+export const LIVE_CATALOG_TTL = 10 * 60_000
 
 /**
  * Codex 默认资料的提示词：本机起一个假的 Responses 服务，用空的临时 CODEX_HOME 启动 app-server 发一句，
@@ -367,6 +391,8 @@ export async function captureFallbackInstructions(
  */
 export class CodexCatalog {
   private readonly cache = new Map<string, Promise<{ bundled: CatalogModel[] | null; instructions: string | null }>>()
+  /** 刷新后的目录：按 Codex 路径、版本、CODEX_HOME 缓存 LIVE_CATALOG_TTL；读不到也记住，期间不再每次等它 */
+  private readonly live = new Map<string, { at: number; models: Promise<CatalogModel[] | null> }>()
   constructor(private readonly dir = join(tmpdir(), 'pixelsky-codex-catalog')) {}
 
   private sources(launcher: Launcher, version: string | null, env: NodeJS.ProcessEnv) {
@@ -404,6 +430,21 @@ export class CodexCatalog {
     return hit
   }
 
+  private refreshed(
+    launcher: Launcher,
+    version: string | null,
+    env: NodeJS.ProcessEnv,
+  ): Promise<CatalogModel[] | null> {
+    const key = JSON.stringify([launcher.command, launcher.args, version, env.CODEX_HOME ?? ''])
+    const now = Date.now()
+    const hit = this.live.get(key)
+    if (hit && now - hit.at < LIVE_CATALOG_TTL) return hit.models
+    const models = readRefreshedCatalog(launcher, env)
+    this.live.set(key, { at: now, models })
+    return models
+  }
+
+  /** liveEnv：extras.live 时读刷新后目录用的环境（会话真实的环境）；不给就只用自带表 */
   async file(
     launcher: Launcher,
     version: string | null,
@@ -412,10 +453,13 @@ export class CodexCatalog {
     window: number | null,
     auto: number | null,
     extras: CatalogExtras = {},
+    liveEnv?: NodeJS.ProcessEnv,
   ): Promise<string | null> {
-    const { bundled, instructions } = await this.sources(launcher, version, env)
-    if (!bundled) return null
-    const catalog = catalogWith(bundled, model, window, auto, instructions, extras)
+    const live = extras.live && liveEnv ? this.refreshed(launcher, version, liveEnv) : null
+    const [{ bundled, instructions }, refreshed] = await Promise.all([this.sources(launcher, version, env), live])
+    const base = refreshed ?? bundled
+    if (!base) return null
+    const catalog = catalogWith(base, model, window, auto, instructions, extras)
     if (!catalog) return null
     const text = JSON.stringify(catalog)
     const path = join(this.dir, `catalog-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.json`)

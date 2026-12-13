@@ -486,6 +486,8 @@ export class CodexAdapter implements EngineAdapter {
           window,
           auto,
           extras,
+          // 自己登录时读刷新后的目录：跟会话一样用当前订阅账号的 CODEX_HOME（远程表按登录给）
+          extras.live ? toolEnvironment(launcher, this.env()) : undefined,
         ),
     }
   }

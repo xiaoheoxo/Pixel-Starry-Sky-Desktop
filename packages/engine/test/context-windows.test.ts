@@ -397,6 +397,77 @@ describe('Codex 经网关：模型目录（§2.3.1）', () => {
     expect(await again.file(launcher, 'test', env, 'glm-5', 300_000, null)).toBeTruthy()
   })
 
+  // docs/ui/persistent-effort.md §8：自己登录时远程下发的模型（GPT-6.3 Astra 的 Persistent）不能被自带表盖掉
+  it('自己登录：以刷新后的目录为底，缓存 10 分钟；读不到退回自带表；不标 live 只用自带表', async () => {
+    const log = join(root, 'catalog-calls.log')
+    const env = { ...process.env, FAKE_CODEX_CATALOG_LOG: log }
+    const levels = (file: string | null) =>
+      (
+        (JSON.parse(readFileSync(file!, 'utf8')) as { models: Array<Record<string, unknown>> }).models.find(
+          m => m.slug === 'gpt-6.3-astra',
+        )!.supported_reasoning_levels as Array<{ effort: string }>
+      ).map(l => l.effort)
+    const live = { live: true, asyncAsk: true }
+    const catalog = new CodexCatalog(join(root, 'catalog'))
+    const file = await catalog.file(launcher, 'test', env, 'gpt-6.3-astra', null, null, live, env)
+    expect(levels(file)).toContain('persistent')
+    const astra = (JSON.parse(readFileSync(file!, 'utf8')) as { models: Array<Record<string, unknown>> }).models.find(
+      m => m.slug === 'gpt-6.3-astra',
+    )!
+    expect(astra.experimental_supported_tools).toEqual([ASYNC_ASK_TOOL])
+    expect(astra.base_instructions).toBeUndefined()
+    await catalog.file(launcher, 'test', env, 'gpt-6.3-astra', null, null, live, env)
+    expect(lines(log).filter(a => !a.includes('--bundled'))).toHaveLength(1)
+
+    // 读不到刷新后的目录（没登录的旧版、断网）：照旧按自带表，抄不到档位的新模型加默认资料
+    const failing = new CodexCatalog(join(root, 'catalog'))
+    const fallback = await failing.file(launcher, 'test', env, 'gpt-6.3-astra', null, null, live, {
+      ...env,
+      FAKE_CODEX_LIVE_FAIL: '1',
+    })
+    const entry = (
+      JSON.parse(readFileSync(fallback!, 'utf8')) as { models: Array<Record<string, unknown>> }
+    ).models.find(m => m.slug === 'gpt-6.3-astra')!
+    expect(entry).toMatchObject({ base_instructions: FAKE_DEFAULT_PROMPT, supported_reasoning_levels: [] })
+
+    // 经网关（不标 live）：给了环境也只用自带表
+    const before = lines(log).length
+    const gateway = await new CodexCatalog(join(root, 'catalog')).file(
+      launcher,
+      'test',
+      env,
+      'gpt-6.3-astra',
+      null,
+      null,
+      { asyncAsk: true },
+      env,
+    )
+    expect(
+      lines(log)
+        .slice(before)
+        .every(a => a.includes('--bundled')),
+    ).toBe(true)
+    expect(
+      (JSON.parse(readFileSync(gateway!, 'utf8')) as { models: Array<Record<string, unknown>> }).models.find(
+        m => m.slug === 'gpt-6.3-astra',
+      ),
+    ).toMatchObject({ base_instructions: FAKE_DEFAULT_PROMPT })
+  })
+
+  it('自己登录的会话选 GPT-6 以上的模型：启动带的目录里有刷新后才有的 Persistent', async () => {
+    const { host, project, launches } = codexHost()
+    const s = host.createSession({
+      projectId: project.id,
+      engine: 'codex',
+      model: 'gpt-6.3-astra',
+      permissionMode: 'ask',
+    })
+    await host.send(s.id, '一')
+    await waitFor(() => turnsDone(s.id) === 1)
+    const astra = readCatalog(launches().at(-1)!).models.find(m => m.slug === 'gpt-6.3-astra')!
+    expect((astra.supported_reasoning_levels as Array<{ effort: string }>).map(l => l.effort)).toContain('persistent')
+  })
+
   it('云端线路上 Codex 没有资料的模型：启动带 model_catalog_json；自有会话、用户自己写了目录时不带', async () => {
     const { host, project, launches } = codexHost()
     await host.setEngineConfig('codex', { contextWindows: { platform: { 'grok-4.7': 500_000 } } })
