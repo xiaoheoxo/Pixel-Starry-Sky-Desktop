@@ -362,8 +362,13 @@ export { joinArgs, splitArgs } from './launchArgs'
 export type { CodedErrorInfo, ErrorParams } from './errors'
 export { ERROR_PREFIX, codedError, parseCodedError, replaceCodedErrors } from './errors'
 export { GOAL_NO_ENGINE, GOAL_NO_PROCESS, parseGoalCommand } from './types/goal'
+export type { ErrorCause } from './notices'
 export {
+  CAUSE_KIND,
   ERROR_CODE_KIND,
+  ERROR_PHRASE,
+  errorCauseOf,
+  phraseNotice,
   classifyErrorText,
   errorKindOfStatus,
   httpStatusOf,

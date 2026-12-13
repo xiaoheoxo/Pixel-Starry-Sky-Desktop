@@ -27,6 +27,7 @@ import {
   codedError,
   looksVisual,
   parseGoalCommand,
+  phraseNotice,
   viaGateway,
   pixelSpeedCapability,
   pixelSpeedOf,
@@ -1875,8 +1876,8 @@ export class PixelSession implements EngineSession {
           kind: 'notice',
           id: 'px-error-' + active.id,
           level: 'error',
-          text: error,
-          detail: null,
+          // 认得出原因的报错换成短语、原文进详情（docs/ui/error-phrases.md）
+          ...phraseNotice(error, null),
           ...(info ? { error: info } : {}),
         },
       })

@@ -1078,6 +1078,75 @@ export const systemMessages = {
     zh: '上下文刚压缩完又被塞满，连续 3 次，Claude Code 停下了：多半是这一轮在读很大的文件或命令输出。让 AI 分段读、只看需要的部分（比如日志的最后几百行），或开一个新会话继续',
     en: 'The context filled up again right after compacting, 3 times in a row, so Claude Code stopped. This turn is probably reading a very large file or command output. Ask the AI to read in chunks and only what it needs (e.g. the last few hundred lines of a log), or continue in a new session.',
   },
+  // 协议 notices.ts 的 ERROR_PHRASE（docs/ui/error-phrases.md），两边要一字不差
+  'system.phrase.balance': {
+    zh: '余额不足，请充值',
+    en: 'Out of balance. Top up to continue',
+  },
+  'system.phrase.quota': {
+    zh: '套餐额度已用完，换一条线路或等恢复',
+    en: 'Plan quota used up. Switch routes or wait for it to reset',
+  },
+  'system.phrase.quota5h': {
+    zh: '5 小时额度已用完，换一条线路或等恢复',
+    en: '5-hour quota used up. Switch routes or wait for it to reset',
+  },
+  'system.phrase.quotaDay': {
+    zh: '今日额度已用完，换一条线路或等恢复',
+    en: 'Daily quota used up. Switch routes or wait for it to reset',
+  },
+  'system.phrase.quotaWeek': {
+    zh: '本周额度已用完，换一条线路或等恢复',
+    en: 'Weekly quota used up. Switch routes or wait for it to reset',
+  },
+  'system.phrase.quotaMonth': {
+    zh: '本月额度已用完，换一条线路或等恢复',
+    en: 'Monthly quota used up. Switch routes or wait for it to reset',
+  },
+  'system.phrase.keyQuota': {
+    zh: 'Key 额度已用完，换一个 Key 或换线路',
+    en: "This key's quota is used up. Use another key or route",
+  },
+  'system.phrase.planExpired': {
+    zh: '套餐已过期，请续费',
+    en: 'Plan expired. Renew to continue',
+  },
+  'system.phrase.planRequired': {
+    zh: '这条线路需要套餐，请先订阅',
+    en: 'This route needs a plan. Subscribe first',
+  },
+  'system.phrase.keyInvalid': {
+    zh: 'API Key 无效，请检查设置',
+    en: 'Invalid API key. Check your settings',
+  },
+  'system.phrase.keyExpired': {
+    zh: 'API Key 已过期，请换一个',
+    en: 'API key expired. Use another one',
+  },
+  'system.phrase.accountDisabled': {
+    zh: '账号已停用，请联系管理员',
+    en: 'Account disabled. Contact your administrator',
+  },
+  'system.phrase.routeDenied': {
+    zh: '无权使用这条线路，请换一条',
+    en: "You can't use this route. Pick another",
+  },
+  'system.phrase.routeDisabled': {
+    zh: '这条线路已停用，请换一条',
+    en: 'This route is disabled. Pick another',
+  },
+  'system.phrase.tooFast': {
+    zh: '请求太快，稍等再试',
+    en: 'Too many requests. Wait a moment',
+  },
+  'system.phrase.routeBusy': {
+    zh: '线路繁忙，稍后再试或换一条',
+    en: 'Route busy. Try again later or switch routes',
+  },
+  'system.phrase.noAccounts': {
+    zh: '线路暂时不可用，稍后再试或换一条',
+    en: 'Route temporarily unavailable. Try again later or switch routes',
+  },
   'system.selectedModelNotFound': {
     zh: '找不到所选模型',
     en: 'Selected model not found',

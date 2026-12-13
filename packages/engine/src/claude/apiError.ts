@@ -2,8 +2,11 @@
 // 实测：每次 API 报错它先发一条合成的助手消息（model 是 <synthetic>，带 error 代码，内容是一句英文），
 // 再发 is_error 的结果，result 是同一句英文。这里按代码和英文原文给出提示的第一行，原文放进「详情」。
 import {
+  CAUSE_KIND,
   ERROR_CODE_KIND,
+  ERROR_PHRASE,
   classifyErrorText,
+  errorCauseOf,
   errorKindOfStatus,
   httpStatusOf,
   isOverflowText,
@@ -97,6 +100,9 @@ export function errorCodeFromText(raw: string): string | null {
 export function friendlyApiError(code: string | null, raw: string): string | null {
   const sure = SURE_CAUSES.find(([re]) => re.test(raw))
   if (sure) return sure[1]
+  // 平台、中转按错误码认出的原因（余额不足、额度用完、套餐过期……，docs/ui/error-phrases.md）：原文夹着中文也认
+  const cause = errorCauseOf(raw)
+  if (cause) return ERROR_PHRASE[cause]
   if (CJK.test(raw)) return null
   const format = STREAM_FORMAT.find(([re]) => re.test(raw))
   if (format) return format[1]
@@ -138,7 +144,10 @@ export function apiNoticeError(code: string | null, raw: string): NoticeError | 
   const status = httpStatusOf(raw)
   const byCode = c ? ERROR_CODE_KIND[c] : undefined
   let kind: NoticeErrorKind | undefined
+  const cause = errorCauseOf(raw)
   if (BY_TEXT.some(([re]) => re.test(raw))) kind = undefined
+  // 和 friendlyApiError 一样：认得出具体原因的最准（429 的额度用完不算限流）
+  else if (cause) kind = CAUSE_KIND[cause]
   // 已知的代码 / 状态码优先：限流提示里带 “too many tokens” 之类的话不能被当成上下文超限
   else if (!byCode && errorKindOfStatus(status) === undefined && isOverflowText(raw)) kind = 'overflow'
   else if (CJK.test(raw)) kind = classifyErrorText(raw) ?? byCode

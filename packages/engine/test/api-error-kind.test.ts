@@ -1,6 +1,6 @@
 // 报错提示的结构化信息（notice.error）和标题里的 HTTP 状态码（docs/ui/conversation-ux-2.md §2.1）
 import { describe, expect, it } from 'vitest'
-import { classifyErrorText, type EngineEvent, type Item, type NoticeErrorKind } from '@pixelsky/protocol'
+import { ERROR_PHRASE, classifyErrorText, type EngineEvent, type Item, type NoticeErrorKind } from '@pixelsky/protocol'
 import { ERROR_TEXT, apiNoticeError, friendlyApiError } from '../src/claude/apiError'
 import { ClaudeTranslator } from '../src/claude/translate'
 import { textError } from '../src/pixel/translate'
@@ -231,14 +231,15 @@ describe('余额不足盖过 403 / 429 和登录失败的代码', () => {
   const raw = 'Failed to authenticate. API Error: 403 insufficient balance'
 
   it('说成余额问题、卡片按余额给按钮，不再说没有权限', () => {
-    expect(friendlyApiError('authentication_failed', raw)).toBe(ERROR_TEXT.billing_error)
+    // 原文说清楚是余额不足的用短语（docs/ui/error-phrases.md）；只说额度、账单的照旧是笼统的那句
+    expect(friendlyApiError('authentication_failed', raw)).toBe(ERROR_PHRASE.balance)
     expect(apiNoticeError('authentication_failed', raw)).toEqual({
       kind: 'balance',
       code: 'authentication_failed',
       status: 403,
     })
     // 没有合成消息、只有原文时也一样
-    expect(friendlyApiError(null, raw)).toBe(ERROR_TEXT.billing_error)
+    expect(friendlyApiError(null, raw)).toBe(ERROR_PHRASE.balance)
     expect(apiNoticeError(null, raw)?.kind).toBe('balance')
     expect(friendlyApiError('rate_limit', 'API Error: 429 You exceeded your current quota')).toBe(
       ERROR_TEXT.billing_error,

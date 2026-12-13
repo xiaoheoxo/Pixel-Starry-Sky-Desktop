@@ -245,14 +245,23 @@ describe('上游限流（docs/ui/upstream-429.md §2）', () => {
     expect(isRateLimited('服务繁忙（503）', { kind: 'busy', status: 503 })).toBe(false)
   })
 
-  it('说明里写谁限的流，原文和详情收进详情', () => {
+  it('额度用完的 429 不算限流（Sub2api 的 USAGE_LIMIT_EXCEEDED 按文字也认得出）', () => {
+    const daily = 'API Error: 429 {"code":"USAGE_LIMIT_EXCEEDED","message":"daily usage limit exceeded"}'
+    expect(isRateLimited(daily)).toBe(false)
+    expect(classifyError(daily)).toBe('balance')
+    expect(isRateLimited('请求太快，稍等再试', { kind: 'busy', status: 429 })).toBe(true)
+  })
+
+  it('说明里写谁限的流，常见原因、原文和详情收进详情', () => {
     const source = rateLimitSource(custom, id => (id === 'p1' ? '我的接口' : undefined))
     expect(source).toContain('我的接口')
     expect(rateLimitSource(custom, () => undefined)).toBe('自定义接口')
     const notice = rateLimitNotice(raw, 'HTTP status: 429\nwill retry: no', source)
     expect(notice.text).toContain('我的接口')
     expect(notice.text).toContain('429')
-    expect(notice.detail).toBe(`${raw}\nHTTP status: 429\nwill retry: no`)
+    const [why, ...rest] = notice.detail.split('\n')
+    expect(why).toMatch(/^常见原因：/)
+    expect(rest.join('\n')).toBe(`${raw}\nHTTP status: 429\nwill retry: no`)
   })
 
   it('自定义接口限流也给「换线路」，紧跟在「重试」后面', () => {

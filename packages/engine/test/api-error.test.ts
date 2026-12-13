@@ -167,6 +167,29 @@ describe('报错归类', () => {
       ),
     ).toBeNull()
   })
+
+  it('平台线路按 Sub2api 的错误码说具体原因（docs/ui/error-phrases.md）：额度用完不说成请求太频繁', () => {
+    const daily =
+      'API Error: 429 {"type":"error","error":{"type":"USAGE_LIMIT_EXCEEDED","message":"daily usage limit exceeded"}}'
+    expect(friendlyApiError('rate_limit', daily)).toBe('今日额度已用完，换一条线路或等恢复')
+    expect(apiNoticeError('rate_limit', daily)).toEqual({ kind: 'balance', code: 'rate_limit', status: 429 })
+    const balance = 'API Error: 403 {"code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}'
+    expect(friendlyApiError('authentication_failed', balance)).toBe('余额不足，请充值')
+    expect(apiNoticeError('authentication_failed', balance)?.kind).toBe('balance')
+    // 原文夹着中文也认（以前整段 JSON 原样露出来）
+    const keyQuota = 'API Error: 429 {"code":"API_KEY_QUOTA_EXHAUSTED","message":"API key 额度已用完"}'
+    expect(friendlyApiError('rate_limit', keyQuota)).toBe('Key 额度已用完，换一个 Key 或换线路')
+    const expired = 'API Error: 403 {"code":"SUBSCRIPTION_INVALID","message":"subscription has expired"}'
+    expect(friendlyApiError('authentication_failed', expired)).toBe('套餐已过期，请续费')
+    const invalid = 'API Error: 401 {"code":"INVALID_API_KEY","message":"Invalid API key"}'
+    expect(friendlyApiError('authentication_failed', invalid)).toBe('API Key 无效，请检查设置')
+    const inactive = 'API Error: 401 {"code":"USER_INACTIVE","message":"User account is not active"}'
+    expect(friendlyApiError('authentication_failed', inactive)).toBe('账号已停用，请联系管理员')
+    expect(apiNoticeError('authentication_failed', inactive)?.kind).toBe('route')
+    // 普通限流照旧
+    const limited = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Rate limited"}}'
+    expect(friendlyApiError('rate_limit', limited)).toBe('请求太频繁（HTTP 429），已触发限额')
+  })
 })
 
 describe('一次报错只提示一次', () => {

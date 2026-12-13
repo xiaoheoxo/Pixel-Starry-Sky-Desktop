@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setCurrentLocale } from '@/i18n/core'
 import { describeTopic } from './sessionStatusText'
 import type { StatusKind } from './sessionStatusModel'
 
@@ -29,5 +30,27 @@ describe('describeTopic', () => {
         expect(text.title).toBe('')
       else expect(text.title, kind).not.toBe('')
     }
+  })
+  it('Codex、像素星空引擎留下的原文：认得出原因的换成短语（docs/ui/error-phrases.md）', () => {
+    const raw =
+      'unexpected status 429: {"type":"error","error":{"type":"USAGE_LIMIT_EXCEEDED","message":"daily usage limit exceeded"}}'
+    expect(describeTopic('balance', { card: null, record: undefined, error: raw }).detail).toBe(
+      '今日额度已用完，换一条线路或等恢复',
+    )
+    expect(describeTopic('failed', { card: null, record: undefined, error: '工作目录不存在' }).detail).toBe(
+      '工作目录不存在',
+    )
+  })
+  afterEach(() => setCurrentLocale('zh-CN'))
+
+  it('平台会话的 Key 无效：先按来源换说法再翻译，英文界面也换（以前翻成英文后就认不出）', () => {
+    const record = { platform: { groupId: '1', account: 'a@b.c' }, provider: null } as never
+    const error = 'API Key 无效，请检查设置'
+    expect(describeTopic('auth', { card: null, record, error }).detail).toBe('平台登录已失效，请重新登录')
+    setCurrentLocale('en-US')
+    expect(describeTopic('auth', { card: null, record, error }).detail).toBe('Platform sign-in expired. Sign in again')
+    expect(describeTopic('auth', { card: null, record: undefined, error }).detail).toBe(
+      'Invalid API key. Check your settings',
+    )
   })
 })

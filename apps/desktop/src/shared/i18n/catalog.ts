@@ -1195,8 +1195,8 @@ export const catalog = {
     en: 'Deny',
   },
   'session.live.errorKind.platformSignInExpired': {
-    zh: '平台登录已失效或已切换账号：请重新登录像素星空账号，或改用自有继续',
-    en: 'Platform sign-in expired or the account changed. Sign in to Pixel Starry Sky again, or continue with your own account.',
+    zh: '平台登录已失效，请重新登录',
+    en: 'Platform sign-in expired. Sign in again',
   },
   'session.live.ItemRows.steered': {
     zh: '已引导',

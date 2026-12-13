@@ -1,6 +1,6 @@
 // 悬停卡上的标题和说明（docs/ui/sidebar-status-icons.md §3）。纯函数，单独放出来好测（卡片组件连着各种 store）。
 import { tr, translateMessage } from '@/i18n/core'
-import type { SessionRecord } from '@pixelsky/protocol'
+import { phraseNotice, type SessionRecord } from '@pixelsky/protocol'
 import type { SessionCard } from '@/features/board/sessionLanes'
 import { platformNoticeText } from '@/features/session/live/errorKind'
 import { resetClock, durationText } from '@/features/session/quota/quotaModel'
@@ -87,11 +87,12 @@ export function describeTopic(
     case 'route':
     case 'busy':
     case 'failed': {
-      const text = input.error ? translateMessage(input.error) : tr('sidebar.status.noDetail')
-      return {
-        title: tr(`sidebar.status.title.${topic}`),
-        detail: input.record ? platformNoticeText(input.record, text) : text,
-      }
+      // 认得出原因的（余额不足、额度用完……）和对话里的卡片一样用短语（docs/ui/error-phrases.md）；
+      // 按来源换说法要在翻译之前（认的是引擎的中文原话），换过的已经是界面语言
+      const raw = input.error ? phraseNotice(input.error, null).text : null
+      const own = raw !== null && input.record ? platformNoticeText(input.record, raw) : raw
+      const text = own === null ? tr('sidebar.status.noDetail') : own === raw ? translateMessage(own) : own
+      return { title: tr(`sidebar.status.title.${topic}`), detail: text }
     }
     // PR 卡片自己画标题；running / unread 不弹卡
     default:

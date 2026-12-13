@@ -53,6 +53,7 @@ import {
   isQuietWarning,
   messageWithFiles,
   noticeErrorOf,
+  phraseNotice,
   parseGoalCommand,
   ULTRAFAST_DROPPED,
   autoImageInput,
@@ -2245,14 +2246,17 @@ export class CodexSession implements EngineSession {
         const own = withoutOwnFeatures(text, this.ownAskFlag)
         return own === null ? undefined : this.ctx.reportConfigWarning?.(own)
       }
+      const detail = turnErrorDetail(params.error, params.willRetry)
+      // 认得出原因的报错换成短语、原文进详情（docs/ui/error-phrases.md）；警告照原文
+      const shown = method === 'error' ? phraseNotice(text, detail) : { text, detail }
       this.ctx.emit({
         type: 'item_completed',
         item: {
           kind: 'notice',
           id: `cx-${method}-${Date.now()}-${++this.noticeSeq}`,
           level: method === 'error' ? 'error' : 'warn',
-          text,
-          detail: turnErrorDetail(params.error, params.willRetry),
+          text: shown.text,
+          detail: shown.detail,
           ...(method === 'error' && noticeError ? { error: noticeError } : {}),
         },
       })
@@ -2485,8 +2489,7 @@ export class CodexSession implements EngineSession {
           kind: 'notice',
           id: 'cx-error-' + active.id,
           level: 'error',
-          text: error,
-          detail,
+          ...phraseNotice(error, detail),
           ...(info ? { error: info } : {}),
         },
       })

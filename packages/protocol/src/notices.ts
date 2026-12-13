@@ -138,6 +138,172 @@ const BALANCE =
 /** 余额的话能盖过这些状态码；401（登录）、404、5xx 照状态码 */
 const BALANCE_STATUSES: ReadonlySet<number> = new Set([400, 402, 403, 429])
 
+// ---------------------------------------------------------------------------
+// 报错的具体原因和给用户看的短语（docs/ui/error-phrases.md）：同一个状态码有好几种原因
+// （403 可能是余额不足、套餐过期、Key 过期、线路没权限；429 可能是额度用完、自己的并发上限、上游限流），
+// 所以按 Sub2api 的错误码认，认不出再看几句固定的原文。原文、状态码留在详情里
+// ---------------------------------------------------------------------------
+
+export type ErrorCause =
+  | 'balance'
+  | 'quota'
+  | 'quota-5h'
+  | 'quota-day'
+  | 'quota-week'
+  | 'quota-month'
+  | 'key-quota'
+  | 'plan-expired'
+  | 'plan-required'
+  | 'key-invalid'
+  | 'key-expired'
+  | 'account-disabled'
+  | 'route-denied'
+  | 'route-disabled'
+  | 'too-fast'
+  | 'route-busy'
+  | 'no-accounts'
+
+/**
+ * Sub2api 的错误码（0.2.26 源码）→ 原因。错误码在 JSON 的 code 里（鉴权中间件：{"code":…,"message":…}），
+ * 或在 error.type 里（计费检查没过时网关把错误码当 type 回）；OpenAI 格式的 insufficient_quota 也在这里
+ */
+const CODE_CAUSE: Readonly<Record<string, ErrorCause>> = {
+  INSUFFICIENT_BALANCE: 'balance',
+  insufficient_quota: 'balance',
+  USAGE_LIMIT_EXCEEDED: 'quota',
+  DAILY_LIMIT_EXCEEDED: 'quota-day',
+  WEEKLY_LIMIT_EXCEEDED: 'quota-week',
+  MONTHLY_LIMIT_EXCEEDED: 'quota-month',
+  USER_PLATFORM_DAILY_QUOTA_EXHAUSTED: 'quota-day',
+  USER_PLATFORM_WEEKLY_QUOTA_EXHAUSTED: 'quota-week',
+  USER_PLATFORM_MONTHLY_QUOTA_EXHAUSTED: 'quota-month',
+  FIVE_HOUR_LIMIT_EXCEEDED: 'quota-5h',
+  API_KEY_QUOTA_EXHAUSTED: 'key-quota',
+  API_KEY_RATE_5H_EXCEEDED: 'key-quota',
+  API_KEY_RATE_1D_EXCEEDED: 'key-quota',
+  API_KEY_RATE_7D_EXCEEDED: 'key-quota',
+  SUBSCRIPTION_INVALID: 'plan-expired',
+  SUBSCRIPTION_EXPIRED: 'plan-expired',
+  SUBSCRIPTION_SUSPENDED: 'plan-expired',
+  SUBSCRIPTION_NOT_FOUND: 'plan-required',
+  INVALID_API_KEY: 'key-invalid',
+  API_KEY_DISABLED: 'key-invalid',
+  API_KEY_EXPIRED: 'key-expired',
+  USER_INACTIVE: 'account-disabled',
+  USER_NOT_FOUND: 'account-disabled',
+  GROUP_NOT_ALLOWED: 'route-denied',
+  ACCESS_DENIED: 'route-denied',
+  GROUP_DISABLED: 'route-disabled',
+  GROUP_DELETED: 'route-disabled',
+  USER_RPM_EXCEEDED: 'too-fast',
+  GROUP_RPM_EXCEEDED: 'too-fast',
+  gateway_concurrency_limit: 'too-fast',
+  gateway_queue_full: 'route-busy',
+}
+
+/**
+ * 没有错误码时认的几句原文：Sub2api 有几种只回 rate_limit_exceeded、具体原因在 message 里；
+ * 云端就地应答探测时回的英文（services/cloud routing/sub2apisrc 的 KeyBlock）；上游限流、没有可用账号
+ */
+const TEXT_CAUSE: readonly [RegExp, ErrorCause][] = [
+  [/five[- ]hour usage limit exceeded/i, 'quota-5h'],
+  [/daily usage (?:limit exceeded|quota exhausted)/i, 'quota-day'],
+  [/weekly usage (?:limit exceeded|quota exhausted)/i, 'quota-week'],
+  [/monthly usage (?:limit exceeded|quota exhausted)/i, 'quota-month'],
+  [/subscription usage limit exceeded/i, 'quota'],
+  [/api key quota exhausted|api key (?:额度|\S*限额)已用完/i, 'key-quota'],
+  [/subscription (?:has expired|is invalid or expired|is suspended)/i, 'plan-expired'],
+  [/no active subscription found/i, 'plan-required'],
+  [/api key has expired|api key 已过期/i, 'key-expired'],
+  [/insufficient[_ ](?:account[_ ])?balance|credit balance is too low|insufficient_user_quota/i, 'balance'],
+  [/requests-per-minute limit exceeded|concurrency limit exceeded/i, 'too-fast'],
+  [/upstream rate limit exceeded|accounts are currently rate-limited|too many pending requests/i, 'route-busy'],
+  [/no available accounts/i, 'no-accounts'],
+]
+
+/** 订阅额度用完（USAGE_LIMIT_EXCEEDED）时从原文看是哪个窗口 */
+function quotaWindow(text: string): ErrorCause {
+  if (/daily/i.test(text)) return 'quota-day'
+  if (/weekly/i.test(text)) return 'quota-week'
+  if (/monthly/i.test(text)) return 'quota-month'
+  return 'quota'
+}
+
+/**
+ * 报错原文的具体原因；认不出返回 undefined。已经是短语的（Claude Code 一轮的 error、侧栏摘要只有这句）也认得出，
+ * 不然按文字猜时「套餐已过期」「线路繁忙」这几句归不对类
+ */
+export function errorCauseOf(text: string): ErrorCause | undefined {
+  const phrased = PHRASES.find(([, phrase]) => text.startsWith(phrase))
+  if (phrased) return phrased[0]
+  // 错误码里有数字（API_KEY_RATE_5H_EXCEEDED）；只查表里自己的键，原型上的 constructor 之类不算
+  for (const m of text.matchAll(/"(?:code|type)"\s*:\s*"([A-Za-z0-9_]{4,})"/g)) {
+    const cause = Object.hasOwn(CODE_CAUSE, m[1]!) ? CODE_CAUSE[m[1]!] : undefined
+    if (cause === 'quota') return quotaWindow(text)
+    // Sub2api 给 OpenAI 格式请求回 Key 额度用完时也用 insufficient_quota
+    if (cause === 'balance' && m[1] === 'insufficient_quota' && /api key/i.test(text)) return 'key-quota'
+    if (cause) return cause
+  }
+  return TEXT_CAUSE.find(([re]) => re.test(text))?.[1]
+}
+
+/** 原因 → 归类（决定卡片按钮）：余额、额度、套餐都给「查看账户 / 换线路」，不当限流 */
+export const CAUSE_KIND: Readonly<Record<ErrorCause, NoticeErrorKind>> = {
+  balance: 'balance',
+  quota: 'balance',
+  'quota-5h': 'balance',
+  'quota-day': 'balance',
+  'quota-week': 'balance',
+  'quota-month': 'balance',
+  'key-quota': 'balance',
+  'plan-expired': 'balance',
+  'plan-required': 'balance',
+  'key-invalid': 'auth',
+  'key-expired': 'auth',
+  'account-disabled': 'route',
+  'route-denied': 'route',
+  'route-disabled': 'route',
+  'too-fast': 'busy',
+  'route-busy': 'busy',
+  'no-accounts': 'busy',
+}
+
+/**
+ * 给用户看的短语：一个短语加一句怎么办。中文是引擎发的原文，英文界面由 systemMessages.ts 按原文一字不差地翻
+ * （改这里要一起改那边，shared/i18n/engineNotices.test.ts 会核对）。
+ * Key 无效 / 过期在平台、自定义接口会话里由界面换成各自的说法（renderer errorKind.ts platformNoticeText）
+ */
+export const ERROR_PHRASE: Readonly<Record<ErrorCause, string>> = {
+  balance: '余额不足，请充值',
+  quota: '套餐额度已用完，换一条线路或等恢复',
+  'quota-5h': '5 小时额度已用完，换一条线路或等恢复',
+  'quota-day': '今日额度已用完，换一条线路或等恢复',
+  'quota-week': '本周额度已用完，换一条线路或等恢复',
+  'quota-month': '本月额度已用完，换一条线路或等恢复',
+  'key-quota': 'Key 额度已用完，换一个 Key 或换线路',
+  'plan-expired': '套餐已过期，请续费',
+  'plan-required': '这条线路需要套餐，请先订阅',
+  'key-invalid': 'API Key 无效，请检查设置',
+  'key-expired': 'API Key 已过期，请换一个',
+  'account-disabled': '账号已停用，请联系管理员',
+  'route-denied': '无权使用这条线路，请换一条',
+  'route-disabled': '这条线路已停用，请换一条',
+  'too-fast': '请求太快，稍等再试',
+  'route-busy': '线路繁忙，稍后再试或换一条',
+  'no-accounts': '线路暂时不可用，稍后再试或换一条',
+}
+
+const PHRASES = Object.entries(ERROR_PHRASE) as [ErrorCause, string][]
+
+/**
+ * Codex、像素星空引擎这类直接显示原文的：认得出原因就换成短语，原文挪到详情最前面；认不出、已经是短语的原样返回
+ */
+export function phraseNotice(text: string, detail: string | null): { text: string; detail: string | null } {
+  const cause = errorCauseOf(text)
+  if (!cause || text.startsWith(ERROR_PHRASE[cause])) return { text, detail }
+  return { text: ERROR_PHRASE[cause], detail: [text, detail].filter(Boolean).join('\n') }
+}
+
 /** 只看文字的归类；status 是已知的状态码（没归上类的那些）：说「authentication」但状态码不是 401 时不算登录问题 */
 function kindOfText(text: string, status: number | undefined): NoticeErrorKind | undefined {
   if (isOverflowText(text)) return 'overflow'
@@ -160,6 +326,9 @@ function kindOfText(text: string, status: number | undefined): NoticeErrorKind |
  * 其余已知的状态码优先于文字（限流提示里带 “too many tokens” 不能被当成上下文超限、403 里带 authentication 是没有权限）
  */
 function kindOf(text: string, status: number | undefined): NoticeErrorKind | undefined {
+  // 认得出具体原因的最准（429 的额度用完不能算限流）
+  const cause = errorCauseOf(text)
+  if (cause) return CAUSE_KIND[cause]
   if ((status === undefined || BALANCE_STATUSES.has(status)) && BALANCE.test(text)) return 'balance'
   if ((status === undefined || status >= 500) && isOverflowText(text)) return 'overflow'
   return errorKindOfStatus(status) ?? kindOfText(text, status)
@@ -184,8 +353,12 @@ export function noticeErrorOf(input: {
 }): NoticeError | undefined {
   const code = input.code || undefined
   const status = typeof input.status === 'number' && input.status > 0 ? input.status : undefined
+  // 原文里认得出具体原因的盖过引擎的代码（Codex 把平台的额度用完报成 rateLimitExceeded）
+  const cause = input.text ? errorCauseOf(input.text) : undefined
   const kind =
-    (code ? ERROR_CODE_KIND[code] : undefined) ?? (input.text ? kindOf(input.text, status) : errorKindOfStatus(status))
+    (cause ? CAUSE_KIND[cause] : undefined) ??
+    (code ? ERROR_CODE_KIND[code] : undefined) ??
+    (input.text ? kindOf(input.text, status) : errorKindOfStatus(status))
   if (!kind && !code && status === undefined) return undefined
   return { ...(kind ? { kind } : {}), ...(code ? { code } : {}), ...(status !== undefined ? { status } : {}) }
 }

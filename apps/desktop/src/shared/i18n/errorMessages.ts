@@ -95,9 +95,14 @@ export const errorMessages = {
   },
   // 队列调序时被挪的消息或锚点已不在队里（docs/ui/message-queue.md）
   // 上游 429 让这一轮停下（docs/ui/upstream-429.md §2）
+  // 卡片上只放一句（docs/ui/error-phrases.md），常见原因放进「详情」
   'rateLimit.text': {
-    zh: '{p0}限流了，这一轮停在这里：它一直回「请求太多」（429）。常见原因：这把 Key 同时能跑的请求有上限，主对话和子智能体一起发超了；或者每分钟的请求数、额度用到了头。等一会再继续，或换一条线路。',
-    en: '{p0} is rate-limiting, so this turn stopped: it kept answering "Too Many Requests" (429). Usually the key allows only so many requests at once and the main chat plus sub-agents went over, or the per-minute requests or quota ran out. Wait a moment and continue, or switch routes.',
+    zh: '{p0}限流了（429），稍等再试或换一条线路',
+    en: '{p0} is rate-limiting (429). Wait a moment or switch routes',
+  },
+  'rateLimit.why': {
+    zh: '常见原因：这把 Key 同时能跑的请求有上限，主对话和子智能体一起发超了；或者每分钟的请求数用到了头。',
+    en: 'Usually the key allows only so many requests at once and the main chat plus sub-agents went over, or the per-minute request limit was reached.',
   },
   'rateLimit.provider': { zh: '接口「{p0}」', en: 'The endpoint "{p0}"' },
   'rateLimit.customApi': { zh: '自定义接口', en: 'The custom endpoint' },

@@ -125,6 +125,21 @@ describe('错误卡片归类（§3.5）', () => {
     expect(platformNoticeText({ platform: { groupId: '1', account: 'a@b.c' } }, text)).toMatch(/^平台登录已失效/)
     expect(platformNoticeText({ platform: null }, text)).toBe(text)
   })
+
+  it('Key 无效 / 过期按来源换说法：平台是重新登录，自定义接口是检查接口设置，自有照原话（docs/ui/error-phrases.md）', () => {
+    const platform = { platform: { groupId: '1', account: 'a@b.c' } }
+    const custom = { platform: null, provider: { id: 'p1' } }
+    for (const text of [
+      'API Key 无效，请检查设置',
+      'API Key 已过期，请换一个',
+      'API Key 无效：检查环境变量里的 ANTHROPIC_API_KEY',
+    ]) {
+      expect(platformNoticeText(platform, text)).toBe('平台登录已失效，请重新登录')
+      expect(platformNoticeText(custom, text)).toMatch(/^自定义接口拒绝了这个 Key/)
+      expect(platformNoticeText({ platform: null }, text)).toBe(text)
+    }
+    expect(platformNoticeText(platform, '余额不足，请充值')).toBe('余额不足，请充值')
+  })
 })
 
 describe('没有可用线路的原因（余额为 0 时 Sub2api 不给读模型）', () => {

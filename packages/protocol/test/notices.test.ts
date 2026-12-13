@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   ERROR_CODE_KIND,
+  ERROR_PHRASE,
   classifyErrorText,
+  errorCauseOf,
+  phraseNotice,
   httpStatusOf,
   isOverflowText,
   noticeErrorOf,
@@ -194,5 +197,140 @@ describe('余额、登录和状态码', () => {
     expect(classifyErrorText('status code 400: authentication header malformed')).toBeNull()
     expect(httpStatusOf('429 {"type":"error"}')).toBe(429)
     expect(httpStatusOf('Error: 502 Bad Gateway')).toBe(502)
+  })
+})
+
+// Sub2api 0.2.26 的真实报错格式（docs/ui/error-phrases.md §1.2）：鉴权中间件 {"code","message"}，网关 {"type":"error","error":{…}}
+describe('报错的具体原因（errorCauseOf）', () => {
+  const cases: [string, string, string][] = [
+    ['API Error: 403 {"code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}', 'balance', 'balance'],
+    [
+      'API Error: 403 {"type":"error","error":{"type":"billing_error","message":"Insufficient account balance"}}',
+      'balance',
+      'balance',
+    ],
+    ['API Error: 429 {"code":"USAGE_LIMIT_EXCEEDED","message":"daily usage limit exceeded"}', 'quota-day', 'balance'],
+    [
+      'API Error: 429 {"type":"error","error":{"type":"USAGE_LIMIT_EXCEEDED","message":"weekly usage limit exceeded"}}',
+      'quota-week',
+      'balance',
+    ],
+    [
+      'API Error: 429 {"code":"USAGE_LIMIT_EXCEEDED","message":"monthly usage limit exceeded"}',
+      'quota-month',
+      'balance',
+    ],
+    [
+      'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Subscription usage limit exceeded"}}',
+      'quota',
+      'balance',
+    ],
+    [
+      'API Error: 429 {"code":"FIVE_HOUR_LIMIT_EXCEEDED","message":"subscription five-hour usage limit exceeded"}',
+      'quota-5h',
+      'balance',
+    ],
+    [
+      'API Error: 429 {"type":"error","error":{"type":"rate_limit_exceeded","message":"Daily usage quota exhausted for this platform."}}',
+      'quota-day',
+      'balance',
+    ],
+    ['API Error: 429 {"code":"API_KEY_QUOTA_EXHAUSTED","message":"API key 额度已用完"}', 'key-quota', 'balance'],
+    [
+      'API Error: 429 {"type":"error","error":{"type":"rate_limit_exceeded","message":"api key 日限额已用完"}}',
+      'key-quota',
+      'balance',
+    ],
+    [
+      '429 {"error":{"message":"API key 额度已用完","type":"insufficient_quota","code":"insufficient_quota"}}',
+      'key-quota',
+      'balance',
+    ],
+    ['429 {"error":{"message":"You exceeded your current quota","type":"insufficient_quota"}}', 'balance', 'balance'],
+    ['API Error: 403 {"code":"SUBSCRIPTION_INVALID","message":"subscription has expired"}', 'plan-expired', 'balance'],
+    [
+      'API Error: 403 {"code":"SUBSCRIPTION_NOT_FOUND","message":"No active subscription found for this group"}',
+      'plan-required',
+      'balance',
+    ],
+    ['API Error: 401 {"code":"INVALID_API_KEY","message":"Invalid API key"}', 'key-invalid', 'auth'],
+    ['API Error: 401 {"code":"API_KEY_DISABLED","message":"API key is disabled"}', 'key-invalid', 'auth'],
+    ['API Error: 403 {"code":"API_KEY_EXPIRED","message":"API key 已过期"}', 'key-expired', 'auth'],
+    ['API Error: 401 {"code":"USER_INACTIVE","message":"User account is not active"}', 'account-disabled', 'route'],
+    [
+      'API Error: 403 {"code":"GROUP_NOT_ALLOWED","message":"API Key 所属专属分组不再允许当前用户使用"}',
+      'route-denied',
+      'route',
+    ],
+    ['API Error: 403 {"code":"GROUP_DISABLED","message":"group is disabled"}', 'route-disabled', 'route'],
+    [
+      'API Error: 429 {"type":"error","error":{"type":"rate_limit_exceeded","message":"user requests-per-minute limit exceeded"}}',
+      'too-fast',
+      'busy',
+    ],
+    [
+      'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","code":"gateway_concurrency_limit","message":"Concurrency limit exceeded for user, please retry later"}}',
+      'too-fast',
+      'busy',
+    ],
+    [
+      'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Upstream rate limit exceeded, please retry later"}}',
+      'route-busy',
+      'busy',
+    ],
+    [
+      'API Error: 503 {"type":"error","error":{"type":"api_error","message":"No available accounts"}}',
+      'no-accounts',
+      'busy',
+    ],
+  ]
+
+  it('按错误码认，同一个 403 / 429 分得出余额、额度、套餐、线路、太快', () => {
+    for (const [raw, cause, kind] of cases) {
+      expect(errorCauseOf(raw), raw).toBe(cause)
+      expect(classifyErrorText(raw), raw).toBe(kind)
+      expect(noticeErrorOf({ status: 429, text: raw })?.kind, raw).toBe(kind)
+    }
+  })
+
+  it('额度用完盖过引擎给的限流代码（Codex 的 rateLimitExceeded）', () => {
+    const raw =
+      'unexpected status 429: {"type":"error","error":{"type":"USAGE_LIMIT_EXCEEDED","message":"daily usage limit exceeded"}}'
+    expect(noticeErrorOf({ code: 'rateLimitExceeded', status: 429, text: raw })?.kind).toBe('balance')
+  })
+
+  it('认不出的照旧：普通限流、上下文超限、Anthropic 的 Invalid API key 原文', () => {
+    expect(
+      errorCauseOf('429 {"type":"error","error":{"type":"rate_limit_error","message":"Rate limited"}}'),
+    ).toBeUndefined()
+    expect(errorCauseOf('prompt is too long: 210000 tokens > 200000 maximum')).toBeUndefined()
+    expect(
+      errorCauseOf(
+        'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"Invalid API key"}}',
+      ),
+    ).toBeUndefined()
+  })
+
+  it('审查补的：错误码带数字、原型上的键、已经是短语的文字（侧栏只有 Claude Code 一轮的短语）', () => {
+    expect(errorCauseOf('429 {"code":"API_KEY_RATE_5H_EXCEEDED","message":"x"}')).toBe('key-quota')
+    expect(errorCauseOf('{"type":"constructor","message":"x"}')).toBeUndefined()
+    expect(errorCauseOf('{"code":"toString"}')).toBeUndefined()
+    expect(classifyErrorText('套餐已过期，请续费')).toBe('balance')
+    expect(classifyErrorText('线路繁忙，稍后再试或换一条')).toBe('busy')
+    expect(classifyErrorText('账号已停用，请联系管理员\n本次请求已重试 2 次。')).toBe('route')
+    expect(phraseNotice('请求太快，稍等再试\n本次请求已重试 1 次。', null)).toEqual({
+      text: '请求太快，稍等再试\n本次请求已重试 1 次。',
+      detail: null,
+    })
+  })
+
+  it('phraseNotice：认得出换成短语、原文挪进详情；认不出原样', () => {
+    const raw = 'API Error: 403 {"code":"INSUFFICIENT_BALANCE","message":"Insufficient account balance"}'
+    expect(phraseNotice(raw, 'HTTP status: 403')).toEqual({
+      text: ERROR_PHRASE.balance,
+      detail: `${raw}\nHTTP status: 403`,
+    })
+    expect(phraseNotice(raw, null)).toEqual({ text: '余额不足，请充值', detail: raw })
+    expect(phraseNotice('Reconnecting... 2/5', 'x')).toEqual({ text: 'Reconnecting... 2/5', detail: 'x' })
   })
 })

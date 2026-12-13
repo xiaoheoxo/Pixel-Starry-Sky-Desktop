@@ -103,14 +103,17 @@ export function isRateLimited(text: string, error?: NoticeError | null): boolean
 }
 
 /**
- * 限流的提示换成说明（谁限的流、常见原因、怎么办），原文和引擎给的详情收进「详情」；source 是「接口「X」」这类说法
+ * 限流的提示换成一句话（谁限的流、怎么办），常见原因、原文和引擎给的详情收进「详情」；source 是「接口「X」」这类说法
  */
 export function rateLimitNotice(
   text: string,
   detail: string | null | undefined,
   source: string,
 ): { text: string; detail: string } {
-  return { text: tr('rateLimit.text', { p0: source }), detail: [text, detail?.trim()].filter(Boolean).join('\n') }
+  return {
+    text: tr('rateLimit.text', { p0: source }),
+    detail: [tr('rateLimit.why'), text, detail?.trim()].filter(Boolean).join('\n'),
+  }
 }
 
 /** 限流说明里的「谁」：自定义接口写名字（找不到名字写「自定义接口」），平台写线路，自有写上游 */
@@ -168,9 +171,15 @@ export function loginActions(
   ]
 }
 
-/** 平台会话里的「登录已失效」不是 Claude Code 自己的登录：换成平台的说法 */
+/** 引擎说的登录失效、Key 无效 / 过期（claude/apiError.ts、协议里的 ERROR_PHRASE） */
+const KEY_PROBLEM = /^(?:登录已失效|API Key 无效|API Key 已过期)/
+
+/**
+ * 登录失效、Key 无效 / 过期按来源换说法（docs/ui/error-phrases.md §3）：平台会话的 Key 是平台管的，重新登录就好；
+ * 自定义接口是接口设置里的 Key；自有的照引擎原话
+ */
 export function platformNoticeText(record: Pick<SessionRecord, 'platform' | 'provider'>, text: string): string {
-  if (record.platform && /^登录已失效/.test(text)) return tr('session.live.errorKind.platformSignInExpired')
-  if (record.provider && /^登录已失效/.test(text)) return tr('customApi.keyRejected')
+  if (record.platform && KEY_PROBLEM.test(text)) return tr('session.live.errorKind.platformSignInExpired')
+  if (record.provider && KEY_PROBLEM.test(text)) return tr('customApi.keyRejected')
   return text
 }
