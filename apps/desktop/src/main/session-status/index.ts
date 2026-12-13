@@ -1,5 +1,7 @@
 // 侧栏对话状态图标的数据（docs/ui/sidebar-status-icons.md §4）：把 SessionStatusService 接到 Electron 上。
 // 对话列表和事件来自本机引擎宿主（ctx.engine / ctx.hostListeners），窗口获得焦点用 app 的 browser-window-focus。
+// PR 检查没过时自动让 AI 修（autofix.ts，docs/ui/feature-gaps-batch2.md §4）也在这里接上引擎发送；到了轮数上限的提醒在界面的通知调度里。
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { app, BrowserWindow, net } from 'electron'
 import { dataRoot } from '../app/data-dir'
@@ -9,6 +11,7 @@ import { samePath } from '../core/project-tools/common'
 import { runGit } from '../core/project-tools/git'
 import * as ipc from '../ipc/guard'
 import { machineOf } from '../machines/identity'
+import { AutofixRunner, AutofixStore } from './autofix'
 import { createGhRunner } from './gh'
 import { mergeOptions, mergePr } from './merge'
 import { createsPr } from './github'
@@ -50,7 +53,19 @@ async function fetchJson(url: string): Promise<RestResponse | null> {
 /** 创建服务并注册 IPC；返回停止函数（退出时也会自己停） */
 export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
   const links = new PrLinkStore(join(dataRoot(), 'session-status', 'prs.json'))
-  await links.load()
+  const records = new AutofixStore(join(dataRoot(), 'session-status', 'autofix.json'))
+  await Promise.all([links.load(), records.load()])
+  const autofix = new AutofixRunner({
+    records,
+    // 和手机「让 AI 修」同一条路（engine:send）：对话在跑时引擎宿主排进队列
+    send: async (sessionId, input) => {
+      if (!ctx.engineCall) throw new Error('项目尚未加载')
+      return ctx.engineCall('engine:send', [sessionId, input], 'pr-autofix')
+    },
+    changed: () => service.publish(),
+    now: () => Date.now(),
+    newId: randomUUID,
+  })
   const service = new SessionStatusService({
     sessions: () =>
       (ctx.engine?.sessions() ?? []).map(s => ({
@@ -58,6 +73,7 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
         cwd: s.record.cwd,
         archived: !!s.record.archivedAt,
         copyRemoved: !!s.record.branch?.copyRemoved,
+        updatedAt: s.record.updatedAt,
       })),
     copyRegistered: path => !!ctx.projectTools?.copies.store.data.copies.some(c => samePath(c.path, path)),
     git,
@@ -66,6 +82,8 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
     links,
     broadcast: state => ctx.events.broadcast('sessionStatus:changed', state),
     now: () => Date.now(),
+    checked: sightings => autofix.sighted(sightings),
+    autofix: () => autofix.view(),
   })
 
   const timers = new Set<NodeJS.Timeout>()
@@ -121,7 +139,9 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
     }
     if (e.kind !== 'session' || machineOf(e.sessionId) !== 'local') return
     const event = e.event
-    if (event.type === 'turn_completed') sessionPrsSoon(e.sessionId, AFTER_TURN_MS)
+    // 用户自己点的「让 AI 修检查」（窗口、手机）进了队列：同一个提交不再自动发
+    if (event.type === 'queue') autofix.queued(event.items, () => service.state().prs[e.sessionId] ?? [])
+    else if (event.type === 'turn_completed') sessionPrsSoon(e.sessionId, AFTER_TURN_MS)
     else if (event.type === 'item_completed') {
       const item = event.item
       const text =
@@ -177,6 +197,8 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
   ipc.handle('sessionStatus:mergePr', (_e, sessionId: unknown, url: unknown, method: unknown, del: unknown) =>
     merge(sessionId, url, method, del),
   )
+  // 自动修检查的开关（设置 › 项目、PR 卡片「这个 PR 不自动修」）
+  ipc.handle('sessionStatus:setAutofix', (_e, patch: unknown) => autofix.set(patch))
   // 手机（docs/mobile-app.md §15.4）：网关每次调用时再取
   ctx.prs = {
     state: () => service.state(),
@@ -194,6 +216,7 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
     for (const timer of timers) clearTimeout(timer)
     timers.clear()
     void links.flush()
+    void records.flush()
   }
   app.on('will-quit', dispose)
   return dispose

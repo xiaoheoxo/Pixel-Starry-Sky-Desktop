@@ -105,6 +105,7 @@ import { channelWorkspaceMessages } from './channelWorkspaceMessages'
 import { channelLandUiMessages } from './channelLandUiMessages'
 import { wakeupMessages } from './wakeupMessages'
 import { runnerMessages } from './runnerMessages'
+import { prAutofixMessages } from './prAutofixMessages'
 import { mdAnnotateMessages } from './mdAnnotateMessages'
 import { officeViewMessages } from './officeViewMessages'
 import { replaceCodedErrors } from '@pixelsky/protocol'
@@ -219,6 +220,7 @@ export const allMessages = {
   ...channelLandUiMessages,
   ...wakeupMessages,
   ...runnerMessages,
+  ...prAutofixMessages,
   ...mdAnnotateMessages,
   ...officeViewMessages,
 }

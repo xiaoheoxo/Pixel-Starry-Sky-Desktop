@@ -253,6 +253,14 @@ export const statusDemoSessionState: SessionStatusState = {
     ),
   },
   gh: 'ready',
+  // PR 检查没过时自动修（docs/ui/feature-gaps-batch2.md §4）：演示里开着，#131 已经自动修过一轮，PR 卡片上出「这个 PR 不自动修」
+  autofix: {
+    enabled: true,
+    off: [],
+    sent: { 'https://github.com/pixelsky/pixel-web/pull/131': ['demo-head-1'] },
+    stopped: [],
+    messages: [],
+  },
 }
 
 export const statusDemoProjects: Project[] = [

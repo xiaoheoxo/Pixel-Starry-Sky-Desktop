@@ -1,7 +1,8 @@
 // 侧栏对话状态图标的数据服务（docs/ui/sidebar-status-icons.md §4）：工作文件夹还在不在、对话关联的 GitHub PR。
 // 不依赖 Electron：会话列表、git、gh、网络、时钟都从 deps 注入（接线在 index.ts）。只读，不改远端；出错只记日志。
-import type { SessionPr, SessionStatusState } from '../../shared/types/session-status'
+import type { PrAutofixView, SessionPr, SessionStatusState } from '../../shared/types/session-status'
 import { describeError, logger } from '@pixelsky/engine'
+import type { AutofixSighting } from './autofix'
 import { findMissingFolders, localSessions, removedByApp, type SessionLite } from './folders'
 import type { GhResult, GhRunner } from './gh'
 import {
@@ -48,6 +49,10 @@ export interface StatusDeps {
   links: PrLinks
   broadcast(state: SessionStatusState): void
   now(): number
+  /** 自动修检查（autofix.ts）：每轮查完、推送之前交给它这一轮看到的 PR */
+  checked?(sightings: AutofixSighting[]): void
+  /** 自动修检查的开关和记录，放进推给界面的状态 */
+  autofix?(): PrAutofixView
 }
 
 /** 一轮最多查多少个（分支 + 链接）；没登录 gh 时 GitHub 公开接口每小时只给 60 次 */
@@ -97,7 +102,8 @@ export class SessionStatusService {
       const urls = this.deps.links.mentioned(s.id).filter(u => !known.has(u.toLowerCase()))
       if (urls.length) mentioned[s.id] = urls
     }
-    return { missingFolders: this.missing, prs: this.prs, mentioned, gh: this.gh }
+    const autofix = this.deps.autofix?.()
+    return { missingFolders: this.missing, prs: this.prs, mentioned, gh: this.gh, ...(autofix ? { autofix } : {}) }
   }
 
   // ---- 对话列表变了：只在「有哪些对话 / 在哪个文件夹」变了时才重查 ----
@@ -227,7 +233,34 @@ export class SessionStatusService {
     }
     this.prs = next
     this.lastPrRefresh = this.deps.now()
+    this.sighted(targets, result)
     this.publish()
+  }
+
+  /** 这一轮查到的 PR 交给自动修检查判断（只读本机对话；建 PR 时记下的链接算 linked）；它出错不影响推送 */
+  private sighted(targets: readonly SessionLite[], result: Record<string, SessionPr[]>): void {
+    if (!this.deps.checked) return
+    const registered = this.deps.copyRegistered ?? (() => false)
+    // 查 PR 要等 gh：期间归档、删掉的对话按最新的列表算发不了（engine:send 会把归档的对话取消归档）
+    const live = new Map(localSessions(this.deps.sessions()).map(s => [s.id, s]))
+    const sightings: AutofixSighting[] = []
+    for (const t of targets) {
+      const s = live.get(t.id)
+      const own = new Set(this.deps.links.get(t.id).map(u => u.toLowerCase()))
+      for (const pr of result[t.id] ?? [])
+        sightings.push({
+          sessionId: t.id,
+          pr,
+          linked: own.has(pr.url.toLowerCase()),
+          updatedAt: (s ?? t).updatedAt ?? 0,
+          blocked: !s || !!this.missing[t.id] || removedByApp(s, registered),
+        })
+    }
+    try {
+      this.deps.checked(sightings)
+    } catch (error) {
+      log.warn('自动修检查出错', { error: describeError(error) })
+    }
   }
 
   /** 分支、origin 地址、默认分支；detached、默认分支、非 GitHub 返回 null */
@@ -353,7 +386,8 @@ export class SessionStatusService {
 
   // ---- 推送：只有内容真的变了才广播 ----
 
-  private publish(): void {
+  /** 自动修检查的记录在查询之外变了（开关、撤回）时 index.ts 也会调 */
+  publish(): void {
     const state = this.state()
     const json = JSON.stringify(state)
     if (json === this.lastBroadcast) return

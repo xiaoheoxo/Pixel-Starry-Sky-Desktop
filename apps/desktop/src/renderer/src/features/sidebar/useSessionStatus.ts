@@ -47,6 +47,15 @@ export function useSessionStatus(): SessionStatusState {
   )
 }
 
+/** 只取状态里的一个值（返回原始值）：推来新状态时只有它变了才重渲染，对话里每条消息都用也不贵 */
+export function useSessionStatusValue<T>(select: (state: SessionStatusState) => T): T {
+  return useSyncExternalStore(
+    subscribe,
+    () => select(state),
+    () => select(EMPTY_SESSION_STATUS),
+  )
+}
+
 /** 悬停卡里点「刷新」：立刻重查这个对话（演示里没有主进程，什么也不做） */
 export async function refreshSessionStatus(sessionId?: string): Promise<void> {
   if (isDemo) return

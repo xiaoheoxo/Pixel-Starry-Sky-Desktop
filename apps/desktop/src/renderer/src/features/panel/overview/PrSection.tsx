@@ -36,6 +36,7 @@ import { DiffBlocks } from './ChangesSection'
 import { canMergePr, prCiKey, prConflictKey, prHeadline } from './overviewModel'
 import type { SectionProps } from './OverviewPanel'
 import { Pill, Section, Tag, type TagTone } from './Section'
+import { PrAutofixToggle } from './PrAutofixToggle'
 
 const STATE_TONE: Record<SessionPr['state'], TagTone> = {
   open: 'ok',
@@ -349,6 +350,7 @@ function PrCard({ pr, gh, sessionId }: { pr: SessionPr; gh: string; sessionId: s
           onClick={() => copyPrLink(pr.url, toast)}
         />
       </div>
+      <PrAutofixToggle pr={pr} />
       {merging && <MergeDialog pr={pr} sessionId={sessionId} onClose={() => setMerging(false)} />}
     </div>
   )

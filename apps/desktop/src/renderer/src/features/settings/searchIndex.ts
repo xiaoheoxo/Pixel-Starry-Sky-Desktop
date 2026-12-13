@@ -59,6 +59,15 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     },
   },
   {
+    section: 'projects',
+    get title() {
+      return tr('prAutofix.setting')
+    },
+    get keywords() {
+      return `${allMessages['prAutofix.settingKeywords'].zh} ${allMessages['prAutofix.settingKeywords'].en}`
+    },
+  },
+  {
     section: 'appearance',
     title: '图标位置',
     keywords:

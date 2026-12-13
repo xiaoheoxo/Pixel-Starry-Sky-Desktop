@@ -110,6 +110,7 @@ import { channelWorkspaceMessages } from '../../../shared/i18n/channelWorkspaceM
 import { channelLandUiMessages } from '../../../shared/i18n/channelLandUiMessages'
 import { wakeupMessages } from '../../../shared/i18n/wakeupMessages'
 import { runnerMessages } from '../../../shared/i18n/runnerMessages'
+import { prAutofixMessages } from '../../../shared/i18n/prAutofixMessages'
 import { mdAnnotateMessages } from '../../../shared/i18n/mdAnnotateMessages'
 import { officeViewMessages } from '../../../shared/i18n/officeViewMessages'
 
@@ -223,6 +224,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   channelLandUiMessages,
   wakeupMessages,
   runnerMessages,
+  prAutofixMessages,
   mdAnnotateMessages,
   officeViewMessages,
 }

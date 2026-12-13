@@ -592,6 +592,16 @@ describe('attentionItems', () => {
     expect(keys({ prs: [pr({ conflict: true, state: 'draft' }), pr({ ci: 'fail', unknown: true })] })).toEqual([])
   })
 
+  it('PR 检查没过：这个提交已经自动让 AI 修过的不再提；推了新提交又没过、有冲突的照常提', () => {
+    const [a, b] = ['a'.repeat(40), 'b'.repeat(40)]
+    const autofix = { enabled: true, off: [], sent: { 'https://x/7': [a] }, stopped: [], messages: [] }
+    expect(keys({ autofix, prs: [pr({ ci: 'fail', headOid: a })] })).toEqual([])
+    expect(keys({ autofix, prs: [pr({ ci: 'fail', headOid: b })] })).toEqual(['pr-ci:https://x/7'])
+    expect(keys({ autofix, prs: [pr({ ci: 'fail', conflict: true, headOid: a })] })).toEqual([
+      'pr-conflict:https://x/7',
+    ])
+  })
+
   it('上下文：90% 才提，正在压缩时不提', () => {
     expect(keys({ context: context(89) })).toEqual([])
     expect(keys({ context: context(90) })).toEqual(['context'])

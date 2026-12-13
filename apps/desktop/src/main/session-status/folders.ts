@@ -8,6 +8,8 @@ export interface SessionLite {
   archived: boolean
   /** 开分支的副本合并时已经删掉（branch.copyRemoved）：文件夹本来就没了，不算 */
   copyRemoved?: boolean
+  /** 最近更新时间：几个对话在同一个分支上时，自动修检查发给最近的那个 */
+  updatedAt?: number
 }
 
 /** 软件建的 Git 副本放在 <项目上一层>/.pixelsky/worktrees/ 下（project-tools/copies.ts） */

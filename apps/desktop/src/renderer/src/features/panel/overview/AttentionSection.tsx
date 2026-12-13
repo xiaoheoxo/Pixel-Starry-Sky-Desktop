@@ -55,7 +55,8 @@ function AttentionBody({ sessionId, mcp }: { sessionId: string; mcp: OverviewMcp
   const pending = useEngineState(s => s.snapshots[sessionId]?.pending) ?? NO_PENDING
   const record = useSessionRecord(sessionId, true)
   const check = useSessionCheck(sessionId)
-  const sessionPrs = useSessionStatus().prs[sessionId]
+  const status = useSessionStatus()
+  const sessionPrs = status.prs[sessionId]
   const context = useSessionContext(sessionId, true)
   const { quota, planLimits } = useSessionQuota(sessionId)
   const now = useMinuteNow()
@@ -76,6 +77,7 @@ function AttentionBody({ sessionId, mcp }: { sessionId: string; mcp: OverviewMcp
     quota: quota ? tightestEntry([...usableEntries(quota, now), ...planEntries(planLimits, now)]) : null,
     now,
     dismissed,
+    autofix: status.autofix,
   })
     .filter(item => item.kind !== 'approval')
     .sort((a, b) => RANK[a.tone] - RANK[b.tone])

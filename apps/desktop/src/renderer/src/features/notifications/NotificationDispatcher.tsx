@@ -19,6 +19,7 @@ import {
   createDeliveryState,
   decide,
   isQuiet,
+  newlyStopped,
   notificationFor,
   recoveredIntents,
   settledIntent,
@@ -27,6 +28,7 @@ import {
 import { ring } from './sounds'
 import { CHECK_EVERY_MS, markReminderSent, quotaReminderFor, sentReminders } from './quotaReminder'
 import { resetClock } from '@/features/session/quota/quotaModel'
+import type { SessionStatusState } from '../../../../shared/types/session-status'
 
 const QUOTA_NAMES = { claude: 'Claude', chatgpt: 'ChatGPT', google: 'Antigravity' } as const
 /** 额度推送很频繁（每轮对话都有）：由它触发的检查至少隔这么久 */
@@ -166,6 +168,38 @@ export function NotificationDispatcher() {
         })
         .catch(() => {})
     })
+    // PR 自动修检查到了轮数上限（docs/ui/feature-gaps-batch2.md §4）：走「出错」的开关、勿扰、前台规则，点开回到那个对话
+    let stopped: ReadonlySet<string> | null = null
+    const onStatus = (status: SessionStatusState): void => {
+      const prefs = getNotificationPrefs()
+      for (const n of newlyStopped(stopped, status)) {
+        const decision = decide(
+          { kind: 'failed', sessionId: n.sessionId, dedupeKey: `pr-autofix:${n.url}`, detail: null },
+          { prefs, focused: document.hasFocus(), viewing: isViewingSession(n.sessionId), now: Date.now() },
+          state,
+        )
+        if (!decision.show) {
+          if (chimes(decision, prefs)) ring(prefs, 'failed', false)
+          continue
+        }
+        void bridge.notifications
+          .show({
+            id: `pr-autofix-${n.number}`,
+            title: tr('prAutofix.stoppedTitle', { number: n.number }),
+            body: tr('prAutofix.stoppedBody', { count: n.rounds }),
+            sessionId: n.sessionId,
+            sound: ring(prefs, 'failed', true),
+            attention: false,
+          })
+          .catch(() => {})
+      }
+      stopped = new Set(status.autofix?.stopped ?? [])
+    }
+    const offStatus = bridge.sessionStatus?.onChange(onStatus)
+    void bridge.sessionStatus?.get().then(
+      s => void (stopped ??= new Set(s.autofix?.stopped ?? [])),
+      () => {},
+    )
     // 崩溃后重新加载：恢复期间丢掉的审批请求，等会话列表到了补一次（只补一次）
     let offRecovered: (() => void) | undefined
     if (recovered) {
@@ -198,6 +232,7 @@ export function NotificationDispatcher() {
     return () => {
       offEvents()
       offDot?.()
+      offStatus?.()
       offRecovered?.()
       offClicks()
       for (const timer of settling.values()) clearTimeout(timer)

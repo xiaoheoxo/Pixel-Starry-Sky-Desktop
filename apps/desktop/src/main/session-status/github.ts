@@ -7,9 +7,9 @@ export interface RepoRef {
   repo: string
 }
 
-/** gh pr list / view 要的字段（statusCheckRollup 用来算检查汇总） */
+/** gh pr list / view 要的字段（statusCheckRollup 用来算检查汇总，headRefOid 给自动修检查认提交） */
 export const GH_PR_FIELDS =
-  'number,title,url,state,isDraft,mergedAt,closedAt,mergeable,additions,deletions,headRefName,baseRefName,statusCheckRollup'
+  'number,title,url,state,isDraft,mergedAt,closedAt,mergeable,additions,deletions,headRefName,headRefOid,baseRefName,statusCheckRollup'
 
 /** 已关闭（没合并）的 PR 超过这么久就不再显示 */
 export const CLOSED_KEEP_MS = 7 * 24 * 60 * 60_000
@@ -113,6 +113,9 @@ export function listChecks(rollup: unknown): PrCheck[] {
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const time = (v: unknown): string | null => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : null)
+/** 提交号：40 位（SHA-1）或 64 位（SHA-256）十六进制；不像的不要 */
+const oid = (v: unknown): { headOid?: string } =>
+  typeof v === 'string' && /^[0-9a-f]{40}([0-9a-f]{24})?$/i.test(v) ? { headOid: v.toLowerCase() } : {}
 
 /** gh 的 JSON（pr list 的一项或 pr view 的结果）→ SessionPr；缺编号或地址返回 null */
 export function mapGhPr(raw: unknown, fallbackRepo?: string): SessionPr | null {
@@ -138,6 +141,7 @@ export function mapGhPr(raw: unknown, fallbackRepo?: string): SessionPr | null {
     deletions: num(o.deletions),
     head: str(o.headRefName),
     base: str(o.baseRefName),
+    ...oid(o.headRefOid),
     closedAt: mergedAt ?? closedAt,
     checks: listChecks(o.statusCheckRollup),
   }
@@ -166,6 +170,7 @@ export function mapRestPr(raw: unknown, fallbackRepo?: string): SessionPr | null
     deletions: num(o.deletions),
     head: str(head.ref),
     base: str(base.ref),
+    ...oid(head.sha),
     closedAt: mergedAt ?? time(o.closed_at),
   }
 }

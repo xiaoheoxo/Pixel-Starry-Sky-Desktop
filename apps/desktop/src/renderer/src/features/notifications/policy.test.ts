@@ -8,6 +8,7 @@ import {
   DEFAULT_NOTIFICATION_PREFS,
   inSchedule,
   isQuiet,
+  newlyStopped,
   nextMorning,
   notificationFor,
   recoveredIntents,
@@ -252,5 +253,21 @@ describe('recoveredIntents', () => {
     expect(recoveredIntents(sessions)).toEqual([
       { kind: 'waiting', sessionId: 'a', dedupeKey: 'w:a:recovered', detail: null },
     ])
+  })
+})
+
+describe('newlyStopped（PR 自动修到了上限）', () => {
+  const url = 'https://github.com/o/r/pull/7'
+  const status = (stopped: string[]) => ({
+    prs: { s1: [{ url: 'https://github.com/O/r/pull/7', number: 7 }] } as never,
+    autofix: { enabled: true, off: [], sent: { [url]: ['a', 'b', 'c'] }, stopped, messages: [] },
+  })
+
+  it('第一次拿到状态只当起点；之后新停的提醒一次，找出在哪个对话里', () => {
+    expect(newlyStopped(null, status([url]))).toEqual([])
+    expect(newlyStopped(new Set([url]), status([url]))).toEqual([])
+    expect(newlyStopped(new Set(), status([url]))).toEqual([{ url, sessionId: 's1', number: 7, rounds: 3 }])
+    expect(newlyStopped(new Set(), { prs: {}, autofix: status([url]).autofix })).toEqual([])
+    expect(newlyStopped(new Set(), { prs: {} })).toEqual([])
   })
 })

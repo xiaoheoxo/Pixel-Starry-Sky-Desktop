@@ -16,7 +16,7 @@ import {
 import { PR_STATE, prNeedsAttention } from '@/features/sidebar/sessionStatusModel'
 import { checkProblems, type CheckRun } from '../../../../../shared/types/checks'
 import type { GitCode, GitStatus } from '../../../../../shared/types/project-tools'
-import type { SessionPr } from '../../../../../shared/types/session-status'
+import { isAutofixedHead, type PrAutofixView, type SessionPr } from '../../../../../shared/types/session-status'
 import { displayName, type Connector, type ConnectorStatus } from '../connectors/connectorsModel'
 import { checkAttentionKey } from './attentionDismissed'
 
@@ -389,6 +389,8 @@ export function attentionItems(o: {
   quota: QuotaEntry | null
   now: number
   dismissed: ReadonlySet<string>
+  /** 自动修检查（docs/ui/feature-gaps-batch2.md §4）：这个提交已经自动让 AI 修过的，检查没过不再提 */
+  autofix?: PrAutofixView
 }): AttentionItem[] {
   const items: AttentionItem[] = []
   const approval = approvalItem(o.pending, o.cwd)
@@ -425,7 +427,7 @@ export function attentionItems(o: {
       })
   }
   for (const pr of o.prs) {
-    if (!prNeedsAttention(pr)) continue
+    if (!prNeedsAttention(pr) || (!pr.conflict && isAutofixedHead(o.autofix, pr))) continue
     items.push(
       pr.conflict
         ? {

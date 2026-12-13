@@ -47,6 +47,7 @@ import { useProgressOpen } from './progressOpen'
 import { StatusDot } from './StatusDot'
 import { rowLook, useLiveOwned } from './liveOwner'
 import { UserText } from './UserText'
+import { AutofixLabel } from './AutofixLabel'
 import { GUIDANCE_FOLD_LINES, shouldFoldGuidance, shouldFoldUser, userBlocks } from './userBlocks'
 import { CodeBlock } from '@/ui/code/CodeBlock'
 import { freshRequest, useExpandRequest } from '@/features/search/expand'
@@ -142,6 +143,8 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
           {tr('session.tui.source')}
         </span>
       )}
+      {/* PR 检查没过时自动发的（docs/ui/feature-gaps-batch2.md §4） */}
+      <AutofixLabel itemId={item.id} />
       <UserBody id={item.id} text={item.text} />
     </div>
   )

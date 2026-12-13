@@ -34,6 +34,7 @@ import { useSettings } from '../SettingsProvider'
 import { ResumeScanCard } from './ResumeScanCard'
 import { CodexImportCard } from './CodexImportCard'
 import { ProjectChecksCard } from './ProjectChecksCard'
+import { PrAutofixSettings } from './PrAutofixSettings'
 import { ToolCard } from './ToolCard'
 import {
   IMPORT_TOOLS,
@@ -135,6 +136,7 @@ export function ProjectsSection() {
         <SectionTitle>{tr('projects.title')}</SectionTitle>
         <p className="mb-5 text-meta text-fg-muted">{tr('projectImport.localOnly')}</p>
         <ProjectChecksCard />
+        <PrAutofixSettings />
         <CodexImportCard onOpened={closeSettings} />
       </section>
     )
@@ -238,6 +240,7 @@ export function ProjectsSection() {
 
       {/* 高频项目规则置顶；批量扫描添加在后 */}
       <ProjectChecksCard />
+      <PrAutofixSettings />
 
       <div data-setting-title={tr('projectImport.fromTools')} className="mb-2 flex items-baseline justify-between">
         <span className="text-label font-medium text-fg-muted">{tr('projectImport.fromTools')}</span>

@@ -481,9 +481,9 @@ export const PR_REFRESH_GAP = 10_000
 /** PR 变了推给手机：合并节流 */
 const PR_EVENT_THROTTLE = 500
 
-/** 手机看的 PR：检查最多 20 项，名字截短 */
+/** 手机看的 PR：检查最多 20 项，名字截短；不给提交号（自动修检查用的，手机协议不变） */
 export function phonePrs(list: readonly SessionPr[] | undefined): SessionPr[] {
-  return (list ?? []).map(pr =>
+  return (list ?? []).map(({ headOid: _oid, ...pr }) =>
     pr.checks
       ? { ...pr, checks: pr.checks.slice(0, 20).map(c => ({ name: c.name.slice(0, 200), state: c.state, url: c.url })) }
       : pr,

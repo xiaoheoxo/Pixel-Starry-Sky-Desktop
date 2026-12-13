@@ -893,6 +893,8 @@ export const IPC_CONTRACT = {
   'sessionStatus:mergeOptions': { kind: 'invoke', route: 'local', trust: 'sender' },
   'sessionStatus:mergePr': { kind: 'invoke', route: 'local', trust: 'sender' },
   'sessionStatus:refresh': { kind: 'invoke', route: 'local', trust: 'sender' },
+  // PR 检查没过时自动让 AI 修的开关（docs/ui/feature-gaps-batch2.md §4）：只查本机对话的 PR，开关也在本机
+  'sessionStatus:setAutofix': { kind: 'invoke', route: 'local', trust: 'sender' },
   // 设置 › 存储：本机数据目录的占用、清理旧会话 / 已归档的会话、清除缓存。只看本机，不跟随选中的机器
   'storage:clearCache': { kind: 'invoke', route: 'local', trust: 'sender' },
   // 删掉所有空闲会话的对话检查点（docs/ui/checkpoint-disk.md）

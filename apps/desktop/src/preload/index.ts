@@ -816,6 +816,7 @@ contextBridge.exposeInMainWorld('pixelsky', {
     mergeOptions: url => call('sessionStatus:mergeOptions', url),
     mergePr: (sessionId, url, method, deleteBranch) =>
       call('sessionStatus:mergePr', sessionId, url, method, deleteBranch),
+    setAutofix: patch => call('sessionStatus:setAutofix', patch),
     onChange: callback => {
       const listener = (
         _e: Electron.IpcRendererEvent,

@@ -1,5 +1,6 @@
 // 通知的判断规则（docs/ui/notifications.md §2–§3）。纯函数，不依赖 window，可以直接单测。
 import type { HostEvent } from '@pixelsky/protocol'
+import type { SessionStatusState } from '../../../../shared/types/session-status'
 
 export type NotificationKind = 'completed' | 'failed' | 'waiting'
 
@@ -248,4 +249,27 @@ export function recoveredIntents(sessions: readonly { record: { id: string }; st
   return sessions
     .filter(s => s.state === 'waiting')
     .map(s => ({ kind: 'waiting', sessionId: s.record.id, dedupeKey: `w:${s.record.id}:recovered`, detail: null }))
+}
+
+/**
+ * 自动修检查新到了轮数上限的 PR（docs/ui/feature-gaps-batch2.md §4）：主进程只记下 stopped，提醒按这里的规则走。
+ * known 是上一次看到的 stopped；还没有（刚打开窗口、重新加载）时只当起点，不补以前停的。找不到在哪个对话里的不提
+ */
+export function newlyStopped(
+  known: ReadonlySet<string> | null,
+  state: Pick<SessionStatusState, 'prs' | 'autofix'>,
+): { url: string; sessionId: string; number: number; rounds: number }[] {
+  const view = state.autofix
+  if (!known || !view) return []
+  const out: { url: string; sessionId: string; number: number; rounds: number }[] = []
+  for (const url of view.stopped) {
+    if (known.has(url)) continue
+    for (const [sessionId, prs] of Object.entries(state.prs)) {
+      const pr = prs.find(p => p.url.toLowerCase() === url)
+      if (!pr) continue
+      out.push({ url, sessionId, number: pr.number, rounds: view.sent[url]?.length ?? 0 })
+      break
+    }
+  }
+  return out
 }
