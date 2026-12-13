@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, parse } from 'node:path'
 import {
   codedError,
+  isSessionOnlyEffort,
   viaGateway,
   type AgentRun,
   type AgentRuns,
@@ -370,7 +371,9 @@ export class OmpAdapter implements EngineAdapter {
    */
   async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string> {
     const session = this.live.get(record.id)
-    if (session && !session.isClosed) return session.ompSide(prompt, signal)
+    // 会话是 Persistent 时不在会话进程里问：btw 跟会话的思考档，一轮可能跑很久，旁聊有超时；
+    // 主轮可能同时在跑，也不能临时改会话进程的档。走下面复制会话文件的路，按 max 问（side.ts）
+    if (session && !session.isClosed && !isSessionOnlyEffort(record.effort)) return session.ompSide(prompt, signal)
     await this.info()
     const launcher = this.launcher()
     // 分叉出来还没启动的：在来源会话的截断点上问

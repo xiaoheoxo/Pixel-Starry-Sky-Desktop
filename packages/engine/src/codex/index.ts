@@ -19,6 +19,7 @@ import {
   type EngineCatalog,
   type EngineInfo,
   type EngineUpdateResult,
+  isSessionOnlyEffort,
   type Item,
   type ResetCreditOutcome,
   type SessionRecord,
@@ -414,7 +415,8 @@ export class CodexAdapter implements EngineAdapter {
         // 回退了还没发新消息：线程要下次启动才截断，旁聊先截到保留的最后一轮
         lastTurnId: record.pendingRewind ?? null,
         cwd: record.cwd,
-        effort: record.effort,
+        // 旁聊不用 Persistent（一轮可能跑很久，旁聊 5 分钟就超时）：按 max（docs/ui/persistent-effort.md §7）
+        effort: isSessionOnlyEffort(record.effort) ? 'max' : record.effort,
         // 和会话进程一样显式带来源，不然沿用线程存的来源，平台会话可能绕过网关
         modelProvider: launched.gatewayProvider ?? (launched.env.PIXELSKY_CODEX_PROVIDER || null),
       },

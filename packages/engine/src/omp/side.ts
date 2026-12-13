@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, mkdtempSync, openSync, readSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Effort, SessionRecord } from '@pixelsky/protocol'
+import { isSessionOnlyEffort, type Effort, type SessionRecord } from '@pixelsky/protocol'
 import type { Launcher } from '../adapter'
 import { removeTree } from '../exec'
 import { findModel, piThinkingLevel } from '../pixel/catalog'
@@ -115,8 +115,11 @@ export async function ompSideQuestion(opts: {
       if (!model) throw new Error(`Model not found: ${opts.gateway ? `${GATEWAY_PROVIDER}/` : ''}${record.model}`)
       await proc.request('set_model', { provider: string(model.provider), modelId: string(model.id) })
     }
-    // 思考档同主会话：提示缓存的前缀才对得上
-    if (record.effort) await proc.request('set_thinking_level', { level: piThinkingLevel(record.effort as Effort) })
+    // 思考档同主会话：提示缓存的前缀才对得上。Persistent 除外（一轮可能跑很久，旁聊有超时）：按 max
+    if (record.effort) {
+      const effort = isSessionOnlyEffort(record.effort) ? 'max' : (record.effort as Effort)
+      await proc.request('set_thinking_level', { level: piThinkingLevel(effort) })
+    }
     // 旁聊不按 Fast 扣：副本会恢复会话里记的 /fast、用户配置里的 tier（同 §11.1）
     await proc.request('set_fast_mode', { enabled: false }).catch(() => {})
     if (object((await proc.request('get_state')).data).fastModeActive === true)

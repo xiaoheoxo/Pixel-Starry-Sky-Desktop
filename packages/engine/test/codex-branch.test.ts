@@ -331,6 +331,18 @@ describe('Codex 旁聊（docs/ui/codex-sidechat.md）', { timeout: 20_000 }, () 
     expect(clientIds('fake-thread')).toEqual(['m0', 'm1'])
     expect(host!.open(session.id).items.length).toBe(before)
   })
+  it('会话是 Persistent：旁聊这一轮按 max（一轮可能跑很久，旁聊有超时）', async () => {
+    const { session, messages, conversation } = setup()
+    await conversation(['一'])
+    await host!.update(session.id, { effort: 'persistent' })
+    expect(host!.open(session.id).record.effort).toBe('persistent')
+    const from = messages().length
+    await host!.sideQuestion(session.id, '问', [])
+    const start = messages()
+      .slice(from)
+      .filter(m => m.method === 'turn/start')
+    expect(start).toEqual([expect.objectContaining({ params: expect.objectContaining({ effort: 'max' }) })])
+  })
   it('回退了还没发新消息：分叉截到保留的最后一轮（lastTurnId），不带已撤掉的内容', async () => {
     const { session, messages, conversation } = setup()
     await conversation(['一', '二', '三'])

@@ -76,6 +76,7 @@ function setup(permissionMode: 'ask' | 'edits' | 'full' | 'plan' = 'ask', extraE
   const mark = (m: { message?: unknown }) => String(m.message ?? '').startsWith('/pixelsky-turn')
   return {
     session,
+    adapter,
     events,
     // 轮次标记（omp/turn-ext.ts）每轮都有，另给
     messages: () => lines(log).filter(m => !mark(m)),
@@ -560,6 +561,21 @@ describe('oh-my-pi 适配器', () => {
     // 主轮照常
     await host!.send(session.id, '再来')
     await wait(() => idle(session.id) && snap(session.id).items.filter(i => i.kind === 'user').length === 2)
+  })
+  it('旁聊：会话是 Persistent 时不用会话进程的 btw，复制会话文件起临时进程按 max 问', async () => {
+    const { session, adapter, argvs, messages } = setup()
+    await host!.send(session.id, '你好')
+    await wait(() => idle(session.id) && !!snap(session.id).record.engineSessionId)
+    const record = { ...snap(session.id).record, effort: 'persistent' as const }
+    const spawned = argvs().length
+    const answer = await adapter.sideQuestion(record, '问一下', new AbortController().signal)
+    expect(answer).toMatch(/问一下$/)
+    expect(argvs()).toHaveLength(spawned + 1)
+    expect(
+      messages()
+        .filter(m => m.type === 'set_thinking_level')
+        .at(-1),
+    ).toMatchObject({ level: 'max' })
   })
   it('旁聊：这次还没起过会话进程时，复制会话文件起临时进程问，原文件不变、副本删掉；Fast 关不掉就不问', async () => {
     const { session, argvs, messages } = setup()
