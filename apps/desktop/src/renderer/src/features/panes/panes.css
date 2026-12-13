@@ -506,7 +506,7 @@
   transition-duration: var(--dur-expand);
   transition-timing-function: var(--ease-out);
 }
-:root:has(.pane-area[data-resizing]) .header-pane-slot,
+:root[data-pane-resizing] .header-pane-slot,
 :root[data-motion='off'] .header-pane-slot {
   transition: none;
 }

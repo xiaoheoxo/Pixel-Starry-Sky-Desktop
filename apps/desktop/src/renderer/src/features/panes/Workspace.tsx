@@ -284,6 +284,18 @@ export function Workspace(props: WorkspaceProps) {
     el.addEventListener('pointercancel', up)
   }
 
+  // 拖分隔线时顶栏插槽不带过渡（panes.css）。挂在根元素的属性上，不用 `:root:has(...)`：
+  // 后者让页面里任何改动都整页作废样式，终端量字宽每次贵 50 倍（docs/ui/mode-switch-perf.md）
+  const isResizing = resizing !== null
+  useLayoutEffect(() => {
+    if (!isResizing) return
+    const root = document.documentElement
+    root.dataset.paneResizing = ''
+    return () => {
+      delete root.dataset.paneResizing
+    }
+  }, [isResizing])
+
   const full: Rect = { x: 0, y: 0, w: 1, h: 1 }
 
   return (

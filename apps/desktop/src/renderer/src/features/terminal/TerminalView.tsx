@@ -138,7 +138,8 @@ export function TerminalView({
   const host = useRef<HTMLDivElement>(null),
     instance = useRef<Terminal | null>(null),
     refit = useRef<() => void>(() => {}),
-    restyle = useRef<() => void>(() => {})
+    restyle = useRef<() => void>(() => {}),
+    openScreen = useRef<() => void>(() => {})
   const latest = useRef({ record, visible, onPaste, onFind, onCycle, onAltArrow })
   latest.current = { record, visible, onPaste, onFind, onCycle, onAltArrow }
   const [away, setAway] = useState(false),
@@ -169,15 +170,23 @@ export function TerminalView({
     term.loadAddon(fit)
     term.loadAddon(search)
     enableUnicode11(term)
-    term.open(el)
     attachTuiWheel(term, () => geometry(term, el)?.cellH ?? 18)
     instance.current = term
+    // 没显示过的终端先不挂到页面上（输出照常进缓冲区），第一次显示时再挂上画：隐藏时宽度是 0，
+    // xterm 量不到字宽也不缓存，每画一行都把每个字重量一遍，切模式重挂几个隐藏终端要量几百次（docs/ui/mode-switch-perf.md）
     let disposed = false,
+      opened = false,
       seen = 0,
       gen = initial.generation,
       replayPending = 0,
       repairSeq = 0,
       unwatchFont = (): void => {}
+    const open = (): void => {
+      if (opened || disposed) return
+      opened = true
+      term.open(el)
+    }
+    openScreen.current = open
     const readPalette = () => {
       const root = getComputedStyle(document.documentElement)
       const color = (name: string) => root.getPropertyValue(name).trim()
@@ -212,7 +221,7 @@ export function TerminalView({
       })
     }
     const fitNow = (): void => {
-      if (disposed || el.clientWidth < 40 || el.clientHeight < 40) return
+      if (disposed || !opened || el.clientWidth < 40 || el.clientHeight < 40) return
       fit.fit()
       const now = latest.current.record
       if (!isDemo && now.status === 'running')
@@ -222,6 +231,7 @@ export function TerminalView({
     }
     refit.current = fitNow
     restyle.current = applyStyle
+    if (latest.current.visible) open()
     applyStyle()
     const observer = new ResizeObserver(fitNow)
     observer.observe(el)
@@ -480,6 +490,7 @@ export function TerminalView({
     }
     const screen = {
       focus: () => {
+        if (latest.current.visible) open()
         fitNow()
         term.focus()
       },
@@ -524,11 +535,12 @@ export function TerminalView({
     }
   }, [record.id])
   useEffect(() => {
-    if (visible)
-      requestAnimationFrame(() => {
-        if (instance.current) remeasureCharSize(instance.current)
-        refit.current()
-      })
+    if (!visible) return
+    openScreen.current()
+    requestAnimationFrame(() => {
+      if (instance.current) remeasureCharSize(instance.current)
+      refit.current()
+    })
   }, [visible, record.generation, record.status])
   useEffect(() => {
     if (!visible) return

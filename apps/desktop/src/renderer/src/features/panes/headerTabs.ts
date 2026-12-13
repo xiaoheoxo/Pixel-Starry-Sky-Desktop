@@ -2,6 +2,7 @@
 // 顶栏按窗格位置给每个窗格留一个插槽（SessionHeader），PaneView 用 portal 把标签条放进去：
 // 标签的拖动、焦点、右键菜单还在窗格自己的组件树里，换不换位置都不用改
 import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import type { Rect } from './tree'
 
 const slots = new Map<string, HTMLElement>()
@@ -100,12 +101,15 @@ function measure(header: HTMLElement): HeaderBox | null {
 const same = (a: HeaderBox | null, b: HeaderBox | null): boolean =>
   a === b || (!!a && !!b && a.areaLeft === b.areaLeft && a.areaRight === b.areaRight && a.toolsLeft === b.toolsLeft)
 
+/** 上次量到的位置：切模式重挂顶栏时先用它，第一帧就是标签在顶栏的样子（docs/ui/mode-switch-perf.md） */
+let lastBox: HeaderBox | null = null
+
 /**
  * 量窗格区、右侧面板相对顶栏的位置。窗格区和面板在顶栏外面（App 里排在顶栏下面，和顶栏同时挂上），
  * 侧栏、面板开合和拖宽都会变：观察它们和顶栏的大小，变了之后再逐帧跟一小段（开合动画期间位置一直在变）
  */
 export function useHeaderBox(header: RefObject<HTMLElement | null>, enabled: boolean): HeaderBox | null {
-  const [box, setBox] = useState<HeaderBox | null>(null)
+  const [box, setBox] = useState<HeaderBox | null>(() => (enabled ? lastBox : null))
   useLayoutEffect(() => {
     const el = header.current
     if (!enabled || !el) {
@@ -113,9 +117,11 @@ export function useHeaderBox(header: RefObject<HTMLElement | null>, enabled: boo
       return
     }
     let frame = 0,
-      until = 0
+      until = 0,
+      first = true
     const update = (): void => {
       const next = measure(el)
+      lastBox = next
       setBox(prev => (same(prev, next) ? prev : next))
     }
     const loop = (): void => {
@@ -126,9 +132,17 @@ export function useHeaderBox(header: RefObject<HTMLElement | null>, enabled: boo
       until = performance.now() + 400
       if (!frame) frame = requestAnimationFrame(loop)
     }
-    update()
+    // 没有记住的位置才在这里同步量：刚挂上的整页会被迫当场算一遍样式和布局。
+    // 有的话等 ResizeObserver 开始观察时的第一次回调（布局已经算好）再核对一次，不再逐帧跟
+    if (!lastBox) update()
+    else setBox(prev => prev ?? lastBox)
     // 只看大小：侧栏、面板开合和拖宽都会让窗格区变宽变窄（位置跟着变），不用监听整页的结构和过渡
-    const observer = new ResizeObserver(follow)
+    const observer = new ResizeObserver(() => {
+      if (!first) return follow()
+      first = false
+      // 记住的位置不对（在代码模式里改过窗口大小、侧栏）：画出来之前改过来
+      flushSync(update)
+    })
     for (const target of [el, el.querySelector(TOOLS), document.querySelector(AREA)])
       if (target) observer.observe(target)
     window.addEventListener('resize', follow)
