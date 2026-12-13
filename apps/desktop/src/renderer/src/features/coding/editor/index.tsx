@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { FileText } from 'lucide-react'
 import type { Extension } from '@codemirror/state'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
-import { Button, cn } from '@/ui'
+import { Button, cn, useToast } from '@/ui'
 import { FileEditor } from '@/features/editor/FileEditor'
 import { previewable, TextPreview } from '@/features/editor/TextPreview'
 import { isDemo } from '@/data'
@@ -50,6 +50,9 @@ import { GitWorkBar } from './GitWorkBar'
 import { getGitDiffTab, useGitDiffRev } from './gitDiffTabs'
 import { defaultMode, effectiveBase, effectiveMode, viewAvailability } from './viewModel'
 import type { MenuAction } from '@/ui/ActionMenu'
+import { openOutsideFiles, outsideBlocked } from '../left/files/openOutside'
+import { nativePath } from '@/features/files/outsideRecent'
+import { OUTSIDE_PREFIX } from '@/features/files/extraFolderPaths'
 
 const EMPTY: readonly Extension[] = []
 const caseInsensitive = typeof window !== 'undefined' && window.pixelsky?.platform === 'win32'
@@ -144,6 +147,41 @@ export function EditorArea({ visible, width }: { visible: boolean; width: number
 
   const aiPaths = useMemo(() => new Set((turn?.files ?? []).map(f => pathKey(f.path, caseInsensitive))), [turn])
   const splitted = pane.groups.length > 1
+  const toast = useToast()
+  // 从系统拖文件到编辑器区＝打开原文件（docs/ui/scratch-files.md §0.2）；拖到文件树照旧复制进项目
+  const [dropping, setDropping] = useState(false)
+  const fromSystem = (e: DragEvent): boolean => e.dataTransfer.types.includes('Files')
+  const onDragOver = (e: DragEvent<HTMLDivElement>): void => {
+    if (!fromSystem(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    setDropping(true)
+  }
+  const onDragLeave = (e: DragEvent<HTMLDivElement>): void => {
+    if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDropping(false)
+  }
+  const onDrop = (e: DragEvent<HTMLDivElement>): void => {
+    if (!fromSystem(e)) return
+    e.preventDefault()
+    setDropping(false)
+    const ref = workspace.ref
+    const blocked = outsideBlocked(ref)
+    if (blocked || !ref) return void toast(blocked ?? '')
+    const paths = Array.from(e.dataTransfer.files, f => window.pixelsky!.pathForFile(f)).filter(Boolean)
+    void (async () => {
+      // 只开文件；文件夹提示拖到文件树
+      const kinds = await Promise.all(paths.map(p => window.pixelsky!.editor.statOutside(p).catch(() => null)))
+      const files = paths.filter((_, i) => kinds[i] === 'file')
+      if (kinds.includes('folder')) toast(tr('coding.files.dropFolder'))
+      // 读不到的（如 \\服务器\共享 的网络路径，主进程不接）不说成文件夹
+      const error = files.length
+        ? await openOutsideFiles(ref, files)
+        : kinds.includes(null)
+          ? tr('coding.files.openFailed')
+          : null
+      if (error) toast(error)
+    })()
+  }
   const narrow = width < SPLIT_GROUPS_MIN_WIDTH
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -159,7 +197,19 @@ export function EditorArea({ visible, width }: { visible: boolean; width: number
   }
 
   return (
-    <div data-coding-editor className="flex min-h-0 min-w-0 flex-1 bg-app" onKeyDownCapture={onKeyDown}>
+    <div
+      data-coding-editor
+      className="relative flex min-h-0 min-w-0 flex-1 bg-app"
+      onKeyDownCapture={onKeyDown}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {dropping ? (
+        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-accent bg-accent-soft/60 text-ui text-fg">
+          {tr('coding.files.dropOpen')}
+        </div>
+      ) : null}
       {pane.groups.map((g, index) => (
         <EditorGroup
           key={index}
@@ -232,10 +282,12 @@ function EditorGroup({
     }
     const file = files.tabs.find(t => t.id === id)
     const path = file?.path ?? parseFileTab(id)?.path ?? id
+    const outside = path.startsWith(OUTSIDE_PREFIX)
     return {
       id,
       name: file?.name ?? baseName(path),
-      title: path,
+      title: outside ? `${nativePath(path.slice(OUTSIDE_PREFIX.length))} · ${tr('coding.files.outsideEdits')}` : path,
+      outside,
       dirty: !!file && dirtyFile(file),
       ai: aiPaths.has(pathKey(path, caseInsensitive)),
     }

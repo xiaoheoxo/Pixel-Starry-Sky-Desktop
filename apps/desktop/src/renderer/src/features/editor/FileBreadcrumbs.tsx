@@ -90,6 +90,8 @@ export function FileBreadcrumbs({ tab, children }: { tab: OpenFile; children?: R
           </button>
         </span>
       ))}
+      {/* 项目外的文件改的是原文件，写明（docs/ui/scratch-files.md §0） */}
+      {outside && <span className="ml-1 shrink-0 text-label text-warn">· {t('coding.files.outsideEdits')}</span>}
       {children}
       {menu && (
         <ActionMenu

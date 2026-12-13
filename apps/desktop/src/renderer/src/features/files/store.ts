@@ -18,6 +18,7 @@ import {
 import { demo } from '@/data/demo'
 import { renameRecentFile } from '@/features/panel/recentFiles'
 import { OUTSIDE_PREFIX, isAbsolutePath, relativeInFolders } from './extraFolderPaths'
+import { rememberOutside } from './outsideRecent'
 
 export const OPEN_FILES_EVENT = 'pixelsky:open-files'
 export const FILE_CLOSED_EVENT = 'pixelsky:file-closed'
@@ -313,6 +314,14 @@ export async function openFile(
   // 开成标签了：不再是 holdFile 借来的，放下时不清
   borrowed.delete(id)
   const current = state.tabs.find(t => t.id === id)
+  // 项目外的文件（本机项目）：记进代码页文件栏「项目外的文件」（docs/ui/scratch-files.md §0）
+  if (
+    !isDemo &&
+    current &&
+    normalized.startsWith(OUTSIDE_PREFIX) &&
+    machineOf(current.ref.projectId ?? current.ref.sessionId) === 'local'
+  )
+    rememberOutside(current.root, normalized.slice(OUTSIDE_PREFIX.length))
   // 指名了行（搜索结果、路径链接）：Markdown 不停在预览，切到源码那一行（docs/ui/markdown-preview.md §2）
   const named = line !== undefined || !!searchText
   if (searchText && current?.document?.kind === 'text') {

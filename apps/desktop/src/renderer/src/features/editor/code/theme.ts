@@ -16,6 +16,15 @@ export const selectionMarker = EditorView.editorAttributes.compute(
 /** 编辑器外观（底色、光标、选区、搜索面板……）；颜色主题扩展会在它上面再盖一层 */
 export const editorChrome = [
   selectionMarker,
+  // 从系统拖进来的文件不插内容（CodeMirror 默认会把文件内容插到落点）；代码页编辑器区接着当「打开原文件」处理
+  // （docs/ui/scratch-files.md §0）。编辑、差异、镜像三种编辑器都带 editorChrome，放这里一处管住
+  EditorView.domEventHandlers({
+    drop(e) {
+      if (!e.dataTransfer?.types.includes('Files')) return false
+      e.preventDefault()
+      return true
+    },
+  }),
   EditorView.theme({
     '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--bg-app)', fontSize: 'var(--text-meta)' },
     '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--font-mono)', lineHeight: '1.65' },

@@ -20,6 +20,8 @@ export interface TabItem {
   ai: boolean
   /** Git 对比标签的小标记（更改 / 暂存 / 提交短哈希）；有它就是对比标签 */
   tag?: string
+  /** 项目外的文件（「::0/完整路径」）：标「项目外」，改的是原文件（docs/ui/scratch-files.md §0） */
+  outside?: boolean
 }
 
 const hint = (avail: ViewAvailability, mode: EditorViewMode): string | undefined => {
@@ -157,6 +159,11 @@ export function CodeTabs({
                 <FileIcon name={tab.name} kind="file" size={14} />
               )}
               <span className="truncate">{tab.name}</span>
+              {tab.outside && (
+                <span data-outside-tag className="shrink-0 rounded bg-warn-soft px-1 text-label text-fg-muted">
+                  {tr('workspace.outsideProject')}
+                </span>
+              )}
               {tab.tag && (
                 <span data-git-diff-tag className="shrink-0 rounded bg-subtle px-1 text-label text-fg-muted">
                   {tab.tag}

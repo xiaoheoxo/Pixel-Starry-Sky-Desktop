@@ -78,4 +78,6 @@ export interface EditorBridge {
   statOutside(path: string): Promise<'file' | 'folder' | null>
   /** 项目外的本机路径在系统文件夹中显示（不打开文件） */
   revealOutside(path: string): Promise<void>
+  /** 代码页「打开文件…」：系统对话框多选本机文件，返回完整路径；取消时 null */
+  pickOutside(): Promise<string[] | null>
 }

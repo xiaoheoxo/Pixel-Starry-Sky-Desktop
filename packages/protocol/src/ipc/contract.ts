@@ -149,6 +149,8 @@ export const IPC_CONTRACT = {
   'editor:openMemory': { kind: 'invoke', route: 'local', trust: 'sender' },
   'editor:revealOutside': { kind: 'invoke', route: 'local', trust: 'sender' },
   'editor:statOutside': { kind: 'invoke', route: 'local', trust: 'sender' },
+  // 代码页「打开文件…」：选本机文件，返回完整路径（docs/ui/scratch-files.md §0）
+  'editor:pickOutside': { kind: 'invoke', route: 'local', trust: 'sender' },
   'editor:preferences': { kind: 'invoke', route: 'local', trust: 'sender' },
   'editor:remove': { kind: 'invoke', route: 'local', trust: 'sender' },
   'editor:state': { kind: 'invoke', route: 'local', trust: 'sender' },

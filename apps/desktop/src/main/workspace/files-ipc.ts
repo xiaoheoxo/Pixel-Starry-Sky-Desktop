@@ -102,6 +102,16 @@ export async function initWorkspace(ctx: AppContext): Promise<void> {
     const info = await stat(file).catch(() => null)
     return info ? (info.isDirectory() ? 'folder' : 'file') : null
   })
+  // 代码页「打开文件…」（docs/ui/scratch-files.md §0）：只选不读，打开走「::0/完整路径」
+  handle('editor:pickOutside', async e => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts = {
+      title: nativeText(win, '打开文件'),
+      properties: ['openFile' as const, 'multiSelections' as const],
+    }
+    const result = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return result.canceled || !result.filePaths.length ? null : result.filePaths
+  })
   handle('editor:revealOutside', async (_e, path: unknown) => {
     const file = outsidePath(path)
     if (!(await stat(file).catch(() => null))) throw new Error('找不到这个路径：' + file)

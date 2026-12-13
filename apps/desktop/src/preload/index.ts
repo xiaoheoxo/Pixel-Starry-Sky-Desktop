@@ -356,6 +356,7 @@ const editor: EditorBridge = {
   openMemory: (sessionId, path, action) => call('editor:openMemory', sessionId, path, action),
   statOutside: path => call('editor:statOutside', path),
   revealOutside: path => call('editor:revealOutside', path),
+  pickOutside: () => call('editor:pickOutside'),
 }
 const windowControls: WindowBridge = {
   getState: () => call('window:getState'),

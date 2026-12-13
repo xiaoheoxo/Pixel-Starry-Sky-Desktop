@@ -35,7 +35,8 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { Eye as EyeIcon, ListTree as ListTreeIcon, MessagesSquare as ChatIcon } from 'lucide-react'
+import { Eye as EyeIcon, FilePlus2, ListTree as ListTreeIcon, MessagesSquare as ChatIcon } from 'lucide-react'
+import { pickOutsideFiles } from '@/features/coding/left/files/openOutside'
 import { setViewMode } from '@/features/session/viewMode'
 import { channelActions, getChannels } from '@/features/channels/store'
 import { listedChannels } from '@/features/channels/teamModel'
@@ -46,7 +47,7 @@ import type { SectionId } from '@/features/settings/SettingsDialog'
 import { useOpenSearch } from '@/features/search/SearchProvider'
 import { useTerminalUi } from '@/features/terminal/TerminalProvider'
 import { terminalState } from '@/features/terminal/store'
-import { useActiveWorkspace } from '@/features/editor/target'
+import { getActiveWorkspace, useActiveWorkspace } from '@/features/editor/target'
 import { cn, Kbd, useToast } from '@/ui'
 import {
   CLOSE_TAB,
@@ -704,6 +705,10 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
         TOGGLE_BOTTOM_PANEL.label,
       )
       add('coding.viewFiles', 'coding.shell.cmd.viewFiles', cat, FolderOpen, () => codingLayout.showLeft('files'))
+      // 打开项目外的本机文件（docs/ui/scratch-files.md §0；Ctrl+O 已是切换查看模式，不给默认快捷键）
+      add('coding.openOutside', 'coding.files.openCommand', cat, FilePlus2, () => {
+        void pickOutsideFiles(getActiveWorkspace().ref).then(error => error && toast(error))
+      })
       add('coding.viewSearch', 'coding.shell.cmd.viewSearch', cat, Search, () => codingLayout.showLeft('search'))
       add('coding.viewGit', 'coding.shell.cmd.viewGit', cat, GitBranch, () => codingLayout.showLeft('git'))
       add('coding.viewConversations', 'coding.shell.cmd.viewConversations', cat, MessageSquare, () =>
