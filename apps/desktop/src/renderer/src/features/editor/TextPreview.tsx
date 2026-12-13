@@ -8,8 +8,19 @@ export const isMermaidPath = (path: string): boolean => /\.(mmd|mermaid)$/i.test
 
 export const previewable = (path: string): boolean => fileLanguage(path) === 'Markdown' || isMermaidPath(path)
 
-export function TextPreview({ path, text, onJump }: { path: string; text: string; onJump(line: number): void }) {
-  if (!isMermaidPath(path)) return <MarkdownPreview text={text} onJump={onJump} />
+export function TextPreview({
+  path,
+  text,
+  onJump,
+  file,
+}: {
+  path: string
+  text: string
+  onJump(line: number): void
+  /** 给了就能在 Markdown 预览里选文字批注（MarkdownAnnotations） */
+  file?: { root: string; path: string }
+}) {
+  if (!isMermaidPath(path)) return <MarkdownPreview text={text} onJump={onJump} file={file} />
   return (
     <div data-mermaid-preview className="min-h-0 min-w-0 flex-1 overflow-auto p-4">
       <MermaidBlock code={text} />

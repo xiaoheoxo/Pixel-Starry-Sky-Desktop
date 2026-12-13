@@ -57,7 +57,7 @@ export function FileEditor({
   crumbExtra?: ReactNode
   /** 受控的预览开关（代码模式由视图切换决定）；传了就不显示眼睛按钮、不用内部状态 */
   preview?: boolean
-  /** 受控时双击预览里的块：退出预览并定位到源码行 */
+  /** 受控时 Ctrl（⌘）+ 双击预览里的块：退出预览并定位到源码行 */
   onExitPreview?: (line: number) => void
 }) {
   useI18n()
@@ -272,6 +272,7 @@ export function FileEditor({
                 <TextPreview
                   path={tab.path}
                   text={tab.draft}
+                  file={tab}
                   onJump={line => {
                     if (controlled) return onExitPreview?.(line)
                     updateFile(id, {

@@ -5,6 +5,8 @@ import { List } from 'lucide-react'
 import { cn, IconButton } from '@/ui'
 import { motionEnabled } from '@/features/panes/motion'
 import { Markdown } from '@/ui/markdown/Markdown'
+import { MarkdownAnnotations } from './MarkdownAnnotations'
+import { jumpsToSource } from './markdownAnnotate'
 
 interface Heading {
   id: string
@@ -42,12 +44,22 @@ function headingEl(scroller: HTMLElement, id: string): HTMLElement | null {
 
 /**
  * .md 文件的预览（docs/ui/markdown-preview.md）：对话那套样式的文档模式 + 居中一栏 + 右边目录。
- * 双击块 → onJump(源码行)；`#锚点` 链接在预览里滚过去。
+ * Ctrl（⌘）+ 双击块 → onJump(源码行)，普通双击留给选字；`#锚点` 链接在预览里滚过去。给了 file 时能选文字批注（MarkdownAnnotations）。
  */
-export function MarkdownPreview({ text, onJump }: { text: string; onJump(line: number): void }) {
+export function MarkdownPreview({
+  text,
+  onJump,
+  file,
+}: {
+  text: string
+  onJump(line: number): void
+  file?: { root: string; path: string }
+}) {
   useI18n()
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLDivElement>(null),
+    content = useRef<HTMLDivElement>(null)
   const [headings, setHeadings] = useState<Heading[]>([])
   const [current, setCurrent] = useState<string | null>(null)
   const [wide, setWide] = useState(false)
@@ -125,6 +137,7 @@ export function MarkdownPreview({ text, onJump }: { text: string; onJump(line: n
   }
 
   const onDoubleClick = (e: MouseEvent<HTMLDivElement>): void => {
+    if (!jumpsToSource(e)) return
     const block = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-line]') : null
     const line = Number(block?.dataset.line)
     if (line > 0) onJump(line)
@@ -164,8 +177,11 @@ export function MarkdownPreview({ text, onJump }: { text: string; onJump(line: n
         onClickCapture={onClickCapture}
         onDoubleClick={onDoubleClick}
       >
-        <div className="mx-auto w-full max-w-[760px] px-8 py-8">
-          <Markdown document text={text} className={cn(HEADINGS, CHECKBOX)} />
+        <div ref={frame} className="relative mx-auto w-full max-w-[760px] px-8 py-8">
+          <div ref={content} className="selectable">
+            <Markdown document text={text} className={cn(HEADINGS, CHECKBOX)} />
+          </div>
+          {file && <MarkdownAnnotations file={file} frame={frame} content={content} text={text} />}
         </div>
       </div>
       {showToc && (
