@@ -411,6 +411,13 @@
 .collapsible-slot[data-open] {
   transition-duration: var(--dur-expand);
 }
+/* 收起后内容还挂着、只是被裁掉（宽 0）：窗口拖动区域不管裁切，里面的拖动区（右栏标签行）会盖住顶栏右上角的按钮，
+   点不动。收起时整块不参与拖动区域：-webkit-app-region 不继承，子元素要一起改；!important 压过各处更具体的 drag / no-drag；
+   要写 initial，写 none 会被算成 no-drag（顶栏那一段空白就拖不动窗口了） */
+.collapsible-slot[inert],
+.collapsible-slot[inert] * {
+  -webkit-app-region: initial !important;
+}
 /* 平移模式（对话模式侧边栏，docs/ui/workbench.md §4.1）：宽度一步到位，app/SidebarFollow.tsx 用位移滑内容；
    收起时先浮在会话主区上面滑出去（data-sliding），滑完才裁掉 */
 .collapsible-slot[data-slide] {
