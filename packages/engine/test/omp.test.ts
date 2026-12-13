@@ -12,7 +12,7 @@ import { ompApproval, ompLaunch, ompTuiArgs, reservedOmpArg } from '../src/omp/l
 import { OMP_PLAN_ALLOW, OMP_PLAN_SOURCE } from '../src/omp/plan-ext'
 import { PLAN_OPTIONS, PLAN_TITLE } from '../src/pixel/translate'
 import { btwOutcome } from '../src/omp/btw'
-import { modelEfforts } from '../src/pixel/catalog'
+import { effortOfLevel, modelEfforts, piThinkingLevel } from '../src/pixel/catalog'
 import { ChunkAssembler } from '../src/pixel/process'
 import { ompOverlayText } from '../src/omp/overlay'
 import { freshSessionId } from '../src/omp/side'
@@ -821,6 +821,18 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
     // 命令行（Pi）的模型没有 thinking，照旧按 thinkingLevelMap
     expect(modelEfforts({ reasoning: true })).toEqual(['low', 'medium', 'high'])
     expect(modelEfforts({ reasoning: false, thinking: { efforts: ['max'] } }, true)).toEqual([])
+    // 19.6 起报了 persistent 的 Codex 模型（Astra）多这一档；没映射的 Pi 模型不补
+    expect(
+      modelEfforts({ reasoning: true, thinking: { efforts: ['minimal', 'low', 'max', 'persistent'] } }, true),
+    ).toEqual(['low', 'max', 'persistent'])
+    expect(modelEfforts({ reasoning: true, thinkingLevelMap: { max: 'max' } })).toEqual([
+      'low',
+      'medium',
+      'high',
+      'max',
+    ])
+    expect(effortOfLevel('persistent')).toBe('persistent')
+    expect(piThinkingLevel('persistent')).toBe('persistent')
   })
 
   it('保留参数、版本', () => {

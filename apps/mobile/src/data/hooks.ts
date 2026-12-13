@@ -15,6 +15,7 @@ import type {
 import { connections, type DesktopLink, type LinkState, type Pairing } from '@/connection'
 import { L } from '@/i18n'
 import { desktopLists, NO_LISTS } from './desktop'
+import { markCurrentModel } from './mode'
 import { imageDataUrl, imageKey, rememberImage } from './images'
 import { applyEvent, applyTail, emptyView, prependOlder, replaceItem, type SessionView, type Tail } from './session'
 
@@ -245,7 +246,7 @@ export function useCatalog(deviceId: string | undefined, engine: EngineId, enabl
     let alive = true
     setCatalog({ models: null, unsupported: false })
     link.call<EngineCatalog>('engine:catalog', engine).then(
-      r => alive && setCatalog({ models: r?.models ?? [], unsupported: false }),
+      r => alive && setCatalog({ models: markCurrentModel(r?.models ?? [], r?.currentModel), unsupported: false }),
       // 只有旧版电脑（不认这个通道）算「不支持」；别的错（引擎没装、超时）当作没有目录
       (e: Error) => alive && setCatalog({ models: [], unsupported: e.message === 'MOBILE_UNSUPPORTED' }),
     )

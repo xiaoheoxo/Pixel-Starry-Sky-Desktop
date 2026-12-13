@@ -19,7 +19,8 @@ export function findModel(models: Message[], ref: string, provider?: string): Me
   return models.find(m => modelRef(m) === ref) ?? models.find(m => string(m.id) === ref)
 }
 
-const LEVELS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+// persistent：oh-my-pi 19.6 起报了的 Codex 模型（GPT-6.3 Astra 等）才有，只对本会话（docs/ui/persistent-effort.md §7）
+const LEVELS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent']
 
 /** Pi 的思考级别（get_available_thinking_levels）→ 我们的强度；off / minimal 没有对应 */
 export function effortsFromLevels(levels: readonly string[]): Effort[] {
@@ -32,7 +33,7 @@ export function effortOfLevel(level: string): Effort | null {
 }
 
 /**
- * 模型支持的强度，规则同 Pi 的 getSupportedThinkingLevels：不支持推理为空；xhigh / max 要模型明确映射才算支持。
+ * 模型支持的强度，规则同 Pi 的 getSupportedThinkingLevels：不支持推理为空；xhigh / max / persistent 要模型明确映射才算支持。
  * 旧版命令行没有 get_available_thinking_levels 时用它。
  * oh-my-pi 的模型把档位写在 thinking.efforts，没有 thinking 的推理模型不能调档（docs/omp-engine.md §16）
  */
@@ -45,7 +46,7 @@ export function modelEfforts(model: Message, omp = false): Effort[] {
   return LEVELS.filter(level => {
     const mapped = map[level]
     if (mapped === null) return false
-    return level === 'xhigh' || level === 'max' ? mapped !== undefined : true
+    return level === 'low' || level === 'medium' || level === 'high' ? true : mapped !== undefined
   })
 }
 

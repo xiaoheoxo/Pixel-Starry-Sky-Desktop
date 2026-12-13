@@ -500,10 +500,7 @@ class _SessionModeSheetState extends State<SessionModeSheet> {
         // 计划中：档位那组显示、改的是批准后回到哪一档
         final planning = inPlan(record);
         final level = planning ? planReturnOf(record) : permission;
-        EngineModel? current;
-        for (final m in _models ?? const <EngineModel>[]) {
-          if (m.id == model) current = m;
-        }
+        final current = catalogModel(_models, model);
         final flags = objOrNull(widget.session.view.snapshot?['flags']);
         final fast = fastStatus(flags);
         final canAct = widget.actions.canAct;
@@ -636,11 +633,8 @@ class _SessionModeSheetState extends State<SessionModeSheet> {
               onPick: (v) {
                 // 线路 / 接口的模型由电脑对着那份列表核对；接口没列模型时在电脑上改
                 if (sourceList == null && custom) return;
-                // 新模型不支持现在的强度：一起退回默认（线路上的模型在引擎目录里查得到时也一样）
-                EngineModel? next;
-                for (final m in _models ?? const <EngineModel>[]) {
-                  if (m.id == v) next = m;
-                }
+                // 新模型不支持现在的强度：一起退回默认（线路上的模型在引擎目录里查得到时也一样；选「默认」按目录的默认模型）
+                final next = catalogModel(_models, v);
                 final drop =
                     effort != null &&
                     next != null &&

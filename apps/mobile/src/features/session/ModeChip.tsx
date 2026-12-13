@@ -11,6 +11,7 @@ import { ENGINES, type Effort, type PermissionMode, type SessionFlags, type Sess
 import type { DesktopLink } from '@/connection'
 import { useCatalog } from '@/data/hooks'
 import {
+  catalogModel,
   effortOptions,
   fastConfirm,
   fastStatus,
@@ -72,7 +73,7 @@ export function ModeChip({
   const chip = modeChip(record)
   const modelText = [chip.model, chip.effort].filter(Boolean).join(' · ') || L('默认', 'Default')
   const caps = ENGINES[engine]?.caps
-  const model = catalog.models?.find(m => m.id === record.model)
+  const model = catalogModel(catalog.models, record.model)
   const fast = fastStatus(flags)
 
   const apply = async (patch: Patch) => {
@@ -178,8 +179,8 @@ export function ModeChip({
                 : modelOptions(catalog.models, record.model),
               value: record.model ?? '',
               onPick: v => {
-                // 新模型不支持现在的强度：一起退回默认，免得留下一个新模型不认的强度
-                const next = catalog.models?.find(m => m.id === v)
+                // 新模型不支持现在的强度：一起退回默认，免得留下一个新模型不认的强度（选「默认」按目录的默认模型）
+                const next = catalogModel(catalog.models, v || null)
                 const drop = !!record.effort && !!next?.efforts.length && !next.efforts.includes(record.effort)
                 void apply({ model: v || null, ...(drop ? { effort: null } : {}) })
               },

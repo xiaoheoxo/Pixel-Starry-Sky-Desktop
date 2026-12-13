@@ -190,6 +190,28 @@ export const fastConfirm = () =>
     'Turn on Fast mode? Replies are faster but billed at a higher rate. It applies to every following turn in this conversation, and you can turn it off anytime.',
   )
 
+/**
+ * 目录里配置了当前模型（Codex 的 config.toml model、像素星空 / omp 的当前模型）时，「默认」就是它：
+ * 只把它标成 isDefault（不在目录里就都不标）；没配置时保留引擎自己标的默认。同电脑上的 catalogModel（hooks.ts）、手机网关的核对
+ */
+export function markCurrentModel(models: EngineModel[], current: string | null | undefined): EngineModel[] {
+  if (!current) return models
+  return models.map(m => (m.isDefault === (m.id === current) ? m : { ...m, isDefault: m.id === current }))
+}
+
+/**
+ * 会话要用的模型：选了的按 id 找（目录 id 带「provider/」而记录里没带时按后半段对），没选时取目录里标默认的。
+ * 同电脑上的 catalogModel（hooks.ts）：用默认模型时强度菜单也按它报的档位，Persistent 这种个别模型才有的档才出得来
+ */
+export function catalogModel(
+  models: readonly EngineModel[] | null | undefined,
+  id: string | null,
+): EngineModel | undefined {
+  const list = models ?? []
+  if (!id) return list.find(m => m.isDefault)
+  return list.find(m => m.id === id) ?? (id.includes('/') ? undefined : list.find(m => m.id.endsWith(`/${id}`)))
+}
+
 export function effortOptions(engine: EngineId, model: EngineModel | undefined, current: Effort | null): ModeOption[] {
   const efforts = model?.efforts.length ? model.efforts : (ENGINES[engine]?.caps.efforts ?? [])
   const labels = EFFORT()

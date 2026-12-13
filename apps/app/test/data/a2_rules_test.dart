@@ -394,6 +394,43 @@ void main() {
       );
     });
 
+    test('没选模型时按目录的默认模型出档位（Persistent）', () {
+      final models = [
+        EngineModel({
+          'id': 'openai/gpt-6',
+          'efforts': ['low', 'max'],
+        }),
+        EngineModel({
+          'id': 'openai/gpt-6.3-astra',
+          'efforts': ['low', 'max', 'persistent'],
+          'isDefault': true,
+        }),
+      ];
+      expect(catalogModel(models, null)?.id, 'openai/gpt-6.3-astra');
+      expect(catalogModel(models, '')?.id, 'openai/gpt-6.3-astra');
+      expect([
+        for (final o in effortOptions(
+          'codex',
+          catalogModel(models, null),
+          null,
+        ))
+          o.value,
+      ], contains('persistent'));
+      expect(catalogModel(models, 'gpt-6')?.id, 'openai/gpt-6');
+      expect(catalogModel(models, 'x/gpt-6'), isNull);
+      expect(catalogModel(const [], null), isNull);
+      // 配置了当前模型时「默认」是它；配的不在目录里就都不算
+      expect(
+        catalogModel(markCurrentModel(models, 'openai/gpt-6'), null)?.id,
+        'openai/gpt-6',
+      );
+      expect(
+        catalogModel(markCurrentModel(models, null), null)?.id,
+        'openai/gpt-6.3-astra',
+      );
+      expect(catalogModel(markCurrentModel(models, 'nope'), null), isNull);
+    });
+
     test('快速模式', () {
       Json f(bool? available, String? state, String? blocked) => {
         'fastAvailable': available,

@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   EFFORTS,
+  isSessionOnlyEffort,
   ENGINES,
   IPC_CONTRACT,
   SESSION_TITLE_LIMIT,
@@ -985,12 +986,16 @@ export function resolvePhoneSource(
   return { patch, label: changing ? label : null }
 }
 
-/** 引擎能力表认不认这些设置：权限模式要在 caps.permissionModes 里、强度在 caps.efforts 里、思考摘要和快速模式要引擎有这个开关 */
-export function checkSettings(caps: EngineCaps, s: PhoneSettings): void {
+/**
+ * 引擎能力表认不认这些设置：权限模式要在 caps.permissionModes 里、强度在 caps.efforts 里、思考摘要和快速模式要引擎有这个开关。
+ * 只对本会话的强度（persistent）不在能力表里（能力表喂「默认强度」），要在 modelEfforts（会话要用的模型在目录里报的档位）里
+ */
+export function checkSettings(caps: EngineCaps, s: PhoneSettings, modelEfforts: readonly Effort[] = []): void {
   if (s.permissionMode !== undefined && !caps.permissionModes.includes(s.permissionMode))
     throw new Error('MOBILE_BAD_ARGUMENT')
   if (s.planReturn !== undefined && !caps.permissionModes.includes(s.planReturn)) throw new Error('MOBILE_BAD_ARGUMENT')
-  if (s.effort && !caps.efforts.includes(s.effort)) throw new Error('MOBILE_BAD_ARGUMENT')
+  if (s.effort && !(isSessionOnlyEffort(s.effort) ? modelEfforts : caps.efforts).includes(s.effort))
+    throw new Error('MOBILE_BAD_ARGUMENT')
   if (s.thinkingSummaries !== undefined && !caps.thinkingSummaries) throw new Error('MOBILE_BAD_ARGUMENT')
   if (s.fast !== undefined && !caps.fast) throw new Error('MOBILE_BAD_ARGUMENT')
 }
@@ -1442,6 +1447,7 @@ export class MobileGateway {
    */
   private async vet(method: string, clean: unknown[], owner: string): Promise<void> {
     let engine: EngineId, settings: PhoneSettings
+    let recordModel: string | null = null
     if (method === 'engine:updateSession') {
       // 引擎以电脑上这个会话记录里的为准，手机不能改引擎；运行中选了下一个引擎还没生效时，设置算它的（engine/host/sessions.ts）
       const sessions = (await this.d.call('engine:sessions', [], owner)) as SessionSummary[]
@@ -1449,6 +1455,7 @@ export class MobileGateway {
       if (!record) throw new Error('MOBILE_NOT_FOUND')
       engine = record.nextEngine ?? record.engine
       settings = clean[1] as PhoneSettings
+      recordModel = record.model
       // 换来源，或在平台 / 自定义接口的会话里换模型：模型要对着那个来源核（不在引擎目录里，docs/mobile-app.md §14.4）
       const viaSource = !!record.platform || !!record.provider
       if (settings.source !== undefined || (settings.model !== undefined && viaSource)) {
@@ -1467,7 +1474,7 @@ export class MobileGateway {
         delete settings.source
         Object.assign(settings, patch)
         if (label) clean[3] = label
-        checkSettings(ENGINES[engine].caps, settings)
+        checkSettings(ENGINES[engine].caps, settings, await this.modelEfforts(engine, owner, settings, record.model))
         return
       }
     } else {
@@ -1487,13 +1494,37 @@ export class MobileGateway {
         delete settings.source
         Object.assign(create, patch)
         Object.assign(settings, patch)
-        checkSettings(ENGINES[engine].caps, settings)
+        checkSettings(ENGINES[engine].caps, settings, await this.modelEfforts(engine, owner, settings, null))
         return
       }
     }
-    checkSettings(ENGINES[engine].caps, settings)
+    checkSettings(ENGINES[engine].caps, settings, await this.modelEfforts(engine, owner, settings, recordModel))
     if (typeof settings.model === 'string' && !(await this.catalogIds(engine, owner)).includes(settings.model))
       throw new Error('MOBILE_BAD_ARGUMENT')
+  }
+
+  /**
+   * 要的是只对本会话的强度时：会话要用的模型（这次设的 → 记录里的 → 配置里的 → 目录标默认的）在目录里报的档位，
+   * 找法同电脑上的 catalogModel（hooks.ts）；不是这种强度、或目录里找不到时为空
+   */
+  private async modelEfforts(
+    engine: EngineId,
+    owner: string,
+    s: PhoneSettings,
+    recordModel: string | null,
+  ): Promise<readonly Effort[]> {
+    if (!s.effort || !isSessionOnlyEffort(s.effort)) return []
+    const catalog = (await this.d.call('engine:catalog', [engine], owner)) as EngineCatalog | null
+    const models = catalog?.models ?? []
+    const key =
+      (s.model !== undefined ? s.model : recordModel) ??
+      catalog?.currentModel ??
+      models.find(m => m.isDefault)?.id ??
+      null
+    if (!key) return []
+    const found =
+      models.find(m => m.id === key) ?? (key.includes('/') ? undefined : models.find(m => m.id.endsWith(`/${key}`)))
+    return found?.efforts ?? []
   }
 
   /** 引擎目录里的模型 id；resolved 为 true 时连别名指向的型号一起 */

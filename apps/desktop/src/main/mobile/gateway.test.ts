@@ -1581,6 +1581,17 @@ describe('MobileGateway session settings', () => {
               },
             },
           ]
+        if (channel === 'engine:catalog' && args[0] === 'codex')
+          return {
+            models: [
+              { id: 'openai/gpt-6.3-astra', efforts: ['low', 'max', 'ultra', 'persistent'], isDefault: true },
+              { id: 'gpt-6', efforts: ['low', 'max'] },
+            ],
+            // Codex 的 config.toml 没设 model：引擎用目录里标默认的
+            currentModel: null,
+            outputStyles: [],
+            currentOutputStyle: null,
+          }
         if (channel === 'engine:catalog')
           return { models: [{ id: 'opus' }, { id: 'sonnet' }], outputStyles: [], currentOutputStyle: null }
         return { ok: channel }
@@ -1663,6 +1674,24 @@ describe('MobileGateway session settings', () => {
     // Pixel 支持速度设置，具体模型 / 通道由适配器核对。
     await p.call('engine:updateSession', 'next', { fast: true })
     expect(mutations().at(-1)).toEqual(['engine:updateSession', ['next', { fast: true }, 'mobile']])
+  })
+
+  it('persistent 只对本会话：要会话要用的模型在目录里报了（没选模型、配置也没设时按目录标默认的）', async () => {
+    const { t, mutations } = settingsSetup()
+    const p = await paired(t)
+    const bad = (id: string, patch: unknown) =>
+      expect(p.call('engine:updateSession', id, patch)).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    await p.call('engine:updateSession', 'cx', { effort: 'persistent' })
+    await p.call('engine:updateSession', 'cx', { model: 'openai/gpt-6.3-astra', effort: 'persistent' })
+    expect(mutations()).toHaveLength(2)
+    await bad('cx', { model: 'gpt-6', effort: 'persistent' })
+    await bad('cc', { effort: 'persistent' })
+    // 新建：没指定引擎时用电脑上的默认（这里是 Codex）
+    await p.call('engine:createSession', { projectId: 'proj', effort: 'persistent' })
+    await expect(
+      p.call('engine:createSession', { projectId: 'proj', model: 'gpt-6', effort: 'persistent' }),
+    ).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    expect(mutations()).toHaveLength(3)
   })
 
   it('给手机电脑上配好的来源，不带平台账号；旧电脑没有这个方法', async () => {

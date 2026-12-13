@@ -40,6 +40,8 @@ export const OMP_SUBAGENT_SOURCE = `// 像素星空写的文件，每次启动�
 ${OMP_MODEL_FILL_SOURCE}
 const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const ASK_TIMEOUT_MS = 5000
+// 子智能体不用 persistent（多智能体不支持，docs/ui/persistent-effort.md §7）：跟随主会话时按最高档
+const sub = level => (level && !LEVELS.includes(level) ? 'max' : level)
 
 // 主智能体和子智能体各挂一份，整个进程共用。密钥读到就从环境里拿掉，模型跑的命令看不到
 function load() {
@@ -161,9 +163,11 @@ export default function pixelskySubagents(pi) {
         .filter(t => text.includes(t.text))
         .reduce((best, t) => (best && best.text.length > t.text.length ? best : t), undefined)
       state.tasks = state.tasks.filter(t => t !== task)
-      if (!task?.picked) level = state.main?.getThinkingLevel()
-      else level = LEVELS.indexOf(before) > LEVELS.indexOf(settings.maxEffort) ? settings.maxEffort : before
-    } else if (rule === 'follow') level = state.main?.getThinkingLevel()
+      if (!task?.picked) level = sub(state.main?.getThinkingLevel())
+      else
+        level =
+          before === 'persistent' || LEVELS.indexOf(before) > LEVELS.indexOf(settings.maxEffort) ? settings.maxEffort : before
+    } else if (rule === 'follow') level = sub(state.main?.getThinkingLevel())
     else if (rule !== 'omp') level = rule
     if (level) pi.setThinkingLevel(level)
     // 照 omp 自己的可能还要它自己判断（auto），这里说不准，跑完从它的会话文件读

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { fastStatus, modeChip, modelLabel, permissionOptions } from './mode'
+import type { EngineModel } from '@pixelsky/protocol'
+import {
+  catalogModel,
+  effortOptions,
+  fastStatus,
+  markCurrentModel,
+  modeChip,
+  modelLabel,
+  permissionOptions,
+} from './mode'
 
 describe('modeChip', () => {
   it('names the four permission modes', () => {
@@ -95,5 +104,25 @@ describe('fastStatus', () => {
   it('shows cooldown and the Codex hints', () => {
     expect(fastStatus(flags(true, 'cooldown', null))).toMatchObject({ available: true, cooldown: true, warn: true })
     expect(fastStatus(flags(true, 'on', 'codex_gateway')).hint).toBe('接口支持 Fast 时生效，不支持的打开了也没有效果')
+  })
+})
+
+describe('catalogModel', () => {
+  const m = (id: string, efforts: EngineModel['efforts'], isDefault = false) =>
+    ({ id, label: id, efforts, defaultEffort: null, inputModalities: [], isDefault }) as EngineModel
+  const models = [m('openai/gpt-6', ['low', 'max']), m('openai/gpt-6.3-astra', ['low', 'max', 'persistent'], true)]
+
+  it('没选模型时按目录的默认模型出档位，Persistent 才出得来', () => {
+    expect(catalogModel(models, null)?.id).toBe('openai/gpt-6.3-astra')
+    expect(effortOptions('codex', catalogModel(models, null), null).map(o => o.value)).toContain('persistent')
+    expect(catalogModel(models, 'gpt-6')?.id).toBe('openai/gpt-6')
+    expect(catalogModel(models, 'x/gpt-6')).toBeUndefined()
+    expect(catalogModel([], null)).toBeUndefined()
+  })
+
+  it('配置了当前模型时「默认」是它，不是引擎标的默认；配的不在目录里就都不算', () => {
+    expect(catalogModel(markCurrentModel(models, 'openai/gpt-6'), null)?.id).toBe('openai/gpt-6')
+    expect(catalogModel(markCurrentModel(models, null), null)?.id).toBe('openai/gpt-6.3-astra')
+    expect(catalogModel(markCurrentModel(models, 'nope'), null)).toBeUndefined()
   })
 })

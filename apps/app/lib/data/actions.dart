@@ -200,9 +200,9 @@ class DesktopActions {
     if (cached != null) return cached;
     try {
       final r = obj(await _call('engine:catalog', [engine]));
-      return _catalogs[key] = [
+      return _catalogs[key] = markCurrentModel([
         for (final m in objList(r['models'])) EngineModel(m),
-      ];
+      ], str(r['currentModel']));
     } catch (e) {
       if ('$e' == 'MOBILE_UNSUPPORTED') rethrow;
       return const [];

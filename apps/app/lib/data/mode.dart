@@ -190,6 +190,42 @@ extension type EngineModel(Json json) implements Json {
   List<String> get efforts => [
     for (final e in (json['efforts'] as List?) ?? const []) e as String,
   ];
+
+  bool get isDefault => json['isDefault'] == true;
+}
+
+/// 目录里配置了当前模型（Codex 的 config.toml model、像素星空 / omp 的当前模型）时，「默认」就是它：
+/// 只把它标成 isDefault（不在目录里就都不标）；没配置时保留引擎自己标的默认。
+/// 同电脑上的 catalogModel（hooks.ts）、手机网关的核对
+List<EngineModel> markCurrentModel(List<EngineModel> models, String? current) {
+  if (current == null || current.isEmpty) return models;
+  return [
+    for (final m in models)
+      m.isDefault == (m.id == current)
+          ? m
+          : EngineModel({...m.json, 'isDefault': m.id == current}),
+  ];
+}
+
+/// 会话要用的模型：选了的按 id 找（目录 id 带「provider/」而记录里没带时按后半段对），
+/// 没选时取目录里标默认的。同电脑上的 catalogModel（hooks.ts）：用默认模型时强度菜单也按它报的档位，
+/// Persistent 这种只有个别模型才有的档才出得来
+EngineModel? catalogModel(List<EngineModel>? models, String? id) {
+  final list = models ?? const <EngineModel>[];
+  if (id == null || id.isEmpty) {
+    for (final m in list) {
+      if (m.isDefault) return m;
+    }
+    return null;
+  }
+  for (final m in list) {
+    if (m.id == id) return m;
+  }
+  if (id.contains('/')) return null;
+  for (final m in list) {
+    if (m.id.endsWith('/$id')) return m;
+  }
+  return null;
 }
 
 List<ModeOption> modelOptions(List<EngineModel>? models, String? current) {

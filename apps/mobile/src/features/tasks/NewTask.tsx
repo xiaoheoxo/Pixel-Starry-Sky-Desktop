@@ -16,6 +16,7 @@ import {
 import type { Pairing } from '@/connection'
 import { useCatalog, useDefaultEngine, useDesktop } from '@/data/hooks'
 import {
+  catalogModel,
   effortOptions,
   fastConfirm,
   fastDefaultHint,
@@ -294,7 +295,7 @@ function NewMode({
   onClose(): void
 }) {
   const catalog = useCatalog(deviceId, engine)
-  const model = catalog.models?.find(m => m.id === mode.model)
+  const model = catalogModel(catalog.models, mode.model)
   return (
     <ModeSheet
       title={L('新会话的模式', 'Mode for the new conversation')}

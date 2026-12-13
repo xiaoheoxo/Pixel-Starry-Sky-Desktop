@@ -764,7 +764,8 @@ export function useComposerController(
    * 命令行按 Pi 内置表里同名的模型补全定义）：对不上时按 id 找同名的，档位八九不离十，进程起来后以它报的为准
    */
   const catalogModel = (m: string | null) => {
-    const key = m ?? catalog?.currentModel ?? null
+    // 没选模型：配置里设的，没设时引擎用目录里标默认的（Codex 的 currentModel 只是 config.toml 的 model）
+    const key = m ?? catalog?.currentModel ?? catalog?.models?.find(x => x.isDefault)?.id ?? null
     if (!key) return undefined
     return (
       catalog?.models?.find(model => model.id === key) ??

@@ -352,10 +352,7 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
             final models = snap.hasData
                 ? snap.data
                 : (snap.hasError ? const <EngineModel>[] : null);
-            EngineModel? current;
-            for (final x in models ?? const <EngineModel>[]) {
-              if (x.id == m.model) current = x;
-            }
+            final current = catalogModel(models, m.model);
             void set(_Mode next) {
               _setMode(next);
               setSheet(() {});

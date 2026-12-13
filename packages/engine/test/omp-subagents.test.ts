@@ -146,6 +146,12 @@ describe('扩展', () => {
     expect(e.ui.status).toHaveLength(3)
   })
 
+  it('主会话开着 persistent：跟随的子智能体按 max', async () => {
+    const e = await setup({ '*': 'follow' })
+    e.main.pi.level = 'persistent'
+    expect((await e.spawn('mine', 'medium')).pi.level).toBe('max')
+  })
+
   it('按任务选：选了的保留（不超过上限），没选的跟随；不让选的类型填了的拿掉', async () => {
     const rules = { efforts: { task: 'pick', '*': 'low' }, maxEffort: 'high' }
     const e = await setup({ task: 'pick', '*': 'low' }, () => rules)
