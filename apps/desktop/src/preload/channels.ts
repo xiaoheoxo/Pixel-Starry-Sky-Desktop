@@ -18,6 +18,7 @@ import type {
   FlowAction,
   ChannelTextMessage,
   PostInput,
+  PostSnapshotInput,
   RelayRules,
   ChannelAlertRule,
   TeamRole,
@@ -142,6 +143,8 @@ export interface ChannelsBridge {
   /** 团队频道的「我的协作」（docs/ui/channels-unify.md §7.2）：没有就建，返回那份只有我的频道的 id */
   side(id: string): Promise<{ channelId: string }>
   post(channelId: string, input: PostInput): Promise<{ message: ChannelTextMessage; tasks: string[] }>
+  /** 把会话或某一轮发到频道（docs/ui/feature-gaps-batch4.md §3）：只留言，不派活 */
+  postSnapshot(channelId: string, input: PostSnapshotInput): Promise<{ message: ChannelTextMessage }>
   /** 这条话发出去会交给谁（docs/ui/channels-simplify.md §5.1）：和发送同一个判断，不写盘 */
   route(
     channelId: string,

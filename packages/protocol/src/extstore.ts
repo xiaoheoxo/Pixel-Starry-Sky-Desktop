@@ -244,8 +244,14 @@ export interface ExtStoreCheckReport {
   toolVersion?: string
 }
 
-/** pickUpload 的参数：null 弹选择框；bytes 是拖进来的 zip（不接受路径） */
-export type ExtStorePickUploadInput = null | { bytes: ArrayBuffer; name: string }
+/**
+ * pickUpload 的参数：null 弹选择框；bytes 是拖进来的 zip（不接受路径）；
+ * files 是界面拼好的文本文件（插件配置里「提交到市场」，docs/ui/feature-gaps-batch4.md §4），主进程打成 zip
+ */
+export type ExtStorePickUploadInput =
+  | null
+  | { bytes: ArrayBuffer; name: string }
+  | { files: Record<string, string>; name: string }
 
 /** 上传前本机核对的三行 */
 export interface ExtStoreUploadChecks {

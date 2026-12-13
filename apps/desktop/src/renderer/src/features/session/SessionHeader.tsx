@@ -114,6 +114,7 @@ export function SessionHeader({
               style={SEGMENT_ICON}
               active={panelOpen}
               aria-expanded={panelOpen}
+              data-tour="panel"
               onClick={onTogglePanel}
             />
           ) : (
@@ -124,6 +125,7 @@ export function SessionHeader({
                 style={SEGMENT_ICON}
                 active={panelToggle.open}
                 aria-expanded={panelToggle.open}
+                data-tour="panel"
                 onClick={panelToggle.onToggle}
               />
             )

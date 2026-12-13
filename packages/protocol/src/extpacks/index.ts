@@ -66,6 +66,7 @@ export {
 export { EXT_ENGINE_CODES, EXT_ISSUE_CODES, EXT_ZIP_CODES, EXT_ZIP_FATAL, grammarIssue, zipIssue } from './codes'
 export { checkPack, dedupeIssues, readerFromFiles } from './check'
 export { extPackSkipped } from './skip'
+export { mcpServerProblems, type McpProblem } from './mcp'
 export { computeLive } from './live'
 export { compareExtVersion } from './semver'
 export { checkVerdict, issueOutcome } from './verdict'

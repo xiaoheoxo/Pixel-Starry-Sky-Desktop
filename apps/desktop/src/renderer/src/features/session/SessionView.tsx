@@ -98,6 +98,7 @@ import {
 import './conversation.css'
 import { TranscriptMenu } from './contextMenu/TranscriptMenu'
 import { openExport } from '@/features/export/store'
+import { openShare } from '@/features/share/store'
 import { ImageSessionContext } from './attachments/imageSource'
 import { useEngineState } from '@/features/engine/store'
 import { DotSessionView } from '@/features/dot/DotSessionView'
@@ -895,6 +896,7 @@ function LiveSessionView({
                       onFind={() => setFind(n => (n ?? 0) + 1)}
                       commentOn={turnComments ? itemId => commentOn(turnComments, itemId) : null}
                       onExportTurn={sessionId ? itemId => openExport({ sessionId, itemId }) : null}
+                      onShareTurn={sessionId ? itemId => openShare({ sessionId, itemId }) : null}
                       onAskSide={branch.sideChat ? text => openSide(text, true) : null}
                       sideDisabled={branch.sideChat?.disabledReason ?? null}
                     />

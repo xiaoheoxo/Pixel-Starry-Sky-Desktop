@@ -14,16 +14,28 @@ export function OnboardingGuideSettings() {
       title={tr('onboarding.guide.settingTitle')}
       description={tr('onboarding.guide.settingDesc')}
       control={
-        <Button
-          className="h-7 px-2.5 text-meta"
-          onClick={() => {
-            // 设置在独立窗口里时由主窗口打开（docs/ui/settings-window.md §3.4）
-            closeSettings()
-            runMainAction({ kind: 'openGuide' })
-          }}
-        >
-          {tr('onboarding.guide.reopen')}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            className="h-7 px-2.5 text-meta"
+            onClick={() => {
+              // 设置在独立窗口里时由主窗口打开（docs/ui/settings-window.md §3.4）
+              closeSettings()
+              runMainAction({ kind: 'openGuide' })
+            }}
+          >
+            {tr('onboarding.guide.reopen')}
+          </Button>
+          {/* 工作台的分步引导（docs/ui/feature-gaps-batch4.md §2） */}
+          <Button
+            className="h-7 px-2.5 text-meta"
+            onClick={() => {
+              closeSettings()
+              runMainAction({ kind: 'openTour' })
+            }}
+          >
+            {tr('onboarding.tour.reopen')}
+          </Button>
+        </div>
       }
     />
   )

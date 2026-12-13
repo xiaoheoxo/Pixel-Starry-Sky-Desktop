@@ -22,6 +22,7 @@ import { ArchivedDeleteHost } from '../features/sidebar/ArchivedDeleteHost'
 import { TerminalProvider } from '../features/terminal/TerminalProvider'
 import { ResumeHost } from '../features/resume/ResumeHost'
 import { ExportHost } from '../features/export/ExportDialog'
+import { ShareHost } from '../features/share/ShareDialog'
 import { ResumeHintHost } from '../features/resume/ResumeHintHost'
 import { CommandPaletteProvider } from '../features/commands/CommandPaletteProvider'
 import { ShortcutsHelp } from '../features/layout/ShortcutsHelp'
@@ -83,6 +84,7 @@ createRoot(document.getElementById('root')!, reactRootErrorOptions).render(
                     <ArchivedDeleteHost />
                     <ResumeHost />
                     <ExportHost />
+                    <ShareHost />
                     <ResumeHintHost />
                     <RecoveredNotice />
                     <ExtStoreToastHost />

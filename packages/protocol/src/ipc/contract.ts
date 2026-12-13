@@ -127,6 +127,8 @@ export const IPC_CONTRACT = {
   'checks:last': { kind: 'invoke', route: 'local', trust: 'sender' },
   'checks:session': { kind: 'push', route: 'push', trust: 'none' },
   'channels:post': { kind: 'invoke', route: 'local', trust: 'sender' },
+  // 把会话或某一轮发到频道（docs/ui/feature-gaps-batch4.md §3）
+  'channels:postSnapshot': { kind: 'invoke', route: 'local', trust: 'sender' },
   // 输入框上方「交给：」的预演（docs/ui/channels-simplify.md §5.1）：按发送时同样的判断算，不写盘
   'channels:route': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:queueControl': { kind: 'invoke', route: 'local', trust: 'sender' },
@@ -705,6 +707,7 @@ export const IPC_CONTRACT = {
   'extensions:reveal': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:save': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:skillText': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'extensions:skillFiles': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:state': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:toggle': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:update': { kind: 'invoke', route: 'local', trust: 'sender' },

@@ -225,6 +225,30 @@ describe('选包', () => {
     expect((await pub.pickUpload(null, 1))?.id).toBe('acme.hello')
   })
 
+  it('界面拼好的文本文件（提交到市场）：主进程打成 zip 交给本机检查；路径不合格、不是文字的拒绝', async () => {
+    const { pub, runCheck } = setup()
+    const files = {
+      'pixelsky-extension.json': JSON.stringify(manifestOf()),
+      'p/explain.md': '解释 {{selection}}',
+      '参考/使用 说明.md': 'x',
+    }
+    expect((await pub.pickUpload({ files, name: 'x' }, 1))?.id).toBe('acme.hello')
+    const zip = readPackZip(runCheck.mock.calls[0][0])
+    expect(zip.entries.map(e => e.path)).toEqual(['p/explain.md', 'pixelsky-extension.json', '参考/使用 说明.md'])
+    expect(new TextDecoder().decode(zip.read('p/explain.md', 100)!)).toBe('解释 {{selection}}')
+    for (const bad of [
+      { '../x.md': 'a' },
+      { 'a\\b.md': 'a' },
+      { '/abs.md': 'a' },
+      { 'a//b.md': 'a' },
+      { 'c:x.md': 'a' },
+      { 'x.md': 1 },
+      {},
+    ])
+      expect(await code(pub.pickUpload({ files: bad, name: 'x' }, 1))).toBe('extstore.badRequest')
+    expect(runCheck).toHaveBeenCalledTimes(1)
+  })
+
   it('读不出清单的包回 extstore.packErrors，不跑本机检查', async () => {
     const { pub, runCheck } = setup()
     const bad = Buffer.from(zipSync({ 'readme.md': enc.encode('x') }))

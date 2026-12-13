@@ -293,4 +293,36 @@ export const onboardingMessages = {
     zh: '新任务 终端 对话 打开 默认 命令行 tui terminal chat new task open default',
     en: 'new task terminal chat open default cli tui',
   },
+  // ---- 第一次进工作台的分步引导（docs/ui/feature-gaps-batch4.md §2）----
+  'onboarding.tour.label': { zh: '工作台引导', en: 'Workbench tour' },
+  'onboarding.tour.progress': { zh: '{p0} / {p1}', en: '{p0} / {p1}' },
+  'onboarding.tour.skip': { zh: '跳过', en: 'Skip' },
+  'onboarding.tour.next': { zh: '下一步', en: 'Next' },
+  'onboarding.tour.done': { zh: '完成', en: 'Done' },
+  'onboarding.tour.reopen': { zh: '重看工作台引导', en: 'Replay workbench tour' },
+  'onboarding.tour.composer.title': { zh: '说要做什么', en: 'Say what to do' },
+  'onboarding.tour.composer.body': {
+    zh: '在这里写要做的事，Enter 发送；可以拖图片、文件进来，@ 引用文件。',
+    en: 'Describe the task here and press Enter to send. Drop in images or files, or use @ to mention a file.',
+  },
+  'onboarding.tour.model.title': { zh: '选模型和额度来源', en: 'Model and billing' },
+  'onboarding.tour.model.body': {
+    zh: '在这里换模型；用自己的账号还是像素星空的额度也在这个菜单里。',
+    en: 'Switch models here. This menu also picks whether to use your own account or PixelSky credits.',
+  },
+  'onboarding.tour.isolated.title': { zh: '独立副本', en: 'Separate copy' },
+  'onboarding.tour.isolated.body': {
+    zh: '开着时先建一个 Git 副本，AI 在副本里改，不碰你正在用的文件夹。',
+    en: 'When on, a Git copy is made first and the AI works there, leaving your working folder untouched.',
+  },
+  'onboarding.tour.panel.title': { zh: '右栏', en: 'Side panel' },
+  'onboarding.tour.panel.body': {
+    zh: '文件、Git 改动、内置浏览器都在右栏，边聊边看 AI 改了什么。',
+    en: 'Files, Git changes and the built-in browser live in the side panel, so you can follow what the AI changes.',
+  },
+  'onboarding.tour.palette.title': { zh: '命令面板', en: 'Command palette' },
+  'onboarding.tour.palette.body': {
+    zh: '按 {p0} 打开命令面板，所有操作都能搜到，包括重看这个引导。',
+    en: 'Press {p0} to open the command palette. Every action is searchable there, including this tour.',
+  },
 } as const

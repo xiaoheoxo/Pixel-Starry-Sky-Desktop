@@ -38,6 +38,7 @@ import type {
   ExtensionCheck,
   ExtensionEngine,
   ExtensionEntry,
+  ExtensionSkillFiles,
   ExtensionImport,
   ExtensionLaunch,
   ExtensionScope,
@@ -299,6 +300,38 @@ export class ExtensionService {
     if (statSync(path).size > 2 * 1024 * 1024) throw new Error('文件过大')
     const source = readFileSync(path, 'utf8')
     return { text: source, version: contentVersion(source), readOnly: e.origin === 'native' || e.kind === 'plugin' }
+  }
+  /** 技能文件夹里的 .md（提交到市场打包用）；链接、别的类型、太大的只列名字不读 */
+  skillFiles(id: string, project: string | null): ExtensionSkillFiles {
+    const e = this.state(project).entries.find(e => e.id === id && e.kind === 'skill'),
+      path = e?.components.find(c => c.kind === 'skill')?.path
+    if (!e || !path) throw new Error('找不到技能正文')
+    const root = dirname(e.origin === 'managed' ? inside(join(this.dir, 'packages'), realpathSync(path)) : path)
+    const out: ExtensionSkillFiles = { files: [], skipped: [] }
+    let bytes = 0
+    const walk = (dir: string, prefix: string, depth: number): void => {
+      for (const item of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const rel = prefix + item.name
+        if (['.git', 'node_modules'].includes(item.name) || out.files.length + out.skipped.length >= 500) {
+          out.skipped.push(rel)
+          continue
+        }
+        const full = join(dir, item.name),
+          stat = lstatSync(full)
+        if (stat.isDirectory() && depth < 8) walk(full, rel + '/', depth + 1)
+        else if (
+          stat.isFile() &&
+          /\.md$/i.test(item.name) &&
+          stat.size <= 512 * 1024 &&
+          bytes + stat.size <= 4 * 1024 * 1024
+        ) {
+          bytes += stat.size
+          out.files.push({ path: rel, text: readFileSync(full, 'utf8').replace(/^\uFEFF/, '') })
+        } else out.skipped.push(stat.isDirectory() ? rel + '/' : rel)
+      }
+    }
+    walk(root, '', 0)
+    return out
   }
   toggle(id: string, enabled: boolean): void {
     const e = this.entry(id)

@@ -65,6 +65,7 @@ import type {
   HumanMember,
   JoinSessionInput,
   PostInput,
+  PostSnapshotInput,
   AgentPolicy,
   ChannelAttachments,
   ChannelFlow,
@@ -266,6 +267,13 @@ import type { TeamSync } from './team/sync'
 import { TeamExecutor } from './team/executor'
 import { isRunnerId, type AgentRegistration, type TeamAttachmentInput, type WakeupInput } from './team/api'
 import { uploadsOf } from './team/attach'
+import {
+  SNAPSHOT_FILE_NAME,
+  SNAPSHOT_FULL_MAX,
+  snapshotMarker,
+  stripSnapshotMarker,
+  validSnapshot,
+} from '../../../shared/channels/snapshot'
 
 export const SELF_ID = 'you'
 
@@ -8205,6 +8213,78 @@ export class Channels {
     if (!rules.length) return team.taskCall(taskId, teamId => team.api.approve(teamId, taskId, !!approve))
     for (const w of rules)
       await team.taskCall(taskId, teamId => team.api.approveWakeup(teamId, taskId, w.id, !!approve))
+  }
+
+  /**
+   * 把会话或某一轮发到频道（docs/ui/feature-gaps-batch4.md §3）：只留言，不 @ 谁、不派活（正文里有 @ 也不认）；全文作附件 snapshot.md。
+   * 团队频道：云端只存正文，卡片字段藏在正文最后一行的标记里（shared/channels/snapshot.ts），全文传云端附件
+   */
+  async postSnapshot(channelId: string, input: PostSnapshotInput): Promise<{ message: ChannelTextMessage }> {
+    const snapshot = validSnapshot(input?.snapshot)
+    const text = typeof input?.text === 'string' ? stripSnapshotMarker(input.text).trim().slice(0, 4000) : ''
+    if (!snapshot || !text) throw new Error('快照内容不完整')
+    const full = typeof input.full === 'string' ? input.full.slice(0, SNAPSHOT_FULL_MAX) : ''
+    const files = full
+      ? validateFiles([
+          {
+            id: randomUUID(),
+            name: SNAPSHOT_FILE_NAME,
+            bytes: Buffer.byteLength(full),
+            lines: full.split('\n').length,
+            encoding: 'utf-8',
+            text: full,
+          },
+        ])
+      : []
+    const clientId = typeof input.clientId === 'string' && input.clientId ? input.clientId : randomUUID()
+    if (this.isTeam(channelId)) {
+      const team = this.requireTeam()
+      const info = team.channelInfo(channelId)
+      if (!info) throw new Error('频道不存在')
+      // 云端不收附件的老版本：只发卡片文字，全文不带
+      const uploads = files.length && info.attach ? uploadsOf([], files, info.attach) : []
+      const res = await team.post(channelId, {
+        clientId,
+        text: `${text}\n\n${snapshotMarker(snapshot)}`,
+        mentions: [],
+        format: 'markdown',
+        ...(uploads.length ? { uploads } : {}),
+      })
+      if (res.message?.kind !== 'message') throw new Error('云端返回的数据异常')
+      team.markRead(channelId)
+      return { message: res.message }
+    }
+    this.writable(channelId)
+    const known = this.posted.get(clientId)
+    if (known) {
+      const m = this.store.messages.get(channelId)?.find(x => x.id === known)
+      if (m?.kind === 'message') return { message: m }
+    }
+    const now = this.now()
+    const message: ChannelTextMessage = {
+      kind: 'message',
+      id: randomUUID(),
+      channelId,
+      at: now,
+      authorId: SELF_ID,
+      text,
+      format: 'markdown',
+      replyToId: null,
+      mentions: [],
+      snapshot,
+    }
+    if (files.length) {
+      // 全文先写好再追加消息：消息出现时附件一定读得到
+      await this.store.saveAttachments(channelId, message.id, { images: [], files })
+      message.attached = { images: [], files: files.map(({ text: _t, tail: _l, ...meta }) => meta) }
+    }
+    this.posted.set(clientId, message.id)
+    await this.store.append(message)
+    // 写附件期间频道可能被改、被删：按最新那份写，删了就不写
+    const latest = this.store.channels.get(channelId)
+    if (latest) await this.store.saveChannel({ ...latest, readAt: now })
+    this.pushMessage(message)
+    return { message }
   }
 
   private async postTeam(

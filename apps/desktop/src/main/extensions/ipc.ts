@@ -225,6 +225,7 @@ export class Extensions {
     handle('check', (id, ref) => mutate(() => service().check(text(id, 'id'), project(ref))))
     handle('update', (id, apply) => mutate(() => service().update(text(id, 'id'), apply === true)))
     handle('skillText', (id, ref) => service().skillText(text(id, 'id'), project(ref)))
+    handle('skillFiles', (id, ref) => service().skillFiles(text(id, 'id'), project(ref)))
     handle('commands', ref => {
       const seen = new Set<string>()
       return [...service().commands(project(ref)), ...(ctx.extPacks?.skillCommands() ?? [])].filter(

@@ -150,6 +150,7 @@ describe('界面传来的参数', () => {
     expect(parseMainWindowAction({ kind: 'manageMachines' })).toEqual({ kind: 'manageMachines' })
     expect(parseMainWindowAction({ kind: 'selectLocalMachine', x: 1 })).toEqual({ kind: 'selectLocalMachine' })
     expect(parseMainWindowAction({ kind: 'openGuide' })).toEqual({ kind: 'openGuide' })
+    expect(parseMainWindowAction({ kind: 'openTour', extra: 1 })).toEqual({ kind: 'openTour' })
     expect(parseMainWindowAction({ kind: 'openSession', sessionId: 's1' })).toEqual({
       kind: 'openSession',
       sessionId: 's1',

@@ -15,6 +15,7 @@ import {
 } from '@pixelsky/protocol'
 import type {
   ExtPackContributes,
+  ExtPackFiles,
   ExtPackContributionKind,
   ExtStoreCheckReport,
   ExtStoreDetail,
@@ -193,6 +194,39 @@ function unreadablePackError(zip: Buffer): Error {
   return codedError('extstore.packErrors', { issues: issues.join('；') || `${EXT_MANIFEST} 读不出来` })
 }
 
+/** { 路径: 文本 } → zip；不是字符串、太多、路径不像包内相对路径的一律拒 */
+function packTexts(raw: Record<string, unknown>): Buffer {
+  const entries = Object.entries(raw)
+  if (!entries.length || entries.length > EXT_LIMITS.scanFiles) throw codedError('extstore.badRequest')
+  const encoder = new TextEncoder()
+  const data = new Map<string, Uint8Array>()
+  let total = 0
+  for (const [path, text] of entries) {
+    // 相对路径、/ 分隔；中文、空格的文件名照收（zip 里按 UTF-8 存），只拦空段、. / ..、反斜杠和系统不认的字符
+    if (
+      typeof text !== 'string' ||
+      path.split('/').some(s => !s || /^\.+$/.test(s) || /[\\:*?"<>|]/.test(s) || [...s].some(c => c < ' '))
+    )
+      throw codedError('extstore.badRequest')
+    const bytes = encoder.encode(text)
+    total += bytes.length
+    if (total > UPLOAD_MAX_BYTES) throw codedError('extstore.tooLarge')
+    data.set(path, bytes)
+  }
+  const pack: ExtPackFiles = {
+    entries: [...data.keys()]
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(path => ({ path, size: data.get(path)!.length, kind: 'file' as const })),
+    truncated: false,
+    stat: path => data.get(path)?.length ?? null,
+    read: (path, maxBytes) => data.get(path)?.subarray(0, maxBytes) ?? null,
+  }
+  const paths = [...checkPack(pack, { source: 'folder', grammar: [] }).files.keys()]
+  const zip = Buffer.from(writePackZip(pack, paths))
+  if (zip.length > UPLOAD_MAX_BYTES) throw codedError('extstore.tooLarge')
+  return zip
+}
+
 function isReport(v: unknown): v is ExtStoreCheckReport {
   return isObj(v) && typeof v.incomplete === 'boolean' && Array.isArray(v.issues)
 }
@@ -278,6 +312,8 @@ export function createPublisher(deps: PublisherDeps): Publisher {
       if (bytes.length > UPLOAD_MAX_BYTES) throw codedError('extstore.tooLarge')
       return bytes
     }
+    // 界面拼好的文本文件：和文件夹打包同一套（checkPack 留下的文件、按路径排序），超大的照样拒
+    if (isObj(input) && isObj(input.files) && typeof input.name === 'string') return packTexts(input.files)
     // 传字符串（路径）一律拒绝；只收 { bytes: ArrayBuffer, name }
     if (!isObj(input) || !(input.bytes instanceof ArrayBuffer) || typeof input.name !== 'string')
       throw codedError('extstore.badRequest')

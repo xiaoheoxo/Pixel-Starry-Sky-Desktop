@@ -42,7 +42,9 @@ import type {
   TeamInboxPatch,
   ChannelWakeup,
   WakeupOp,
+  PostSnapshotInput,
 } from '../../../../shared/types/channels'
+import { SNAPSHOT_FILE_NAME } from '../../../../shared/channels/snapshot'
 import { normalizeDecisions } from '../../../../shared/channels/decisions'
 import { DEFAULT_TEAMMATE, type LeadAutoPolicy, type LeadAutoRules } from '../../../../shared/types/channels'
 import { cleanWakeupAdd, endWakeup, wakeupFirst } from '../../../../shared/channels/wakeup'
@@ -624,6 +626,49 @@ export const channelActions = {
       now: Date.now(),
     })
     if (threadId) message.threadId = threadId
+    set({ messages: appendMessage(state.messages, message) })
+    return message
+  },
+  /** 发会话快照（docs/ui/feature-gaps-batch4.md §3）：只是一条笔记，不派活；演示模式加在本地 */
+  async postSnapshot(
+    channelId: string,
+    input: Omit<PostSnapshotInput, 'clientId'>,
+  ): Promise<ChannelTextMessage | null> {
+    if (channelsBridge) {
+      const { message } = await channelsBridge.postSnapshot(channelId, { ...input, clientId: crypto.randomUUID() })
+      const list = state.messages[channelId]
+      if (list) set({ messages: { ...state.messages, [channelId]: upsertMessage(list, message) } })
+      return message
+    }
+    const self = selfMember(state)
+    if (!self || !state.channels.some(c => c.id === channelId)) return null
+    const message: ChannelTextMessage = {
+      kind: 'message',
+      id: `local-${crypto.randomUUID()}`,
+      channelId,
+      at: Date.now(),
+      authorId: self.id,
+      text: input.text,
+      format: 'markdown',
+      replyToId: null,
+      mentions: [],
+      snapshot: input.snapshot,
+    }
+    if (input.full) {
+      const file = {
+        id: crypto.randomUUID(),
+        name: SNAPSHOT_FILE_NAME,
+        bytes: new TextEncoder().encode(input.full).length,
+        lines: input.full.split('\n').length,
+        encoding: 'utf-8' as const,
+        text: input.full,
+      }
+      demoAttachments.set(message.id, { images: [], files: [file] })
+      message.attached = {
+        images: [],
+        files: [{ id: file.id, name: file.name, bytes: file.bytes, lines: file.lines, encoding: file.encoding }],
+      }
+    }
     set({ messages: appendMessage(state.messages, message) })
     return message
   },

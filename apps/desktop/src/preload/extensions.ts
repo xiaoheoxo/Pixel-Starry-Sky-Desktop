@@ -4,6 +4,7 @@ import type {
   ExtensionImport,
   ExtensionInput,
   ExtensionScope,
+  ExtensionSkillFiles,
   ExtensionState,
   ImportApp,
   ImportAppScan,
@@ -29,6 +30,8 @@ export interface ExtensionsBridge {
   check(id: string, ref?: WorkspaceRef | null): Promise<ExtensionCheck>
   update(id: string, apply: boolean): Promise<{ changed: boolean; message: string }>
   skillText(id: string, ref?: WorkspaceRef | null): Promise<{ text: string; version: string; readOnly: boolean }>
+  /** 技能文件夹里的 .md（提交到市场打包用） */
+  skillFiles(id: string, ref?: WorkspaceRef | null): Promise<ExtensionSkillFiles>
   choose(kind: 'directory' | 'program'): Promise<string | null>
   reveal(id: string, ref?: WorkspaceRef | null): Promise<void>
   commands(ref?: WorkspaceRef | null): Promise<SkillCommand[]>

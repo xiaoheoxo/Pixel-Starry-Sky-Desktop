@@ -10,6 +10,7 @@ import {
   Search,
   Star,
   Terminal,
+  Upload,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -27,6 +28,7 @@ import { HookList, HookWarning, needsHookAsk } from './hooks'
 import { ExtensionForm, type FormTarget } from './ExtensionForm'
 import { ImportApps } from './ImportApps'
 import { extensionTemplates } from '@/data/extensionTemplates'
+import { SubmitDialog } from './market/SubmitDialog'
 const ICONS: Record<ExtensionKind, LucideIcon> = { plugin: Puzzle, mcp: Plug, cli: Terminal, skill: Star }
 const NAMES: Record<ExtensionKind, string> = { plugin: '插件', mcp: '连接器', cli: '命令行', skill: '技能' }
 interface Row {
@@ -51,7 +53,8 @@ export function PluginsSection() {
     [adding, setAdding] = useState(false),
     [confirm, setConfirm] = useState<string | null>(null),
     [hookAsk, setHookAsk] = useState<string | null>(null),
-    [importing, setImporting] = useState(false)
+    [importing, setImporting] = useState(false),
+    [submitting, setSubmitting] = useState<ExtensionEntry | null>(null)
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
     [error, setError] = useState<string | null>(null),
@@ -361,6 +364,7 @@ export function PluginsSection() {
           onCancel={() => setForm(null)}
         />
       )}
+      {submitting && <SubmitDialog entry={submitting} workspace={workspace.ref} onClose={() => setSubmitting(null)} />}
       {selected && (
         <div
           data-extension-detail
@@ -420,6 +424,11 @@ export function PluginsSection() {
             >
               {t('查看位置')}
             </Button>
+            {(selected.kind === 'mcp' || selected.kind === 'skill') && (
+              <Button icon={Upload} disabled={busy} onClick={() => setSubmitting(selected)}>
+                {tr('plugins.market.open')}
+              </Button>
+            )}
             {selected.origin === 'managed' ? (
               <>
                 {selected.kind !== 'plugin' && (

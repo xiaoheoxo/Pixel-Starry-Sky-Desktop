@@ -1244,6 +1244,49 @@ describe('协作频道：附件（本机频道）', () => {
   })
 })
 
+describe('协作频道：发会话快照（docs/ui/feature-gaps-batch4.md §3）', () => {
+  const snapshot = {
+    v: 1 as const,
+    title: '修复登录页',
+    turn: 2,
+    turns: 3,
+    question: '为什么会过期？',
+    answer: '刷新前先比较时间',
+    files: 1,
+    added: 3,
+    removed: 1,
+    sessionId: 's9',
+    itemId: 'u2',
+  }
+
+  it('只是一条笔记：文字里有 @成员 也不派活；卡片字段和全文附件都存下，同一个 clientId 只发一次', async () => {
+    const c = await open()
+    const a = await c.saveMember(null, agent('前端助手'))
+    const channelId = await c.create({ name: 'ch', memberIds: [a] })
+    const input = { snapshot, text: '**会话快照** @前端助手 看看', full: '# 全文\n\n很长', clientId: 'snap1' }
+    const { message } = await c.postSnapshot(channelId, input)
+    await settle()
+    expect(engine.calls.some(x => x.channel === 'engine:createSession' || x.channel === 'engine:send')).toBe(false)
+    expect(tasks(c, channelId)).toEqual([])
+    expect(message).toMatchObject({ mentions: [], format: 'markdown', snapshot })
+    expect(message.attached?.files.map(f => f.name)).toEqual(['snapshot.md'])
+    const saved = await c.attachments(channelId, message.id)
+    expect(saved.files[0].text).toBe('# 全文\n\n很长')
+    const again = await c.postSnapshot(channelId, input)
+    expect(again.message.id).toBe(message.id)
+    expect(texts(c, channelId)).toHaveLength(1)
+  })
+
+  it('字段不全的不收', async () => {
+    const c = await open()
+    const channelId = await c.create({ name: 'ch', memberIds: [] })
+    await expect(
+      c.postSnapshot(channelId, { snapshot: { ...snapshot, sessionId: '' }, text: 'x', full: '', clientId: 'a' }),
+    ).rejects.toThrow()
+    await expect(c.postSnapshot(channelId, { snapshot, text: '  ', full: '', clientId: 'b' })).rejects.toThrow()
+  })
+})
+
 describe('协作频道：失败、停止、重试', () => {
   it('机器没连上 → 失败；重试时还没开始的原样再发，做到一半的发「继续」', async () => {
     machines.push({ id: 'ssh-ab', name: 'build-01', connected: false })

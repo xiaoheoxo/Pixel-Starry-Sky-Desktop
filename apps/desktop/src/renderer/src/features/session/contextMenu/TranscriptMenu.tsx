@@ -6,6 +6,7 @@ import {
   AtSign,
   Copy,
   Download,
+  Share2,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -53,6 +54,8 @@ interface Props {
   sideDisabled: string | null
   /** 导出这条所在的一轮（docs/ui/conversation-export.md）；不能导出时为 null */
   onExportTurn?: ((itemId: string) => void) | null
+  /** 把这一轮发到频道（docs/ui/feature-gaps-batch4.md §3） */
+  onShareTurn?: ((itemId: string) => void) | null
   /** 评论这条所在的一轮（docs/ui/channels-collab-v2.md §7）：还没做完时返回 null；不能评论时整个为 null */
   commentOn?: ((itemId: string) => ((quote: string) => void) | null) | null
 }
@@ -83,6 +86,7 @@ export function TranscriptMenu({
   sideDisabled,
   commentOn,
   onExportTurn,
+  onShareTurn,
 }: Props) {
   useI18n()
   const toast = useToast()
@@ -251,6 +255,7 @@ export function TranscriptMenu({
             ]
           : []),
         ...(onExportTurn ? [{ label: tr('export.menu.turn'), icon: Download, run: () => onExportTurn(item.id) }] : []),
+        ...(onShareTurn ? [{ label: tr('share.menu.turn'), icon: Share2, run: () => onShareTurn(item.id) }] : []),
       ])
     }
     return actions

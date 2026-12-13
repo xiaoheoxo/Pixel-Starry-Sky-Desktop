@@ -32,6 +32,7 @@ import {
   firstLaunchEngine,
   type FirstLaunchDecision,
 } from './firstLaunchLogic'
+import { armTour } from './tourSteps'
 import { ChoiceCard, Note, Radio, StepTitle } from './GuideParts'
 import {
   EngineStep,
@@ -77,6 +78,8 @@ export function FirstLaunch() {
       <Guide
         onDone={() => {
           finishFirstLaunch()
+          // 走完后第一次进工作台给一遍分步引导（docs/ui/feature-gaps-batch4.md §2）
+          armTour()
           setDecision('skip')
         }}
       />

@@ -33,6 +33,7 @@ import { FileLifecycle } from '../features/files/FileLifecycle'
 import { FileConfirm } from '../features/files/FileConfirm'
 import { WindowControls } from '../features/layout/WindowControls'
 import { FirstLaunch } from '../features/onboarding/FirstLaunch'
+import { WorkbenchTour } from '../features/onboarding/WorkbenchTour'
 import { OPEN_RIGHT_WORKSPACE, openRightTab } from '../features/panel/workspaceStore'
 import { LAST_OPEN_KEY, panelOpenFor, readOpenMap, saveOpenMap, withOpen } from '../features/panel/panelOpen'
 import { CodingLayout } from '../features/coding/CodingLayout'
@@ -425,6 +426,8 @@ export function App() {
       )}
       {/* 第一次打开的欢迎页：盖住整个窗口，窗口按钮在它上面 */}
       <FirstLaunch />
+      {/* 第一次进工作台的分步引导（docs/ui/feature-gaps-batch4.md §2） */}
+      <WorkbenchTour />
       {/* Electron 按 DOM 顺序收集拖动区域；窗口按钮必须在全部 drag 区域之后排除。 */}
       <WindowControls />
     </div>

@@ -53,4 +53,6 @@ export type MainWindowAction =
   | { kind: 'selectLocalMachine' }
   /** 设置 › 对话 › 新手指导「重新打开」（docs/ui/onboarding-guide.md §1） */
   | { kind: 'openGuide' }
+  /** 设置 › 对话 › 新手指导「重看工作台引导」（docs/ui/feature-gaps-batch4.md §2） */
+  | { kind: 'openTour' }
   | { kind: 'terminalScript'; name: string; command: string }

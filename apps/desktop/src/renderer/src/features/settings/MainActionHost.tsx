@@ -9,6 +9,7 @@ import { openResumeFor } from '@/features/resume/hint'
 import { useTerminalUi } from '@/features/terminal/TerminalProvider'
 import type { MainWindowAction } from '../../../../shared/types/settings-window'
 import { openOnboardingGuide } from '@/features/onboarding/firstLaunchLogic'
+import { openWorkbenchTour } from '@/features/onboarding/tourSteps'
 import { MAIN_ACTION_EVENT } from './windowBridge'
 
 export function MainActionHost() {
@@ -35,6 +36,9 @@ export function MainActionHost() {
           return
         case 'openGuide':
           openOnboardingGuide()
+          return
+        case 'openTour':
+          openWorkbenchTour()
           return
         case 'terminalScript':
           void latest.current.terminal

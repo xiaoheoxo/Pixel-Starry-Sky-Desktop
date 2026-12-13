@@ -59,6 +59,12 @@ export interface ExtensionEntry {
   check?: ExtensionCheck
   error?: string
 }
+/** 技能文件夹里能放进扩展包的文件（提交到市场用，docs/ui/feature-gaps-batch4.md §4）：只带 .md，别的列在 skipped */
+export interface ExtensionSkillFiles {
+  /** 相对技能文件夹、用 / 分隔 */
+  files: Array<{ path: string; text: string }>
+  skipped: string[]
+}
 export interface ExtensionState {
   entries: ExtensionEntry[]
   warnings: string[]

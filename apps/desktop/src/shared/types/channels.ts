@@ -427,6 +427,31 @@ export interface ChannelTextMessage extends ChannelMessageBase {
   handed?: { memberId: string; round: number } | null
   /** 你不带 @ 的话成了对一份提案的补充（交给拆它的成员改）：气泡下写「已补充到」，点了跳到那张提案卡 */
   refined?: { messageId: string; title: string } | null
+  /** 从对话发来的会话快照（docs/ui/feature-gaps-batch4.md §3）：卡片字段；全文是附件 snapshot.md。团队频道没有这个字段，藏在正文的标记里 */
+  snapshot?: ChannelSnapshot | null
+}
+
+/** 会话快照卡（shared/channels/snapshot.ts 校验）：发送那一刻的静态内容，之后会话再变不跟 */
+export interface ChannelSnapshot {
+  v: 1
+  /** 会话标题 */
+  title: string
+  /** 第几轮；整个会话时为 null */
+  turn: number | null
+  /** 整个会话一共几轮（整个会话时卡片写「共 N 轮」） */
+  turns: number
+  /** 问（截断） */
+  question: string
+  /** 答的开头（截断） */
+  answer: string
+  /** 改了几个文件、加减行数 */
+  files: number
+  added: number
+  removed: number
+  /** 源会话（远端会话带机器前缀）：发的人在这台电脑上点「从这里分叉」用 */
+  sessionId: string
+  /** 这一轮开头那条用户消息：分叉从它开始 */
+  itemId?: string
 }
 
 /** 事项唤醒的条件（docs/multica-learn.md §11.6）：到某个时间（只一次）、定期检查、等某件事结束 */
@@ -1471,6 +1496,16 @@ export type ChannelRouteNone = 'short' | 'slash' | 'thread' | 'reply' | 'mention
 
 /** 只改这一条交给谁：note 只记一笔（不交给牵头、不补充提案），其余是成员 id（等于这条 @ 了它） */
 export type ChannelRoutePick = 'note' | string
+
+/** 把会话或某一轮发到频道（docs/ui/feature-gaps-batch4.md §3）：只留言，不派给任何人 */
+export interface PostSnapshotInput {
+  snapshot: ChannelSnapshot
+  /** 卡片的文字版（Markdown）：旧版本、手机、搜索看这个 */
+  text: string
+  /** 全文（Markdown，已按需打码），作附件 snapshot.md */
+  full: string
+  clientId: string
+}
 
 export interface PostInput {
   text: string

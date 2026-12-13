@@ -159,6 +159,7 @@ export function parseMainWindowAction(value: unknown): MainWindowAction | null {
     case 'manageMachines':
     case 'selectLocalMachine':
     case 'openGuide':
+    case 'openTour':
       return { kind: v.kind }
     case 'openSession':
       return str(v.sessionId, 200) ? { kind: 'openSession', sessionId: v.sessionId } : null

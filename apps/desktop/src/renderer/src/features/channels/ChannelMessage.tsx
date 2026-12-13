@@ -24,6 +24,8 @@ import { GeneratedLine } from './GeneratedLine'
 import { WakeupTag } from './WakeupParts'
 import { messageWakeupTag } from './wakeupModel'
 import { MemberChangeCard } from './MemberChangeCard'
+import { SnapshotCard } from './SnapshotCard'
+import { snapshotOf, stripSnapshotMarker } from '../../../../shared/channels/snapshot'
 
 /** 成员头像：真人是圆形首字头像，AI 成员默认是圆角方块里的引擎图标，选了别的样式见 AgentAvatar.tsx */
 export function MemberAvatar({
@@ -570,10 +572,14 @@ export function MessageGroup({
       {items.map((m, i) => {
         const quoted = m.replyToId ? messagesById.get(m.replyToId) : undefined
         const first = i === 0
+        // 从对话发来的会话快照（docs/ui/feature-gaps-batch4.md §3）：团队频道的藏在正文标记里
+        const snap = snapshotOf(m)
         const body = m.proposal ? (
           <ProposalCard message={m} membersById={membersById} readOnly={proposalsReadOnly} />
         ) : m.memberChange ? (
           <MemberChangeCard message={m} membersById={membersById} readOnly={proposalsReadOnly} />
+        ) : snap ? (
+          <SnapshotCard message={m} snapshot={snap} />
         ) : m.text ? (
           <div
             data-bubble
@@ -643,7 +649,7 @@ export function MessageGroup({
                 </div>
               )}
               {m.alert && <AlertButtons message={m} readOnly={proposalsReadOnly} />}
-              {m.attached && <MessageAttachments message={m} />}
+              {m.attached && !snap && <MessageAttachments message={m} />}
               {m.handed && (
                 // 你的话成了追加要求（docs/ui/channels-collab-v2.md §3.1）
                 <span data-handed="" className="mt-0.5 inline-flex items-center gap-1 px-1 text-meta text-fg-faint">
@@ -722,7 +728,7 @@ export function MessageGroup({
                     onClick={() => onThread(m.id)}
                   />
                 )}
-                <CopyButton text={m.text} label={tr('channels.copy')} iconOnly />
+                <CopyButton text={snap ? stripSnapshotMarker(m.text) : m.text} label={tr('channels.copy')} iconOnly />
                 {onPin && (
                   <IconButton
                     icon={pinned?.has(m.id) ? PinOff : Pin}

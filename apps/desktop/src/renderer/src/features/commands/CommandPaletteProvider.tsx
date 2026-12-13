@@ -1,5 +1,6 @@
 import { machineOf, openMachineManager, openWorkspacePicker } from '@/features/machines/store'
 import { openResumePicker } from '@/features/resume/store'
+import { openWorkbenchTour } from '@/features/onboarding/tourSteps'
 import { isChatProject } from '@pixelsky/protocol'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -28,6 +29,8 @@ import {
   Palette,
   Search,
   Settings,
+  Share2,
+  Signpost,
   Split,
   SquareKanban,
   TerminalSquare,
@@ -93,6 +96,7 @@ import { getAppMode, setAppMode } from '@/features/coding/mode'
 import { codingLayout } from '@/features/coding/layoutStore'
 import { demoSessionChanges } from '@/data/demo'
 import { openExport } from '@/features/export/store'
+import { openShare } from '@/features/share/store'
 import { hasExportable } from '@/features/export/model'
 
 interface CommandItem {
@@ -509,6 +513,17 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
       () => hasSession() && hasExportable(getEngineState().snapshots[target!.id]?.items),
       hasSession() ? t('export.command.empty') : t('palette.noSession'),
     )
+    // 把整个会话发到频道（docs/ui/feature-gaps-batch4.md §3）
+    add(
+      'session.share',
+      'share.command',
+      'palette.sessions',
+      Share2,
+      () => openShare({ sessionId: target!.id }),
+      undefined,
+      () => hasSession() && hasExportable(getEngineState().snapshots[target!.id]?.items),
+      hasSession() ? t('export.command.empty') : t('palette.noSession'),
+    )
     add(
       'session.rename',
       'session.rename',
@@ -653,6 +668,8 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
       () => void window.dispatchEvent(new Event(SHORTCUTS_HELP_EVENT)),
       SHORTCUTS_HELP.label,
     )
+    // 重看第一次进工作台的分步引导（docs/ui/feature-gaps-batch4.md §2）
+    add('help.tour', 'onboarding.tour.reopen', 'terminal.categorySettings', Signpost, openWorkbenchTour)
     add(
       'settings.open',
       'terminal.openSettings',
