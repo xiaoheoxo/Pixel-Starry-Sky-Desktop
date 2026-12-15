@@ -1,10 +1,21 @@
 import { translateMessage } from '../../i18n/core'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+} from 'react'
 import {
   AtSign,
   CornerDownLeft,
   FastForward,
   ImageIcon,
+  MoveVertical,
   Paperclip,
   Plus,
   ShieldOff,
@@ -635,6 +646,9 @@ export function Composer({
     lastCount.current = attachmentCount
   }, [collapsed, attachmentCount])
   const folded = collapsed || (lean && !tray)
+  // 方案 D 只有一行时（docs/ui/composer-align.md 方案 B）：字和「＋」、麦克风在框里竖直居中，拖高过的框也不再字在顶上、按钮在底边。
+  // 行数要扣掉上一次用的上下边距再算（居中时边距跟着框变大，内容高度也跟着变），不然会来回跳
+  const centerPad = useRef(COMPACT_PADDING_Y)
   const textHeight = Math.max(
     collapsed || lean
       ? LINE_HEIGHT + COMPACT_PADDING_Y
@@ -646,6 +660,27 @@ export function Composer({
       : autoHeight
         ? Math.min(contentHeight, automaticMax)
         : 0,
+  )
+
+  const oneLine = lean && Math.round((contentHeight - centerPad.current) / LINE_HEIGHT) <= 1
+  const linePad = oneLine ? Math.max(COMPACT_PADDING_Y / 2, (textHeight - LINE_HEIGHT) / 2) : COMPACT_PADDING_Y / 2
+  centerPad.current = linePad * 2
+  // 拖过高度时的「恢复自动高度」：方案 D 放在下面一排，其余照旧骑在卡片上边
+  const autoHeightButton = composerHeight !== null && autoHeight && (
+    <button
+      type="button"
+      data-composer-auto-height
+      title={tr('composer.autoHeightHint')}
+      onClick={() => setLayoutSize('composerHeight', null, true)}
+      className={
+        lean
+          ? 'press inline-flex shrink-0 items-center text-fg-muted hover:bg-hover hover:text-fg'
+          : 'composer-auto-height press absolute -top-2.5 right-5 z-10 inline-flex h-5 items-center rounded-full border border-line-card bg-popover px-2 text-label text-fg-muted hover:text-fg focus-visible:opacity-100'
+      }
+    >
+      {lean && <MoveVertical size={13} strokeWidth={1.5} aria-hidden />}
+      {tr('composer.autoHeight')}
+    </button>
   )
 
   const remove = (id: string) => setItems(list => list.filter(a => a.id !== id))
@@ -1368,17 +1403,7 @@ export function Composer({
             onReset={() => setLayoutSize('composerHeight', null, true)}
           />
           {/* 拖过之后高度不再跟着内容变：给一个看得见的恢复入口（双击上边也行，但只有悬停提示里写着） */}
-          {composerHeight !== null && autoHeight && (
-            <button
-              type="button"
-              data-composer-auto-height
-              title={tr('composer.autoHeightHint')}
-              onClick={() => setLayoutSize('composerHeight', null, true)}
-              className="composer-auto-height press absolute -top-2.5 right-5 z-10 inline-flex h-5 items-center rounded-full border border-line-card bg-popover px-2 text-label text-fg-muted hover:text-fg focus-visible:opacity-100"
-            >
-              {tr('composer.autoHeight')}
-            </button>
-          )}
+          {!lean && autoHeightButton}
           {live && live.permissionMode === 'full' && <FullAccessStrip live={live} />}
           {live?.planning && <PlanReadyBar live={live} />}
           {live && (
@@ -1419,9 +1444,10 @@ export function Composer({
             </div>
           )}
           {images.length > 0 && (
-            <div data-composer-attachments className="px-4 pt-3.5">
+            <div data-composer-attachments className={lean ? 'px-2.5 pt-2' : 'px-4 pt-3.5'}>
               <ImageAttachments
                 images={images}
+                chip={lean}
                 onRemove={id => {
                   void imageDraft
                     .update(current => current.filter(image => image.id !== id))
@@ -1509,7 +1535,11 @@ export function Composer({
               />
             </div>
           )}
-          <div className="composer-input-row flex min-w-0 items-end">
+          <div
+            className="composer-input-row flex min-w-0 items-end"
+            data-one-line={oneLine || undefined}
+            style={oneLine ? ({ '--ci-center': `${linePad}px` } as CSSProperties) : undefined}
+          >
             {inRow && <div className="composer-add-controls flex shrink-0 items-center">{addControl}</div>}
             {/* 收着时附件收成一个小按钮，点了展开（docs/ui/composer-grow.md）；方案 D 点进去也收着，点它才展开 */}
             {folded && attachmentCount > 0 && (
@@ -1628,6 +1658,7 @@ export function Composer({
               <PromptOptimizeButton po={optimizer} text={text} />
             </span>
           )}
+          {lean && autoHeightButton}
 
           <div data-composer-fold className="flex-1" />
 

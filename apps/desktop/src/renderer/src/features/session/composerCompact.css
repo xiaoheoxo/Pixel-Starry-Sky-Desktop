@@ -56,6 +56,27 @@
 .composer-shell[data-composer-lean] .composer-send-controls {
   padding: 0 8px 9px 0;
 }
+/* 只有一行时（docs/ui/composer-align.md 方案 B）：上下边距用 Composer 算好的 --ci-center，字落在框正中；
+   「＋」、「N 项」、发送 / 麦克风跟着竖直居中，不再贴底 */
+.composer-shell[data-composer-lean] .composer-input-row[data-one-line] {
+  align-items: center;
+}
+.composer-shell[data-composer-lean] .composer-input-row[data-one-line] .composer-input {
+  --ci-pt: var(--ci-center);
+  --ci-pb: var(--ci-center);
+}
+.composer-shell[data-composer-lean]
+  .composer-input-row[data-one-line]
+  :is(.composer-add-controls, .composer-send-controls) {
+  padding-bottom: 0;
+}
+.composer-shell[data-composer-lean] .composer-input-row[data-one-line] [data-composer-attachments-folded] {
+  margin-bottom: 0;
+}
+/* 「恢复自动高度」在下面一排（权限后面），和别的按钮一样是无框小按钮 */
+.composer-shell[data-composer-lean] .composer-toolbar [data-composer-auto-height] {
+  color: var(--text-muted);
+}
 .composer-shell[data-composer-lean] .composer-send-controls button[data-voice='recording'] {
   width: auto;
 }

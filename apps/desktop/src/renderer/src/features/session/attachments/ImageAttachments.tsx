@@ -79,6 +79,7 @@ function ImageTile({
   caption = true,
   thumb = false,
   large = false,
+  chip = false,
   more = 0,
   onOpen,
 }: {
@@ -96,6 +97,8 @@ function ImageTile({
    * 两个上限都放在图上（外框跟着图的实际大小走）：放在外框上时竖图被高度压窄，外框还是 360 宽，右边空一块
    */
   large?: boolean
+  /** 输入框方案 D（docs/ui/composer-align.md）：22 高的小标签，前面一个 16px 小缩略图，悬停在上面看大一点的图 */
+  chip?: boolean
   /** 没显示出来的张数：盖在这张上写「+N」 */
   more?: number
   /** 点开时交给外面（同一组几张图一起看，能左右切）；不传时自己打开看图 */
@@ -145,6 +148,96 @@ function ImageTile({
     }
   }, [near, image.id, image.dataBase64, image.mediaType, sessionId, itemId])
   const description = `${image.name} · ${image.width}×${image.height} · ${imageSize(image.bytes)}`
+  const viewer = (
+    <>
+      {open && url && (
+        <ImageViewer
+          src={url}
+          name={image.name}
+          bytes={image.bytes}
+          onClose={() => setOpen(false)}
+          actions={
+            onReplace
+              ? [
+                  {
+                    label: tr('annotate.open'),
+                    icon: <Pencil size={14} />,
+                    onClick: () => {
+                      setOpen(false)
+                      setAnnotating(true)
+                    },
+                  } satisfies ViewerAction,
+                ]
+              : toComposer.actions(image, itemId, () => setOpen(false))
+          }
+        />
+      )}
+      {toComposer.annotator}
+      {annotating && onReplace && (
+        <ImageAnnotator
+          image={image}
+          onClose={() => setAnnotating(false)}
+          onDone={next => {
+            setAnnotating(false)
+            onReplace(image.id, next)
+          }}
+        />
+      )}
+    </>
+  )
+  if (chip)
+    return (
+      <>
+        <div
+          data-image-attachment={image.id}
+          data-image-chip
+          className="group relative inline-flex h-[22px] max-w-56 min-w-0 items-center gap-1 rounded-[4px] border border-line-composer pr-0.5 pl-[3px] text-meta text-fg-secondary"
+        >
+          <button
+            ref={trigger}
+            type="button"
+            className="inline-flex min-w-0 items-center gap-1 hover:text-fg"
+            aria-label={`${tr('composer.attachment.preview')} ${image.name}`}
+            title={description}
+            onClick={() => (onOpen ? onOpen() : setOpen(true))}
+          >
+            <span className="size-4 shrink-0 overflow-hidden rounded-[2px] bg-subtle">
+              {url && <img src={url} alt="" className="size-full object-cover" />}
+            </span>
+            <span className="min-w-0 truncate">{image.name || tr('markdown.image.name')}</span>
+          </button>
+          {onReplace && (
+            <button
+              type="button"
+              aria-label={`${tr('annotate.open')} ${image.name}`}
+              title={tr('annotate.open')}
+              onClick={() => setAnnotating(true)}
+              className="hidden size-4 shrink-0 items-center justify-center rounded-[3px] text-fg-muted group-hover:inline-flex focus-visible:inline-flex hover:bg-hover hover:text-fg"
+            >
+              <Pencil size={10} />
+            </button>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              aria-label={`${tr('composer.attachment.remove')} ${image.name}`}
+              title={tr('composer.attachment.remove')}
+              onClick={() => onRemove(image.id)}
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] text-fg-muted hover:bg-hover hover:text-fg"
+            >
+              <X size={11} />
+            </button>
+          )}
+          {/* 悬停看大一点的图：浮在标签上面，不接点击 */}
+          {url && (
+            <span className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 hidden overflow-hidden rounded-md border border-line-card bg-popover shadow-popover group-hover:block">
+              <img src={url} alt="" className="block max-h-40 max-w-60 object-contain" />
+            </span>
+          )}
+        </div>
+        {viewer}
+      </>
+    )
   return (
     <>
       <div
@@ -222,39 +315,7 @@ function ImageTile({
           </span>
         )}
       </div>
-      {open && url && (
-        <ImageViewer
-          src={url}
-          name={image.name}
-          bytes={image.bytes}
-          onClose={() => setOpen(false)}
-          actions={
-            onReplace
-              ? [
-                  {
-                    label: tr('annotate.open'),
-                    icon: <Pencil size={14} />,
-                    onClick: () => {
-                      setOpen(false)
-                      setAnnotating(true)
-                    },
-                  } satisfies ViewerAction,
-                ]
-              : toComposer.actions(image, itemId, () => setOpen(false))
-          }
-        />
-      )}
-      {toComposer.annotator}
-      {annotating && onReplace && (
-        <ImageAnnotator
-          image={image}
-          onClose={() => setAnnotating(false)}
-          onDone={next => {
-            setAnnotating(false)
-            onReplace(image.id, next)
-          }}
-        />
-      )}
+      {viewer}
     </>
   )
 }
@@ -266,8 +327,11 @@ export function ImageAttachments({
   compact,
   caption,
   large,
+  chip,
 }: {
   images: ImageAttachment[]
+  /** 输入框方案 D：画成 22 高的小标签（见 ImageTile 的 chip） */
+  chip?: boolean
   /** 生成的图：大图（见 ImageTile） */
   large?: boolean
   /** 对话里的图所在条目：图片不带数据时按需取原图 */
@@ -282,7 +346,10 @@ export function ImageAttachments({
   const toComposer = useAnnotateToComposer()
   const together = images.length > 1 && !onReplace
   return (
-    <div data-image-attachments className={cn('flex min-w-0 flex-wrap gap-2', !large && 'max-h-56 overflow-y-auto')}>
+    <div
+      data-image-attachments
+      className={cn('flex min-w-0 flex-wrap', chip ? 'gap-1' : 'gap-2', !large && !chip && 'max-h-56 overflow-y-auto')}
+    >
       {images.map((image, i) => (
         <ImageTile
           key={image.id}
@@ -293,6 +360,7 @@ export function ImageAttachments({
           compact={compact}
           caption={caption}
           large={large}
+          chip={chip}
           onOpen={together ? () => setAt(i) : undefined}
         />
       ))}
