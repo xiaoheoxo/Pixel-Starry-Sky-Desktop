@@ -17,7 +17,8 @@ const ICON: Record<BoxIcon, LucideIcon> = { bot: Bot, workflow: Workflow, termin
 const DOT: Record<BoxState, DotStatus> = {
   running: 'running',
   approval: 'running',
-  done: 'completed',
+  // 做完的不打勾，和工具行一样（docs/ui/chat-transcript-polish.md B）
+  done: 'none',
   failed: 'failed',
   stopped: 'interrupted',
   queued: 'pending',
@@ -56,19 +57,20 @@ function BoxView({ model }: { model: BoxModel }) {
       title={model.summary || label}
       onClick={() => model.target && openTrace?.(model.target)}
       className={cn(
-        'flex min-h-9 w-fit max-w-full min-w-[min(320px,100%)] flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-line bg-surface px-3 py-1 text-left text-list text-fg-secondary',
+        // 和工具行同一种画法：一行，不套卡片（docs/ui/chat-transcript-polish.md C）
+        'flex min-h-[30px] w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-2 text-left text-list text-fg-secondary',
         clickable ? 'press hover:bg-hover' : 'cursor-default',
       )}
     >
       <Icon size={15} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
-      <span data-box-label className="min-w-0 flex-1 truncate text-fg">
+      <span data-box-label className="min-w-0 truncate text-fg">
         {label}
       </span>
       {model.agents !== null && (
         <span className="shrink-0 text-meta text-fg-muted">{tr('subagent.box.agents', { n: model.agents })}</span>
       )}
       {model.typeLabel && (
-        <span data-box-type className="shrink-0 rounded bg-accent-soft px-1.5 text-meta text-accent-fg">
+        <span data-box-type className="shrink-0 text-meta text-accent-fg">
           {model.typeLabel}
         </span>
       )}
@@ -84,7 +86,7 @@ function BoxView({ model }: { model: BoxModel }) {
         </span>
       )}
       {model.outsideGroup && (
-        <span data-box-outside className="shrink-0 rounded bg-warn/10 px-1.5 text-meta text-warn">
+        <span data-box-outside className="shrink-0 text-meta text-warn">
           {tr('subagent.box.outsideGroup')}
         </span>
       )}
@@ -94,7 +96,7 @@ function BoxView({ model }: { model: BoxModel }) {
           model.state === 'approval' ? 'text-warn' : model.state === 'failed' ? 'text-danger' : 'text-fg-muted',
         )}
       >
-        <StatusDot status={DOT[model.state]} still={!pulse} />
+        {DOT[model.state] !== 'none' && <StatusDot status={DOT[model.state]} still={!pulse} />}
         {status}
         {time > 0 && <span className="text-fg-faint">{formatDuration(time)}</span>}
       </span>

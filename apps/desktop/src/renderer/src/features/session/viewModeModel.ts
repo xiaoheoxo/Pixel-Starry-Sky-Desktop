@@ -61,14 +61,22 @@ const failed = (i: Item): boolean =>
   i.review?.status !== 'denied' &&
   i.review?.status !== 'timedOut'
 
-/** 收起的「执行」也露出来的失败项（所有模式一样，§3 例外） */
-export const failedItems = (items: readonly Item[]): Item[] => items.filter(failed)
+/** 被自动审核拦下（用户还没同意重试）、审查超时的：没执行，等用户决定 */
+const held = (i: Item): boolean =>
+  (i.kind === 'command' || i.kind === 'tool' || i.kind === 'file_change') &&
+  ((i.review?.status === 'denied' && !i.review.overridden) || i.review?.status === 'timedOut')
+
+/**
+ * 「需要你看」（docs/ui/chat-transcript-polish.md D）：失败、被拦下、审查超时的那几条，收起的「执行」下面单独列出来，
+ * 整组照样收着（所有模式一样，view-mode.md §3 例外）。用户自己拒绝的、中断的不算
+ */
+export const attentionItems = (items: readonly Item[]): Item[] => items.filter(i => failed(i) || held(i))
 
 /** 运行中收起时露出的最近几条 */
 const TAIL = 2
 
 /**
- * 收起时露出来的条目：运行中最近 2 条，以及失败的那几条。
+ * 收起时露出来的条目：运行中最近 2 条（失败、被拦下的在「需要你看」里，见 attentionItems）。
  * live 是底部状态行正在写的那一步（docs/ui/conversation-polish.md ①）：不在这里再露一遍
  */
 export function processTail(
@@ -77,6 +85,8 @@ export function processTail(
   running: boolean,
   live: Item | null,
 ): Item[] {
-  const keep = new Set([...(running ? shown.filter(i => i !== live).slice(-TAIL) : []), ...failedItems(items)])
+  if (!running) return []
+  const attention = new Set(attentionItems(items))
+  const keep = new Set(shown.filter(i => i !== live && !attention.has(i)).slice(-TAIL))
   return items.filter(i => keep.has(i))
 }

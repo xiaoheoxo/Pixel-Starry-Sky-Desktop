@@ -1103,7 +1103,6 @@ function AgentFocus({
               const common = {
                 items: e.items,
                 running: e.running,
-                durationMs: e.durationMs,
                 toggled: folds[e.key] ?? (viewMode.mode === 'detailed' ? true : null),
                 onToggle: (open: boolean) => toggle(e.key, open),
                 render: renderRows,

@@ -837,6 +837,14 @@ const tools = snapshot(
         { text: '补测试', status: 'completed' },
         { text: '跑测试和 lint', status: 'completed' },
       ],
+      // 和真实会话一样带上前面记的步骤（reduce 的 withStepMarks 会沿用上一条清单的记号）
+      stepMarks: [
+        { step: '抽出 useDraft，按会话存草稿', afterItemId: 'b-a2' },
+        { step: 'Composer 改用 useDraft', afterItemId: 'b-f1' },
+        { step: '补测试', afterItemId: 'b-f3' },
+        { step: '跑测试和 lint', afterItemId: 'b-f4' },
+        { step: null, afterItemId: 'b-w1' },
+      ],
       status: 'completed',
     },
     assistant(

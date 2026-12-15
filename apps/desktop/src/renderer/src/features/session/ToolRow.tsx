@@ -1,6 +1,6 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
-import { Check, ChevronRight, FilePen, SquareTerminal } from 'lucide-react'
+import { ChevronRight, FilePen, SquareTerminal } from 'lucide-react'
 import { DiffStat, useComingSoon } from '@/ui'
 import type { ToolCall } from '@/data'
 
@@ -26,8 +26,8 @@ export function ToolRow({ call }: { call: ToolCall }) {
     >
       <SquareTerminal size={16} strokeWidth={1.5} className="shrink-0 text-fg-muted" />
       <span className="shrink-0">{tr('session.live.ItemRows.ran')}</span>
-      <code className="truncate rounded-sm bg-subtle px-1.5 py-0.5 font-mono text-meta text-fg">{call.command}</code>
-      {call.ok && <Check size={14} strokeWidth={2} className="shrink-0 text-success" />}
+      {/* 成功的不打勾、命令不加底色块（docs/ui/chat-transcript-polish.md B） */}
+      <code className="truncate font-mono text-meta text-fg">{call.command}</code>
       <span className="shrink-0 text-meta text-fg-muted tabular-nums">{call.duration}</span>
       <span className="flex-1" />
       <ChevronRight size={14} strokeWidth={1.5} className="shrink-0 text-fg-muted" />

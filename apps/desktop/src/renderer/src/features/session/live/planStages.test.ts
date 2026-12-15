@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Item } from '@pixelsky/protocol'
-import { planSections } from './planStages'
+import { finishedStagedTodo, planSections } from './planStages'
 
 const cmd = (id: string, status = 'completed'): Item => ({ kind: 'command', id, command: id, status }) as Item
 const todo = (marks: { step: string | null; afterItemId: string | null }[], done: string[] = []): Item =>
@@ -91,5 +91,22 @@ describe('planSections', () => {
     const sections = planSections([todo(marks), cmd('a'), cmd('b')], false)
     expect(sections?.[0]).toMatchObject({ type: 'stage', n: null, step: '旧的一步', done: false })
     expect(sections?.[1]).toMatchObject({ type: 'stage', n: 2, step: '改' })
+  })
+})
+
+describe('finishedStagedTodo', () => {
+  const marks = [
+    { step: '查', afterItemId: 'u1' },
+    { step: '改', afterItemId: 'a' },
+    { step: '测', afterItemId: 'b' },
+    { step: null, afterItemId: 'c' },
+  ]
+  it('分过步、全部做完：不再单独显示待办', () => {
+    expect(finishedStagedTodo(todo(marks, ['查', '改', '测']))).toBe(true)
+  })
+  it('还有没做完的、只记过一步的、不是待办的：照旧显示', () => {
+    expect(finishedStagedTodo(todo(marks, ['查', '改']))).toBe(false)
+    expect(finishedStagedTodo(todo([{ step: '查', afterItemId: 'u1' }], ['查', '改', '测']))).toBe(false)
+    expect(finishedStagedTodo(cmd('a'))).toBe(false)
   })
 })

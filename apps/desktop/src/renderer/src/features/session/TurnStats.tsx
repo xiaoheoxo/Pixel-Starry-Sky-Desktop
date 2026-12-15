@@ -15,6 +15,7 @@ export function TurnStats({
   className,
   leading,
   trailing,
+  hideModel = false,
 }: {
   usage: TurnUsage
   /** 这一轮结束的时间；勾了「日期时间」才显示，没有（算不出来的旧轮次）就不显示 */
@@ -23,6 +24,8 @@ export function TurnStats({
   leading?: ReactNode
   /** 排在统计后面的操作（平时透明的按钮放这里，不在复制和统计中间空一截；docs/ui/conversation-polish.md ⑤） */
   trailing?: ReactNode
+  /** 模型和上一轮一样：不写（docs/ui/chat-transcript-polish.md A，会话第一轮、换了模型才写） */
+  hideModel?: boolean
 }) {
   useI18n()
   const selected = useReplyStats()
@@ -32,7 +35,7 @@ export function TurnStats({
       ? [{ key: 'time' as const, text: shortDateTime(endedAt), title: fullDateTime(endedAt), mono: false }]
       : []),
     ...available,
-  ].filter(part => selected.includes(part.key))
+  ].filter(part => selected.includes(part.key) && !(hideModel && part.key === 'model'))
   // 统计全部关闭时只留回复操作；两者都没有时不产生 DOM
   if (!parts.length)
     return leading || trailing ? (

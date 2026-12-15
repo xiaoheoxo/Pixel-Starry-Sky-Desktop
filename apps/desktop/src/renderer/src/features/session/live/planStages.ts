@@ -23,6 +23,15 @@ const blankThinking = (item: Item): boolean =>
  * 分不出至少两步时返回 null（照原来的样子显示）。清单不在这个执行块里（被引导、报错或子智能体小框打断成了几段）也是 null。
  * shortcut: 被打断后的后几段不分阶段，要跨段分就得把整轮的计划传进来，等有人反馈再做
  */
+/**
+ * 已经分步显示过、全部做完的待办（docs/ui/chat-transcript-polish.md E）：计划里每一步都打了勾，
+ * 「待办 N/N 全部完成」再单独占一行就重复了。分过步 = 记过至少两个不同的步骤（planSections 至少两段才分步）
+ */
+export function finishedStagedTodo(item: Item): boolean {
+  if (item.kind !== 'todo' || !item.steps.length || !item.steps.every(s => s.status === 'completed')) return false
+  return new Set(item.stepMarks?.flatMap(m => (m.step === null ? [] : [m.step]))).size >= 2
+}
+
 export function planSections(items: readonly Item[], running: boolean): PlanSection[] | null {
   const todo = items.findLast(item => item.kind === 'todo' && !!item.stepMarks?.length)
   if (todo?.kind !== 'todo' || !todo.stepMarks) return null

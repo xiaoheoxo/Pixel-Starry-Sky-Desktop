@@ -491,6 +491,10 @@ export const catalog = {
     zh: '{n} 个失败',
     en: '{n} failed',
   },
+  'session.process.attention': {
+    zh: '需要你看 · {n} 处',
+    en: 'Needs your attention · {n}',
+  },
   'session.process.expand': {
     zh: '展开执行过程',
     en: 'Show steps',

@@ -8,10 +8,9 @@ import { cn } from '@/ui'
 import { ConnectorActivitySummary } from './ConnectorActivitySummary'
 import { connectorCall, connectorCallCount, connectorUsage } from './connectorActivity'
 import { REQUEST_MS, useExpandAny } from '@/features/search/expand'
-import { formatDuration } from './agentTrace'
 import { useExpandMotion } from '@/ui/useExpandMotion'
 import { planResult } from './progressData'
-import { planSections, type PlanSection } from './planStages'
+import { finishedStagedTodo, planSections, type PlanSection } from './planStages'
 import { summarize, type ProcessSummary } from './turnFold'
 import { currentStep } from './currentStep'
 import { useLiveOwned } from './liveOwner'
@@ -20,7 +19,7 @@ import { ImageThumbs } from '../attachments/ImageAttachments'
 import { useRowMode, useProcessStyle, type ViewMode } from '../viewMode'
 import { PlanStepsCard, StepsRing } from './InlinePlan'
 import { useProgressOpen } from './progressOpen'
-import { processTail } from '../viewModeModel'
+import { attentionItems, processTail } from '../viewModeModel'
 
 /** 看得见的步骤不超过这么多时不套「执行」这一行，直接排出来（docs/ui/conversation-polish.md ④） */
 export const FLAT_MAX = 3
@@ -47,11 +46,25 @@ export function summaryText(s: ProcessSummary, steps: number, opts?: { coveredMc
 }
 
 /**
- * 「执行」没点过时展开不展开：有被拦下的展开，原因和「仍要执行」不用点开就能看到；
- * 详细模式展开（docs/ui/view-mode.md §3；聊天模式穿插显示，用的是 ProcessGroup）。极简模式也跟查看模式走（docs/ui/minimal-mode.md §12 B）
+ * 「执行」没点过时展开不展开：详细模式展开（docs/ui/view-mode.md §3；聊天模式穿插显示，用的是 ProcessGroup）。
+ * 有失败、被拦下的也照样收着，那几条列在下面的「需要你看」里，原因和「仍要执行」不用点开就能看到
+ * （docs/ui/chat-transcript-polish.md D）。极简模式也跟查看模式走（docs/ui/minimal-mode.md §12 B）
  */
-export const processOpenByDefault = (items: readonly Item[], mode: ViewMode = 'normal'): boolean =>
-  mode === 'detailed' || summarize(items).blocked > 0
+export const processOpenByDefault = (mode: ViewMode = 'normal'): boolean => mode === 'detailed'
+
+/** 收起时单独列出的「需要你看」：失败、被拦下、审查超时的那几条（docs/ui/chat-transcript-polish.md D） */
+export function AttentionBlock({ items, render }: { items: Item[]; render: (items: Item[]) => ReactNode }) {
+  useI18n()
+  if (!items.length) return null
+  return (
+    <div data-attention className="mt-1 ml-[15px] rounded-lg border border-danger/25 bg-danger/5 px-1 py-1.5">
+      <div className="px-2 pb-1 text-meta text-danger">{tr('session.process.attention', { n: items.length })}</div>
+      <div data-process-rows className="flex flex-col gap-3">
+        {render(items)}
+      </div>
+    </div>
+  )
+}
 
 /** 点过的展开只在这次模式里算（§4 第 4 条）：gen 变了回到模式默认 */
 function useModeToggle(): [boolean | null, (open: boolean) => void] {
@@ -81,11 +94,14 @@ function PlanStage({
   const summary = useMemo(() => summarize(stage.items), [stage.items])
   const connectors = useMemo(() => connectorUsage(stage.items), [stage.items])
   const coveredMcp = useMemo(() => connectorCallCount(connectors), [connectors])
+  const attention = useMemo(() => attentionItems(stage.items), [stage.items])
   const summaryLine = summaryText(summary, stage.items.length, { coveredMcp })
-  const open = toggled ?? (mode === 'detailed' || stage.active || summary.failed > 0 || summary.blocked > 0)
+  // 有失败、被拦下的也收着：那几条列在「需要你看」里
+  const open = toggled ?? (mode === 'detailed' || stage.active)
   const expand = useExpandMotion<HTMLDivElement>(open)
+  const folded = open ? [] : ids.filter(id => !attention.some(i => i.id === id))
   return (
-    <div data-fold={open ? 'open' : 'closed'} data-fold-items={open ? undefined : ids.join(' ')} data-plan-stage>
+    <div data-fold={open ? 'open' : 'closed'} data-fold-items={folded.join(' ') || undefined} data-plan-stage>
       <button
         type="button"
         aria-expanded={open}
@@ -138,6 +154,7 @@ function PlanStage({
           className={cn('shrink-0 transition-transform duration-(--dur-fast)', open && 'rotate-90')}
         />
       </button>
+      {!open && <AttentionBlock items={attention} render={render} />}
       {open && (
         <div ref={expand.ref} data-process-rows className={ROWS}>
           {render(stage.items)}
@@ -164,10 +181,9 @@ function PlanSections({ sections, render }: { sections: PlanSection[]; render: (
 }
 
 export function TurnProcess({
-  items,
+  items: allItems,
   running,
   latest,
-  durationMs,
   toggled,
   onToggle,
   render,
@@ -176,7 +192,6 @@ export function TurnProcess({
   running: boolean
   /** 在最后一轮里：按计划分步时不要「执行」这一行，直接列出每一步；下一轮开始后才收成一行 */
   latest: boolean
-  durationMs: number | null
   /** 点开 / 收起的状态由外面管（运行中底部的状态行也能展开它）：null 是还没点过，按查看模式的默认 */
   toggled: boolean | null
   onToggle: (open: boolean) => void
@@ -187,6 +202,13 @@ export function TurnProcess({
   const minimal = useMinimal()
   const { mode } = useRowMode()
   const processStyle = useProcessStyle()
+  // 极简模式不分阶段（docs/ui/auto-fold.md §6）：计划写在对话末尾
+  const sections = useMemo(() => (minimal ? null : planSections(allItems, running)), [minimal, allItems, running])
+  // 分过步、全部做完的待办不再单独一行（docs/ui/chat-transcript-polish.md E）；分步显示时清单本来就不画
+  const items = useMemo(
+    () => (sections || minimal ? allItems : allItems.filter(i => !finishedStagedTodo(i))),
+    [sections, minimal, allItems],
+  )
   const isAgy = processStyle === 'antigravity'
   const isClaude = processStyle === 'claude'
   const [stepsOpen, setStepsOpen] = useState(false)
@@ -209,7 +231,8 @@ export function TurnProcess({
     })
   }, [processStyle, showExternalTodo, items])
   const summary = useMemo(() => summarize(bodyItems), [bodyItems])
-  const open = toggled ?? processOpenByDefault(items, mode)
+  const attention = useMemo(() => attentionItems(bodyItems), [bodyItems])
+  const open = toggled ?? processOpenByDefault(mode)
   const expand = useExpandMotion<HTMLDivElement>(open)
   // 对话内搜索的「展开」、全局搜索跳到里面的条目：执行块先展开，里面的条目自己再展开
   const ids = useMemo(() => items.map(i => i.id), [items])
@@ -223,9 +246,7 @@ export function TurnProcess({
     () => items.filter(i => !(i.kind === 'reasoning' && i.status !== 'running' && !i.text.trim())),
     [items],
   )
-  // 极简模式不分阶段（docs/ui/auto-fold.md §6）：计划写在对话末尾
-  const sections = useMemo(() => (minimal ? null : planSections(items, running)), [minimal, items, running])
-  // 收起时露出来的：运行中最近 2 条，以及失败的那几条（所有模式一样，docs/ui/view-mode.md §3）
+  // 收起时露出来的：运行中最近 2 条；失败、被拦下的列在「需要你看」里（所有模式一样，docs/ui/view-mode.md §3）
   // 状态行显示着时，它正在写的那一步不在这里再露一遍
   const owned = useLiveOwned()
   const live = useMemo(() => (owned && running ? (currentStep(items)?.item ?? null) : null), [owned, running, items])
@@ -235,6 +256,7 @@ export function TurnProcess({
     () => (open ? [] : processTail(bodyItems, visible, running, live)),
     [open, bodyItems, visible, running, live],
   )
+  if (!items.length) return null
   if (sections && toggled === null && (running || latest))
     return (
       <div data-fold="open" data-turn-process>
@@ -242,7 +264,7 @@ export function TurnProcess({
       </div>
     )
   // 步骤少：不套「执行」这一行。点过展开（状态行的 ›）才给完整的块
-  if (toggled !== true && !sections && shown.length <= FLAT_MAX && summary.blocked === 0)
+  if (toggled !== true && !sections && shown.length <= FLAT_MAX)
     return (
       <div data-fold={live ? 'closed' : 'open'} data-fold-items={live?.id} data-turn-process data-process-flat>
         <div data-process-rows className="flex flex-col gap-3">
@@ -251,12 +273,14 @@ export function TurnProcess({
       </div>
     )
   // 收起时不在页面上的条目：对话内搜索算进「折叠中还有 N 处」
-  const hidden = open ? [] : ids.filter(id => !tail.some(i => i.id === id))
+  const hidden = open ? [] : ids.filter(id => !tail.some(i => i.id === id) && !attention.some(i => i.id === id))
   // 收起时，藏起来的那几行里模型看过的图直接排在「执行」下面（露出来的行自己带缩略图）
   const viewed = open
     ? []
     : items.flatMap(i =>
-        i.kind === 'tool' && !tail.includes(i) ? (i.images ?? []).map(image => ({ image, itemId: i.id })) : [],
+        i.kind === 'tool' && !tail.includes(i) && !attention.includes(i)
+          ? (i.images ?? []).map(image => ({ image, itemId: i.id }))
+          : [],
       )
   const connectors = connectorUsage(items)
   const summaryLine = summaryText(summary, visible.length, { coveredMcp: connectorCallCount(connectors) })
@@ -345,14 +369,6 @@ export function TurnProcess({
               {tr('codex.review.blockedCount', { n: summary.blocked })}
             </span>
           )}
-          {!running && durationMs !== null && (
-            <span className="shrink-0 text-fg-faint tabular-nums">
-              <span aria-hidden className="mr-1.5">
-                ·
-              </span>
-              {formatDuration(durationMs)}
-            </span>
-          )}
           <ChevronRight
             size={15}
             strokeWidth={1.5}
@@ -369,6 +385,7 @@ export function TurnProcess({
           <ImageThumbs entries={viewed} />
         </div>
       )}
+      {!open && <AttentionBlock items={attention} render={render} />}
       {open && sections ? (
         <div ref={expand.ref} className="mt-1">
           {/* 分步时不画清单；展开了就画出来，全局搜索跳到清单这一条才找得到 */}

@@ -55,6 +55,9 @@ import type { ChangedFiles } from '@/data'
 import { ChangedFilesCard } from '../ChangedFilesCard'
 import { useTurnUndo } from '../undo/useTurnUndo'
 import { TurnStats } from '../TurnStats'
+import { repeatedModels } from '../turnStatsData'
+import { finishedStagedTodo } from './planStages'
+import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { Markdown } from '@/ui/markdown/Markdown'
 import { NoticeRow, ReasoningBlock, TodoCard, ToolItemRow, UserBubble } from './ItemRows'
 import { CompactionRow } from './CompactionRow'
@@ -125,6 +128,9 @@ function estimate(item: Item): number {
   return height
 }
 const placeholder = (px: number): CSSProperties => ({ containIntrinsicBlockSize: `auto ${px}px` })
+/** 轮尾的复制、评论：鼠标移到这一行（或键盘焦点进来）才出现 */
+const HOVER_ACTIONS =
+  'inline-flex items-center opacity-0 transition-opacity duration-(--dur-fast) group-hover/message:opacity-100 group-focus-within/message:opacity-100'
 
 // 下面几个显示组件都 memo：条目对象没变（protocol 的 reduce 只替换变了的那一条）就不重新渲染，
 // 流式输出时只有最后一条在动（docs/ui/conversation-ux.md §2.7）
@@ -132,11 +138,14 @@ const ItemView = memo(function ItemView({
   item,
   reply,
   endedAt,
+  hideModel,
   sessionId,
   reconnectFailed,
 }: {
   item: Item
   reply?: string
+  /** 统计行：模型和上一轮一样，不写（docs/ui/chat-transcript-polish.md A） */
+  hideModel?: boolean
   /** 这一轮结束的时间（统计行的「日期时间」） */
   endedAt?: number
   sessionId?: string | null
@@ -179,16 +188,23 @@ const ItemView = memo(function ItemView({
     case 'compaction':
       return <CompactionRow item={item} />
     case 'turn_stats':
-      // 这一轮回复的「复制」放在统计行最前面，不额外占一行
+      // 这一轮回复的「复制」放在统计后面，鼠标移到这一行才出现（docs/ui/chat-transcript-polish.md A），不额外占一行
       // 「评论这一轮」也在这一行；评论卡接在下面（docs/ui/channels-collab-v2.md §7）
       return (
         <>
           <TurnStats
             usage={item.usage}
             endedAt={endedAt}
+            hideModel={hideModel}
             className="conversation-message -mt-1 px-0.5"
-            leading={reply ? <AssistantMessageActions text={reply} /> : undefined}
-            trailing={reply || commentable ? <TurnCommentButton turnKey={item.id} /> : undefined}
+            trailing={
+              reply || commentable ? (
+                <span className={HOVER_ACTIONS}>
+                  {reply && <AssistantMessageActions text={reply} />}
+                  <TurnCommentButton turnKey={item.id} />
+                </span>
+              ) : undefined
+            }
           />
           <TurnCommentList turnKey={item.id} />
         </>
@@ -271,7 +287,6 @@ const ProcessBlock = memo(
     items,
     running,
     latest,
-    durationMs,
     toggled,
     onToggle,
     mode,
@@ -282,7 +297,6 @@ const ProcessBlock = memo(
     items: Item[]
     running: boolean
     latest: boolean
-    durationMs: number | null
     /** 「执行」展开状态（null：没点过）；放在外面是因为运行中底部的状态行也能展开它 */
     toggled: boolean | null
     onToggle: (key: string, open: boolean) => void
@@ -295,26 +309,18 @@ const ProcessBlock = memo(
   }) {
     const toggle = useCallback((open: boolean) => onToggle(foldKey, open), [onToggle, foldKey])
     // 没画过时的占位高度要按展开 / 收起算：详细模式默认展开，按收起的一行估会让滚动时总高度不停变、滑块乱跳
-    const open = toggled ?? processOpenByDefault(items, mode)
+    const open = toggled ?? processOpenByDefault(mode)
     // 按模式估（§13 D）：详细模式的思考、输出展开
     const style = useMemo(() => placeholder(processHeight(items, open, running, mode)), [items, open, running, mode])
     return (
       <div className="conversation-message" style={style}>
         {group ? (
-          <ProcessGroup
-            items={items}
-            running={running}
-            durationMs={durationMs}
-            toggled={toggled}
-            onToggle={toggle}
-            render={render}
-          />
+          <ProcessGroup items={items} running={running} toggled={toggled} onToggle={toggle} render={render} />
         ) : (
           <TurnProcess
             items={items}
             running={running}
             latest={latest}
-            durationMs={durationMs}
             toggled={toggled}
             onToggle={toggle}
             render={render}
@@ -330,7 +336,6 @@ const ProcessBlock = memo(
     a.onToggle === b.onToggle &&
     a.mode === b.mode &&
     a.group === b.group &&
-    a.durationMs === b.durationMs &&
     a.highlight === b.highlight &&
     sameItems(a.items, b.items),
 )
@@ -444,6 +449,14 @@ export function LiveTranscript({
     }
     return map
   }, [snapshot?.items])
+  // 模型和上一轮一样的统计行：轮尾不再写模型
+  const repeats = useMemo(
+    () =>
+      repeatedModels(
+        (snapshot?.items ?? []).flatMap(it => (it.kind === 'turn_stats' ? [{ id: it.id, usage: it.usage }] : [])),
+      ),
+    [snapshot?.items],
+  )
   // 标签卸载过再挂载：沿用卸载前显示的轮数（transcriptPlaces.ts）；轻量模式下最多只显示设置的轮数
   const capped = useLightweight()
   const saved = placeOf(sessionId)
@@ -513,6 +526,7 @@ export function LiveTranscript({
   }, [shownItems, hiddenTurns])
   // 子智能体显示成小框，还是展开在执行里（docs/ui/subagent-box.md）
   const subagents = useSubagentView()
+  const minimal = useMinimal()
   const viewMode = useViewMode()
   const changesCache = useRef<{ sessionId: string | null; map: ChangesCache }>({ sessionId: null, map: new Map() })
   // 断线自动重连：自动发的「继续」显示成一行小字，接着重连了的那几次断线报错不显示
@@ -594,7 +608,7 @@ export function LiveTranscript({
     return null
   }, [blocks])
   const liveProcess = liveBlock?.key ?? null
-  const liveOpen = !!liveBlock && (folds[liveBlock.key] ?? processOpenByDefault(liveBlock.items, viewMode.mode))
+  const liveOpen = !!liveBlock && (folds[liveBlock.key] ?? processOpenByDefault(viewMode.mode))
   // 进度行上的改动（docs/ui/changes-bar.md）；有进度行时「回到最新」浮在它上面
   const changes = useRunningChanges(items, running)
   const liveRow = showLive || !!changes
@@ -923,7 +937,6 @@ export function LiveTranscript({
           items={b.items}
           running={b.running}
           latest={blocks.indexOf(b) > latestFrom}
-          durationMs={b.durationMs}
           toggled={folds[b.key] ?? null}
           onToggle={setFold}
           mode={viewMode.mode}
@@ -966,7 +979,17 @@ export function LiveTranscript({
       )
     // 统计关闭时 TurnStats 不产生 DOM，避免外层空块在 flex 列表里留下间距。
     if (b.item.kind === 'turn_stats')
-      return <ItemView key={b.item.id} item={b.item} reply={replies.get(b.item.id)} endedAt={ends.get(b.item.id)} />
+      return (
+        <ItemView
+          key={b.item.id}
+          item={b.item}
+          reply={replies.get(b.item.id)}
+          endedAt={ends.get(b.item.id)}
+          hideModel={repeats.has(b.item.id)}
+        />
+      )
+    // 被小框隔开、单独剩下的待办：分过步、全部做完就不再占一行（docs/ui/chat-transcript-polish.md E，执行块里的在 TurnProcess 处理）
+    if (!nested && !minimal && finishedStagedTodo(b.item)) return null
     const isUser = b.item.kind === 'user' && !b.item.reconnect
     const item = b.item
     if (item.kind === 'notice' && item.level === 'error' && snapshot) {

@@ -2,7 +2,9 @@ import { tr } from '../../i18n/core'
 import type { ModelTurnUsage, TurnUsage } from '@pixelsky/protocol'
 import type { ReplyStatKey } from '../settings/replyStats'
 import { outputSpeed } from '@pixelsky/protocol'
-import { actualMoney, formatCost, formatDuration, formatFirstToken, formatTokens } from '../usage/format'
+import { actualMoney, formatCost, formatFirstToken, formatTokens } from '../usage/format'
+// 用时和「执行」、智能体用同一种写法（3 分 04 秒），轮尾是用时唯一出现的地方（docs/ui/chat-transcript-polish.md A）
+import { formatDuration } from './live/agentTrace'
 
 interface StatPart {
   key: ReplyStatKey
@@ -12,6 +14,32 @@ interface StatPart {
 }
 type CountKey = 'input' | 'output' | 'cacheRead' | 'cacheWrite' | 'requests'
 const known = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+const amount = (m: ModelTurnUsage): number => (known(m.input) ? m.input : 0) + (known(m.output) ? m.output : 0)
+const byAmount = (usage: TurnUsage): [string, ModelTurnUsage][] =>
+  Object.entries(usage.models).sort((a, b) => amount(b[1]) - amount(a[1]))
+
+/** 轮尾的模型：用得最多的那个，多个模型时加「+N」；没有用量时是 null */
+export function modelText(usage: TurnUsage): string | null {
+  const sorted = byAmount(usage)
+  return sorted.length ? `${sorted[0][0]}${sorted.length > 1 ? ` +${sorted.length - 1}` : ''}` : null
+}
+
+/**
+ * 模型和上一轮一样的统计行（docs/ui/chat-transcript-polish.md A）：轮尾只在会话第一轮、换了模型时写模型。
+ * 传进来的是按顺序排的统计行；没有用量的不算一轮
+ */
+export function repeatedModels(stats: readonly { id: string; usage: TurnUsage }[]): Set<string> {
+  const out = new Set<string>()
+  let prev: string | null = null
+  for (const { id, usage } of stats) {
+    const text = modelText(usage)
+    if (text === null) continue
+    if (text === prev) out.add(id)
+    prev = text
+  }
+  return out
+}
 
 /** 所有模型先汇总再计算比例；缺失的计数不当成零，也不展示不完整的合计。 */
 export function replyStatParts(usage: TurnUsage): { parts: StatPart[]; detail: string } {
@@ -47,8 +75,7 @@ export function replyStatParts(usage: TurnUsage): { parts: StatPart[]; detail: s
     : !costs.length
       ? null
       : `${costs.length < entries.length ? '≥' : '≈'} ${cost > 0 && cost < 0.01 ? '<$0.01' : `$${cost.toFixed(2)}`}`
-  const amount = (m: ModelTurnUsage): number => (known(m.input) ? m.input : 0) + (known(m.output) ? m.output : 0)
-  const sorted = [...entries].sort((a, b) => amount(b[1]) - amount(a[1]))
+  const sorted = byAmount(usage)
   const tokens = (n: unknown): string => (known(n) ? formatTokens(n) : '—')
   const detail = sorted
     .map(([name, m]) =>
@@ -94,7 +121,7 @@ export function replyStatParts(usage: TurnUsage): { parts: StatPart[]; detail: s
     })
   parts.push({
     key: 'model',
-    text: `${sorted[0][0]}${sorted.length > 1 ? ` +${sorted.length - 1}` : ''}`,
+    text: modelText(usage)!,
     get title() {
       return tr('session.ModelSourceMenu.model')
     },

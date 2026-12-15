@@ -1,7 +1,8 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 穿插显示时两段回复之间的一组过程（docs/ui/codex-flow-slash-feedback.md A，D276）：收成一行动作摘要，点开看明细。
-// 正在做的那一组标题写这一步在做什么（Codex 思考摘要的标题，没有时用状态行的说法），露出最近 2 条；失败的那条收起时也露出
+// 正在做的那一组标题写这一步在做什么（Codex 思考摘要的标题，没有时用状态行的说法），露出最近 2 条；
+// 失败、被拦下的收起时列在「需要你看」里（docs/ui/chat-transcript-polish.md D）
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, FilePen, FileText, Globe, Layers, Search, SquareTerminal, type LucideIcon } from 'lucide-react'
 import type { Item } from '@pixelsky/protocol'
@@ -9,13 +10,12 @@ import { cn } from '@/ui'
 import { ConnectorActivitySummary } from './ConnectorActivitySummary'
 import { connectorCall, connectorCallCount, connectorUsage } from './connectorActivity'
 import { REQUEST_MS, useExpandAny } from '@/features/search/expand'
-import { formatDuration } from './agentTrace'
 import { currentStep, liveStatus, stepTitle } from './currentStep'
 import { useLiveOwned } from './liveOwner'
 import { StatusDot } from './StatusDot'
 import { summarize, type ProcessSummary } from './turnFold'
-import { summaryText } from './TurnProcess'
-import { processTail } from '../viewModeModel'
+import { AttentionBlock, summaryText } from './TurnProcess'
+import { attentionItems, processTail } from '../viewModeModel'
 import { useProcessStyle } from '../viewMode'
 import { PlanStepsCard, StepsRing } from './InlinePlan'
 import { useProgressOpen } from './progressOpen'
@@ -48,15 +48,13 @@ function groupIcon(s: ProcessSummary): LucideIcon {
 export function ProcessGroup({
   items,
   running,
-  durationMs,
   toggled,
   onToggle,
   render,
 }: {
   items: Item[]
   running: boolean
-  durationMs: number | null
-  /** null：没点过，默认收起（有被拦下的展开，同 processOpenByDefault 的普通模式） */
+  /** null：没点过，默认收起（有被拦下的也收着，列在「需要你看」里，同 processOpenByDefault 的普通模式） */
   toggled: boolean | null
   onToggle: (open: boolean) => void
   render: (items: Item[]) => ReactNode
@@ -85,7 +83,8 @@ export function ProcessGroup({
     })
   }, [processStyle, showExternalTodo, items])
   const summary = useMemo(() => summarize(bodyItems), [bodyItems])
-  const open = toggled ?? summary.blocked > 0
+  const attention = useMemo(() => attentionItems(bodyItems), [bodyItems])
+  const open = toggled ?? false
   const ids = useMemo(() => items.map(i => i.id), [items])
   const requested = useExpandAny(ids)
   useEffect(() => {
@@ -112,7 +111,7 @@ export function ProcessGroup({
     : summaryText(summary, visible.length, { coveredMcp })
   const title = useMemo(() => (running ? (stepTitle(items) ?? liveStatus(items).verb) : null), [running, items])
   const Icon = groupIcon(summary)
-  const hidden = open ? [] : ids.filter(id => !tail.some(i => i.id === id))
+  const hidden = open ? [] : ids.filter(id => !tail.some(i => i.id === id) && !attention.some(i => i.id === id))
   const agyStepsBtn =
     isAgy && showExternalTodo && latestTodo ? (
       <button
@@ -198,14 +197,6 @@ export function ProcessGroup({
               {tr('codex.review.blockedCount', { n: summary.blocked })}
             </span>
           )}
-          {!running && durationMs !== null && (
-            <span className="shrink-0 text-fg-faint tabular-nums">
-              <span aria-hidden className="mr-1.5">
-                ·
-              </span>
-              {formatDuration(durationMs)}
-            </span>
-          )}
           <ChevronRight
             size={15}
             strokeWidth={1.5}
@@ -217,6 +208,7 @@ export function ProcessGroup({
       {isAgy && showExternalTodo && stepsOpen && latestTodo && (
         <PlanStepsCard steps={latestTodo.steps} className="mt-2" />
       )}
+      {!open && <AttentionBlock items={attention} render={render} />}
       {(open || tail.length > 0) && bodyItems.length > 0 && (
         <div data-process-rows className={ROWS}>
           {render(open ? bodyItems : tail)}

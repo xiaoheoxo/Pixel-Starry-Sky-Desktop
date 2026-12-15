@@ -429,15 +429,18 @@ export function ReasoningBlock({ item }: { item: ItemOf<'reasoning'> }) {
   )
 }
 
-/** 自动审核的标记（docs/ui/codex-auto-review.md）：放行低风险只留淡色盾牌，要留意的才带字 */
+/**
+ * 自动审核的标记（docs/ui/codex-auto-review.md）：放行低风险只留淡色盾牌，要留意的才带字。
+ * 只用彩色字，不加底色块（docs/ui/chat-transcript-polish.md B）
+ */
 function ReviewMark({ review }: { review: ItemReview }) {
   const riskText = review.risk ? tr(`codex.review.risk.${review.risk}`) : ''
-  const chip = 'inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 text-label'
+  const chip = 'inline-flex shrink-0 items-center gap-1 text-meta'
   switch (review.status) {
     case 'approved':
       if (review.risk && review.risk !== 'low')
         return (
-          <span data-review="approved" title={tr('codex.review.approved')} className={cn(chip, 'bg-warn/12 text-warn')}>
+          <span data-review="approved" title={tr('codex.review.approved')} className={cn(chip, 'text-warn')}>
             <Shield size={12} strokeWidth={1.75} />
             {riskText}
           </span>
@@ -460,18 +463,14 @@ function ReviewMark({ review }: { review: ItemReview }) {
           </span>
         )
       return (
-        <span data-review="denied" className={cn(chip, 'bg-danger/12 text-danger')}>
+        <span data-review="denied" className={cn(chip, 'text-danger')}>
           <ShieldX size={12} strokeWidth={1.75} />
           {[tr('codex.review.denied'), riskText].filter(Boolean).join(' · ')}
         </span>
       )
     case 'timedOut':
       return (
-        <span
-          data-review="timedOut"
-          title={tr('codex.review.timedOutHint')}
-          className={cn(chip, 'bg-warn/12 text-warn')}
-        >
+        <span data-review="timedOut" title={tr('codex.review.timedOutHint')} className={cn(chip, 'text-warn')}>
           <TriangleAlert size={12} strokeWidth={1.75} />
           {tr('codex.review.timedOut')}
         </span>
@@ -566,7 +565,7 @@ function RuleMark({ auto }: { auto: AutoAllowed }) {
       data-auto-allowed={auto.scope}
       title={`${tr(auto.scope === 'project' ? 'approvals.rules.hitProject' : 'approvals.rules.hitUser')}
 ${auto.rule}`}
-      className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-subtle px-1.5 text-label text-fg-muted"
+      className="inline-flex shrink-0 items-center gap-1 text-meta text-fg-muted"
     >
       <ShieldCheck size={12} strokeWidth={1.75} />
       {tr('approvals.rules.hit')}
@@ -640,14 +639,15 @@ const TOOL_META: Record<ToolKind, { icon: LucideIcon; verb: string }> = {
 }
 
 /**
- * 工具调用的行首（docs/ui/conversation-concise.md §7、§7.1）：状态点（橙色进行中、绿勾完成、红叉失败、空心被拒绝 / 中断）
- * 加类型图标；进行中图标也是橙色，动作上流过一道很淡的光，超过 3 秒在后面写用时
+ * 工具调用的行首（docs/ui/conversation-concise.md §7、§7.1）：状态点（橙色进行中、红叉失败、空心被拒绝 / 中断）
+ * 加类型图标；成功的不打勾、只留位置对齐（docs/ui/chat-transcript-polish.md B），出问题的那几行才显眼。
+ * 进行中图标也是橙色，动作上流过一道很淡的光，超过 3 秒在后面写用时
  */
 function RunningIcon({ icon: Icon, status }: { icon: LucideIcon; status: ItemStatus }) {
   const look = rowLook(status === 'running', useLiveOwned())
   return (
     <>
-      <StatusDot status={status} still={status === 'running' && !look.pulse} />
+      <StatusDot status={status === 'completed' ? 'none' : status} still={status === 'running' && !look.pulse} />
       <Icon
         size={15}
         strokeWidth={1.5}
@@ -757,7 +757,7 @@ function SubagentTag({ name }: { name?: string }) {
   if (!name) return null
   return (
     <span
-      className="inline-flex max-w-40 shrink-0 items-center gap-1 rounded-sm bg-subtle px-1.5 text-label text-fg-muted"
+      className="inline-flex max-w-40 shrink-0 items-center gap-1 text-meta text-fg-muted"
       title={tr('session.live.ItemRows.subagentCall', { p0: name })}
     >
       <Bot size={11} strokeWidth={1.75} className="shrink-0" />
@@ -1176,9 +1176,7 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
                 <StatusMark status={item.status} review={item.review} auto={item.autoAllowed} />
               )}
               {hasWrapperExtra(item.wrapper) && (
-                <span className="shrink-0 rounded-sm bg-warn/12 px-1.5 py-px text-label text-warn">
-                  {tr('approvals.wrapped')}
-                </span>
+                <span className="shrink-0 text-meta text-warn">{tr('approvals.wrapped')}</span>
               )}
               {item.status !== 'running' && item.exitCode !== null && item.exitCode !== 0 ? (
                 <span className="shrink-0 text-meta text-danger tabular-nums">
@@ -1223,7 +1221,7 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
           ) : (
             <code
               data-tool-arg
-              className="truncate rounded-sm bg-subtle px-1.5 py-0.5 font-mono text-[length:calc(12.5px*var(--font-scale,1))] text-fg-secondary"
+              className="truncate font-mono text-[length:calc(12.5px*var(--font-scale,1))] text-fg-secondary"
               title={
                 item.description ??
                 (item.wrapper ? tr('approvals.fullCommandTip', { line: item.wrapper.line }) : item.command)

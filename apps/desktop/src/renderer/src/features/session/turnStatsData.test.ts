@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TurnUsage } from '@pixelsky/protocol'
-import { replyStatParts } from './turnStatsData'
+import { repeatedModels, replyStatParts } from './turnStatsData'
 
 const usage: TurnUsage = {
   durationMs: 12_000,
@@ -14,7 +14,7 @@ const values = (u: TurnUsage) => Object.fromEntries(replyStatParts(u).parts.map(
 describe('每轮回复统计', () => {
   it('多模型先汇总，区分普通输入、含缓存输入、输出和总量', () => {
     expect(values(usage)).toMatchObject({
-      elapsed: '12s',
+      elapsed: '12 秒',
       tokens: '↑2k ↓200',
       inputTokens: '输入 1k',
       outputTokens: '输出 200',
@@ -80,5 +80,29 @@ describe('每轮回复统计', () => {
     expect(values(timed)).toMatchObject({ speed: '100 tok/s', firstToken: '首字 1.5s' })
     expect(values(usage).speed).toBeUndefined()
     expect(values(usage).firstToken).toBeUndefined()
+  })
+})
+
+describe('轮尾只在第一轮、换了模型时写模型', () => {
+  const turn = (id: string, models: string[]) => ({
+    id,
+    usage: {
+      durationMs: 1000,
+      models: Object.fromEntries(
+        models.map(m => [m, { input: 10, cacheRead: 0, cacheWrite: 0, output: 1, costUsd: null }]),
+      ),
+    },
+  })
+  it('和上一轮同一个模型的不写；换了再写；没有用量的轮次不算', () => {
+    const stats = [
+      turn('t1', ['opus']),
+      turn('t2', ['opus']),
+      turn('t3', []),
+      turn('t4', ['opus']),
+      turn('t5', ['sonnet']),
+      turn('t6', ['sonnet', 'haiku']),
+      turn('t7', ['sonnet', 'haiku']),
+    ]
+    expect([...repeatedModels(stats)]).toEqual(['t2', 't4', 't7'])
   })
 })
