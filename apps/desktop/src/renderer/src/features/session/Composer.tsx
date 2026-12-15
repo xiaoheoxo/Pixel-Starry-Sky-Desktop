@@ -194,8 +194,11 @@ export function Composer({
   // 极简模式：上面那一排浮在输入框上、不占位置，工具按钮要用时才出现（docs/ui/minimal-mode.md §13）
   const minimal = useMinimal()
   // 极简模式照 Claude 桌面版（docs/ui/voice-input.md §4）：「＋」在输入行最左、麦克风在最右，发送按钮有内容才出现
-  const inRow = minimal && !chatgpt
-  const paddingY = chatgpt ? 22 : 28
+  // 普通模式的 Claude 风格（docs/ui/composer-compact.md 方案 D）：输入一直一行起、「＋」也在输入行最左、附件收成「N 项」，
+  // 下面一排是不加框的等宽小按钮；尺寸在 composerCompact.css 的 [data-composer-lean]
+  const lean = !minimal && !chatgpt
+  const inRow = !chatgpt
+  const paddingY = chatgpt ? 22 : lean ? COMPACT_PADDING_Y : 28
   const [items, setItems] = useState(initialAttachments)
   const key = composerDraftKey(draftKey, live)
   const imageDraft = useImageDraft(key)
@@ -623,8 +626,17 @@ export function Composer({
   })
   // 高度：没拖过时跟着内容长，最多 MAX_ROWS 行（再不超过窗格一半）；拖过就用拖的高度；关了自动高度且没拖过就停在默认行数
   const automaticMax = Math.min(LINE_HEIGHT * MAX_ROWS + paddingY, maxHeight)
+  // 方案 D 的附件：平时收成「N 项」，点它或新加了附件才展开；输入框收起时跟着收
+  const [tray, setTray] = useState(false)
+  const lastCount = useRef(attachmentCount)
+  useEffect(() => {
+    if (collapsed) setTray(false)
+    else if (attachmentCount > lastCount.current) setTray(true)
+    lastCount.current = attachmentCount
+  }, [collapsed, attachmentCount])
+  const folded = collapsed || (lean && !tray)
   const textHeight = Math.max(
-    collapsed
+    collapsed || lean
       ? LINE_HEIGHT + COMPACT_PADDING_Y
       : minimal
         ? 56
@@ -1075,7 +1087,7 @@ export function Composer({
     <div
       className={cn(
         'composer-send-controls flex shrink-0 items-center gap-1',
-        chatgpt ? 'absolute right-3 bottom-2.5' : collapsed ? 'pr-2 pb-1.5' : 'pr-3 pb-3',
+        chatgpt ? 'absolute right-3 bottom-2.5' : collapsed || lean ? 'pr-2 pb-1.5' : 'pr-3 pb-3',
       )}
     >
       {/* 独立 key 保留停止与发送的点击目标语义。 */}
@@ -1132,7 +1144,7 @@ export function Composer({
         </button>
       )}
       {/* 麦克风在输入框里、发送按钮右边：正常模式和极简模式都是（极简小一号）。ChatGPT 风格的在下面一排 */}
-      {!chatgpt && <VoiceButton voice={voice} size={minimal ? 24 : 32} stopOnly />}
+      {!chatgpt && <VoiceButton voice={voice} size={inRow ? 24 : 32} stopOnly />}
     </div>
   )
 
@@ -1270,6 +1282,8 @@ export function Composer({
         data-composer-style={style}
         data-planning={live?.planning || undefined}
         data-composer-collapsed={collapsed || undefined}
+        data-composer-folded={folded || undefined}
+        data-composer-lean={lean || undefined}
         style={chatgpt ? artStyle : undefined}
         className={cn('composer-shell relative', chatgpt && CARD_STYLE)}
         ref={shellRef}
@@ -1497,15 +1511,18 @@ export function Composer({
           )}
           <div className="composer-input-row flex min-w-0 items-end">
             {inRow && <div className="composer-add-controls flex shrink-0 items-center">{addControl}</div>}
-            {/* 收着时附件收成一个小按钮，点了展开（docs/ui/composer-grow.md） */}
-            {collapsed && attachmentCount > 0 && (
+            {/* 收着时附件收成一个小按钮，点了展开（docs/ui/composer-grow.md）；方案 D 点进去也收着，点它才展开 */}
+            {folded && attachmentCount > 0 && (
               <button
                 type="button"
                 data-composer-attachments-folded
-                onClick={() => ref.current?.focus()}
+                onClick={() => {
+                  setTray(true)
+                  ref.current?.focus()
+                }}
                 className="press mb-[7px] ml-3 inline-flex h-7 shrink-0 items-center rounded-md bg-hover px-2 text-meta text-fg-secondary hover:text-fg"
               >
-                {tr('composer.attachmentsFolded', { n: attachmentCount })}
+                {tr(lean ? 'composer.attachmentsFoldedShort' : 'composer.attachmentsFolded', { n: attachmentCount })}
               </button>
             )}
             {/* 粘贴的长文本在这里折成标签（docs/ui/composer-paste-fold.md） */}
@@ -1552,7 +1569,7 @@ export function Composer({
               auto={composerHeight === null && autoHeight}
               onContentHeight={setContentHeight}
               tight={chatgpt}
-              compact={collapsed}
+              compact={collapsed || lean}
               className="text-prose text-fg"
             />
             {!chatgpt && sendControls}

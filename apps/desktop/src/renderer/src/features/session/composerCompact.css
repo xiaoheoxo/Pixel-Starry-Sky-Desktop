@@ -25,9 +25,101 @@
     row-gap: 4px;
   }
 }
-/* 输入框收着（docs/ui/composer-grow.md）：附件收成「已添加 N 项」 */
-.composer-shell[data-composer-collapsed] [data-composer-attachments] {
+/* 输入框收着（docs/ui/composer-grow.md）：附件收成「已添加 N 项」；方案 D 点进去也收着，点了才展开 */
+.composer-shell[data-composer-folded] [data-composer-attachments] {
   display: none;
+}
+
+/* 方案 D（docs/ui/composer-compact.md）：普通模式的 Claude 风格。输入一行 44 高、8px 圆角、没投影（聚焦的光圈照旧），
+   「＋」在输入行最左、麦克风 / 发送在最右，都是 24px；附件标签 22 高并成一排；
+   下面一排是不加框的 24 高小按钮、图标 13px；输入框和下面一排用等宽字，对话正文不换。
+   极简模式另有一套（styles/minimal.css），不带 data-composer-lean */
+.composer-shell[data-composer-lean] {
+  --shadow-composer: none;
+}
+.composer-shell[data-composer-lean] .composer-card {
+  border-radius: 8px;
+}
+.composer-shell[data-composer-lean] .composer-input {
+  --ci-px: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--text-list);
+}
+.composer-shell[data-composer-lean] .composer-add-controls {
+  padding: 0 0 9px 8px;
+}
+.composer-shell[data-composer-lean] :is(.composer-add-controls, .composer-send-controls) button {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+.composer-shell[data-composer-lean] .composer-send-controls {
+  padding: 0 8px 9px 0;
+}
+.composer-shell[data-composer-lean] .composer-send-controls button[data-voice='recording'] {
+  width: auto;
+}
+.composer-shell[data-composer-lean] [data-composer-attachments-folded] {
+  height: 22px;
+  margin: 0 0 10px 2px;
+  padding-inline: 6px;
+  border: 1px solid var(--border-composer);
+  border-radius: 4px;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+}
+.composer-shell[data-composer-lean] .composer-card div:has(> div > [data-chip]) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+.composer-shell[data-composer-lean] .composer-card div:has(> [data-chip]) {
+  display: contents;
+}
+.composer-shell[data-composer-lean] .composer-card [data-chip] {
+  height: 22px;
+  gap: 4px;
+  padding-left: 6px;
+  border-color: var(--border-composer);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+}
+.composer-shell[data-composer-lean] .composer-card [data-chip] svg {
+  width: 12px;
+  height: 12px;
+}
+/* IconButton 的宽高写在行内样式上，只能 !important；弹出菜单里的按钮不管 */
+.composer-shell[data-composer-lean]
+  .composer-toolbar
+  button:not([data-popover] button, [data-header-branch-failure] button) {
+  height: 24px !important;
+  min-width: 24px;
+  width: auto !important;
+  padding-inline: 6px;
+  gap: 5px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+}
+.composer-shell[data-composer-lean] .composer-toolbar button:not([data-popover] button) svg {
+  width: 13px;
+  height: 13px;
+}
+/* 等宽字的字面偏上：文字框裁到大写字母高度再居中，和 13px 图标对齐；档位后面那串开关图标隔开一点 */
+.composer-shell[data-composer-lean] .composer-toolbar button:not([data-popover] button) span {
+  text-box: trim-both cap alphabetic;
+}
+/* 裁过的文字框比字矮：会截断的（模型名）改成往外多留一点再裁，不然 p、g 的下半截被切掉 */
+.composer-shell[data-composer-lean] .composer-toolbar button:not([data-popover] button) span.truncate {
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.composer-shell[data-composer-lean] .composer-toolbar button:not([data-popover] button) span:has(> svg) {
+  gap: 4px;
+  margin-inline: 1px 2px;
 }
 /* ChatGPT 风格收着：工具行并进输入那一行，只留「＋」、模型、麦克风、发送 */
 .composer-shell[data-composer-style='chatgpt'][data-composer-collapsed] {

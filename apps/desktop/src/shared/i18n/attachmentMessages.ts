@@ -181,6 +181,7 @@ export const attachmentMessages = {
   // 输入框高度（docs/ui/composer-height.md）
   'composer.lineCount': { zh: '第 {n} / {m} 行', en: 'Line {n} / {m}' },
   'composer.attachmentsFolded': { zh: '已添加 {n} 项', en: '{n} attached' },
+  'composer.attachmentsFoldedShort': { zh: '{n} 项', en: '{n} files' },
   'composer.autoHeight': { zh: '恢复自动高度', en: 'Auto height' },
   'composer.autoHeightSetting.title': { zh: '输入框自动高度', en: 'Auto-size the composer' },
   'composer.autoHeightSetting.desc': {
