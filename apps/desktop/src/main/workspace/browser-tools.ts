@@ -2,6 +2,7 @@
 // 只管对一个网页做事；哪个网页、权限和广播在 browser.ts
 import { nativeImage, type NativeImage, type Session, type WebContents } from 'electron'
 import { BROWSER_CAPTURE_MAX_HEIGHT, type BrowserCapture } from '../../shared/types/project-browser'
+import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -65,17 +66,22 @@ export function pageDirIn(root: string, url: string): string | null {
   return foldCase(rel.split(sep).join('/'))
 }
 
-/** 网页读过的本地文件（file:// 地址）→ 相对项目根、用 / 的路径；项目外的不要 */
-export function projectPathOf(root: string, url: string): string | null {
-  let file: string
+/** file:// 地址 → 本机路径（去掉 ? 和 #）；不是本地文件时 null */
+export function filePathOf(url: string): string | null {
   try {
     const u = new URL(url)
     u.search = ''
     u.hash = ''
-    file = fileURLToPath(u)
+    return fileURLToPath(u)
   } catch {
     return null
   }
+}
+
+/** 网页读过的本地文件（file:// 地址）→ 相对项目根、用 / 的路径；项目外的不要 */
+export function projectPathOf(root: string, url: string): string | null {
+  const file = filePathOf(url)
+  if (file === null) return null
   const rel = relative(root, file)
   if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) return null
   return foldCase(rel.split(sep).join('/'))
@@ -89,6 +95,46 @@ export function reloadsFor(path: string, pageDir: string): boolean {
   if (!reloadsPage(path)) return false
   const p = foldCase(path)
   return pageDir === '' || p.startsWith(pageDir + '/')
+}
+
+/** 网页读过的一个本地文件：什么时候记下的、读到了没有 */
+export interface FileRead {
+  at: number
+  ok: boolean
+}
+/** 读文件到记下来之间隔着进程间消息（几毫秒）：这之前一点改的也算读过之后改的 */
+const READ_SLACK_MS = 100
+const mtimeOf = (file: string): Promise<number | null> =>
+  stat(file).then(
+    s => s.mtimeMs,
+    () => null,
+  )
+
+/**
+ * 监听溢出时（一下子改了很多文件：Windows 上 30 个左右就只报「有变化」、不报是哪些）这一页要不要刷新：
+ * 逐个看它读过的、会触发刷新的文件（reloadsFor），读过之后改过、原来读到现在没了的才算。原来溢出就刷新所有本地网页，
+ * AI 构建、跑 git、一次写好几个文件时，没改到的网页也跟着刷
+ */
+export async function readsChanged(
+  root: string,
+  pageDir: string,
+  reads: ReadonlyMap<string, FileRead>,
+  mtime: (file: string) => Promise<number | null> = mtimeOf,
+): Promise<boolean> {
+  // 查的是地址里原样的路径（rel 在 Windows 上转了小写，分大小写的文件夹里会查不到）
+  const checks = [...reads].flatMap(([url, read]) => {
+    const rel = projectPathOf(root, url),
+      file = filePathOf(url)
+    return rel !== null && file !== null && reloadsFor(rel, pageDir) ? [{ file, read }] : []
+  })
+  const changed = await Promise.all(
+    checks.map(async ({ file, read }) => {
+      const m = await mtime(file)
+      // 没读到、现在也没有：不算；没读到、现在有了（AI 补上了）：按修改时间算
+      return m === null ? read.ok : m > read.at - READ_SLACK_MS
+    }),
+  )
+  return changed.includes(true)
 }
 
 /** 记住的缩放：按网站（zoomSiteOf），100% 不记，最多记这么多个网站 */

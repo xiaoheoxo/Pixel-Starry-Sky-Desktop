@@ -58,9 +58,11 @@ import {
   projectPathOf,
   foldCase,
   reloadsFor,
+  readsChanged,
   rememberZoom,
   toggleDevTools,
   zoomSiteOf,
+  type FileRead,
   type ZoomMove,
 } from './browser-tools'
 import { pushRecent } from './browser-recent'
@@ -207,8 +209,8 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
     injected: boolean
     /** 设备尺寸下网页缩小的比例（视图像素 / 网页 CSS 像素，不含网页缩放）；自适应时 1 */
     scale: number
-    /** 这一页读过的本地文件（file:// 地址，换页时清空）：本地文件自动刷新只看它们 */
-    files?: Set<string>
+    /** 这一页读过的本地文件（file:// 地址 → 什么时候读的、读到没有；换页时换一份新的）：本地文件自动刷新只看它们 */
+    files?: Map<string, FileRead>
   }
   const views = new Map<string, View>(),
     configured = new Set<string>()
@@ -368,12 +370,21 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
           const paths = [...change.added, ...change.changed]
           for (const v of filePages(scope)) {
             // 只看网页所在目录下的文件；不在项目里的网页这里监听不到它的目录，不刷新
-            const dir = pageDirIn(root!, v.view.webContents.getURL())
+            const dir = pageDirIn(root!, v.view.webContents.getURL()),
+              reads = v.files
             if (dir === null) continue
+            // 不知道改了哪些（监听溢出）：逐个看这一页读过的文件改没改；还没读过的（正在加载）不用刷新。
+            // 看完之前换了页、刷新过（换了一份新的记录）就不管了
+            if (change.overflow) {
+              if (reads)
+                void readsChanged(root!, dir, reads).then(changed => {
+                  if (changed && v.files === reads) refreshFile(v)
+                })
+              continue
+            }
             // 只在这一页读过的文件变了时刷新（网页在项目根时，项目里别的文件变了不算）；还不知道读过哪些时按目录算
-            const used = v.files && new Set([...v.files].map(u => projectPathOf(root!, u)))
-            if (change.overflow || paths.some(p => reloadsFor(p, dir) && (!used || used.has(foldCase(p)))))
-              refreshFile(v)
+            const used = reads && new Set([...reads.keys()].map(u => projectPathOf(root!, u)))
+            if (paths.some(p => reloadsFor(p, dir) && (!used || used.has(foldCase(p))))) refreshFile(v)
           }
         }),
       )
@@ -584,8 +595,9 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
           line = v && failedRequest(d)
         // 记下网页读过的本地文件（读失败的也记：AI 补上这个文件时要刷新）
         if (v && d.url.startsWith('file:')) {
-          if (d.resourceType === 'mainFrame' || !v.files) v.files = new Set()
-          v.files.add(d.url)
+          if (d.resourceType === 'mainFrame' || !v.files) v.files = new Map()
+          // onCompleted 成功时也带 error: 'net::OK'
+          v.files.set(d.url, { at: Date.now(), ok: d.error === undefined || d.error === 'net::OK' })
         }
         if (v && line)
           noteIssue(

@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
@@ -8,6 +8,7 @@ import {
   opensInside,
   pageDirIn,
   projectPathOf,
+  readsChanged,
   rememberZoom,
   reloadsFor,
   reloadsPage,
@@ -116,5 +117,70 @@ describe('本地文件自动刷新只看网页所在目录', () => {
     expect(reloadsFor('docs/ui/notes.log', 'docs/ui')).toBe(false)
     // 网页在项目根上：整个项目都算
     expect(reloadsFor('src/app.js', '')).toBe(true)
+  })
+})
+
+describe('监听溢出时只刷新读过的文件真改了的网页', () => {
+  const root = process.platform === 'win32' ? 'D:\\proj' : '/proj'
+  const url = (rel: string): string => pathToFileURL(join(root, rel)).href
+  /** 假的修改时间：按项目里的路径给；没写的当文件不存在 */
+  const mtimes =
+    (times: Record<string, number>) =>
+    async (file: string): Promise<number | null> =>
+      times[relative(root, file).split(sep).join('/')] ?? null
+  const reads = (entries: [string, number, boolean?][]) =>
+    new Map(entries.map(([rel, at, ok = true]) => [url(rel), { at, ok }]))
+
+  it('读过之后都没改：不刷新（原来溢出一次就刷新所有本地网页）', async () => {
+    const page = reads([
+      ['site/index.html', 5000],
+      ['site/style.css', 5000],
+    ])
+    expect(await readsChanged(root, 'site', page, mtimes({ 'site/index.html': 1000, 'site/style.css': 2000 }))).toBe(
+      false,
+    )
+  })
+
+  it('读过之后改了一个：刷新；记下之前一点点改的也算', async () => {
+    const page = reads([
+      ['site/index.html', 5000],
+      ['site/style.css', 5000],
+    ])
+    expect(await readsChanged(root, 'site', page, mtimes({ 'site/index.html': 1000, 'site/style.css': 6000 }))).toBe(
+      true,
+    )
+    expect(await readsChanged(root, 'site', page, mtimes({ 'site/index.html': 4950, 'site/style.css': 1000 }))).toBe(
+      true,
+    )
+  })
+
+  it('读到过、现在没了：刷新；没读到、现在也没有：不刷新；没读到、后来补上了：刷新', async () => {
+    expect(await readsChanged(root, 'site', reads([['site/a.js', 5000]]), mtimes({}))).toBe(true)
+    expect(await readsChanged(root, 'site', reads([['site/missing.png', 5000, false]]), mtimes({}))).toBe(false)
+    expect(
+      await readsChanged(
+        root,
+        'site',
+        reads([['site/missing.png', 5000, false]]),
+        mtimes({ 'site/missing.png': 7000 }),
+      ),
+    ).toBe(true)
+  })
+
+  it('网页目录外、不触发刷新的、项目外的文件不看', async () => {
+    const page = reads([
+      ['site/index.html', 5000],
+      ['other/x.js', 5000],
+      ['site/notes.log', 5000],
+    ])
+    const outside = pathToFileURL(join(root, '..', 'lib.js')).href
+    page.set(outside, { at: 5000, ok: true })
+    const seen: string[] = []
+    const changed = await readsChanged(root, 'site', page, async file => {
+      seen.push(relative(root, file).split(sep).join('/'))
+      return file.endsWith('index.html') ? 1000 : 9000
+    })
+    expect(changed).toBe(false)
+    expect(seen).toEqual(['site/index.html'])
   })
 })
