@@ -37,10 +37,10 @@ export function useHeaderSlot(leafId: string): HTMLElement | null {
   return slots.get(leafId) ?? null
 }
 
-// 本机 / 云端、面板开关（顶栏右边那排工具）放进最右上那个窗格的标签行，排在「⋯」前面
-// （docs/ui/top-rows-relayout-mockup.html）：两块独立时它们跟着对话卡片的右边走，面板开着、关着都在对话卡片上
+// 本机 / 云端、面板开关（顶栏右边那排工具）固定在顶栏最右、窗口按钮左边，面板开不开都不挪
+// （docs/ui/panel-close-open-with.md §6 A）；最右上那个窗格的「⋯」放到它们后面，四个一组
 let toolsPane: string | null = null
-let toolsHost: HTMLElement | null = null
+let moreHost: HTMLElement | null = null
 
 /** 顶栏定下哪个窗格放工具（最右上那个）；没有窗格区时是 null */
 export function setToolsPane(leafId: string | null): void {
@@ -54,22 +54,22 @@ export function useToolsPane(): string | null {
   return toolsPane
 }
 
-/** 那个窗格的标签行挂上 / 摘掉放工具的位置（只摘自己挂的那个） */
-export function setToolsHost(el: HTMLElement): void {
-  if (toolsHost === el) return
-  toolsHost = el
+/** 顶栏工具后面放「⋯」的位置：顶栏挂上 / 摘掉（只摘自己挂的那个） */
+export function setMoreHost(el: HTMLElement): void {
+  if (moreHost === el) return
+  moreHost = el
   emit()
 }
 
-export function clearToolsHost(el: HTMLElement): void {
-  if (toolsHost !== el) return
-  toolsHost = null
+export function clearMoreHost(el: HTMLElement): void {
+  if (moreHost !== el) return
+  moreHost = null
   emit()
 }
 
-export function useToolsHost(): HTMLElement | null {
+export function useMoreHost(): HTMLElement | null {
   useSyncExternalStore(subscribe, () => version)
-  return toolsHost
+  return moreHost
 }
 
 /** 窗格在最上面一排（顶边贴着窗格区顶边）：它的标签条放到顶栏。放大的窗格占满整个窗格区，也算 */

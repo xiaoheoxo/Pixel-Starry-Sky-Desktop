@@ -1,6 +1,5 @@
 import { Ellipsis, PanelLeft, PanelRight } from 'lucide-react'
-import { Fragment, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { cn, IconButton, SEGMENT_ICON, SEGMENT_TRACK } from '@/ui'
 import { ActionMenu } from '@/ui/ActionMenu'
 import { isMac } from '@/features/layout/keybindings'
@@ -21,7 +20,7 @@ import { LayoutActionButton } from '@/features/layout/LayoutActionButton'
 import { ToolbarContext } from '@/features/layout/ToolbarContext'
 import { SessionChannelBadge } from '@/features/channels/SessionChannelBadge'
 import { HeaderPaneSlots } from '@/features/panes/HeaderPaneSlots'
-import { useHeaderBox, useToolsHost } from '@/features/panes/headerTabs'
+import { clearMoreHost, setMoreHost, useHeaderBox } from '@/features/panes/headerTabs'
 import { useSessionMenu, type TuiMenuState } from './sessionMenu'
 
 interface SessionHeaderProps {
@@ -80,9 +79,10 @@ export function SessionHeader({
   // 「打开方式」在对话的「⋯」里
   // （docs/ui/top-rows-relayout-mockup.html「重复的入口」）
   const items = paneTabs ? headerItems.filter(action => !hiddenOnConversationHeader(action)) : headerItems
-  // 工具放进最右上那组标签的「⋯」前面，跟着对话卡片右边走；那组还没挂上时先放在顶栏右边
-  const toolsHost = useToolsHost()
-  const host = paneMode ? toolsHost : null
+  // 工具固定在顶栏最右、窗口按钮左边：面板开不开、开合动画中途都不挪（docs/ui/panel-close-open-with.md §6 A）。
+  // 两块独立时面板标签和它们在同一行，面板标签行按它们的宽度让位（globals.css --header-tools-w）
+  const right = useRef<HTMLDivElement>(null)
+  useToolsWidth(right, paneMode)
   const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   const moreLabel = text('更多')
   const menu = useSessionMenu(paneMode ? null : sessionId, paneMode ? null : (tui ?? null), menuOpenIn)
@@ -132,6 +132,8 @@ export function SessionHeader({
           )}
         </div>
       )}
+      {/* 最右上那组对话标签的「⋯」放到这里，四个一组（PaneView） */}
+      {paneMode && <MoreHost />}
     </>
   )
 
@@ -201,13 +203,45 @@ export function SessionHeader({
           </span>
         )}
       </div>
-      <div data-header-right className="header-tools no-drag relative z-10 ml-auto flex shrink-0 items-center gap-0.5">
-        {!host && tools}
+      <div
+        ref={right}
+        data-header-right
+        className="header-tools no-drag relative z-10 ml-auto flex shrink-0 items-center gap-0.5"
+      >
+        {tools}
       </div>
-      {host && createPortal(tools, host)}
       {more && (
         <ActionMenu x={more.x} y={more.y} label={moreLabel} actions={menu.actions} onClose={() => setMore(null)} />
       )}
     </header>
   )
+}
+
+/** 顶栏工具后面放最右上那组「⋯」的位置（headerTabs.ts setMoreHost） */
+function MoreHost() {
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setMoreHost(el)
+    return () => clearMoreHost(el)
+  }, [])
+  return <span ref={ref} data-header-more-host className="flex shrink-0 items-center empty:hidden" />
+}
+
+/** 顶栏右边工具有多宽：写到根元素的 --header-tools-w，两块独立时面板标签行按它让位 */
+function useToolsWidth(ref: { current: HTMLElement | null }, enabled: boolean): void {
+  useLayoutEffect(() => {
+    const el = ref.current
+    const root = document.documentElement
+    if (!enabled || !el) return
+    const update = (): void => root.style.setProperty('--header-tools-w', `${Math.ceil(el.offsetWidth)}px`)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--header-tools-w')
+    }
+  }, [ref, enabled])
 }

@@ -28,7 +28,7 @@ import { RunningHalo } from '@/features/sidebar/RunningHalo'
 import { useSessionMenu } from '@/features/session/sessionMenu'
 import { useTuiToggle } from '@/features/session/tuiToggle'
 import { tuiModeOf } from '@/features/session/tuiMode'
-import { clearToolsHost, setToolsHost, useHeaderSlot, useToolsPane } from './headerTabs'
+import { useHeaderSlot, useMoreHost, useToolsPane } from './headerTabs'
 
 type TabStatus = 'running' | 'waiting' | 'unread' | 'idle'
 
@@ -305,7 +305,10 @@ function HeaderBar({
   areaSize: PaneViewProps['areaSize']
 }) {
   useI18n()
-  const tools = useToolsPane() === leaf.id
+  // 最右上那组的「⋯」跟在顶栏工具后面（固定在窗口按钮左边，docs/ui/panel-close-open-with.md §6 A）
+  const moreHost = useMoreHost()
+  const toMore = useToolsPane() === leaf.id && moreHost
+  const more = <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />
   return (
     <div data-header-pane={leaf.id} data-dim={dim || undefined} className="flex h-full min-w-0 flex-1 items-center">
       {leaf.tabs.length > 0 ? (
@@ -317,8 +320,7 @@ function HeaderBar({
       )}
       {/* 至少留 48 像素空白拖窗口（第 6 项） */}
       <span aria-hidden className="h-full min-w-12 flex-1" />
-      {tools && <ToolsHost />}
-      <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />
+      {toMore ? createPortal(more, moreHost) : more}
       {/* 空窗格没有标签可关，给一个和下面窗格一样的 ×（有标签的关掉最后一个标签窗格就跟着关） */}
       {multi && leaf.tabs.length === 0 && (
         <span data-pane-close className="no-drag mr-1 inline-flex shrink-0">
@@ -333,18 +335,6 @@ function HeaderBar({
       )}
     </div>
   )
-}
-
-/** 最右上那组「⋯」前面留给顶栏工具（本机 / 云端、面板开关）的位置，SessionHeader 用 portal 放进来 */
-function ToolsHost() {
-  const ref = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    setToolsHost(el)
-    return () => clearToolsHost(el)
-  }, [])
-  return <span ref={ref} data-header-tools-host className="header-tools no-drag flex shrink-0 items-center" />
 }
 
 /** 顶栏每组最右的「⋯」：上半是这个窗格当前对话的几项（终端界面、命令面板、交给手机、打开方式），下半是窗格的几项 */
