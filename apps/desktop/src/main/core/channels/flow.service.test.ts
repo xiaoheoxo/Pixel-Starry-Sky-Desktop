@@ -2662,6 +2662,30 @@ describe('牵头唤醒和同一目录排队（docs/multica-learn.md §11.2）', 
     expect(tasks(c, ch)[1]).toMatchObject({ dirWait: null, sessionId: expect.any(String) })
   })
 
+  it('同一牵头成员跨频道拟计划：不同项目各开会话，同目录按成员设置排队或并行', async () => {
+    const core = { id: 'p2', name: 'core', path: 'D:/core' } as ProjectRecord
+    const c = await open({ projects: () => [...projects, core] })
+    const plan = async (lead: string, name: string, projectId: string) => {
+      const ch = await c.create({ name, projectId, memberIds: [lead] })
+      await c.update(ch, { lead })
+      await c.post(ch, { text: '请检查项目的依赖版本', clientId: name, plan: true })
+      await settle()
+      const [task] = tasks(c, ch)
+      expect(task?.flow?.stepId).toBe('')
+      return task
+    }
+    const lead = await c.saveMember(null, agent('任务分配'))
+    const web = await plan(lead, 'web', 'p1')
+    const app = await plan(lead, 'app', 'p2')
+    expect(await plan(lead, 'core', 'p2')).toMatchObject({ status: 'queued', sessionId: null })
+    const other = await c.saveMember(null, { ...agent('审查'), sameDir: 'together' })
+    const first = await plan(other, 'review', 'p1')
+    const second = await plan(other, 'docs', 'p1')
+    const ids = [web, app, first, second].map(t => t.sessionId)
+    expect(new Set(ids).size).toBe(4)
+    expect(sends().map(s => s.sessionId)).toEqual(ids)
+  })
+
   it('同一个成员被几个频道同时叫：照常一起跑的各开会话同时做；排队等的一项一项做；一直用同一个会话的照旧排队', async () => {
     const c = await open()
     const t = await c.saveMember(null, { ...agent('测试'), sameDir: 'together' })

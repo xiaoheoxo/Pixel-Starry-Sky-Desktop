@@ -2818,14 +2818,18 @@ export class Channels {
   }
 
   /**
-   * 成员手上有活时还能不能接着开始下一项：每项活新开会话、不是从已有会话加入的成员，
-   * 普通的活（不是团队活、不是流程里的）才可能并行。「同一目录有活在做时」选排队等（默认）的照旧一项一项做
-   * （每次都问的成员也是：不然排队等形同虚设）；每项活一个 Git 副本的本来就不在同一个目录。
-   * 用副本并行、照常一起跑的交给 dirCheck 按设置处理
+   * 每项活新开会话的成员可以并行接普通任务，也可以在不同频道同时拟计划。
+   * 拟计划不和其他类型的任务混跑，团队任务和实际执行的流程步骤仍然排队。
    */
   private parallelOk(member: AgentConfig, sent: TaskRun[], next: TaskRun): boolean {
     if (member.mode !== 'per-task' || member.bound) return false
-    if ((member.sameDir ?? 'queue') === 'queue' && !usesTaskCopies(member)) return false
+    const queue = (member.sameDir ?? 'queue') === 'queue' && !usesTaskCopies(member)
+    // 拟计划也有 flow，但 stepId 为空。dirCheck 跳过流程，这里按实际工作目录判断是否要等。
+    if (!next.team && next.flow?.stepId === '') {
+      if (sent.some(r => r.team || r.flow?.stepId !== '' || r.channelId === next.channelId)) return false
+      return !queue || !this.sameDirRuns(next).some(r => r.memberId === member.id)
+    }
+    if (queue) return false
     const plain = (r: TaskRun) => !r.team && !r.flow
     return plain(next) && sent.every(plain)
   }
