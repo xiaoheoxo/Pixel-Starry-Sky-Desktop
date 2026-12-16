@@ -18,6 +18,7 @@ import { ago } from '../git/gitModel'
 import { useGitStatus } from '../git/summary'
 import { openRightTab } from '../workspaceStore'
 import { useSessionRecord } from './overviewData'
+import { copyableSessionId } from '@/features/session/copyableId'
 import type { SectionProps } from './OverviewPanel'
 import { tagClass, Pill, Section, Tag } from './Section'
 
@@ -63,7 +64,9 @@ function EnvBody({
   const ref = { sessionId }
   const git = useGitStatus(ref)
   const copy = useCurrentCopy(record)
-  const shortId = sessionId.length > 12 ? `${sessionId.slice(0, 4)}…${sessionId.slice(-4)}` : sessionId
+  // 显示、复制引擎会话 ID（和侧栏「复制会话 ID」同一个，features/session/copyableId.ts）
+  const engineId = copyableSessionId(record, sessionId)
+  const shortId = engineId && engineId.length > 12 ? `${engineId.slice(0, 4)}…${engineId.slice(-4)}` : engineId
   const model = [selfModelLabel(record.engine, record.model), record.effort && effortLabel(record.effort)]
     .filter(Boolean)
     .join(' · ')
@@ -182,12 +185,10 @@ function EnvBody({
             </Value>
             <span />
             <Key>{tr('settings.usage.RecordsTable.conversation')}</Key>
-            <Value mono title={sessionId}>
-              {shortId}
+            <Value mono={!!engineId} title={engineId ?? undefined}>
+              {shortId ?? <span className="text-fg-faint">{tr('session.copyIdPending')}</span>}
             </Value>
-            <Ops>
-              <CopyButton text={sessionId} label={tr('coding.right.chat.copyId')} iconOnly />
-            </Ops>
+            <Ops>{engineId && <CopyButton text={engineId} label={tr('coding.right.chat.copyId')} iconOnly />}</Ops>
           </div>
           <div className="pt-1">
             <Pill onClick={() => openRightTab('sandbox')}>{tr('overview.envCheck')}</Pill>

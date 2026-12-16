@@ -48,6 +48,7 @@ import {
   sessionRecord,
 } from '@/features/session/branch/store'
 import { SessionUsagePopover } from '@/features/session/SessionUsage'
+import { copyableSessionId } from '@/features/session/copyableId'
 export function SessionRow({
   target,
   selected,
@@ -99,6 +100,8 @@ export function SessionRow({
   const busy = position ? sessionBusy(target.id) : false
   const branchable = !isLive || canBranch(record)
   const readOnly = branchReadOnly(record)
+  // 自己定 id 的引擎（Codex 等）发第一条消息前没有会话 ID
+  const copyable = !isLive || !record || copyableSessionId(record, target.id) !== null
   const parent = branchParent(record)
   // 不用项目的对话：能打开它自己的文件夹（只本机）；频道要项目，不给加入
   const chat = isChatProject(record?.projectId),
@@ -464,7 +467,13 @@ export function SessionRow({
               data="usage"
               onClick={() => run(() => setUsageOpen(true))}
             />
-            <MenuItem icon={Copy} label={t('session.copyId')} onClick={() => run(() => actions.copyId(target))} />
+            <MenuItem
+              icon={Copy}
+              label={t('session.copyId')}
+              disabled={!copyable}
+              hint={copyable ? undefined : t('session.copyIdPending')}
+              onClick={() => run(() => actions.copyId(target))}
+            />
             <MenuItem
               icon={Trash2}
               label={t('session.deleteMenu')}

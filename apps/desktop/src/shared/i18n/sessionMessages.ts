@@ -68,6 +68,7 @@ export const sessionMessages = {
   'session.markRead': { zh: '标记为已读', en: 'Mark as read' },
   'session.openInSplit': { zh: '分屏打开', en: 'Open in split' },
   'session.copyId': { zh: '复制会话 ID', en: 'Copy session ID' },
+  'session.copyIdPending': { zh: '发出第一条消息后才有会话 ID', en: 'Available after the first message' },
   'session.copiedId': { zh: '已复制会话 ID', en: 'Session ID copied' },
   'session.releaseMenu': { zh: '释放进程…', en: 'Release process…' },
   'session.releaseRunning': { zh: '正在跑', en: 'Running' },

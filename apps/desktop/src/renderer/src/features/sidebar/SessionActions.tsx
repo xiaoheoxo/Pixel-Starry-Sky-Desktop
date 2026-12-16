@@ -14,6 +14,7 @@ import { isChatProject, normalizeSessionTitle } from '@pixelsky/protocol'
 import { demo, demoSessionChanges } from '@/data/demo'
 import { machineOf } from '@/features/machines/store'
 import { sessionRecord } from '@/features/session/branch/store'
+import { copyableSessionId } from '@/features/session/copyableId'
 import { chatDeleteNote, type ChatDeleteNote } from './chatDeleteNote'
 export interface SessionTarget {
   id: string
@@ -270,12 +271,9 @@ export function SessionActionsProvider({ children }: { children: ReactNode }) {
     else void apply(action, current, false)
   }
   const copyId = (target: SessionTarget): void => {
-    // 引擎会话 id（没有就用本地 id）；演示模式直接用 target.id
-    const record = isLive
-      ? (getEngineState().snapshots[target.id]?.record ??
-        getEngineState().sessions.find(s => s.record.id === target.id)?.record)
-      : undefined
-    const text = record?.engineSessionId ?? record?.id ?? target.id
+    // 引擎会话 id（features/session/copyableId.ts）；自己定 id 的引擎还没开始时没有可复制的（菜单已变灰）
+    const text = copyableSessionId(recordOf(target.id), target.id)
+    if (!text) return
     const write = window.pixelsky?.terminal
       ? window.pixelsky.terminal.clipboardWrite(text)
       : navigator.clipboard.writeText(text)

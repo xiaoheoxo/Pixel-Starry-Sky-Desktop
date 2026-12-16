@@ -8,6 +8,8 @@ import { Popover, PopoverItem } from '@/ui/Popover'
 import { useComingSoon } from '@/ui/ComingSoon'
 import { reportRendererError } from '@/features/logs/rendererErrors'
 import { SessionView } from '@/features/session/SessionView'
+import { sessionRecord } from '@/features/session/branch/store'
+import { copyableSessionId } from '@/features/session/copyableId'
 import { useSessionTitle } from '@/features/engine'
 import { paneActions } from '@/features/panes/store'
 import { codingLayout } from '../layoutStore'
@@ -23,6 +25,8 @@ export function ChatView({ visible }: { visible: boolean }) {
   const { t } = useI18n()
   const chatTab = useCodingChatTab()
   const sessionId = useCodingSessionId()
+  // 引擎会话 ID（features/session/copyableId.ts）；菜单打开时会重新渲染，读到的是当时的记录
+  const copyId = sessionId ? copyableSessionId(sessionRecord(sessionId), sessionId) : null
   const title = useSessionTitle(sessionId)
   const { projectId } = useCodingWorkspace()
   const soon = useComingSoon()
@@ -95,10 +99,11 @@ export function ChatView({ visible }: { visible: boolean }) {
             <Popover open={menu} onClose={() => setMenu(false)} align="end">
               <PopoverItem
                 icon={<Copy size={16} strokeWidth={1.5} className="shrink-0" />}
-                disabled={!sessionId}
+                disabled={!copyId}
+                title={sessionId && !copyId ? t('session.copyIdPending') : undefined}
                 onClick={() => {
                   setMenu(false)
-                  if (sessionId) void navigator.clipboard.writeText(sessionId).catch(() => {})
+                  if (copyId) void navigator.clipboard.writeText(copyId).catch(() => {})
                 }}
               >
                 {t('coding.right.chat.copyId')}
