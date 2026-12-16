@@ -12,6 +12,8 @@ import { revealFolderInTree } from './treeReveal'
 import { findPathMatches } from './pathMatch'
 import { isHtmlPath, previewHtml } from './htmlPreview'
 import { isRemoteRef, pathHint, revealPath } from './reveal'
+import { getChatFileOpen } from './chatFileOpen'
+import { chatFileTarget } from '../../../../shared/systemOpen'
 import { MarkdownImageContext, type MarkdownImageReader } from '@/ui/markdown/MarkdownImage'
 import { readMarkdownImage } from './markdownImages'
 import type { WorkspaceRef } from '../../../../shared/types/workspace'
@@ -45,10 +47,28 @@ export function PathLinksProvider({
       // HTML 没带行号时在右侧浏览器里看效果（本机项目），其余照旧在编辑器里打开
       open: target => {
         const source = (): Promise<unknown> => openFile(ref, target.path, target.line ?? undefined, target.column ?? 1)
-        const run =
+        const inPanel = (): Promise<unknown> =>
           isHtmlPath(target.path) && !target.line
             ? previewHtml(ref, target.path).then(shown => (shown ? undefined : source()))
             : source()
+        // 设置 › 对话「点对话里的文件」（docs/ui/panel-close-open-with.md ①）：视频进播放器、代码进外部编辑器；
+        // 打不开（没装对应程序、没选默认编辑器）就照旧在侧栏打开并说一声
+        const how = isDemo ? 'panel' : chatFileTarget(getChatFileOpen(), target.path, isRemoteRef(ref))
+        const outside =
+          how === 'default'
+            ? window.pixelsky!.files.openDefault(ref, target.path)
+            : how === 'editor'
+              ? window.pixelsky!.editor.open(ref, undefined, target.path, target.line ?? undefined, target.column ?? 1)
+              : null
+        const run = outside
+          ? outside.then(
+              () => undefined,
+              (e: Error) => {
+                toast(tr('path.openFallback', { reason: translateMessage(e.message) }))
+                return inPanel()
+              },
+            )
+          : inPanel()
         void run.catch((e: Error) => toast(e.message))
       },
       // 双击 / Shift+Enter：在文件夹中显示；远程机器 revealPath 会提示不能显示（提示文字只写单击打开）

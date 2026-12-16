@@ -148,6 +148,7 @@ export const SYNC_ENTRIES: readonly SyncEntry[] = [
   storageEntry('desktop.quotaDisplay', 'display', 'pixelsky.quota-display'),
   storageEntry('desktop.replyStats', 'display', 'pixelsky.reply-stats'),
   storageEntry('desktop.turnRail', 'display', 'pixelsky.turn-rail'),
+  storageEntry('desktop.chatFileOpen', 'display', 'pixelsky.chat-file-open.v1'),
   storageEntry('desktop.longConversation', 'display', 'pixelsky.long-conversation'),
   storageEntry('desktop.terminalScrollback', 'display', 'pixelsky.terminal.scrollback'),
   storageEntry('desktop.terminalScreenReader', 'display', 'pixelsky.terminal.screenReader'),

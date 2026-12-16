@@ -471,6 +471,14 @@ export const systemMessages = {
     zh: '打不开项目目录：',
     en: 'Could not open project directory:',
   },
+  'system.cannotOpenWithSystemApp': {
+    zh: '这种文件不能直接用系统程序打开',
+    en: "This file type can't be opened with a system app",
+  },
+  'system.couldNotOpenFileReason': {
+    zh: '打不开这个文件：{reason}',
+    en: "Couldn't open this file: {reason}",
+  },
   'system.invalidEditorName': {
     zh: '编辑器名称不正确',
     en: 'Invalid editor name',
@@ -1706,22 +1714,49 @@ export const systemMessages = {
   'system.connectionLost': { zh: '连接中断', en: 'Connection lost' },
   'system.storeRefreshFirst': { zh: '请先刷新套餐信息', en: 'Refresh the plan info first' },
   'system.storeNoPanelUrl': { zh: '没有可用的面板地址', en: 'No usable panel address' },
-  'system.storeLoadFailedHttp': { zh: '暂时读不到订阅套餐和充值信息（HTTP {p0}）', en: 'Could not read plans and top-up info (HTTP {p0})' },
+  'system.storeLoadFailedHttp': {
+    zh: '暂时读不到订阅套餐和充值信息（HTTP {p0}）',
+    en: 'Could not read plans and top-up info (HTTP {p0})',
+  },
   'system.storeInvalidData': { zh: '服务返回的套餐数据异常', en: 'Invalid plan data returned by service' },
   'system.storeInvalidPage': { zh: '无效的面板页', en: 'Invalid panel page' },
-  'system.storePanelCredentials': { zh: '面板地址带有用户名或密码，已拒绝打开', en: 'The panel address contains a username or password, so it was not opened' },
-  'system.storePanelNotHttps': { zh: '面板地址不是 https，已拒绝打开', en: 'The panel address is not https, so it was not opened' },
-  'system.storePanelUntrusted': { zh: '面板地址不在可信域名内，已拒绝打开', en: 'The panel address is not on a trusted domain, so it was not opened' },
+  'system.storePanelCredentials': {
+    zh: '面板地址带有用户名或密码，已拒绝打开',
+    en: 'The panel address contains a username or password, so it was not opened',
+  },
+  'system.storePanelNotHttps': {
+    zh: '面板地址不是 https，已拒绝打开',
+    en: 'The panel address is not https, so it was not opened',
+  },
+  'system.storePanelUntrusted': {
+    zh: '面板地址不在可信域名内，已拒绝打开',
+    en: 'The panel address is not on a trusted domain, so it was not opened',
+  },
   'system.checkoutInvalidRequest': { zh: '请求参数不正确', en: 'Invalid request' },
   'system.checkoutBusy': { zh: '已有一笔订单正在创建，请稍候', en: 'Another order is being created. Please wait' },
   'system.checkoutInvalidData': { zh: '服务返回的付款数据异常', en: 'Invalid payment data returned by service' },
-  'system.checkoutFailedHttp': { zh: '付款服务暂时不可用（HTTP {p0}）', en: 'The payment service is unavailable (HTTP {p0})' },
+  'system.checkoutFailedHttp': {
+    zh: '付款服务暂时不可用（HTTP {p0}）',
+    en: 'The payment service is unavailable (HTTP {p0})',
+  },
   'system.checkoutOrderNotFound': { zh: '找不到这笔订单，请重新下单', en: 'Order not found. Please place a new order' },
-  'system.checkoutPanelUrlUntrusted': { zh: '确认地址不在可信域名内，已拒绝打开', en: 'The confirmation URL is not trusted and was not opened' },
+  'system.checkoutPanelUrlUntrusted': {
+    zh: '确认地址不在可信域名内，已拒绝打开',
+    en: 'The confirmation URL is not trusted and was not opened',
+  },
   'system.checkoutNoPayPage': { zh: '这笔订单没有可以打开的支付页', en: 'This order has no payment page to open' },
-  'system.checkoutNetwork': { zh: '连不上付款服务，请检查网络后重试', en: 'Cannot reach the payment service. Check your network and try again' },
-  'system.checkoutTimeout': { zh: '付款服务响应超时，请稍后重试', en: 'The payment service timed out. Try again later' },
-  'system.checkoutCreateTimeout': { zh: '下单超时：请稍后在「继续付款」里查看，不会重复下单', en: 'Placing the order timed out. Check "Continue payment" later; no duplicate order will be created' },
+  'system.checkoutNetwork': {
+    zh: '连不上付款服务，请检查网络后重试',
+    en: 'Cannot reach the payment service. Check your network and try again',
+  },
+  'system.checkoutTimeout': {
+    zh: '付款服务响应超时，请稍后重试',
+    en: 'The payment service timed out. Try again later',
+  },
+  'system.checkoutCreateTimeout': {
+    zh: '下单超时：请稍后在「继续付款」里查看，不会重复下单',
+    en: 'Placing the order timed out. Check "Continue payment" later; no duplicate order will be created',
+  },
   'system.checkoutAccountChanged': { zh: '登录状态已变化，请重试', en: 'The sign-in state changed. Please try again' },
   'system.checkoutNoOwnerWindow': { zh: '找不到发起请求的窗口', en: 'The window that made the request was not found' },
   // 付款窗口标题：带上当前页面的主机名，让用户看得出页面来自哪里；支付方式认不出时（英文界面只认 alipay / wxpay）用通用写法

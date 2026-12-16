@@ -323,6 +323,7 @@ const files: FilesBridge = {
   save: (ref, path, text, version) => call('files:save', ref, path, text, version),
   stage: (ref, request) => call('files:stage', ref, request),
   reveal: (ref, path) => call('files:reveal', ref, path),
+  openDefault: (ref, path) => call('files:openDefault', ref, path),
   copyPath: (ref, path) => call('files:copyPath', ref, path),
   onBeforeClose: cb => {
     const listener = (): void => cb()

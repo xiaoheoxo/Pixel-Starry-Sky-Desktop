@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { dataRoot } from '../app/data-dir'
@@ -15,6 +15,7 @@ import { memoryFile } from '../core/memory-files'
 import { machineOf } from '../machines/identity'
 import { sendTo } from '../app/rendererHealth'
 import { createTreeWatcher } from './tree-watch'
+import { systemOpenKind } from '../../shared/systemOpen'
 
 export async function initWorkspace(ctx: AppContext): Promise<void> {
   const resolveTarget: TargetResolver = ref => resolveWorkspace(ctx, ref)
@@ -54,6 +55,19 @@ export async function initWorkspace(ctx: AppContext): Promise<void> {
       const err = await shell.openPath(file)
       if (err) throw new Error('打不开项目目录：' + err)
     }
+  })
+  // 对话里点文件「用电脑上的程序打开」（docs/ui/panel-close-open-with.md §4）：只放行白名单里的类型，
+  // 能直接运行的文件不交给系统（D129）；按真实路径再查一遍扩展名，不信界面传来的
+  handle('files:openDefault', async (_e, ref, path: unknown) => {
+    if (typeof path !== 'string' || !path) throw new Error('文件路径不正确')
+    const at = locateFolder(files.target(ref), path)
+    const file = await workspacePath(at.root, at.rel)
+    // 符号链接按它指向的文件再查一遍（「合集.mp4」指向一个 .exe 也不放行）
+    if (!systemOpenKind(file) || !systemOpenKind(await realpath(file)))
+      throw new Error('这种文件不能直接用系统程序打开')
+    if (!(await stat(file)).isFile()) throw new Error('目标不是普通文件')
+    const err = await shell.openPath(file)
+    if (err) throw new Error('打不开这个文件：' + err)
   })
   // 从系统拖进来＝复制进项目（docs/ui/file-tree-external-drop.md §3.1）：源路径在本机，远端项目第一版不做
   handle('files:import', async (_e, ref, folder, sources, confirmed) => {

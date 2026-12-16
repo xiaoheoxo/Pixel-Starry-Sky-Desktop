@@ -2,6 +2,7 @@
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { CacheMissSettings } from './CacheMissSettings'
+import { ChatFileOpenSettings } from './ChatFileOpenSettings'
 import { ComposerAutoHeightSettings } from './ComposerAutoHeightSettings'
 import { ComposerStyleSettings } from './ComposerStyleSettings'
 import { FeatureTipsSettings } from './FeatureTipsSettings'
@@ -39,6 +40,7 @@ export function ChatSection() {
         <MessageActionsSettings />
         <TurnRailSettings />
         <SubagentViewSettings />
+        <ChatFileOpenSettings />
       </SettingGroup>
 
       <SettingGroup title={tr('settingsChat.long')}>

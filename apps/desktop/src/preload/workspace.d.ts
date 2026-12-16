@@ -46,6 +46,8 @@ export interface FilesBridge {
   ): Promise<Extract<FileDocument, { kind: 'text' }>>
   stage(ref: WorkspaceRef, request: FileStageRequest): Promise<FileStageResult>
   reveal(ref: WorkspaceRef, path?: string): Promise<void>
+  /** 用系统默认程序打开（视频进播放器）：只放行 shared/systemOpen.ts 白名单里的类型，本机项目里的文件 */
+  openDefault(ref: WorkspaceRef, path: string): Promise<void>
   copyPath(ref: WorkspaceRef, path?: string): Promise<void>
   onBeforeClose(cb: () => void): () => void
   finishClose(): Promise<void>

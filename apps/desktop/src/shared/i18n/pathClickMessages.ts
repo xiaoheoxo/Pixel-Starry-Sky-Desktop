@@ -22,6 +22,19 @@ export const pathClickMessages = {
   },
   'path.revealDemo': { zh: '演示模式不能打开文件夹', en: 'Demo mode cannot open folders' },
   'path.revealFailed': { zh: '无法在文件夹中显示：{reason}', en: 'Cannot show in folder: {reason}' },
+  // 点对话里的文件用什么打开（docs/ui/panel-close-open-with.md ①）
+  'path.openSetting': { zh: '点对话里的文件', en: 'Clicking files in chat' },
+  'path.openSettingHint': {
+    zh: '按类型：视频、音频、文档、压缩包交给电脑上的程序，代码和图片在侧栏；选「电脑上的程序」时代码用外部编辑器。.exe 这类能运行的文件、远端机器上的文件始终在侧栏',
+    en: 'By type: videos, audio, documents and archives open in your computer’s apps; code and images stay in the side panel. With “Computer app”, code opens in the external editor. Runnable files (.exe…) and remote files always open in the side panel',
+  },
+  'path.openPanel': { zh: '侧栏打开', en: 'Side panel' },
+  'path.openSystem': { zh: '电脑上的程序', en: 'Computer app' },
+  'path.openType': { zh: '按类型', en: 'By type' },
+  'path.openFallback': {
+    zh: '没能用电脑上的程序打开（{reason}），改在侧栏打开',
+    en: 'Couldn’t open with a computer app ({reason}); opened in the side panel',
+  },
   'path.groupConversation': { zh: '对话', en: 'Conversation' },
   'path.shortcutReveal': { zh: '在文件夹中显示（路径上）', en: 'Show path in folder (on a path)' },
 } as const
