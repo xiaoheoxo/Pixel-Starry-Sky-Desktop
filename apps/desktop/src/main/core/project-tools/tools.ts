@@ -108,7 +108,8 @@ export function createToolsHost(opts: {
           .map(s => ({
             id: s.record.id,
             title: s.record.title,
-            state: s.state,
+            // 终端模式里在干活按运行中算：Git 写操作守卫、副本都认（docs/ui/tui-toggle.md §5.6）
+            state: s.tuiBusy ? 'running' : s.state,
             archived: !!s.record.archivedAt,
             updatedAt: s.record.updatedAt,
           })) ?? []

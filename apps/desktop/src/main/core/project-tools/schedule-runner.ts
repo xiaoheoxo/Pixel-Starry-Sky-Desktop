@@ -32,7 +32,7 @@ const firstLine = (text: unknown): string | null => {
 
 /** 会话还在忙：在跑、后台子智能体没完、或有等着发的消息（限流等待恢复时也算，交给「自动继续」） */
 export function sessionBusy(s: SessionSummary): boolean {
-  if (s.state !== 'idle' && s.state !== 'waiting') return true
+  if ((s.state !== 'idle' && s.state !== 'waiting') || s.tuiBusy) return true // tuiBusy：终端模式 §5.6
   return !!s.background || (!!s.queue && !s.queue.paused && s.queue.queued > 0)
 }
 

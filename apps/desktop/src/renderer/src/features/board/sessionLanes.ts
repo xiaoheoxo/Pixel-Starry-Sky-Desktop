@@ -32,7 +32,7 @@ export interface SessionCard {
 
 /** 真在跑：不空闲也不在等你，或者这一轮说完了但后台子智能体还在跑 */
 export const isRunning = (s: SessionSummary): boolean =>
-  (s.state !== 'idle' && s.state !== 'waiting') || (s.state === 'idle' && !!s.background)
+  (s.state !== 'idle' && s.state !== 'waiting') || (s.state === 'idle' && (!!s.background || !!s.tuiBusy))
 
 /** 会话最新的待办清单进度（sessionDigest 里已经找好最新的那条） */
 export function progressOf(digest: Pick<SessionDigest, 'todo'> | undefined): SessionCard['progress'] {

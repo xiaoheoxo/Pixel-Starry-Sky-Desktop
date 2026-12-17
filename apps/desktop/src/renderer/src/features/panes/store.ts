@@ -125,7 +125,12 @@ function sessionRunning(tab: string): boolean {
   const engine = getEngineState()
   const summary = engine.sessions.find(s => s.record.id === tab)
   if (summary)
-    return summary.state !== 'idle' || !!summary.background || (engine.snapshots[tab]?.pending.length ?? 0) > 0
+    return (
+      summary.state !== 'idle' ||
+      !!summary.background ||
+      !!summary.tuiBusy ||
+      (engine.snapshots[tab]?.pending.length ?? 0) > 0
+    )
   return isDemo && projects.some(p => p.sessions.some(s => s.id === tab && s.status === 'running'))
 }
 

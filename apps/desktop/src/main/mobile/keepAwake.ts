@@ -10,7 +10,9 @@ export class AwakeTracker {
   /** recheckAt：等审批的时限到了要重算一次；没有在时限内等审批的会话时为 null */
   update(sessions: readonly SessionSummary[], now: number): { awake: boolean; recheckAt: number | null } {
     const live = sessions.filter(s => !s.record.archivedAt)
-    const busy = live.some(s => s.state === 'running' || s.state === 'starting' || (s.background ?? 0) > 0)
+    const busy = live.some(
+      s => s.state === 'running' || s.state === 'starting' || (s.background ?? 0) > 0 || s.tuiBusy, // 终端模式 §5.6
+    )
     const waiting = new Set(live.filter(s => s.state === 'waiting').map(s => s.record.id))
     for (const id of this.waitingSince.keys()) if (!waiting.has(id)) this.waitingSince.delete(id)
     let recheckAt: number | null = null

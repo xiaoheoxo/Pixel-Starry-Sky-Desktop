@@ -3,7 +3,7 @@ import type { StorageDeleteResult } from '../../shared/types/storage'
 
 /** 删除要用到的引擎宿主部分 */
 export interface SessionRemover {
-  sessions(): ReadonlyArray<{ record: { id: string }; state: string; background?: unknown }>
+  sessions(): ReadonlyArray<{ record: { id: string }; state: string; background?: unknown; tuiBusy?: unknown }>
   deleteSession(id: string): Promise<unknown>
 }
 
@@ -19,7 +19,7 @@ export async function removeSessions(host: SessionRemover, list: readonly string
       result.failed.push({ id, message: '会话不存在' })
       continue
     }
-    if (s.state !== 'idle' || s.background) {
+    if (s.state !== 'idle' || s.background || s.tuiBusy) {
       result.failed.push({ id, message: '会话正在运行' })
       continue
     }

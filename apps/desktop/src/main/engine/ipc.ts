@@ -233,6 +233,8 @@ export async function initEngine(ctx: AppContext): Promise<void> {
   const machines = await initMachines(ctx, h, sessionEnv)
   extensions.register()
   const shutdownTerminals = await initTerminalIpc(machines, ref => resolveTerminalTarget(ctx, ref))
+  // 终端模式在不在干活进会话摘要：托盘、更新、防休眠、Git 守卫、定时任务等都认（docs/ui/tui-toggle.md §5.6）
+  localTerminals().watchSessionActivity((id, busy) => h.setTuiBusy(id, busy))
 
   const handle = (channel: ipc.InvokeChannel, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void => {
     ipc.handle(channel, (event, ...args) =>

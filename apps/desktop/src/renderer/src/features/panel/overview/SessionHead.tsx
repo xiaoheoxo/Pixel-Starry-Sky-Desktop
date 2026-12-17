@@ -63,7 +63,9 @@ export function SessionHead({ sessionId, fresh }: { sessionId: string; fresh: bo
     return parts.length ? { text: parts.join(' · '), allDone: !!plan && plan.done === plan.steps.length } : null
   }, [items])
   const approval = approvalItem(pending, record?.cwd ?? null)
-  const running = state !== 'idle'
+  // 终端模式里在干活：宿主是空闲的，看摘要里的 tuiBusy（docs/ui/tui-toggle.md §5.6）
+  const tuiBusy = useEngineState(s => !!s.sessions.find(x => x.record.id === sessionId)?.tuiBusy)
+  const running = state !== 'idle' || tuiBusy
   const chip = approval ? (
     <span className={cn(CHIP, 'bg-warn/18 text-warn-fg')}>
       <TriangleAlert size={13} strokeWidth={1.6} />

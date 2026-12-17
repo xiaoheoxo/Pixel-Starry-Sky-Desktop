@@ -51,6 +51,9 @@ export class HostSessions {
   /** prepare 进行中的分块读 */
   private readonly preparing = new Map<string, Promise<void>>()
 
+  /** 终端模式里在干活的会话（主进程报，§5.6） */
+  readonly tuiBusy = new Set<string>()
+
   sessions(): SessionSummary[] {
     const { ctx } = this
     return [...ctx.records.values()]
@@ -64,6 +67,7 @@ export class HostSessions {
           record,
           state: snapshot?.state ?? 'idle',
           ...(background ? { background } : {}),
+          ...(record.tui && this.tuiBusy.has(record.id) ? { tuiBusy: true as const } : {}),
           ...(queue ? { queue } : {}),
           ...(pending ? { pending, pendingIds: snapshot.pending.map(p => p.requestId) } : {}),
         }

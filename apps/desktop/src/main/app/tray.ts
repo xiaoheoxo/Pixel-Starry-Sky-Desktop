@@ -59,7 +59,8 @@ export function trayStatus(sessions: readonly SessionSummary[]): TrayStatus {
   const live = sessions.filter(s => !s.record.archivedAt)
   return {
     waiting: live.filter(s => s.state === 'waiting').map(task),
-    running: live.filter(s => s.state === 'running' || s.state === 'starting').map(task),
+    // 终端模式里在干活的也算（docs/ui/tui-toggle.md §5.6）
+    running: live.filter(s => s.state === 'running' || s.state === 'starting' || s.tuiBusy).map(task),
   }
 }
 

@@ -17,6 +17,7 @@ import type { WorkspaceRef } from '../../shared/types/workspace'
 import { detectBuiltin, probeCustom, profileInput, terminalEnvironment, terminalTitle } from './profiles'
 import { shellIntegration, writeIntegrationFiles, type ShellIntegration } from './integration'
 import { createMarkParser, type MarkParser, type ShellMark } from './shellMarks'
+import { TuiActivity } from './tuiActivity'
 
 export interface TerminalTarget {
   projectId: string
@@ -182,6 +183,12 @@ export class TerminalManager {
   ) {
     this.file = join(dataDir, 'terminal', 'terminals.json')
     this.integrationDir = join(dataDir, 'terminal', 'integration')
+  }
+  private sessionActivity: TuiActivity | null = null
+  /** 会话终端（终端模式）在不在干活，变了告诉 onChange（docs/ui/tui-toggle.md §5.6） */
+  watchSessionActivity(onChange: (sessionId: string, busy: boolean) => void): void {
+    this.sessionActivity?.dispose()
+    this.sessionActivity = new TuiActivity(onChange)
   }
   async init(): Promise<void> {
     try {
@@ -581,6 +588,7 @@ export class TerminalManager {
 
       const dataSub = child.onData(data => {
         if (this.running.get(record.id) !== run || run.closing) return
+        if (record.sessionId) this.sessionActivity?.output(record.id, record.sessionId)
         run.pending += data
         if (run.pending.length + run.bytes > HIGH && !run.paused) {
           child.pause()
@@ -676,6 +684,7 @@ export class TerminalManager {
       this.running.set(record.id, run)
       const dataSub = child.onData(data => {
         if (this.running.get(record.id) !== run || run.closing) return
+        if (record.sessionId) this.sessionActivity?.output(record.id, record.sessionId)
         if (run.marks) {
           const parsed = run.marks.push(data)
           for (const mark of parsed.marks) this.mark(run, mark)
@@ -766,6 +775,7 @@ export class TerminalManager {
     const run = this.running.get(id)
     if (typeof data !== 'string' || data.length > 256 * 1024) throw new Error('终端输入过长')
     if (!run || run.closing || run.generation !== generation) throw new Error('终端尚未启动')
+    if (run.record.sessionId) this.sessionActivity?.input(id)
     run.child.write(data)
   }
   resize(owner: number, id: string, generation: number, cols: number, rows: number): void {

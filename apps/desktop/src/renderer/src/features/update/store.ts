@@ -1,5 +1,6 @@
 // 自动更新状态（docs/release-update.md §7）：主进程推送，这里只订阅一次、全应用共用
 import { useSyncExternalStore } from 'react'
+import type { SessionSummary } from '@pixelsky/protocol'
 import type { UpdateState } from '../../../../shared/types/update'
 import { getEngineState, subscribeEngine, useEngineState } from '@/features/engine/store'
 
@@ -49,8 +50,10 @@ export function useUpdateNoticeState(): UpdateState | null {
 // 退出时引擎进程最多等 1 秒就结束，正在跑的这一轮会断在半截；等它们都停下再装
 
 /** 正在跑的会话数（启动中、运行中、等审批都算：重启都会把这一轮断掉） */
-const running = (): number => getEngineState().sessions.filter(s => s.state !== 'idle').length
-export const useRunningTasks = (): number => useEngineState(s => s.sessions.filter(x => x.state !== 'idle').length)
+/** 在跑的任务：终端模式里在干活的也算（重启会把终端里的引擎一起关掉，docs/ui/tui-toggle.md §5.6） */
+const active = (s: SessionSummary): boolean => s.state !== 'idle' || !!s.tuiBusy
+const running = (): number => getEngineState().sessions.filter(active).length
+export const useRunningTasks = (): number => useEngineState(s => s.sessions.filter(active).length)
 
 let waiting = false
 let stopWatch: (() => void) | null = null

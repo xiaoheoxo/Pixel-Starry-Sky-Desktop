@@ -96,6 +96,7 @@ export interface AutoSaveSession {
   record: { id: string; projectId: string; cwd: string }
   state: string
   background?: number
+  tuiBusy?: true
 }
 
 const norm = (path: string, caseInsensitive: boolean): string => {
@@ -122,7 +123,7 @@ export function aiBusyFor(
 ): boolean {
   return sessions.some(
     s =>
-      (s.state !== 'idle' || !!s.background) &&
+      (s.state !== 'idle' || !!s.background || !!s.tuiBusy) &&
       (tab.ref.sessionId === s.record.id ||
         (!!tab.ref.projectId && tab.ref.projectId === s.record.projectId) ||
         pathsOverlap(tab.root, s.record.cwd, caseInsensitive)),

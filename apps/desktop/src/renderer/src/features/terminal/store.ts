@@ -13,7 +13,6 @@ import { demo } from '@/data/demo'
 import { createHistory, HISTORY_LIMIT_BYTES, stripAnsi, type DataEvent, type TerminalHistory } from './history'
 import { applyPrompt, type PromptMarks } from './marks'
 import { endRun, reportsEnds, startRun, unseenAfterPrompt, type TerminalRun, type Unseen } from './pills'
-import { noteTuiOutput } from './tuiActivity'
 import { clearAnsweredSeq } from './protocol'
 
 interface State extends TerminalState {
@@ -164,10 +163,11 @@ function event(value: TerminalEvent): void {
   }
   seenOutput.add(value.terminalId)
   const record = state.terminals.find(t => t.id === value.terminalId)
-  if (record?.sessionId) noteTuiOutput(value.terminalId, record.sessionId)
-  // 不报告命令结束的 Shell（cmd、没有集成的）：不在眼前时有新输出就在标签上给蓝点。便宜的判断放前面，输出很密
-  else if (
+  // 不报告命令结束的 Shell（cmd、没有集成的）：不在眼前时有新输出就在标签上给蓝点。便宜的判断放前面，输出很密。
+  // 会话终端（终端模式）不在标签里，不给；它在不在干活由主进程判断（docs/ui/tui-toggle.md §5.6）
+  if (
     record &&
+    !record.sessionId &&
     state.unseen[record.id]?.generation !== value.generation &&
     !reportsEnds(state.marks[record.id], value.generation) &&
     !shownViews.has(record.id)

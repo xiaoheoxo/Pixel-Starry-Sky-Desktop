@@ -533,6 +533,11 @@ export interface SessionSummary {
   /** 空闲但后台还有子智能体 / 编排在跑：有几个（docs/ui/notifications.md §7）；没有时省略 */
   background?: number
   /**
+   * 终端模式里引擎正在干活（主进程看会话终端的输出节奏判断，docs/ui/tui-toggle.md §5.5、§5.6）；宿主这时是空闲的。
+   * 判断「还在不在忙」的地方要和 state、background 一起看；没有时省略
+   */
+  tuiBusy?: true
+  /**
    * 消息队列概况：有排队或失败的消息时才有（任务 › 待处理、手机任务列表用，docs/ui/tasks-inbox.md）。
    * queued 只数还在等的：不含失败项，也不含正在执行、正在交付的那条。没打开过的会话按磁盘上的队列文件计数
    */

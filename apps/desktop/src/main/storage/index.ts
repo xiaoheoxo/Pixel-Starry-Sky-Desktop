@@ -50,7 +50,7 @@ export function initStorage(ctx: AppContext): void {
         updatedAt: s.record.updatedAt,
         archivedAt: s.record.archivedAt ?? null,
         pinned: !!s.record.pinnedAt,
-        busy: s.state !== 'idle' || !!s.background,
+        busy: s.state !== 'idle' || !!s.background || !!s.tuiBusy,
       }))
       const copies = (ctx.projectTools?.copies.store.data.copies ?? []).map(c => ({
         id: c.id,

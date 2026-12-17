@@ -26,6 +26,11 @@ describe('托盘状态', () => {
     expect(s.waiting.map(t => t.id)).toEqual(['c'])
   })
 
+  it('终端模式里在干活的也算运行中：退出、重启前会问（docs/ui/tui-toggle.md §5.6）', () => {
+    const s = trayStatus([{ ...session('t', 'idle'), tuiBusy: true }, session('d', 'idle')])
+    expect(s.running.map(t => t.id)).toEqual(['t'])
+  })
+
   it('等你处理优先显示红点，其次运行中，都没有是普通图标', () => {
     expect(trayIcon({ running: [], waiting: [] })).toBe('tray')
     expect(trayIcon(trayStatus([session('a', 'running')]))).toBe('tray-running')

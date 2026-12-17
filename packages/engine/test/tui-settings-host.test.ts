@@ -52,6 +52,10 @@ class FakeTui implements EngineAdapter {
     this.asked.push(launched)
     return this.changed
   }
+  context: Awaited<ReturnType<NonNullable<EngineAdapter['tuiContext']>>> = null
+  async tuiContext() {
+    return this.context
+  }
   tuiLaunch(r: SessionRecord): TuiLaunch {
     return { command: 'node', args: [], env: {}, cwd: r.cwd, engineSessionId: 's.jsonl' }
   }
@@ -84,7 +88,33 @@ describe('终端模式里改的模型、强度', () => {
     await tick()
     expect([now().model, now().effort]).toEqual(['alpha', null])
 
+    // 上下文占用（§13.2）：读到就发，没变不再发，窗口按模型补
+    const ctxTick = () =>
+      (host as unknown as { m: { native: { tuiContextTick(id: string): Promise<void> } } }).m.native.tuiContextTick(
+        rec.id,
+      )
+    const counts = { input: 100, cacheRead: 40_000, cacheWrite: 900, output: 50 }
+    await ctxTick()
+    expect(host.loaded(rec.id)!.context?.used ?? null).toBeNull()
+    fake.context = { model: 'claude-opus-4-7', used: 41_000, window: null, ...counts }
+    await ctxTick()
+    expect(host.loaded(rec.id)!.context).toMatchObject({ used: 41_000, model: 'claude-opus-4-7', stale: false })
+    expect(host.loaded(rec.id)!.context!.window).toBeGreaterThan(0)
+    fake.context = { model: 'm', used: 52_000, window: 400_000, ...counts }
+    await ctxTick()
+    expect(host.loaded(rec.id)!.context).toMatchObject({ used: 52_000, window: 400_000 })
+
+    // 终端在不在干活（§5.6）：进摘要，变了才推送；切回后清掉
+    const busy = () => host.sessions().find(s => s.record.id === rec.id)?.tuiBusy
+    expect(busy()).toBeUndefined()
+    host.setTuiBusy(rec.id, true)
+    expect(busy()).toBe(true)
+
     host.clearTui(rec.id)
+    expect(busy()).toBeUndefined()
+    fake.context = { model: 'm', used: 9, window: 400_000, ...counts }
+    await ctxTick()
+    expect(host.loaded(rec.id)!.context?.used).toBe(52_000)
     fake.changed = { model: 'gamma' }
     const asked = fake.asked.length
     await tick()

@@ -1172,7 +1172,17 @@ export class EngineHost {
   }
 
   /** 切回界面：清 tui 标记（补轮次由 syncFromTui 做） */
+  /** 终端模式里引擎在不在干活（主进程按终端输出节奏判断，docs/ui/tui-toggle.md §5.6）：变了才推送会话列表 */
+  setTuiBusy(id: string, busy: boolean): void {
+    const set = this.m.sessions.tuiBusy
+    if (busy === set.has(id)) return
+    if (busy) set.add(id)
+    else set.delete(id)
+    this.m.events.broadcastSessions()
+  }
+
   clearTui(id: string): void {
+    this.m.sessions.tuiBusy.delete(id)
     this.m.native.unwatchTui(id)
     this.m.sessions.runtime(id).tuiLive = false
     this.m.events.patchRecord(id, { tui: null })
