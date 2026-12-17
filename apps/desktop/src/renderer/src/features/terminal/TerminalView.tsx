@@ -220,20 +220,35 @@ export function TerminalView({
         if (!disposed) fitNow()
       })
     }
+    /** 上次发给终端里程序的尺寸：没变不再发（Claude Code 这类全屏界面每收到一次就清屏、整段重画） */
+    let sent = ''
     const fitNow = (): void => {
       if (disposed || !opened || el.clientWidth < 40 || el.clientHeight < 40) return
       fit.fit()
       const now = latest.current.record
-      if (!isDemo && now.status === 'running')
-        void window
-          .pixelsky!.terminal.resize(record.id, now.generation, Math.min(500, term.cols), Math.min(300, term.rows))
-          .catch(terminalError)
+      if (isDemo || now.status !== 'running') {
+        sent = ''
+        return
+      }
+      const cols = Math.min(500, term.cols),
+        rows = Math.min(300, term.rows),
+        key = `${now.generation}:${cols}x${rows}`
+      if (key === sent) return
+      sent = key
+      void window.pixelsky!.terminal.resize(record.id, now.generation, cols, rows).catch(terminalError)
     }
     refit.current = fitNow
     restyle.current = applyStyle
     if (latest.current.visible) open()
     applyStyle()
-    const observer = new ResizeObserver(fitNow)
+    // 拖分隔条、面板开合动画、拉窗口时外框每帧都变：等停下约 150ms 再量一次，拖着分隔条（data-resizing）时一直等到松手，
+    // 不然每变一列就让终端里的全屏界面整屏重画一遍（docs/ui/terminal-resize-mockup.html）。打开、换可见、改字号仍立刻量
+    let settle = 0
+    const fitSettled = (): void => {
+      window.clearTimeout(settle)
+      settle = window.setTimeout(() => (document.querySelector('[data-resizing]') ? fitSettled() : fitNow()), 150)
+    }
+    const observer = new ResizeObserver(fitSettled)
     observer.observe(el)
     const mutation = new MutationObserver(applyStyle)
     mutation.observe(document.documentElement, {
@@ -518,6 +533,7 @@ export function TerminalView({
       unwatchFont()
       stop()
       observer.disconnect()
+      window.clearTimeout(settle)
       mutation.disconnect()
       protocol.dispose()
       input.dispose()
