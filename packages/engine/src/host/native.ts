@@ -51,7 +51,15 @@ export function tuiSettingsPatch(
   }
 }
 
+/** 终端模式里多久看一眼终端里改的模型、强度（docs/ui/tui-toggle.md §13.1）：Claude 只读记录文件新追加的部分，Codex 一次 thread/read */
+const TUI_SETTINGS_EVERY = 5000
+
 export class HostNative {
+  /** 终端模式里在看设置的会话：切过去时会话的模型、强度（终端里改回来时跟着回到它） */
+  private readonly tuiWatches = new Map<
+    string,
+    { timer: ReturnType<typeof setInterval>; model: string | null; effort: Effort | null; busy: boolean }
+  >()
   private codexImport: Promise<CodexSessionImportResult> | null = null
   /** 每个项目 + 引擎最近一次的列表：第二步（尾部）共用这次的读取预算，导入时也从这里查会话开在哪个子文件夹 */
   private readonly lists = new Map<string, NativeSessionList>()
@@ -484,6 +492,61 @@ export class HostNative {
     if (rt) rt.tuiSince = undefined
     if (since) this.ctx.m.usage.recordTuiUsage(id, since)
     return result
+  }
+
+  /** 切到终端后开始看终端里改的模型、强度，概况跟着变；不补轮次，切回时 syncFromTui 照旧补（docs/ui/tui-toggle.md §13.1） */
+  watchTui(id: string): void {
+    this.unwatchTui(id)
+    const record = this.ctx.runtimes.get(id)?.snapshot.record
+    if (!record?.engineSessionId || !this.ctx.adapters[record.engine]?.tuiSettings) return
+    const timer = setInterval(() => void this.tuiSettingsTick(id).catch(() => {}), TUI_SETTINGS_EVERY)
+    timer.unref?.()
+    this.tuiWatches.set(id, { timer, model: record.model, effort: record.effort, busy: false })
+  }
+
+  unwatchTui(id: string): void {
+    const watch = this.tuiWatches.get(id)
+    if (!watch) return
+    clearInterval(watch.timer)
+    this.tuiWatches.delete(id)
+  }
+
+  /** 看一眼（定时器调，测试直接调） */
+  async tuiSettingsTick(id: string): Promise<void> {
+    const { ctx } = this
+    const watch = this.tuiWatches.get(id)
+    if (!watch) return
+    const rt = ctx.runtimes.get(id)
+    const record = rt?.snapshot.record
+    if (!rt || !record?.tui || !record.engineSessionId || ctx.closing) return this.unwatchTui(id)
+    const adapter = ctx.adapters[record.engine]
+    // 正在切回（syncFromTui 占着会话）时不动，它自己改
+    if (watch.busy || !adapter?.tuiSettings || ctx.changingSessions.has(id)) return
+    watch.busy = true
+    try {
+      const afters = rt.snapshot.items
+        .filter(item => item.kind === 'user')
+        .slice(-8)
+        .reverse()
+        .map(item => item.id)
+      const changed = await adapter.tuiSettings(record.cwd, record.engineSessionId, afters, {
+        model: watch.model,
+        effort: watch.effort,
+      })
+      // await 之后重新取：期间可能切回了界面、换了引擎
+      const now = rt.snapshot.record
+      if (changed === null || this.tuiWatches.get(id) !== watch || !now.tui || ctx.changingSessions.has(id)) return
+      // 没变的项按切过去时的算：终端里改了又改回来，会话也跟着回去
+      const patch: { model?: string | null; effort?: Effort | null } = tuiSettingsPatch(now, {
+        model: changed?.model ?? watch.model ?? undefined,
+        effort: changed?.effort ?? watch.effort ?? undefined,
+      })
+      if (!changed?.model && watch.model === null && now.model !== null) patch.model = null
+      if (!changed?.effort && watch.effort === null && now.effort !== null) patch.effort = null
+      if (Object.keys(patch).length) await ctx.m.sessions.update(id, { ...patch, rememberChoices: false })
+    } finally {
+      watch.busy = false
+    }
   }
 
   private async syncTuiTurns(

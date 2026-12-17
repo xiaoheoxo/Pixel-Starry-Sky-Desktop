@@ -1132,6 +1132,7 @@ export class EngineHost {
       const mark = adapter.tuiMark ? await adapter.tuiMark(current.cwd, launch.engineSessionId, !hadSession) : undefined
       rt.tuiLive = true
       m.events.patchRecord(id, { tui: { terminalId: '', since: Date.now(), ...(mark !== undefined && { mark }) } })
+      m.native.watchTui(id)
       // extensions.dispose 不在这里调：mcp 临时文件还要给 TUI 进程用；进程退出后由下次 prepare 覆盖或 OS 清临时目录
       return launch
     } catch (err) {
@@ -1161,6 +1162,7 @@ export class EngineHost {
 
   /** 切回界面：清 tui 标记（补轮次由 syncFromTui 做） */
   clearTui(id: string): void {
+    this.m.native.unwatchTui(id)
     this.m.sessions.runtime(id).tuiLive = false
     this.m.events.patchRecord(id, { tui: null })
   }

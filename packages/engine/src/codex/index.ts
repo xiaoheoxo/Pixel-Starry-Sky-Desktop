@@ -12,7 +12,15 @@ import type {
   TuiLaunch,
 } from '../adapter'
 import type { QuotaReading } from '../quota'
-import type { ListOptions, LiveState, NativeRead, NativeSessionList, NewerTurns, ReadOptions } from '../native/types'
+import type {
+  ListOptions,
+  LiveState,
+  NativeRead,
+  NativeSessionList,
+  NewerTurns,
+  ReadOptions,
+  SettingsChange,
+} from '../native/types'
 import {
   type AgentRuns,
   codedError,
@@ -43,7 +51,14 @@ import { codexCatalog } from './catalog'
 import { CodexCatalog } from './model-catalog'
 import { CodexSession, codexLaunchConfig, reservedCodexArg, tomlValue, type CodexLaunchOptions } from './session'
 import { CodexReader } from './reader'
-import { codexThreadExists, liveCodexThreads, listCodexThreads, newerCodexTurns, readCodexThread } from './native'
+import {
+  codexThreadExists,
+  codexThreadSettings,
+  liveCodexThreads,
+  listCodexThreads,
+  newerCodexTurns,
+  readCodexThread,
+} from './native'
 import { CodexTranslator, interruptedAgent } from './translate'
 import { loadCodexRuns, loadCodexSubagentUsage } from './runs'
 import { CODEX_NPM_PACKAGE, installCodexWithNpm, updateCodexWithNpm } from './update'
@@ -707,6 +722,14 @@ export class CodexAdapter implements EngineAdapter {
     // 终端里正开着：末尾还没结束的那一轮不补（和导入时一样），等它结束了下次 check 再补
     const live = this.nativeLive([{ id, mtimeMs: 0 }]).get(id) != null
     return newerCodexTurns(this.reader, cwd, id, after, { turns: opts?.turns, live, settings: opts?.settings })
+  }
+  tuiSettings(
+    _cwd: string,
+    id: string,
+    _afters: readonly string[],
+    launched: { model: string | null; effort: string | null },
+  ): Promise<SettingsChange | undefined | null> {
+    return codexThreadSettings(this.reader, id, launched)
   }
   hasNativeSession(record: SessionRecord): boolean {
     return !record.engineSessionId || codexThreadExists(this.codexHome(record), record.engineSessionId)

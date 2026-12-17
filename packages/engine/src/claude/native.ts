@@ -941,6 +941,40 @@ export async function readClaudeSession(
  * 补上：当前分支上 after（对话里已经有的最后一条的 uuid）之后新增的轮次（终端里又聊了几轮）。
  * 超过 turns 轮（默认 50）只给最近的，中间放一条提示。after 不在当前分支上时返回 null；记录不在时返回 null
  */
+/** after 在当前分支上的位置（-1：不在）；afterTurn 时挪到它这一轮的末尾 */
+function anchorAt(chain: readonly IndexRow[], after: string, afterTurn?: boolean): number {
+  // 接力写入的行换了新 uuid，原来的条目 id 记在 pixelskyItemId：也认，不然换过引擎的对话会从更早的一条算起、把接力的轮次重复补一遍
+  let at = chain.findIndex(r => r.uuid === after || r.pixelskyItemId === after)
+  if (at >= 0 && afterTurn && isTurn(chain[at])) {
+    // 这一轮的末尾：下一条用户消息之前的最后一行
+    let next = at + 1
+    while (next < chain.length && !isTurn(chain[next])) next++
+    at = next - 1
+  }
+  return at
+}
+
+/**
+ * 终端模式里看一眼（docs/ui/tui-toggle.md §13.1）：afters（像素星空认识的用户消息，新的在前）里第一条在记录里的那一轮之后，
+ * 模型、强度变了没有。只看索引、不读条目；记录不在、一条都对不上返回 null
+ */
+export async function settingsSince(
+  projectsDir: string,
+  cwd: string,
+  id: string,
+  afters: readonly string[],
+): Promise<SettingsChange | undefined | null> {
+  if (!UUID.test(id)) throw new Error('会话 id 不对')
+  const file = findClaudeTranscript(projectsDir, cwd, id)
+  if (!file) return null
+  const chain = branchRows(await transcriptIndex(file))
+  for (const after of afters) {
+    const at = anchorAt(chain, after, true)
+    if (at >= 0) return settingsChange(chain.slice(0, at + 1), chain.slice(at + 1))
+  }
+  return null
+}
+
 export async function newerTurns(
   projectsDir: string,
   cwd: string,
@@ -958,15 +992,8 @@ export async function newerTurns(
   if (!file) return null
   const idx = await transcriptIndex(file, { signal: opts.signal, onProgress: opts.onProgress, chunk: opts.chunk })
   const chain = branchRows(idx)
-  // 接力写入的行换了新 uuid，原来的条目 id 记在 pixelskyItemId：也认，不然换过引擎的对话会从更早的一条算起、把接力的轮次重复补一遍
-  let at = chain.findIndex(r => r.uuid === after || r.pixelskyItemId === after)
+  const at = anchorAt(chain, after, opts.afterTurn)
   if (at < 0) return null
-  if (opts.afterTurn && isTurn(chain[at])) {
-    // 这一轮的末尾：下一条用户消息之前的最后一行
-    let next = at + 1
-    while (next < chain.length && !isTurn(chain[next])) next++
-    at = next - 1
-  }
   let rest = chain.slice(at + 1)
   let starts = turnIndexes(rest)
   if (opts.live && starts.length && !rest.slice(starts.at(-1)).some(r => r.end)) {

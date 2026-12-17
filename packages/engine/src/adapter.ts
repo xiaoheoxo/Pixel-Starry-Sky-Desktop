@@ -295,6 +295,16 @@ export interface EngineAdapter {
     opts?: { turns?: number; afterTurn?: boolean; settings?: { model: string | null; effort: string | null } },
   ): Promise<NewerTurns | null>
   /**
+   * 终端模式里定时看一眼终端里改的模型、强度（docs/ui/tui-toggle.md §13.1），不读条目：Claude 和 afters（像素星空认识的用户消息，
+   * 新的在前）那一轮之前的回复比，Codex 和切过去时带的 launched 比。只给变了的；记录不在、对不上返回 null
+   */
+  tuiSettings?(
+    cwd: string,
+    id: string,
+    afters: readonly string[],
+    launched: { model: string | null; effort: string | null },
+  ): Promise<import('./native/types').SettingsChange | undefined | null>
+  /**
    * 终端模式按位置补轮次（Antigravity 的回放没有稳定 id §12.7；Pixel 沿 parentId §12.8）：切到终端时记下记录里的位置，
    * 切回时从那往后取。fresh：会话是这次切换时新建的（还是空的）。tuiMark 读不到返回 null；
    * newerSinceMark 对不上（终端里 /rewind、/clear、/tree 过）或读不到返回 null。有这一对时宿主不再用 newerNativeTurns 按 id 找

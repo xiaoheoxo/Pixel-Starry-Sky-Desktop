@@ -81,6 +81,7 @@ import {
   listClaudeSessions,
   newerTurns,
   readClaudeSession,
+  settingsSince,
   type ClaudeSessionList,
   type ListOptions,
   type LiveState,
@@ -88,6 +89,7 @@ import {
   type NewerTurns,
   type ReadOptions,
 } from './native'
+import type { SettingsChange } from '../native/types'
 import { LONG_CONTEXT_ENV, claudeModelName, windowSettings } from './long-context'
 import { appPromptFile } from './auto-plan'
 
@@ -460,6 +462,11 @@ export class ClaudeAdapter implements EngineAdapter {
       afterTurn: opts?.afterTurn,
       live: live === 'terminal' || live === 'other',
     }).then(r => this.aliased(r))
+  }
+
+  async tuiSettings(cwd: string, id: string, afters: readonly string[]): Promise<SettingsChange | undefined | null> {
+    const changed = await settingsSince(this.projectsDir(), cwd, id, afters)
+    return changed ? (await this.aliased({ changed }))!.changed : changed
   }
 
   hasNativeSession(record: SessionRecord): boolean {

@@ -781,6 +781,16 @@ export function codexSettingsChange(
   return changed.model || changed.effort ? changed : undefined
 }
 
+/** 终端模式里看一眼（docs/ui/tui-toggle.md §13.1）：只读线程的设置，不读轮次；线程不在返回 null */
+export async function codexThreadSettings(
+  reader: CodexRpc,
+  id: string,
+  launched: { model: string | null; effort: string | null },
+): Promise<SettingsChange | undefined | null> {
+  const thread = await threadMeta(reader, id)
+  return thread ? codexSettingsChange(thread, launched) : null
+}
+
 export async function newerCodexTurns(
   reader: CodexRpc,
   cwd: string,

@@ -23,6 +23,7 @@ import {
   listClaudeSessions,
   liveClaudeSession,
   newerTurns,
+  settingsSince,
   readClaudeSession,
   splitPrompt,
 } from '../src/claude/native'
@@ -840,6 +841,13 @@ describe('导入：行的取舍', () => {
       model: 'claude-fable-5-2',
       effort: 'xhigh',
     })
+    // 终端模式里只看设置（§13.1）：从第一条对得上的用户消息算起，一条都对不上是 null
+    expect(await settingsSince(projects, cwd, id(1), ['不在的', 'u1'])).toEqual({
+      model: 'claude-fable-5-2',
+      effort: 'xhigh',
+    })
+    expect(await settingsSince(projects, cwd, id(1), ['t2'])).toEqual({ model: 'claude-fable-5-2' })
+    expect(await settingsSince(projects, cwd, id(1), ['不在的'])).toBeNull()
     // 新对话直接在终端里聊的（之前没有回复）：和第一条回复比
     expect((await readClaudeSession(projects, cwd, id(1)))!.changed).toEqual({
       model: 'claude-fable-5-2',
