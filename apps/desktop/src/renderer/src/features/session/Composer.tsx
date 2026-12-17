@@ -722,8 +722,8 @@ export function Composer({
                 ? tr('composer.audio.platform')
                 : tr('composer.audio.cannot', { p0: audioModel ?? tr('composer.audio.thisModel') }),
           }
-  const audioBlocked = audioNote?.tone === 'warn'
-  const canSend = hasContent && !busy && !reading && !imageDraft.loading && !fileDraft.loading && !audioBlocked
+  // 听不了只提示，音频按路径发（引擎那边兜底），不拦发送
+  const canSend = hasContent && !busy && !reading && !imageDraft.loading && !fileDraft.loading
 
   /** 读附件排队进行，读的时候发送键不可用；取消时不等卡住的那个，队列照样往下走 */
   const read = (work: (signal: AbortSignal) => Promise<void>): void => {
@@ -1172,7 +1172,7 @@ export function Composer({
           data-composer-send
           aria-label={running ? translate('加入队列') : translate('发送')}
           aria-disabled={!canSend}
-          title={audioBlocked ? audioNote!.text : running ? translate('加入队列（Enter）') : translate('发送（Enter）')}
+          title={running ? translate('加入队列（Enter）') : translate('发送（Enter）')}
           onClick={() => void submit()}
           className={cn(
             'no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-md',

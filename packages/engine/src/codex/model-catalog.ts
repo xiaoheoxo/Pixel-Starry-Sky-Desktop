@@ -208,7 +208,8 @@ export function catalogWith(
     const wider = !!window && window > max
     const asyncChanged = withAsyncAsk(own, extras.asyncAsk) !== own
     // 不给目录文件时 Codex 的自动审核本来就用对话的模型：只有窗口变宽、开 Ultrafast、换审核模型、改异步提问能力或要补子智能体模型时才生成
-    const audio = extras.audio === true && withAudio(own) !== own
+    // 要能听就总生成：自带目录本来就写了 audio 时返回 null，宿主会以为没写、把音频降成路径
+    const audio = extras.audio === true
     if (!wider && !ultrafast && review === model && !asyncChanged && !added.length && !audio) return null
     const sized = wider ? { ...own, context_window: window, max_context_window: window } : own
     const changed = decorate(audio ? withAudio(sized) : sized)

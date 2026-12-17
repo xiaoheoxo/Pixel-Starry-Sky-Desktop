@@ -24,5 +24,8 @@ describe('输入框音频（docs/ui/codex-audio-input.md）', () => {
     expect(hearsAudio({ ...base, source: 'platform', groupAudio: true, engineAudio: false })).toBe(false)
     expect(hearsAudio({ ...base, engineAudio: false })).toBe(false)
     expect(hearsAudio({ ...base, source: 'self', model: null })).toBe(false)
+    // GPT-6.3+：自己登录、自定义接口都算能听
+    expect(hearsAudio({ ...base, source: 'self', model: 'gpt-6.3-astra' })).toBe(true)
+    expect(hearsAudio({ ...base, source: 'custom', model: 'gpt-6.3-astra' })).toBe(true)
   })
 })

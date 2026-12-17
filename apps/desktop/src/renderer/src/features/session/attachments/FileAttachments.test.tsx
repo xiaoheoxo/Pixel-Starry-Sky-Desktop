@@ -80,10 +80,11 @@ describe('音频卡片（docs/ui/codex-audio-input.md §3）', () => {
     expect(html).toContain('data-audio-note="ok"')
   })
 
-  it('听不了：卡片变黄、提示用警告色', () => {
+  it('能听：卡片标「直接发」；听不了：标「按路径」、提示用警告色', () => {
+    expect(withNote('ok')).toContain('直接发')
     const html = withNote('warn')
-    expect(html).toContain('bg-warn/10')
+    expect(html).toContain('按路径')
+    expect(html).not.toContain('直接发')
     expect(html).toMatch(/data-audio-note="warn"[^>]*text-warn/)
-    expect(withNote('info')).not.toContain('bg-warn/10')
   })
 })

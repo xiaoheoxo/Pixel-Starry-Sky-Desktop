@@ -56,6 +56,7 @@ import {
   phraseNotice,
   parseGoalCommand,
   ULTRAFAST_DROPPED,
+  autoAudioInput,
   autoImageInput,
   codexSubagentModels,
   codexUltrafastAllowed,
@@ -490,8 +491,10 @@ export async function codexLaunchConfig(
   const asyncAsk = options.askQuestions !== false
   let audio = false
   const needsOwnAsync = !gatewayProvider && !!model && asyncAsk && /^gpt-[6-9](?:[.-]|$)/i.test(model)
+  // 自己登录、模型能听（GPT-6.3+ 等）：目录里补上 audio，音频才直接发（docs/ui/codex-audio-input.md §2）
+  const ownAudio = !gatewayProvider && !record.provider && !record.platform && !!model && autoAudioInput(model)
   if (
-    (gatewayProvider || needsOwnAsync) &&
+    (gatewayProvider || needsOwnAsync || ownAudio) &&
     model &&
     options.modelCatalog &&
     !(options.args ?? []).some(arg => arg.includes('model_catalog_json'))
@@ -511,6 +514,7 @@ export async function codexLaunchConfig(
           asyncAsk,
           extraModels: routeSubagents,
           ...input,
+          ...(ownAudio ? { audio: true } : {}),
           // 自己登录：以刷新后的模型表为底，不盖掉远程下发的模型和档位（docs/ui/persistent-effort.md §8）
           ...(gatewayProvider ? {} : { live: true }),
         }
@@ -651,8 +655,8 @@ export class CodexSession implements EngineSession {
   private procViaGateway = false
   /** 经网关时这条线路的模型（codexLaunchConfig 的 routeModels）；自有为 null */
   private routeModels: string[] | null = null
-  /** 这个进程的模型目录能听音频（codexLaunchConfig） */
-  private hearsAudio = false
+  /** 这个进程的模型目录里能听音频的模型（codexLaunchConfig 只给启动时的模型补 audio）；null 是都听不了 */
+  private hearsAudio: string | null = null
   /** 指定的子智能体模型这条线路里没有、没带上；subagentNotice 是已经提示过的那个 */
   private subagentSkipped: string | null = null
   private subagentNotice: string | null = null
@@ -832,7 +836,7 @@ export class CodexSession implements EngineSession {
     // 经平台线路 / 自定义接口也起派遣钩子，候选按线路的模型表核对（docs/ui/codex-subagent-model.md §10）
     this.dispatchMode = advisor?.dispatchMode
     this.routeModels = launched.routeModels
-    this.hearsAudio = launched.audio
+    this.hearsAudio = launched.audio ? (record.model ?? this.options.defaultModel?.() ?? null) : null
     this.subagentSkipped = launched.subagentSkipped
     this.dispatchSetupIssue = null
     this.dispatchReplaced = null
@@ -1220,7 +1224,9 @@ export class CodexSession implements EngineSession {
   }
   private input(text: string, attachments: ImageAttachment[], audio: readonly FileAttachment[] = []): Message[] {
     // 目录没写能听音频（平台线路、自有登录、关了「听音频」的模型）：音频照普通文件按路径写进正文，模型至少知道有这个文件
-    if (!this.hearsAudio && audio.length) {
+    // 中途换了别的模型（不重启进程）：目录里它没有 audio，直接发会被换成「audio content omitted」
+    const current = this.settings?.model
+    if ((!this.hearsAudio || (current && current !== this.hearsAudio)) && audio.length) {
       text = messageWithFiles(text, [...audio])
       audio = []
     }

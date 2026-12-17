@@ -28,15 +28,21 @@ describe('模型能不能看图', () => {
 })
 
 describe('模型能不能听音频（自动）', () => {
-  it('Gemini 2.5 及以后、名字带 audio 的算能听', async () => {
+  it('Gemini 2.5、GPT-6.3 及以后、名字带 audio 的算能听', async () => {
     const { autoAudioInput } = await import('./image-input')
+    const auto = (id: string) => autoAudioInput(id)
     expect(
-      ['gemini-2.5-pro', 'google/gemini-3-flash', 'gemini-4-neon', 'gpt-4o-audio-preview', 'gpt-audio-mini'].map(
-        autoAudioInput,
-      ),
-    ).toEqual([true, true, true, true, true])
-    expect(['gemini-2.0-flash', 'gpt-5', 'deepseek-v4-pro', 'claude-opus-4', 'audiocraft'].map(autoAudioInput)).toEqual(
-      [false, false, false, false, false],
-    )
+      [
+        'gemini-2.5-pro',
+        'google/gemini-3-flash',
+        'gpt-6.3-astra',
+        'gpt-7',
+        'gpt-4o-audio-preview',
+        'gpt-audio-mini',
+      ].map(auto),
+    ).toEqual([true, true, true, true, true, true])
+    expect(
+      ['gemini-2.0-flash', 'gpt-5.5', 'gpt-6.2-sol', 'deepseek-v4-pro', 'claude-opus-4', 'audiocraft'].map(auto),
+    ).toEqual([false, false, false, false, false, false])
   })
 })

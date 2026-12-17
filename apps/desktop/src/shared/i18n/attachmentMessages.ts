@@ -147,14 +147,16 @@ export const attachmentMessages = {
   'composer.audio.play': { zh: '试听', en: 'Play' },
   'composer.audio.pause': { zh: '暂停', en: 'Pause' },
   'composer.audio.hears': { zh: '{p0} 能听音频', en: '{p0} can hear audio' },
+  'composer.audio.direct': { zh: '直接发', en: 'Direct' },
+  'composer.audio.byPath': { zh: '按路径', en: 'As path' },
   'composer.audio.thisModel': { zh: '当前模型', en: 'The current model' },
   'composer.audio.cannot': {
-    zh: '{p0} 听不了音频。换一个能听的模型（比如 Gemini 2.5 及以后），或去掉这段音频',
-    en: '{p0} can’t hear audio. Switch to a model that can (e.g. Gemini 2.5+), or remove the audio',
+    zh: '{p0} 听不了音频，音频按文件路径发给它。想让模型直接听，换成 GPT-6.3、Gemini 2.5 及以后',
+    en: '{p0} can’t hear audio, so it gets the file path. For direct listening, switch to GPT-6.3+ or Gemini 2.5+',
   },
   'composer.audio.platform': {
-    zh: '这条线路不能发音频。换一条能听音频的线路或自定义接口，或去掉这段音频',
-    en: 'This route can’t send audio. Switch to a route or custom API that can hear audio, or remove the audio',
+    zh: '这条线路不能直接发音频，音频按文件路径发。想让模型直接听，换一条能听音频的线路或自定义接口',
+    en: 'This route can’t send audio directly, so the file path is sent. For direct listening, switch to a route or custom API that can hear audio',
   },
   'composer.audio.otherEngine': {
     zh: '只有 Codex 会话能直接听音频；这里只发文件路径，智能体用工具处理',

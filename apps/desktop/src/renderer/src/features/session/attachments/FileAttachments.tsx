@@ -199,8 +199,16 @@ function FileCard({ file, onRemove }: { file: FileAttachment; onRemove?: (id: st
   )
 }
 
-/** 音频卡片（docs/ui/codex-audio-input.md §3）：试听只在刚加进来、内存里还有文件时 */
-function AudioCard({ file, warn, onRemove }: { file: FileAttachment; warn: boolean; onRemove?: (id: string) => void }) {
+/** 音频卡片（docs/ui/codex-audio-input.md §3）：试听只在刚加进来、内存里还有文件时；direct = 模型能听、直接发，否则按路径发 */
+function AudioCard({
+  file,
+  direct,
+  onRemove,
+}: {
+  file: FileAttachment
+  direct: boolean
+  onRemove?: (id: string) => void
+}) {
   useI18n()
   const player = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -229,7 +237,7 @@ function AudioCard({ file, warn, onRemove }: { file: FileAttachment; warn: boole
       title={[file.name, file.path && tr('composer.file.path', { p0: file.path })].filter(Boolean).join('\n')}
       className={cn(
         'relative flex h-12 max-w-80 min-w-40 items-center gap-2 rounded-lg border pl-1.5',
-        warn ? 'border-warn/40 bg-warn/10' : 'border-line-card bg-subtle',
+        direct ? 'border-success/40 bg-subtle' : 'border-line-card bg-subtle',
         onRemove ? 'pr-7' : 'pr-3',
       )}
     >
@@ -248,7 +256,10 @@ function AudioCard({ file, warn, onRemove }: { file: FileAttachment; warn: boole
         {peaks.map((peak, i) => (
           <span
             key={i}
-            className={cn('w-0.5 rounded-full', i / peaks.length < progress ? 'bg-accent' : 'bg-fg-faint')}
+            className={cn(
+              'w-0.5 rounded-full',
+              i / peaks.length < progress ? 'bg-accent' : direct ? 'bg-success' : 'bg-fg-faint',
+            )}
             style={{ height: `${Math.max(15, peak * 100)}%` }}
           />
         ))}
@@ -256,7 +267,10 @@ function AudioCard({ file, warn, onRemove }: { file: FileAttachment; warn: boole
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-list text-fg">{file.name}</span>
         <span className="truncate text-label text-fg-muted">
-          {audioDuration(file.audio?.durationMs ?? 0)} · {fileSize(file.bytes)}
+          {audioDuration(file.audio?.durationMs ?? 0)} · {fileSize(file.bytes)} ·{' '}
+          <span className={direct ? 'text-success' : undefined}>
+            {tr(direct ? 'composer.audio.direct' : 'composer.audio.byPath')}
+          </span>
         </span>
       </span>
       {onRemove && (
@@ -292,7 +306,7 @@ export function FileAttachments({
       <div data-file-attachments className="flex max-h-40 min-w-0 flex-wrap gap-2 overflow-y-auto">
         {files.map(file =>
           file.audio ? (
-            <AudioCard key={file.id} file={file} warn={audioNote?.tone === 'warn'} onRemove={onRemove} />
+            <AudioCard key={file.id} file={file} direct={audioNote?.tone === 'ok'} onRemove={onRemove} />
           ) : (
             <FileCard key={file.id} file={file} onRemove={onRemove} />
           ),
