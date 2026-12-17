@@ -270,6 +270,8 @@ export function Composer({
   const [maxHeight, setMaxHeight] = useState(LINE_HEIGHT * MAX_ROWS + paddingY)
   /** 输入框内容的高度（含内边距），输入框报上来 */
   const [contentHeight, setContentHeight] = useState(56)
+  /** 只是文字那几行的高度（不含内边距） */
+  const [linesHeight, setLinesHeight] = useState(LINE_HEIGHT)
   // 引擎 / 额度来源 / 模型菜单；已开始的会话切换平台 ↔ 自有前先确认（docs/ui/source-switch.md §3.4）
   const [menuOpen, setMenuOpen] = useState(false)
   const [addMenu, setAddMenu] = useState(false)
@@ -647,8 +649,9 @@ export function Composer({
   }, [collapsed, attachmentCount])
   const folded = collapsed || (lean && !tray)
   // 方案 D 只有一行时（docs/ui/composer-align.md 方案 B）：字和「＋」、麦克风在框里竖直居中，拖高过的框也不再字在顶上、按钮在底边。
-  // 行数要扣掉上一次用的上下边距再算（居中时边距跟着框变大，内容高度也跟着变），不然会来回跳
-  const centerPad = useRef(COMPACT_PADDING_Y)
+  // 方案 D 的高度和行数只看文字那几行（linesHeight）再加平常的边距：居中时边距跟着框变大，拿含边距的内容高度算框高会
+  // 框高 → 边距 → 框高越喂越高（行高量出 24.3 这种小数、向上取整后每次 +1 长到上限，拖高再恢复自动高度也停在原处）
+  const leanHeight = Math.ceil(linesHeight) + COMPACT_PADDING_Y
   const textHeight = Math.max(
     collapsed || lean
       ? LINE_HEIGHT + COMPACT_PADDING_Y
@@ -658,13 +661,13 @@ export function Composer({
     composerHeight !== null
       ? Math.min(composerHeight, maxHeight)
       : autoHeight
-        ? Math.min(contentHeight, automaticMax)
+        ? Math.min(lean ? leanHeight : contentHeight, automaticMax)
         : 0,
   )
 
-  const oneLine = lean && Math.round((contentHeight - centerPad.current) / LINE_HEIGHT) <= 1
-  const linePad = oneLine ? Math.max(COMPACT_PADDING_Y / 2, (textHeight - LINE_HEIGHT) / 2) : COMPACT_PADDING_Y / 2
-  centerPad.current = linePad * 2
+  const oneLine = lean && Math.round(linesHeight / LINE_HEIGHT) <= 1
+  // 按这一行实际多高居中（带粘贴标签、emoji 的行可能比 24 高），文字区正好放得下，不冒「第几行」
+  const linePad = oneLine ? Math.max(COMPACT_PADDING_Y / 2, (textHeight - linesHeight) / 2) : COMPACT_PADDING_Y / 2
   // 拖过高度时的「恢复自动高度」：方案 D 放在下面一排，其余照旧骑在卡片上边
   const autoHeightButton = composerHeight !== null && autoHeight && (
     <button
@@ -1597,7 +1600,10 @@ export function Composer({
               }
               height={textHeight}
               auto={composerHeight === null && autoHeight}
-              onContentHeight={setContentHeight}
+              onContentHeight={(height, lines) => {
+                setContentHeight(height)
+                setLinesHeight(lines)
+              }}
               tight={chatgpt}
               compact={collapsed || lean}
               className="text-prose text-fg"

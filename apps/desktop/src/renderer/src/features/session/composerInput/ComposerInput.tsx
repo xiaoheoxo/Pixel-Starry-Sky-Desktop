@@ -49,7 +49,8 @@ interface Props {
   autoFocus?: boolean
   /** 编辑器高度（px）；内容高度通过 onContentHeight 报给外面，由外面算 */
   height: number
-  onContentHeight(height: number): void
+  /** height 含上下留白；lines 只是文字那几行（不含留白，一行居中时留白跟着框变，用它才不会框高 → 留白 → 框高越喂越高） */
+  onContentHeight(height: number, lines: number): void
   /** 底部内边距小一点（ChatGPT 风格，按钮在卡片右下角） */
   tight?: boolean
   /** 收着（docs/ui/composer-grow.md）：上下边距都小一号 */
@@ -144,9 +145,12 @@ const theme = EditorView.theme({
 })
 
 /** CodeMirror 的 contentHeight 不含滚动视口外的固定留白，自动增高时补回。 */
-function inputContentHeight(view: EditorView): number {
+function reportHeight(view: EditorView, report: Props['onContentHeight']): void {
   const style = window.getComputedStyle(view.dom)
-  return Math.ceil(view.contentHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom))
+  report(
+    Math.ceil(view.contentHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)),
+    view.contentHeight,
+  )
 }
 
 export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function ComposerInput(props, forwarded) {
@@ -286,7 +290,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
           if (update.state.field(pasteField) !== update.startState.field(pasteField))
             savePastes(key, update.state.field(pasteField))
           if (update.geometryChanged || update.heightChanged || update.docChanged)
-            p.onContentHeight(inputContentHeight(update.view))
+            reportHeight(update.view, p.onContentHeight)
           syncOverflow(update.view)
         }),
       ],
@@ -328,7 +332,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
       annotations: Transaction.addToHistory.of(false),
     })
     registry.set(composerKey, handle)
-    latest.current.onContentHeight(inputContentHeight(view.current))
+    reportHeight(view.current, latest.current.onContentHeight)
     syncOverflow(view.current)
     return () => {
       if (registry.get(composerKey) === handle) registry.delete(composerKey)
@@ -397,7 +401,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
 
   // 收着 / 展开换了边距：内容高度跟着变，重新报给外面（CSS 已经生效，读得到新的边距）
   useLayoutEffect(() => {
-    if (view.current) latest.current.onContentHeight(inputContentHeight(view.current))
+    if (view.current) reportHeight(view.current, latest.current.onContentHeight)
   }, [props.compact])
 
   return (
