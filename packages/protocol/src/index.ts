@@ -318,6 +318,10 @@ export {
 } from './types/engine'
 export {
   AUTO_COMPACT_PCTS,
+  AUTO_COMPACT_PCT_RANGE,
+  AUTO_COMPACT_TOKENS_RANGE,
+  CLAUDE_COMPACT_TOKENS_MIN,
+  autoCompactError,
   EFFORTS,
   defaultableEfforts,
   isSessionOnlyEffort,

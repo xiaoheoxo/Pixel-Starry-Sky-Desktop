@@ -47,6 +47,7 @@ if (process.env.FAKE_CLAUDE_ENV_LOG)
       token: process.env.ANTHROPIC_AUTH_TOKEN,
       key: process.env.ANTHROPIC_API_KEY,
       autoCompact: process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE,
+      compactWindow: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       todoTools: process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS,
     }),
   )

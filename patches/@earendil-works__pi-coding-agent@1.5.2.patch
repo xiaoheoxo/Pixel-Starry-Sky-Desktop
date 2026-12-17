@@ -23,7 +23,7 @@ diff --git a/dist/core/compaction/compaction.js b/dist/core/compaction/compactio
 index 9b1a409..d46ac41 100644
 --- a/dist/core/compaction/compaction.js
 +++ b/dist/core/compaction/compaction.js
-@@ -173,20 +173,35 @@ export function estimateProjectedContextTokens(projection, branchEntries) {
+@@ -173,20 +173,39 @@ export function estimateProjectedContextTokens(projection, branchEntries) {
  export function shouldCompact(contextTokens, contextWindow, settings) {
      if (!settings.enabled)
          return false;
@@ -31,6 +31,10 @@ index 9b1a409..d46ac41 100644
 +    // 和下面 Pi 自己的规则取先到的那个（同 Claude Code 的阈值覆盖）。一轮中途发请求前、一轮结束时都经过这里
 +    const pixelskyPct = Number(process.env.PIXELSKY_AUTOCOMPACT_PCT);
 +    if (Number.isInteger(pixelskyPct) && pixelskyPct >= 1 && pixelskyPct <= 99 && contextWindow > 0 && contextTokens >= (contextWindow * pixelskyPct) / 100)
++        return true;
++    // 按 token 数（PIXELSKY_AUTOCOMPACT_TOKENS，docs/ui/compact-threshold-custom.md）：占用到这么多就压缩
++    const pixelskyTokens = Number(process.env.PIXELSKY_AUTOCOMPACT_TOKENS);
++    if (Number.isInteger(pixelskyTokens) && pixelskyTokens > 0 && contextTokens >= pixelskyTokens)
 +        return true;
      return contextTokens > contextWindow - settings.reserveTokens;
  }
@@ -61,7 +65,7 @@ index 9b1a409..d46ac41 100644
          }
          else if (block.type === "image") {
              chars += ESTIMATED_IMAGE_CHARS;
-@@ -195,8 +210,7 @@ function estimateTextAndImageContentChars(content) {
+@@ -195,8 +214,7 @@ function estimateTextAndImageContentChars(content) {
      return chars;
  }
  /**
@@ -71,7 +75,7 @@ index 9b1a409..d46ac41 100644
   */
  export function estimateTokens(message) {
      let chars = 0;
-@@ -207,45 +221,45 @@ export function estimateTokens(message) {
+@@ -207,45 +225,45 @@ export function estimateTokens(message) {
              if (system.sections) {
                  for (const section of Object.values(system.sections)) {
                      if (section)

@@ -162,6 +162,8 @@ export interface PixelLaunchOptions {
   contextWindows?: ContextWindows
   /** 设置 › 引擎「自动压缩阈值」（百分比）：经环境变量交给 Pi 补丁里的 shouldCompact（docs/own-cli.md §15） */
   autoCompactPct?: number | null
+  /** 自动压缩的 token 数（docs/ui/compact-threshold-custom.md §3） */
+  autoCompactTokens?: number | null
   /** 测试用：等 Pi 开始处理一条提示最多多久没动静（默认 PROMPT_START_MS） */
   promptStartMs?: number
   /**

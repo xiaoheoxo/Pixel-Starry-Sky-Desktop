@@ -277,6 +277,7 @@ const demoLocal = (): EngineLocalConfig => ({
   askQuestions: true,
   autoPlan: true,
   autoCompactPct: null,
+  autoCompactTokens: null,
   hidden: false,
   rememberChoices: false,
   peerMessages: false,

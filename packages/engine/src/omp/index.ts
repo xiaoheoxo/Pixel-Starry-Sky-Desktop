@@ -51,7 +51,7 @@ export interface OmpAdapterOptions {
   systemProxy?: () => string | null
   /** 平台 / 自定义 API 会话的网关环境（platform.ts sessionEnv，同像素星空引擎） */
   sessionEnv?: (record: SessionRecord) => NodeJS.ProcessEnv
-  launchOptions?: () => Pick<PixelLaunchOptions, 'args' | 'contextWindows'>
+  launchOptions?: () => Pick<PixelLaunchOptions, 'args' | 'contextWindows' | 'autoCompactPct' | 'autoCompactTokens'>
   /** 应用数据目录：网关扩展写在 <dataDir>/omp/ 下；没给时用临时目录 */
   dataDir?: string
   /** 测试里直接给启动方式（不查找、不跑 --version） */
@@ -290,8 +290,11 @@ export class OmpAdapter implements EngineAdapter {
       flavor: 'omp',
       launch: ompLaunch,
       ...(viaGateway(record) ? { extensionFile: this.gatewayFile() } : {}),
-      configFile: (settings, isolated, pick) =>
-        writeOmpOverlay(this.ompDir(), ompOverlayText(settings, isolated, pick)),
+      configFile: (settings, isolated, pick) => {
+        const o = this.opts.launchOptions?.()
+        const compact = { pct: o?.autoCompactPct ?? null, tokens: o?.autoCompactTokens ?? null }
+        return writeOmpOverlay(this.ompDir(), ompOverlayText(settings, isolated, pick, compact))
+      },
       planFile: writeOmpPlan(this.ompDir()),
       turnFile: () => writeOmpTurn(this.ompDir()),
       toolsFile: () => writeOmpTools(this.ompDir()),

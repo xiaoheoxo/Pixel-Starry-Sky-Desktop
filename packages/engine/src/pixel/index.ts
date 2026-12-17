@@ -42,6 +42,8 @@ const log = logger('engine.pixel')
 
 /** 自动压缩阈值交给命令行的环境变量：Pi 补丁里的 shouldCompact 读它（patches/@earendil-works__pi-coding-agent@1.4.0.patch，docs/own-cli.md §15） */
 export const AUTO_COMPACT_ENV = 'PIXELSKY_AUTOCOMPACT_PCT'
+/** 按 token 数压缩（Pi 补丁的 shouldCompact 读，docs/ui/compact-threshold-custom.md §3） */
+export const AUTO_COMPACT_TOKENS_ENV = 'PIXELSKY_AUTOCOMPACT_TOKENS'
 
 export interface PixelAdapterOptions {
   /** 用户在设置里替换的命令（脚本入口或可执行文件，绝对路径或 PATH 上的命令名） */
@@ -205,6 +207,7 @@ export class PixelAdapter implements EngineAdapter {
     const env = this.sessionEnvironment(result.launcher, ctx.record())
     // 只给会话进程：旁聊是复制出来的会话文件，问一次就丢，不该花钱压缩
     if (launch.autoCompactPct) env[AUTO_COMPACT_ENV] = String(launch.autoCompactPct)
+    if (launch.autoCompactTokens) env[AUTO_COMPACT_TOKENS_ENV] = String(launch.autoCompactTokens)
     return new PixelSession(result.launcher, env, ctx, launch)
   }
 
@@ -274,6 +277,7 @@ export class PixelAdapter implements EngineAdapter {
     // 真正的 Node 不需要；留着会传给终端里跑的命令（里面要是起 Electron 程序会当成 Node）
     if (launcher !== result.launcher) delete env.ELECTRON_RUN_AS_NODE
     if (options.autoCompactPct) env[AUTO_COMPACT_ENV] = String(options.autoCompactPct)
+    if (options.autoCompactTokens) env[AUTO_COMPACT_TOKENS_ENV] = String(options.autoCompactTokens)
     return {
       command: launcher.command,
       args: [...launcher.args, ...pixelTuiArgs(record, file, launch.args)],

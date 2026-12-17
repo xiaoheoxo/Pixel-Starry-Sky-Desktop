@@ -31,4 +31,47 @@ export const contextMessages = {
     en: 'Codex compacts at window × this percentage. The window comes from what you set here, then what Codex reported, then the built-in price table; when none is known Codex decides. Applies to all Codex conversations (cloud, own account, custom API).',
   },
   'contextWindow.settings': { zh: '上下文设置…', en: 'Context settings…' },
+  // 自定义自动压缩触发点（docs/ui/compact-threshold-custom.md）
+  'contextWindow.compactCustom': { zh: '自定义…', en: 'Custom…' },
+  'contextWindow.compactUnit': { zh: '单位', en: 'Unit' },
+  'contextWindow.compactUnitTokens': { zh: 'token 数', en: 'Tokens' },
+  'contextWindow.compactUnitPct': { zh: '比例', en: 'Percent' },
+  'contextWindow.compactTokensLabel': { zh: '自动压缩的 token 数', en: 'Compaction token count' },
+  'contextWindow.compactPctLabel': { zh: '自动压缩的比例', en: 'Compaction percentage' },
+  'contextWindow.compactPctRange': {
+    zh: '比例填 10–95 的整数，没保存',
+    en: 'Enter a whole number from 10 to 95. Not saved',
+  },
+  'contextWindow.compactTokensRange': {
+    zh: 'token 数填 10K–10M，没保存',
+    en: 'Enter 10K–10M tokens. Not saved',
+  },
+  'contextWindow.compactClaudeMin': {
+    zh: 'Claude Code 最少 100K，小了它会忽略，没保存',
+    en: 'Claude Code needs at least 100K and ignores smaller values. Not saved',
+  },
+  'contextWindow.compactTokensHint.codex': {
+    zh: '用到这么多 token 时压缩；比模型窗口还大的模型由 Codex 自己决定。可以写 180k、1m。',
+    en: 'Compacts at this many tokens; for models whose window is smaller, Codex decides. You can write 180k or 1m.',
+  },
+  'contextWindow.compactTokensHint.claude': {
+    zh: 'Claude Code 把这个数当作压缩用的窗口，在末尾留出余量时压缩，所以会比这个数略早一点。最少 100K，可以写 180k、1m。',
+    en: 'Claude Code treats this as the window for compaction and compacts with some room left, so a little before this number. At least 100K; you can write 180k or 1m.',
+  },
+  'contextWindow.compactTokensHint.pixel': {
+    zh: '占用到这么多 token 就压缩（一轮中途、一轮结束时都会检查）；像素星空自己的规则先到时照旧按它。可以写 180k、1m。',
+    en: "Compacts at this many tokens (checked mid-turn and when a turn ends); if Pixel Starry Sky's own rule comes first, it still applies. You can write 180k or 1m.",
+  },
+  'contextWindow.ompCompactHint': {
+    zh: '只对像素星空打开的 oh-my-pi 生效，不改你自己的 ~/.omp 设置；设了以后你在 omp 里按模型设的阈值这里不用。改了以后下一条消息生效。',
+    en: 'Only applies to oh-my-pi started by Pixel Starry Sky; your own ~/.omp settings are not changed. When set, per-model thresholds from your omp config are not used here. Takes effect from the next message.',
+  },
+  'contextWindow.compactTokensHint.omp': {
+    zh: '用到这么多 token 时压缩（omp 自带的 compaction.thresholdTokens，会盖过比例）。可以写 180k、1m。',
+    en: "Compacts at this many tokens (omp's own compaction.thresholdTokens, which overrides the percentage). You can write 180k or 1m.",
+  },
+  'contextWindow.compactTokensHint.antigravity': {
+    zh: '一轮结束时用量到了这么多，下一条消息前先替你发一次 /compact。可以写 180k、1m。',
+    en: 'When a turn ends at or above this many tokens, /compact is sent for you before the next message. You can write 180k or 1m.',
+  },
 } as const

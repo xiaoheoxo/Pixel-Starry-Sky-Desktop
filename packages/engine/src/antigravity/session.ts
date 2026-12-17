@@ -74,6 +74,8 @@ export interface AgyLaunch {
   askQuestions: boolean
   autoPlan: boolean
   autoCompactPct: number | null
+  /** 按 token 数（docs/ui/compact-threshold-custom.md §3）；和比例只有一项 */
+  autoCompactTokens?: number | null
 }
 
 /**
@@ -532,8 +534,10 @@ export class AntigravitySession implements EngineSession {
       active.promptSent = true
       // 自动压缩阈值：agy 固定约 256K 才自己压，设了阈值时到了就先发一次 /compact（§12 实测上下文 53.7K → 15.4K，这一步不出文字）
       const pct = this.launch.autoCompactPct
+      const tokens = this.launch.autoCompactTokens
       const c = this.lastContext
-      if (pct && c && c.size > 0 && c.used * 100 >= c.size * pct && !text.trimStart().startsWith('/compact')) {
+      const due = !!c && ((!!tokens && c.used >= tokens) || (!!pct && c.size > 0 && c.used * 100 >= c.size * pct))
+      if (due && !text.trimStart().startsWith('/compact')) {
         const compacted = obj(
           await this.conn.request(
             'session/prompt',

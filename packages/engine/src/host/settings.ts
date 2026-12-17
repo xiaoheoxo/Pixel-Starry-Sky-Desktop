@@ -1,7 +1,7 @@
 // 引擎设置：默认值、本机配置、引擎级启动选项、重试次数（docs/ui/engine-settings-redesign.md）
 // 设置对象每次修改都整体替换；适配器的回调每次都读 this.file，拿到的总是最新值。
 import {
-  AUTO_COMPACT_PCTS,
+  autoCompactError,
   CONTEXT_WINDOW_MAX,
   CONTEXT_WINDOW_MIN,
   MAX_MODEL_DETAILS,
@@ -247,6 +247,7 @@ export class HostSettings {
     askQuestions: boolean
     autoPlan: boolean
     autoCompactPct: number | null
+    autoCompactTokens: number | null
     contextWindows: ContextWindows
     args: string[]
     peerMessages: boolean
@@ -267,6 +268,7 @@ export class HostSettings {
       askQuestions: o.askQuestions !== false,
       autoPlan: o.autoPlan !== false,
       autoCompactPct: o.autoCompactPct ?? null,
+      autoCompactTokens: o.autoCompactTokens ?? null,
       contextWindows: this.contextWindows(engine),
       // 设置文件是用户可改的 JSON，读出来再过一遍
       args: Array.isArray(o.args) ? o.args.filter((a): a is string => typeof a === 'string') : [],
@@ -311,7 +313,12 @@ export class HostSettings {
     const o = this.launchOptions('codex')
     const windows = o.contextWindows[record.platform ? 'platform' : 'self']
     const ownAsync = o.askQuestions && /^gpt-[6-9](?:[.-]|$)/i.test(record.model ?? '')
-    return record.provider || record.platform || o.autoCompactPct || Object.keys(windows).length || ownAsync
+    return record.provider ||
+      record.platform ||
+      o.autoCompactPct ||
+      o.autoCompactTokens ||
+      Object.keys(windows).length ||
+      ownAsync
       ? `|${record.model ?? ''}`
       : ''
   }
@@ -412,11 +419,23 @@ export class HostSettings {
       if (patch.autoPlan) delete options.autoPlan
       else options.autoPlan = false
     }
-    if (patch.autoCompactPct !== undefined) {
-      const pct = patch.autoCompactPct
-      if (pct !== null && !(AUTO_COMPACT_PCTS as readonly number[]).includes(pct)) throw new Error('自动压缩触发点不对')
-      if (pct === null) delete options.autoCompactPct
-      else options.autoCompactPct = pct
+    // 比例、token 数只存一项：设了一项另一项清掉；只动传了的（云同步一项一项写回，docs/ui/compact-threshold-custom.md §2）
+    const { autoCompactPct: pct, autoCompactTokens: tokens } = patch
+    if ((pct != null && tokens != null) || autoCompactError({ pct, tokens }, engine))
+      throw new Error('自动压缩触发点不对')
+    if (pct !== undefined) {
+      delete options.autoCompactPct
+      if (pct !== null) {
+        options.autoCompactPct = pct
+        delete options.autoCompactTokens
+      }
+    }
+    if (tokens !== undefined) {
+      delete options.autoCompactTokens
+      if (tokens !== null) {
+        options.autoCompactTokens = tokens
+        delete options.autoCompactPct
+      }
     }
     if (patch.contextWindows !== undefined) {
       const windows = patchContextWindows(readContextWindows(options.contextWindows), patch.contextWindows)
@@ -795,6 +814,7 @@ export class HostSettings {
             askQuestions: o.askQuestions !== false,
             autoPlan: o.autoPlan !== false,
             autoCompactPct: o.autoCompactPct ?? null,
+            autoCompactTokens: o.autoCompactTokens ?? null,
             contextWindows: readContextWindows(o.contextWindows),
             hidden: o.hidden === true,
             rememberChoices: o.rememberChoices === true,
@@ -848,6 +868,7 @@ export class HostSettings {
         askQuestions: raw.askQuestions !== false,
         autoPlan: raw.autoPlan !== false,
         autoCompactPct: typeof raw.autoCompactPct === 'number' ? raw.autoCompactPct : null,
+        autoCompactTokens: typeof raw.autoCompactTokens === 'number' ? raw.autoCompactTokens : null,
         contextWindows: replaceContextWindows(
           readContextWindows(this.file.options[id]?.contextWindows),
           readContextWindows(raw.contextWindows),
@@ -954,6 +975,7 @@ export interface SyncableEngineSettings {
           askQuestions: boolean
           autoPlan: boolean
           autoCompactPct: number | null
+          autoCompactTokens: number | null
           contextWindows: ContextWindows
           hidden: boolean
           rememberChoices: boolean

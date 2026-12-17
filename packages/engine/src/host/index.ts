@@ -173,6 +173,7 @@ export class EngineHost {
             askQuestions: o.askQuestions,
             args: o.args,
             autoCompactPct: o.autoCompactPct,
+            autoCompactTokens: o.autoCompactTokens,
             contextWindows: o.contextWindows,
             subagentModel: o.subagentModel,
             subagentEffort: o.subagentEffort,
@@ -196,7 +197,12 @@ export class EngineHost {
         sessionEnv: opts.sessionEnv,
         launchOptions: () => {
           const o = settings.launchOptions('pixel')
-          return { args: o.args, contextWindows: o.contextWindows, autoCompactPct: o.autoCompactPct }
+          return {
+            args: o.args,
+            contextWindows: o.contextWindows,
+            autoCompactPct: o.autoCompactPct,
+            autoCompactTokens: o.autoCompactTokens,
+          }
         },
       }),
       // oh-my-pi（用户自己装，docs/omp-engine.md）
@@ -208,7 +214,12 @@ export class EngineHost {
         dataDir: opts.dataDir,
         launchOptions: () => {
           const o = settings.launchOptions('omp')
-          return { args: o.args, contextWindows: o.contextWindows }
+          return {
+            args: o.args,
+            contextWindows: o.contextWindows,
+            autoCompactPct: o.autoCompactPct,
+            autoCompactTokens: o.autoCompactTokens,
+          }
         },
       }), // Antigravity（agy acp，docs/antigravity-engine.md）
       dot: new DotAdapter({

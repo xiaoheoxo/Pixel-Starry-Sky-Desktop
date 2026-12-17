@@ -481,6 +481,26 @@ describe('Antigravity 会话（假 agy）', () => {
     await t.session.close()
   })
 
+  it('按 token 数：一轮结束时用量到了，下一条先发 /compact；没到不发（docs/ui/compact-threshold-custom.md §3）', async () => {
+    for (const [tokens, compacts] of [
+      [1, true],
+      [10_000_000, false],
+    ] as const) {
+      const t = setup({}, { askQuestions: true, autoPlan: false, autoCompactPct: null, autoCompactTokens: tokens })
+      t.session.send('hi', 't1', 'u1')
+      await t.turnDone('t1')
+      t.session.send('again', 't2', 'u2')
+      await t.turnDone('t2')
+      expect(
+        t
+          .sent()
+          .filter(m => m.method === 'session/prompt')
+          .map(m => m.params.prompt[0].text),
+      ).toEqual(compacts ? ['hi', '/compact', 'again'] : ['hi', 'again'])
+      await t.session.close()
+    }
+  })
+
   it('代发 /compact 时点停止：发 session/cancel，这一轮算中断', async () => {
     process.env.FAKE_SLOW_COMPACT = '1'
     const t = setup({}, { askQuestions: true, autoPlan: false, autoCompactPct: 10 })

@@ -228,9 +228,17 @@ describe('Pi 补丁：compaction.js 的 shouldCompact 认桌面端的自动压�
       expect(shouldCompact(190_000, 200_000, { ...settings, enabled: false })).toBe(false)
       process.env.PIXELSKY_AUTOCOMPACT_PCT = '0'
       expect(shouldCompact(150_000, 200_000, settings)).toBe(false)
+      // 按 token 数（docs/ui/compact-threshold-custom.md §3）：占用到这么多就压缩，不看窗口
+      delete process.env.PIXELSKY_AUTOCOMPACT_PCT
+      process.env.PIXELSKY_AUTOCOMPACT_TOKENS = '120000'
+      expect(shouldCompact(120_000, 400_000, settings)).toBe(true)
+      expect(shouldCompact(119_999, 400_000, settings)).toBe(false)
+      process.env.PIXELSKY_AUTOCOMPACT_TOKENS = 'x'
+      expect(shouldCompact(150_000, 400_000, settings)).toBe(false)
     } finally {
       if (before === undefined) delete process.env.PIXELSKY_AUTOCOMPACT_PCT
       else process.env.PIXELSKY_AUTOCOMPACT_PCT = before
+      delete process.env.PIXELSKY_AUTOCOMPACT_TOKENS
     }
   })
 })

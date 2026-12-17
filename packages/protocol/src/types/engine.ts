@@ -142,7 +142,8 @@ export type SessionDefaults = Pick<
  * - askQuestions：允许中途向用户提问（Claude 的 AskUserQuestion）；关掉时禁用这个工具
  * - autoPlan：多步任务自动列计划（Claude：启动时追加一段说明，让它不用点名也建任务清单，进度卡片才出得来；
  *   docs/ui/progress-card.md §10）。默认开
- * - autoCompactPct：上下文用到窗口的这个百分比时自动压缩；null 表示引擎内置阈值
+ * - autoCompactPct：上下文用到窗口的这个百分比时自动压缩（10–95）；null 表示引擎内置阈值
+ * - autoCompactTokens：上下文用到这么多 token 时自动压缩（docs/ui/compact-threshold-custom.md）；和 autoCompactPct 只设一项
  * - contextWindows：每个模型的上下文窗口，按额度来源分开（GitHub #20，docs/ui/context-settings-branch-switch.md §2）
  * - hidden：不在输入框的引擎菜单里显示（默认引擎不能隐藏）
  * - rememberChoices：会话里改推理强度、Ultracode、Fast、思考摘要时同时记成新会话的默认值（旧版的行为，默认关；GitHub #6）
@@ -175,6 +176,7 @@ export interface EngineLocalConfig {
   askQuestions: boolean
   autoPlan: boolean
   autoCompactPct: number | null
+  autoCompactTokens: number | null
   contextWindows: ContextWindows
   hidden: boolean
   rememberChoices: boolean

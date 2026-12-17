@@ -43,6 +43,8 @@ export interface CodexContextInput {
   model: string | null
   windows?: ContextWindows
   autoCompactPct?: number | null
+  /** 自动压缩的 token 数：直接用；知道窗口且不比它小时不带（交给 Codex，docs/ui/compact-threshold-custom.md §3） */
+  autoCompactTokens?: number | null
   /** 宿主带来的自定义 API 窗口（CODEX_WINDOW_ENV） */
   providerWindow?: string
   /** Codex 之前报过的这个模型的窗口（没改窗口时记下的） */
@@ -62,5 +64,7 @@ export function codexContextConfig(input: CodexContextInput): { window: number |
   } else if (model) window = input.windows?.[record.platform ? 'platform' : 'self'][model] ?? null
   const pct = input.autoCompactPct ?? null
   const base = window ?? input.known ?? (model ? (officialPrice(model)?.contextWindow ?? null) : null)
+  const tokens = input.autoCompactTokens ?? null
+  if (tokens) return { window, limit: base && tokens >= base ? null : tokens }
   return { window, limit: pct && base ? Math.round((base * pct) / 100) : null }
 }

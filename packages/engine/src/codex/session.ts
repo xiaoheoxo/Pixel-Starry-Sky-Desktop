@@ -102,6 +102,8 @@ export interface CodexLaunchOptions {
   args?: string[]
   /** 自动压缩触发点（百分比）；null 用 Codex 自己的（GitHub #20） */
   autoCompactPct?: number | null
+  /** 自动压缩的 token 数（docs/ui/compact-threshold-custom.md §3）；和比例只有一项 */
+  autoCompactTokens?: number | null
   /** 云端 / 本机模型填的上下文窗口 */
   contextWindows?: ContextWindows
   /** 派出的子智能体用的模型 / 推理强度（docs/ui/codex-subagent-model.md）；不给跟随主会话 */
@@ -391,6 +393,7 @@ export async function codexLaunchConfig(
       | 'defaultModel'
       | 'contextWindows'
       | 'autoCompactPct'
+      | 'autoCompactTokens'
       | 'knownWindows'
       | 'modelCatalog'
       | 'subagentModel'
@@ -475,6 +478,7 @@ export async function codexLaunchConfig(
     model,
     windows: options.contextWindows,
     autoCompactPct: options.autoCompactPct,
+    autoCompactTokens: options.autoCompactTokens,
     providerWindow: environment[CODEX_WINDOW_ENV],
     known: model ? options.knownWindows?.get(model) : null,
   })

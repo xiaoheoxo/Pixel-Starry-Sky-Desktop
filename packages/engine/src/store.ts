@@ -98,6 +98,8 @@ export interface EngineOptions {
   /** 只存 false（关掉自动列计划，docs/ui/progress-card.md §10） */
   autoPlan?: boolean
   autoCompactPct?: number
+  /** 自动压缩的 token 数（docs/ui/compact-threshold-custom.md）；和 autoCompactPct 只存一项 */
+  autoCompactTokens?: number
   /** 每个模型的上下文窗口，按额度来源分开（GitHub #20）；只存填了的 */
   contextWindows?: { platform?: Record<string, number>; self?: Record<string, number> }
   hidden?: boolean

@@ -106,6 +106,7 @@ export interface ClaudeAdapterOptions {
   /** 设置 › 本机引擎里的引擎级选项（输出风格、允许提问、自动压缩触发点、追加参数、接收其他会话的消息），每次启动进程时读 */
   launchOptions?: () => ClaudeLaunchOptions & {
     autoCompactPct: number | null
+    autoCompactTokens?: number | null
     /** 子代理的默认模型 / 强度 / 让不让派（设置 › 子智能体 › 对话里的子代理）；会话自己设过的优先 */
     subagentModel?: string | null
     subagentEffort?: Effort | null
@@ -519,6 +520,8 @@ export class ClaudeAdapter implements EngineAdapter {
     const launch = this.opts.launchOptions?.()
     // 自动压缩触发点（docs/ui/engine-settings-redesign.md §3.2）：上下文用到窗口的这个百分比时压缩
     if (launch?.autoCompactPct) env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = String(launch.autoCompactPct)
+    // 按 token 数（docs/ui/compact-threshold-custom.md §3）：Claude Code 自带的压缩窗口，它在这个窗口末尾留出余量时压缩
+    if (launch?.autoCompactTokens) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(launch.autoCompactTokens)
     // 云端 / 本机模型填的上下文窗口超过 200K 时带 [1m]（GitHub #20）；自定义 API 的名单由网关给
     const long = this.windows(record)?.long ?? []
     if (long.length) env[LONG_CONTEXT_ENV] = JSON.stringify(long)

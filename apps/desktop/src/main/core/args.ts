@@ -183,6 +183,8 @@ export function engineConfigPatch(patch: unknown): EngineConfigPatch {
   if (p.browserTools === 'off' || p.browserTools === 'read' || p.browserTools === 'act')
     out.browserTools = p.browserTools
   if (p.autoCompactPct === null || typeof p.autoCompactPct === 'number') out.autoCompactPct = p.autoCompactPct
+  if (p.autoCompactTokens === null || typeof p.autoCompactTokens === 'number')
+    out.autoCompactTokens = p.autoCompactTokens
   if (typeof p.hidden === 'boolean') out.hidden = p.hidden
   if (typeof p.rememberChoices === 'boolean') out.rememberChoices = p.rememberChoices
   // Codex 子智能体、Agnes 建议、输入预测、自动用重置卡：取值由 EngineHost 查

@@ -758,6 +758,19 @@ describe('纯函数', () => {
       window: null,
       limit: null,
     })
+    // 按 token 数：直接用；知道窗口且不比它小时交给 Codex（docs/ui/compact-threshold-custom.md §3）
+    expect(codexContextConfig({ record: {}, model: 'a', windows, autoCompactTokens: 150_000 })).toEqual({
+      window: 200_000,
+      limit: 150_000,
+    })
+    expect(codexContextConfig({ record: {}, model: 'a', windows, autoCompactTokens: 200_000 })).toEqual({
+      window: 200_000,
+      limit: null,
+    })
+    expect(codexContextConfig({ record: {}, model: null, windows, autoCompactTokens: 150_000 })).toEqual({
+      window: null,
+      limit: 150_000,
+    })
     // 自定义 API 不看设置里的，只看带来的
     expect(
       codexContextConfig({ record: { provider: { id: 'p' } }, model: 'a', windows, providerWindow: 'oops' }),

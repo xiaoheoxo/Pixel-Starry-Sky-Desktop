@@ -44,7 +44,7 @@ function spawnArgs(): string[][] {
   }
 }
 
-const envLog = (): { autoCompact?: string; todoTools?: string } =>
+const envLog = (): { autoCompact?: string; compactWindow?: string; todoTools?: string } =>
   JSON.parse(readFileSync(join(root, 'env.json'), 'utf8'))
 
 async function waitFor<T>(pick: () => T | undefined | null | false, timeoutMs = 10_000): Promise<T> {
@@ -193,7 +193,16 @@ describe('本机引擎详情设置', () => {
     expect(envLog().autoCompact).toBe('70')
     // 任务清单工具默认打开（不开的话 -p 模式下模型没有待办工具，进度卡片出不来）
     expect(envLog().todoTools).toBe('1')
-    await expect(host.setEngineConfig('claude', { autoCompactPct: 33 })).rejects.toThrow('自动压缩触发点不对')
+    // 自定义比例 10–95 的整数；token 数和比例只设一项，Claude Code 最少 100K（docs/ui/compact-threshold-custom.md）
+    for (const bad of [
+      { autoCompactPct: 5 },
+      { autoCompactPct: 70.5 },
+      { autoCompactTokens: 50_000 },
+      { autoCompactPct: 70, autoCompactTokens: 200_000 },
+    ])
+      await expect(host.setEngineConfig('claude', bad)).rejects.toThrow('自动压缩触发点不对')
+    await host.setEngineConfig('claude', { autoCompactPct: 33 })
+    expect(host.engineConfig().claude).toMatchObject({ autoCompactPct: 33, autoCompactTokens: null })
   })
 
   it('默认：允许提问、跟随 Claude Code 的输出风格和压缩阈值，不接收其他 Claude Code 会话的消息', async () => {
@@ -294,11 +303,20 @@ describe('本机引擎详情设置', () => {
     expect(spawnArgs().at(-1)).toContain('--resume')
     expect(envLog().autoCompact).toBe('80')
 
+    // 改成按 token 数：比例清掉，换进程后带 Claude Code 自己的压缩窗口
+    await host.setEngineConfig('claude', { autoCompactTokens: 180_000 })
+    expect(host.engineConfig().claude).toMatchObject({ autoCompactPct: null, autoCompactTokens: 180_000 })
+    await host.send(s.id, '第三条半')
+    await waitFor(() => turnsDone(s.id) === 4)
+    expect(spawnArgs()).toHaveLength(3)
+    expect(envLog().autoCompact).toBeUndefined()
+    expect(envLog().compactWindow).toBe('180000')
+
     // 只改新会话默认值、压缩模型不用重启
     await host.setEngineConfig('claude', { defaults: { effort: 'low' }, compactModel: 'claude-haiku-4-5' })
     await host.send(s.id, '第四条')
-    await waitFor(() => turnsDone(s.id) === 4)
-    expect(spawnArgs()).toHaveLength(2)
+    await waitFor(() => turnsDone(s.id) === 5)
+    expect(spawnArgs()).toHaveLength(3)
   })
 
   it('默认引擎不能隐藏；不支持的引擎不能设为默认；改了会广播', async () => {

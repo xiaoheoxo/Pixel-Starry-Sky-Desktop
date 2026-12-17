@@ -36,6 +36,8 @@ export function ompOverlayText(
   settings: Pick<SessionSettings, 'thinkingSummaries' | 'ultracode'>,
   isolated = false,
   pickEffort = false,
+  /** 设置 › 本机引擎里的自动压缩触发点（docs/ui/compact-threshold-custom.md §3）：omp 原生的 compaction.thresholdPercent / thresholdTokens */
+  compact: { pct: number | null; tokens: number | null } = { pct: null, tokens: null },
 ): string {
   // 目标在 RPC 里默认不自己接着做（docs/omp-engine.md §13.1）
   const lines = [
@@ -48,6 +50,13 @@ export function ompOverlayText(
     ...(pickEffort ? ['  enableEffort: true'] : []),
   ]
   if (task.length) lines.push('task:', ...task)
+  // 设了就盖过用户自己按模型设的阈值（modelThresholds 会优先），开关和实际才一致
+  if (compact.tokens || compact.pct)
+    lines.push(
+      'compaction:',
+      compact.tokens ? `  thresholdTokens: ${compact.tokens}` : `  thresholdPercent: ${compact.pct}`,
+      '  modelThresholdsEnabled: false',
+    )
   if (isolated) lines.push(`disabledProviders: [${OMP_ISOLATED_SOURCES.join(', ')}]`, 'enabledProviders: []')
   return lines.join('\n') + '\n'
 }

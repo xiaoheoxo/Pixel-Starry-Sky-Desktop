@@ -727,6 +727,16 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
     // 和模型提供方撞名的不能停
     expect(text).not.toContain('cursor')
   })
+  it('自动压缩触发点写进叠加设置：token 数盖过比例，关掉 omp 自己按模型的阈值；没设不写（docs/ui/compact-threshold-custom.md §3）', () => {
+    const base = { thinkingSummaries: true, ultracode: false }
+    expect(ompOverlayText(base)).not.toContain('compaction:')
+    expect(ompOverlayText(base, false, false, { pct: 70, tokens: null })).toContain(
+      'compaction:\n  thresholdPercent: 70\n  modelThresholdsEnabled: false\n',
+    )
+    expect(ompOverlayText(base, false, false, { pct: null, tokens: 180_000 })).toContain(
+      'compaction:\n  thresholdTokens: 180000\n  modelThresholdsEnabled: false\n',
+    )
+  })
   const record = { model: 'pixelsky/glm-5', provider: null } as never
   it('经网关：加载网关扩展、只给 provider 配置；没走网关不加载、不带配置', () => {
     const gw = ompLaunch(

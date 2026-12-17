@@ -7,7 +7,6 @@ import { tr } from '../../../i18n/core'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, CircleCheck, Download, LogIn, RefreshCw } from 'lucide-react'
 import {
-  AUTO_COMPACT_PCTS,
   EFFORT_PANEL_FACTORY,
   EFFORT_PANEL_KEYS,
   type Effort,
@@ -30,6 +29,7 @@ import { EFFORT_LABEL, PERMISSION_INFO, bridge, isLive, redetectEngines } from '
 import { envLines, parseEnvLines } from './envLines'
 import { migrateEnv, providerEnvKeys } from './migrateEnv'
 import { LaunchCard } from './LaunchCard'
+import { AutoCompactControl } from './AutoCompactControl'
 import { APPROVAL_RULE_ENGINES, ApprovalRulesGroup } from './ApprovalRulesGroup'
 import { splitInstallCommand } from './installCommand'
 import { AUTH_CHANNEL_OF, DefaultBadge, ENGINE_INTRO, ENGINE_STATUS, FIELD } from './parts'
@@ -429,56 +429,47 @@ export function EngineDetail({
       {/* 上下文（GitHub #20）：Codex 也有自动压缩和模型窗口；压缩用的模型只有 Claude Code 能换。
           像素星空只有阈值（Pi 补丁按比例判断，docs/own-cli.md §15）；本机模型的窗口 Pi 自己知道，不显示 */}
       {/* Antigravity 只有阈值：到了由我们在下一条消息前发 /compact；窗口 agy 自己报、不能改（docs/antigravity-engine.md §12） */}
-      {/* oh-my-pi 的压缩和窗口照它自己的设置（~/.omp），这里的两项它都不读，整组不显示（docs/omp-engine.md §10） */}
-      {e.id !== 'omp' && (
-        <Group title={tr('session.ContextWindowButton.context2')}>
-          <Row
-            title={tr('settings.engines.EngineDetail.autocompactThreshold')}
-            description={tr('settings.engines.EngineDetail.automaticallyCompactAtThis')}
-            hint={
-              e.id === 'codex'
-                ? tr('contextWindow.codexCompactHint')
-                : e.id === 'pixel'
-                  ? tr('contextWindow.pixelCompactHint')
-                  : e.id === 'antigravity'
-                    ? tr('contextWindow.agyCompactHint')
+      {/* oh-my-pi 只有阈值：启动时叠加的设置里写 compaction.thresholdPercent / thresholdTokens（docs/ui/compact-threshold-custom.md §3）；
+          窗口、压缩用的模型照它自己的设置（~/.omp） */}
+      <Group title={tr('session.ContextWindowButton.context2')}>
+        <Row
+          title={tr('settings.engines.EngineDetail.autocompactThreshold')}
+          description={tr('settings.engines.EngineDetail.automaticallyCompactAtThis')}
+          hint={
+            e.id === 'codex'
+              ? tr('contextWindow.codexCompactHint')
+              : e.id === 'pixel'
+                ? tr('contextWindow.pixelCompactHint')
+                : e.id === 'antigravity'
+                  ? tr('contextWindow.agyCompactHint')
+                  : e.id === 'omp'
+                    ? tr('contextWindow.ompCompactHint')
                     : undefined
-            }
-            control={
-              <Select
-                label={tr('settings.engines.EngineDetail.autocompactThreshold')}
-                value={config.autoCompactPct === null ? '' : String(config.autoCompactPct)}
-                onChange={v => run({ autoCompactPct: v ? Number(v) : null })}
-                options={[
-                  {
-                    value: '',
-                    get label() {
-                      return tr('settings.engines.EngineDetail.defaultBuiltInThreshold')
-                    },
-                  },
-                  ...AUTO_COMPACT_PCTS.map(p => ({
-                    value: String(p),
-                    label: tr('settings.engines.EngineDetail.atUsage', { p0: p }),
-                  })),
-                ]}
-              />
-            }
-          />
-          {e.caps.launchSettings && (
-            <CompactModelRow engine={e} value={config.compactModel} onChange={compactModel => run({ compactModel })} />
-          )}
-          {e.id === 'codex' && (
-            <AutoReviewModelRow value={config.autoReviewModel} onChange={autoReviewModel => run({ autoReviewModel })} />
-          )}
-          {e.id !== 'pixel' && e.id !== 'antigravity' && (
-            <ModelWindowsRow
-              engine={e}
-              windows={config.contextWindows.self}
-              onChange={(model, value) => run({ contextWindows: { self: { [model]: value } } })}
+          }
+          control={
+            <AutoCompactControl
+              engine={e.id}
+              label={tr('settings.engines.EngineDetail.autocompactThreshold')}
+              pct={config.autoCompactPct}
+              tokens={config.autoCompactTokens}
+              onChange={run}
             />
-          )}
-        </Group>
-      )}
+          }
+        />
+        {e.caps.launchSettings && e.id !== 'omp' && (
+          <CompactModelRow engine={e} value={config.compactModel} onChange={compactModel => run({ compactModel })} />
+        )}
+        {e.id === 'codex' && (
+          <AutoReviewModelRow value={config.autoReviewModel} onChange={autoReviewModel => run({ autoReviewModel })} />
+        )}
+        {e.id !== 'pixel' && e.id !== 'antigravity' && e.id !== 'omp' && (
+          <ModelWindowsRow
+            engine={e}
+            windows={config.contextWindows.self}
+            onChange={(model, value) => run({ contextWindows: { self: { [model]: value } } })}
+          />
+        )}
+      </Group>
 
       {APPROVAL_RULE_ENGINES.includes(e.id) && <ApprovalRulesGroup engine={e.id} onError={setError} />}
 

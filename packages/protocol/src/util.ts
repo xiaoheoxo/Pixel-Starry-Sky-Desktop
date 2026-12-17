@@ -36,8 +36,27 @@ export function diffStat(changes: readonly FileChange[]): { added: number; remov
   return { added, removed }
 }
 
-/** 自动压缩触发点可选的百分比（设置 › 本机引擎 › 上下文，docs/ui/engine-settings-redesign.md §3.2） */
+/** 自动压缩触发点下拉框里的几档百分比（设置 › 本机引擎 › 上下文，docs/ui/engine-settings-redesign.md §3.2） */
 export const AUTO_COMPACT_PCTS = [60, 70, 80, 90] as const
+
+/** 自定义的自动压缩触发点能填的范围（docs/ui/compact-threshold-custom.md §1）：比例、token 数 */
+export const AUTO_COMPACT_PCT_RANGE = [10, 95] as const
+export const AUTO_COMPACT_TOKENS_RANGE = [10_000, 10_000_000] as const
+/** Claude Code 的压缩窗口（CLAUDE_CODE_AUTO_COMPACT_WINDOW）最少这么多，小了它整个忽略 */
+export const CLAUDE_COMPACT_TOKENS_MIN = 100_000
+
+/** 自动压缩触发点的值合不合法：比例是范围内的整数，token 数是范围内的整数（Claude Code 另有下限）；null 是「默认」 */
+export function autoCompactError(
+  value: { pct?: number | null; tokens?: number | null },
+  engine?: string,
+): 'pct' | 'tokens' | 'claudeTokens' | null {
+  const { pct, tokens } = value
+  const within = (n: number, [lo, hi]: readonly [number, number]) => Number.isInteger(n) && n >= lo && n <= hi
+  if (pct != null && !within(pct, AUTO_COMPACT_PCT_RANGE)) return 'pct'
+  if (tokens != null && !within(tokens, AUTO_COMPACT_TOKENS_RANGE)) return 'tokens'
+  if (tokens != null && engine === 'claude' && tokens < CLAUDE_COMPACT_TOKENS_MIN) return 'claudeTokens'
+  return null
+}
 
 /**
  * 推理强度弹窗里的几项（推理强度、Ultracode、Fast、思考摘要）和它们的出厂值（GitHub #6）。
