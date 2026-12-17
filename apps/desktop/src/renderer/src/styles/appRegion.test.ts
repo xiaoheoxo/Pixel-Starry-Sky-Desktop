@@ -15,4 +15,13 @@ describe('窗口拖动区域', () => {
     const rule = /\.collapsible-slot\[inert\],\s*\.collapsible-slot\[inert\] \*\s*\{([^}]*)\}/.exec(css)
     expect(rule?.[1]).toMatch(/-webkit-app-region:\s*initial\s*!important/)
   })
+
+  // 顶栏工具固定在右上角后叠在开着的右栏标签行上，那一行设 drag 就把面板开关盖成拖窗口（1.0.4-beta）；空白处靠顶栏拖
+  it('右栏标签行自己不设 drag', () => {
+    const rules = [...css.matchAll(/([^{}]*\[data-panel-tabs\][^{}]*)\{([^}]*)\}/g)]
+    expect(rules.length).toBeGreaterThan(0)
+    expect(rules.filter(([, , body]) => /-webkit-app-region:\s*drag/.test(body)).map(([, sel]) => sel.trim())).toEqual(
+      [],
+    )
+  })
 })

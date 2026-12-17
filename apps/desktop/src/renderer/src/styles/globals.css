@@ -873,11 +873,12 @@
 }
 /* 面板卡片第一行：面板标签行就是这一行，照原来的轨道样式（panes.css：轨道底色、当前标签用内容底色、两脚接到内容上，
    第一个标签贴左边、填满左上角），只是高 36、和顶栏一排；右边给窗口按钮和顶栏工具让位（工具固定在顶栏最右，
-   离顶栏右边 --titlebar-reserve + 12，宽 --header-tools-w，再留 8；面板卡片右边比顶栏右边往里一条缝），空白处拖窗口 */
+   离顶栏右边 --titlebar-reserve + 12，宽 --header-tools-w，再留 8；面板卡片右边比顶栏右边往里一条缝）。
+   空白处拖窗口靠底下的顶栏（.session-header 整行 drag）：这一行自己不能设 drag，它排在顶栏后面，
+   会盖掉叠在上面的顶栏工具的 no-drag，面板开关点了没反应（Electron 按文档顺序叠拖动区，不看 z-index） */
 :root[data-workbench-frame='block'] .session-header[data-pane-tabs] + [data-workbench-body] [data-panel-tabs] {
   height: calc(40px - var(--frame-gap));
   padding-right: calc(var(--titlebar-reserve) + 20px + var(--header-tools-w, 0px) - var(--frame-gap));
-  -webkit-app-region: drag;
 }
 :root[data-workbench-frame='block']
   .session-header[data-pane-tabs]
