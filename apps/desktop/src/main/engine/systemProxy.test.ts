@@ -58,7 +58,13 @@ describe('SystemProxy', () => {
     expect(proxy.forEngine('claude')).toBe('http://127.0.0.1:7890')
     expect(proxy.forEngine('pixel')).toBe('http://127.0.0.1:7890')
     expect(proxy.forEngine('codex')).toBeNull()
-    expect(proxy.status()).toEqual({ enabled: true, proxy: 'http://127.0.0.1:7890', socks: null, envSet: false })
+    expect(proxy.status()).toEqual({
+      enabled: true,
+      claudeGuard: true,
+      proxy: 'http://127.0.0.1:7890',
+      socks: null,
+      envSet: false,
+    })
   })
 
   it('关掉后不补，开关存在文件里，下次启动沿用', async () => {
@@ -66,17 +72,35 @@ describe('SystemProxy', () => {
     await proxy.refresh()
     expect(proxy.setEnabled(false).enabled).toBe(false)
     expect(proxy.forEngine('claude')).toBeNull()
-    expect(JSON.parse(readFileSync(join(dir, 'system-proxy.json'), 'utf8'))).toEqual({ enabled: false })
+    expect(JSON.parse(readFileSync(join(dir, 'system-proxy.json'), 'utf8'))).toEqual({
+      enabled: false,
+      claudeGuard: true,
+    })
     const again = new SystemProxy({ resolve: async () => 'PROXY 127.0.0.1:7890', dir })
     await again.refresh()
     expect(again.forEngine('claude')).toBeNull()
+  })
+
+  it('Claude 联网保护独立保存，重启后仍生效', () => {
+    const { proxy, dir } = make({})
+    expect(proxy.claudeGuard).toBe(true)
+    proxy.setClaudeGuard(false)
+    proxy.setEnabled(false)
+    const again = new SystemProxy({ resolve: async () => 'DIRECT', dir })
+    expect(again.status()).toMatchObject({ enabled: false, claudeGuard: false })
   })
 
   it('只有 SOCKS 时不补，状态里报出来；系统环境里设了代理变量时状态说明按用户的', async () => {
     const { proxy } = make({ 'api.anthropic.com': 'SOCKS5 127.0.0.1:7891' }, { HTTPS_PROXY: 'http://corp:8080' })
     await proxy.refresh()
     expect(proxy.forEngine('claude')).toBeNull()
-    expect(proxy.status()).toEqual({ enabled: true, proxy: null, socks: '127.0.0.1:7891', envSet: true })
+    expect(proxy.status()).toEqual({
+      enabled: true,
+      claudeGuard: true,
+      proxy: null,
+      socks: '127.0.0.1:7891',
+      envSet: true,
+    })
   })
 
   it('查询出错按没开代理；代理变化时才写日志', async () => {

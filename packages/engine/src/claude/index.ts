@@ -92,6 +92,7 @@ import { LONG_CONTEXT_ENV, claudeModelName, windowSettings } from './long-contex
 import { appPromptFile } from './auto-plan'
 
 export interface ClaudeAdapterOptions {
+  networkGuard?: (env: NodeJS.ProcessEnv) => Promise<void>
   sessionEnv?: (record: SessionRecord) => NodeJS.ProcessEnv
   /** 用户在设置里替换的命令（绝对路径或 PATH 上的命令名，docs/ui/engine-launch.md） */
   overridePath?: () => string | null
@@ -274,9 +275,12 @@ export class ClaudeAdapter implements EngineAdapter {
 
   /** 预热：问一次 get_usage（要用访问凭据，过期了 Claude Code 会先刷新），然后正常关闭、给足时间写回凭据 */
   private async warmUp(launcher: Launcher, env: NodeJS.ProcessEnv): Promise<void> {
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
+    if (this.closedForQuota) throw new Error('应用正在退出')
     const proc = this.probeProcess(launcher, env, 'login-warmup')
     try {
       await proc.request('initialize', {}, 30_000)
+      if (this.opts.networkGuard) await this.opts.networkGuard(env)
       await proc.request('get_usage', { skip_behaviors: true }, 20_000).catch(() => undefined)
     } finally {
       this.release(proc, WARMUP_CLOSE_MS)
@@ -344,7 +348,7 @@ export class ClaudeAdapter implements EngineAdapter {
   }
 
   private discover(force: boolean): Promise<ClaudeDiscovery> {
-    if (this.cached && !force) return Promise.resolve(this.cached)
+    if (this.cached && !this.cached.guardBlocked && !force) return Promise.resolve(this.cached)
     // 重新检测时命令或参数可能变了，输出风格列表也要重新握手
     if (force) this.dropCatalog()
     // 强制检测碰上在跑的那次：那次的环境可能是换号前的，跑完再检测一次
@@ -371,7 +375,7 @@ export class ClaudeAdapter implements EngineAdapter {
     // 追加了参数：再握手一次。--version 不检查其它参数，写错的参数要以会话的方式启动才报（docs/ui/engine-launch.md §9.2）。
     // 失败只记原因、不标为不可用：这里在主目录启动，相对路径的参数在项目目录里可能是对的
     if (d.launcher && this.launchArgs().length && (d.info.status === 'ready' || d.info.status === 'unauthenticated')) {
-      const r = await this.handshake(d.launcher)
+      const r = await this.handshake(d.launcher).catch((err: Error) => ({ error: err.message }))
       if (r && 'error' in r) d.info.launchError = r.error
       else if (r) this.catalogCache = { at: Date.now(), value: r.catalog }
     }
@@ -379,7 +383,7 @@ export class ClaudeAdapter implements EngineAdapter {
   }
 
   private detectWith(env: NodeJS.ProcessEnv): Promise<ClaudeDiscovery> {
-    return this.holding(env, () => discoverClaude(this.opts.overridePath?.() ?? null, env))
+    return this.holding(env, () => discoverClaude(this.opts.overridePath?.() ?? null, env, {}, this.opts.networkGuard))
   }
 
   /** 用户追加的启动参数 */
@@ -389,6 +393,12 @@ export class ClaudeAdapter implements EngineAdapter {
 
   async info(force = false): Promise<EngineInfo> {
     return (await this.discover(force)).info
+  }
+
+  async infoForSession(record: SessionRecord): Promise<EngineInfo> {
+    const d = await this.discover(false)
+    // 网关会话有独立的身份和线路，本机订阅账号的探测失败不阻止网关。
+    return d.guardBlocked && viaGateway(record) ? { ...d.info, status: 'unauthenticated' } : d.info
   }
 
   checkLaunch(command: string | null, args: readonly string[]): void {
@@ -539,7 +549,10 @@ export class ClaudeAdapter implements EngineAdapter {
 
   private readyLauncher(record: SessionRecord): Launcher {
     const d = this.cached
-    if (!d?.launcher || (d.info.status !== 'ready' && !(viaGateway(record) && d.info.status === 'unauthenticated')))
+    if (
+      !d?.launcher ||
+      (d.info.status !== 'ready' && !(viaGateway(record) && (d.guardBlocked || d.info.status === 'unauthenticated')))
+    )
       throw new Error(d?.info.message ?? 'Claude Code 不可用')
     return d.launcher
   }
@@ -566,7 +579,12 @@ export class ClaudeAdapter implements EngineAdapter {
     // 添加的订阅账号（走网关的会话不用账号目录）：原文件里的 MCP 服务器每次启动现读，「所有项目」的规则像素星空自己记
     const accountDir = viaGateway(ctx.record()) ? null : (this.opts.account?.() ?? null)
     const base = this.baseEnv()
+    const options = this.opts
+    const gateway = viaGateway(ctx.record())
     return new ClaudeSession(ctx, {
+      get networkGuard() {
+        return gateway ? undefined : options.networkGuard
+      },
       account: accountDir ? { dir: accountDir, mcpServers: cwd => nativeMcpServers(base, cwd) } : undefined,
       userRules: this.userRules ?? undefined,
       // shortcut: 删会话时这个小文件不删，多了再跟着会话目录一起清
@@ -617,6 +635,7 @@ export class ClaudeAdapter implements EngineAdapter {
         // 写不了就按 Claude Code 默认的读
       }
     const env = this.launchEnv(record, null)
+    if (!viaGateway(record) && this.opts.networkGuard) await this.opts.networkGuard(env)
     const gateway = viaGateway(record) ? env.PIXELSKY_GATEWAY_SETTINGS : undefined
     return {
       launcher: this.readyLauncher(record),
@@ -647,6 +666,8 @@ export class ClaudeAdapter implements EngineAdapter {
    */
   tuiLaunch(record: SessionRecord, extensions?: import('@pixelsky/protocol').ExtensionLaunch): TuiLaunch {
     if (record.engine !== 'claude') throw new Error('终端模式一期只支持 Claude Code')
+    if (this.opts.networkGuard && !viaGateway(record))
+      throw new Error('Claude 联网保护无法检查终端中的每次输入，请使用界面模式。')
     const launcher = this.readyLauncher(record)
     // 和界面进程一样：会话 id 是 engineSessionId，没有时用对话 id；记录文件已经有了才 --resume，否则 --session-id 开新的
     // （只看 engineSessionId 有没有不行：新对话第一次切时宿主刚写进去，文件还不存在，--resume 会报找不到会话）
@@ -712,6 +733,7 @@ export class ClaudeAdapter implements EngineAdapter {
     if (status !== 'ready') throw new OneShotError('failed', d.info.message ?? 'Claude Code 不可用')
     const env = this.env()
     await this.freshLogin(d.launcher, env)
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     return oneShotOnce(d.launcher, env, { ...req, model: req.model && claudeModelName(req.model, env) }, signal)
   }
 
@@ -769,6 +791,8 @@ export class ClaudeAdapter implements EngineAdapter {
     if (this.closedForQuota) throw new Error('Claude Code unavailable: 应用正在退出')
     await this.freshLogin(launcher, env)
     if (this.closedForQuota) throw new Error('Claude Code unavailable: 应用正在退出')
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
+    if (this.closedForQuota) throw new Error('应用正在退出')
     const proc = this.probeProcess(launcher, env, current ? 'quota' : 'account')
     try {
       const init = await proc.request('initialize', {}, 30_000)
@@ -782,6 +806,7 @@ export class ClaudeAdapter implements EngineAdapter {
       const email = str(obj(init.account).email) || null
       let raw: Record<string, unknown>
       try {
+        if (this.opts.networkGuard) await this.opts.networkGuard(env)
         raw = await proc.request('get_usage', { skip_behaviors: true }, 20_000)
       } catch (err) {
         if (!unknownControl(err)) throw err
@@ -861,6 +886,8 @@ export class ClaudeAdapter implements EngineAdapter {
   private async handshake(launcher: Launcher): Promise<{ catalog: EngineCatalog } | { error: string } | null> {
     const env = this.env()
     await this.freshLogin(launcher, env)
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
+    if (this.closedForQuota) throw new Error('应用正在退出')
     const proc = this.probeProcess(launcher, env, 'catalog')
     try {
       const init = await proc.request('initialize', {}, 30_000)
@@ -881,6 +908,7 @@ export class ClaudeAdapter implements EngineAdapter {
     const d = await this.discover(false)
     if (!d.launcher) throw new Error(d.info.message ?? '没找到 Claude Code')
     const env = this.env()
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const r = await this.holding(env, () => runStream(d.launcher!, ['update'], env, 5 * 60_000, onLine))
     // 版本由宿主重新检测后填上（重新检测会广播给界面）
     let result: EngineUpdateResult = { ok: r.ok, output: outputTail(r), version: null }
@@ -923,6 +951,7 @@ ${n.output}`.trim(),
     if (method !== 'browser') throw new Error('Claude Code 不支持设备码登录')
     const launcher = await this.loginLauncher()
     const env = this.env(dir)
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const release = holdConfigDir(env.CLAUDE_CONFIG_DIR)
     const proc = runInteractive(launcher, ['auth', 'login'], env, onLine)
     void proc.done.finally(release).catch(() => undefined)
@@ -933,6 +962,7 @@ ${n.output}`.trim(),
   async accountLogout(dir: string | null | undefined): Promise<EngineUpdateResult> {
     const launcher = await this.loginLauncher()
     const env = this.env(dir)
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const r = await this.holding(env, () => run(launcher, ['auth', 'logout'], env))
     return { ok: r.ok, output: outputTail(r), version: null }
   }
@@ -954,8 +984,10 @@ ${n.output}`.trim(),
   async accountProbe(dir: string | null): Promise<AccountProbe> {
     const launcher = await this.loginLauncher()
     const env = this.env(dir)
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     // 账号表逐个探测：这个账号的访问凭据快过期时先预热，免得读状态 / 读额度的临时进程在刷新到一半时被结束
     await this.freshLogin(launcher, env)
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const r = await this.holding(env, () => run(launcher, ['auth', 'status', '--json'], env))
     const status = parseAuthStatus(r.stdout)
     if (!status) throw new Error(outputTail(r) || '读不到 Claude Code 的登录状态')
@@ -963,7 +995,7 @@ ${n.output}`.trim(),
     const plan = claudePlanFor(status.account?.plan, env)
     if (!status.loggedIn) return { signedIn: false, email, plan, quota: null }
     if (status.method !== 'claude.ai') return { signedIn: true, email, plan, quota: null }
-    let quota: QuotaReading | null = null
+    let quota: QuotaReading
     try {
       quota = await this.probeQuota(launcher, env, false)
     } catch (error) {
@@ -988,6 +1020,7 @@ ${n.output}`.trim(),
    */
   async install(onLine: (line: string) => void = () => undefined): Promise<EngineUpdateResult> {
     const env = this.env()
+    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const installer = claudeInstaller(env)
     const canNpm = !!this.opts.nodeRuntime || !!globalNpm(env)
     if (!installer && !canNpm) throw new Error('没找到 PowerShell / curl，请按提示在终端安装 Claude Code')

@@ -1,4 +1,5 @@
 import { translateMessage } from '../../../i18n/core'
+import { useMachines } from '@/features/machines/store'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 设置 › 本机引擎 › 一个引擎的详情（docs/ui/engine-settings-redesign.md §3.2、§5，参考 Mirasim 设置 › 智能体 › Claude Code）：
@@ -64,6 +65,53 @@ const BROWSER_OPTIONS = [
   { value: 'read', key: 'settings.engines.EngineDetail.browserRead' },
   { value: 'act', key: 'settings.engines.EngineDetail.browserAct' },
 ] as const
+
+function ClaudeGuardRow() {
+  const local = useMachines().currentId === 'local'
+  const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!local || !bridge) return
+    let active = true
+    bridge.systemProxy().then(
+      s => {
+        if (active) setEnabled(s.claudeGuard)
+      },
+      (e: Error) => {
+        if (active) setError(e.message)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [local])
+  if (!local || !bridge) return null
+  const title = tr('systemProxy.guardTitle')
+  const onChange = async (next: boolean) => {
+    if (!bridge || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const result = await bridge.setClaudeGuard(next)
+      setEnabled(result.claudeGuard)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Row
+      title={title}
+      description={tr('systemProxy.guardDescription')}
+      hint={error || undefined}
+      control={
+        <Switch label={title} checked={enabled ?? true} disabled={saving || enabled === null} onChange={onChange} />
+      }
+    />
+  )
+}
 
 export function EngineDetail({
   engine: e,
@@ -286,6 +334,7 @@ export function EngineDetail({
             />
           }
         />
+        {e.id === 'claude' && <ClaudeGuardRow />}
         <Row
           title={tr('engineDefaults.factory')}
           description={tr(

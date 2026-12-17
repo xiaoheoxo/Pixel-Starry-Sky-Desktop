@@ -38,6 +38,7 @@ import type { HostUsage } from './usage'
 import type { NodeRuntime } from '../npm'
 
 export interface EngineHostOptions {
+  claudeGuard?: (env: NodeJS.ProcessEnv) => Promise<void>
   /** 本机的系统代理（http://主机:端口）：补给引擎进程（env.ts systemProxyEnv）；远程机器上不传 */
   systemProxy?: (engine: EngineId) => string | null
   /** 本机的私有 Node.js：没装 Node.js 时一键安装 Codex / Claude Code 先装它（npm.ts）；远程机器上不传 */

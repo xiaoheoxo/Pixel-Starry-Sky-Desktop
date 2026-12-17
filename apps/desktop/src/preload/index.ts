@@ -132,6 +132,7 @@ const engine: EngineBridge = {
   showDefaultAccount: engine => call('engine:accountShowDefault', engine),
   setAccountAuto: (engine, patch) => call('engine:accountAuto', engine, patch),
   retrySettings: () => call('engine:retrySettings'),
+  setClaudeGuard: enabled => call('engine:setClaudeGuard', enabled),
   systemProxy: () => call('engine:systemProxy'),
   setSystemProxy: enabled => call('engine:setSystemProxy', enabled),
   idleRelease: () => call('engine:idleRelease'),

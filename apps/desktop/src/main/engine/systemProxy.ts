@@ -58,13 +58,18 @@ export interface SystemProxyOptions {
 
 export class SystemProxy {
   private enabled = true
+  private guard = true
+  get claudeGuard(): boolean {
+    return this.guard
+  }
   private rules: Partial<Record<EngineId, ProxyRule>> = {}
   private logged = ''
   private timer: NodeJS.Timeout | null = null
 
   constructor(private readonly opts: SystemProxyOptions) {
     try {
-      const raw = JSON.parse(readFileSync(join(opts.dir, FILE), 'utf8')) as { enabled?: unknown }
+      const raw = JSON.parse(readFileSync(join(opts.dir, FILE), 'utf8')) as { enabled?: unknown; claudeGuard?: unknown }
+      if (typeof raw.claudeGuard === 'boolean') this.guard = raw.claudeGuard
       if (typeof raw.enabled === 'boolean') this.enabled = raw.enabled
     } catch {
       // 没有文件或读不了：默认开
@@ -72,10 +77,11 @@ export class SystemProxy {
   }
 
   /** 启动时查一次，之后每分钟查一次（用户可能随时开关代理软件） */
-  start(): void {
-    void this.refresh()
+  start(): Promise<void> {
+    const ready = this.refresh()
     this.timer ??= setInterval(() => void this.refresh(), REFRESH_MS)
     this.timer.unref?.()
+    return ready
   }
 
   stop(): void {
@@ -110,16 +116,23 @@ export class SystemProxy {
     const rule = this.rules.claude ?? null
     return {
       enabled: this.enabled,
+      claudeGuard: this.guard,
       proxy: rule?.kind === 'http' ? rule.url : null,
       socks: rule?.kind === 'socks' ? rule.server : null,
       envSet: envHasProxy(this.opts.env ?? process.env),
     }
   }
 
+  setClaudeGuard(claudeGuard: boolean): SystemProxyStatus {
+    writeFileSync(join(this.opts.dir, FILE), JSON.stringify({ enabled: this.enabled, claudeGuard }))
+    this.guard = claudeGuard
+    return this.status()
+  }
+
   setEnabled(enabled: boolean): SystemProxyStatus {
     this.enabled = enabled
     try {
-      writeFileSync(join(this.opts.dir, FILE), JSON.stringify({ enabled }))
+      writeFileSync(join(this.opts.dir, FILE), JSON.stringify({ enabled, claudeGuard: this.guard }))
     } catch {
       // 存不下：这次运行照样生效
     }

@@ -197,6 +197,7 @@ export function claudeTuiArgs(
 }
 
 export interface ClaudeSessionDeps {
+  networkGuard?: (env: NodeJS.ProcessEnv) => Promise<void>
   extensions?: import('@pixelsky/protocol').ExtensionLaunch
   maxRetries?: number | null
   /** 引擎级选项（输出风格、允许提问） */
@@ -483,10 +484,12 @@ export class ClaudeSession implements EngineSession {
     this.translator.startTurn(turnId)
     this.ackPending = userItemId
     if (seed) this.seed = seed
-    this.ensureProcess().then(
+    const check = this.deps.networkGuard
+    const sending = check ? this.checkedSendProcess(turnId, check) : this.ensureProcess()
+    sending.then(
       // 启动期间用户已停止时，不让延迟完成的 spawn 再把原文送出。
       proc => {
-        if (this.closed || this.translator.activeTurn !== turnId) return
+        if (!proc || this.closed || this.translator.activeTurn !== turnId) return
         // 启动时没注入进记录（进程本来就在跑、有待执行的回退 / 分叉、写入失败）：交接材料加在消息前面，
         // 材料里说明过的更早消息的图片排在消息自己的图片前面一起发
         const left = this.seed
@@ -498,8 +501,12 @@ export class ClaudeSession implements EngineSession {
         )
       },
       // 带代码的错误（resume.live）原样给界面，界面按代码给出「复制一份接着聊」
-      (err: Error) =>
-        this.translator.abortTurn(parseCodedError(err.message) ? err.message : `无法启动 Claude Code：${err.message}`),
+      (err: Error) => {
+        if (!this.closed && this.translator.activeTurn === turnId)
+          this.translator.abortTurn(
+            parseCodedError(err.message) ? err.message : `无法发送给 Claude Code：${err.message}`,
+          )
+      },
     )
   }
 
@@ -508,6 +515,7 @@ export class ClaudeSession implements EngineSession {
    * 旧版退回发 /context，只能在空闲时由宿主调用。
    */
   async context(detail: ContextDetailLevel = 'full'): Promise<ContextDiagnostic> {
+    if (this.deps.networkGuard) await this.deps.networkGuard(this.deps.env)
     if (this.contextJob) throw new Error('上下文明细正在刷新')
     const proc = await this.ensureProcess()
     if (this.usageRequest !== false) {
@@ -552,6 +560,12 @@ export class ClaudeSession implements EngineSession {
   accountQuota(): Promise<QuotaReading> | null {
     const proc = this.proc
     if (this.closed || !proc?.alive || this.procViaGateway) return null
+    return this.readGuardedQuota(proc)
+  }
+
+  private async readGuardedQuota(proc: ClaudeProcess): Promise<QuotaReading> {
+    if (this.deps.networkGuard) await this.deps.networkGuard(this.deps.env)
+    if (this.closed || this.proc !== proc || !proc.alive) throw new Error('会话已关闭')
     return proc.request('get_usage', { skip_behaviors: true }, 20_000).then(
       raw => {
         const reading = parseClaudeUsage(raw, Date.now())
@@ -639,6 +653,25 @@ export class ClaudeSession implements EngineSession {
 
   hasQueuedSeed(): boolean {
     return this.seed != null
+  }
+
+  private checkingTurn: string | null = null
+
+  private async checkedSendProcess(
+    turnId: string,
+    check: NonNullable<ClaudeSessionDeps['networkGuard']>,
+  ): Promise<ClaudeProcess | null> {
+    this.checkingTurn = turnId
+    try {
+      const proc = await this.ensureProcess()
+      if (this.closed || this.translator.activeTurn !== turnId) return null
+      await check(this.deps.env)
+      if (this.closed || this.translator.activeTurn !== turnId) return null
+      if (this.proc !== proc || !proc.alive) throw new Error('会话已断开，请重新发送')
+      return proc
+    } finally {
+      if (this.checkingTurn === turnId) this.checkingTurn = null
+    }
   }
 
   private ensureProcess(): Promise<ClaudeProcess> {
@@ -821,6 +854,11 @@ export class ClaudeSession implements EngineSession {
     if (gateway && settingsArg && settingsArg !== gateway) this.retrySettingsFile = settingsArg
     if (settingsArg) args.push('--settings', settingsArg)
     args.push(...(this.deps.launch?.args ?? []))
+    if (this.deps.networkGuard) {
+      await this.deps.networkGuard(this.deps.env)
+      if (this.closed || (this.checkingTurn && this.translator.activeTurn !== this.checkingTurn))
+        throw new Error('已取消本次启动')
+    }
     const launchedViaGateway = viaGateway(rec)
     const proc: ClaudeProcess = new ClaudeProcess(
       this.deps.launcher,
@@ -1008,6 +1046,24 @@ export class ClaudeSession implements EngineSession {
   answer(requestId: string, decision: ApprovalDecision): void {
     if (decision.type === 'allow_all')
       throw new Error('This engine does not support enabling full access from an approval')
+    if (!this.deps.networkGuard) return this.deliverAnswer(requestId, decision)
+    const proc = this.proc
+    if (!proc || !this.approvals.has(requestId)) return
+    void this.deps
+      .networkGuard(this.deps.env)
+      .then(() => {
+        if (!this.closed && this.proc === proc && this.approvals.has(requestId)) this.deliverAnswer(requestId, decision)
+      })
+      .catch((err: Error) => {
+        if (this.closed || this.proc !== proc || !this.approvals.has(requestId)) return
+        this.onControlCancel(requestId)
+        this.translator.abortTurn(err.message)
+        proc.kill()
+      })
+  }
+
+  private deliverAnswer(requestId: string, decision: ApprovalDecision): void {
+    if (decision.type === 'allow_all') throw new Error('不支持此操作')
     const a = this.approvals.get(requestId)
     const proc = this.proc
     this.approvals.delete(requestId)
@@ -1073,6 +1129,10 @@ export class ClaudeSession implements EngineSession {
 
   async interrupt(opts?: InterruptOptions): Promise<void> {
     const proc = this.proc
+    if (this.checkingTurn && this.checkingTurn === this.translator.activeTurn) {
+      this.translator.interruptTurn()
+      return
+    }
     if (!this.translator.activeTurn && !this.guidance.size) return
     if (!proc) {
       // 还在启动：等启动完再中断太慢，直接结束这一轮
@@ -1200,6 +1260,11 @@ export class ClaudeSession implements EngineSession {
   }
 
   async steer(text: string, userItemId: string, attachments?: ImageAttachment[]): Promise<void> {
+    if (this.deps.networkGuard) {
+      const turn = this.translator.activeTurn
+      await this.deps.networkGuard(this.deps.env)
+      if (this.closed || turn !== this.translator.activeTurn) throw new Error('本轮已结束')
+    }
     if (!this.flags.steerAvailable || !this.proc?.alive || !this.translator.activeTurn)
       throw new Error('当前 Claude 进程尚未通过引导验证')
     if (this.guidance.has(userItemId)) return
@@ -1269,6 +1334,7 @@ export class ClaudeSession implements EngineSession {
   }
 
   async mcp(op: McpOp): Promise<McpOpResult> {
+    if (this.deps.networkGuard) await this.deps.networkGuard(this.deps.env)
     const proc = this.proc
     if (!proc?.alive) {
       if (op.kind === 'refresh') return { report: this.mcpReporter.report }

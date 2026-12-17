@@ -57,7 +57,8 @@ import { usageQuery } from '../core/args'
 import { npmLatest, scheduleEngineUpdateChecks } from './npm-latest'
 import { logHostEvent } from '../core/log/host-events'
 import { initProjectImport } from './project-import-ipc'
-import { SystemProxy } from './systemProxy'
+import { createClaudeGuard } from './claudeGuard'
+import { parseProxyRule, SystemProxy } from './systemProxy'
 import { createNodeRuntime } from './node-runtime'
 import { initSessionStatus } from '../session-status'
 
@@ -131,7 +132,16 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     dir: app.getPath('userData'),
     log: (message, fields) => proxyLog.info(message, fields),
   })
-  systemProxy.start()
+  if (systemProxy.claudeGuard) await systemProxy.start()
+  else void systemProxy.start()
+  const guard = createClaudeGuard(async () => {
+    const rule = parseProxyRule(await session.defaultSession.resolveProxy('https://api.anthropic.com'))
+    return rule?.kind === 'http' ? rule.url : null
+  })
+  ipc.handle('engine:setClaudeGuard', (_event, enabled: unknown) => {
+    if (typeof enabled !== 'boolean') throw new Error('参数不对')
+    return systemProxy.setClaudeGuard(enabled)
+  })
   app.on('will-quit', () => systemProxy.stop())
   ipc.handle('engine:systemProxy', async () => {
     await systemProxy.refresh()
@@ -142,6 +152,9 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     return systemProxy.setEnabled(enabled)
   })
   const h = new EngineHost({
+    get claudeGuard() {
+      return systemProxy.claudeGuard ? guard : undefined
+    },
     systemProxy: engine => systemProxy.forEngine(engine),
     // 没装 Node.js 时一键安装 Codex / Claude Code 先装一份私有的（docs/ui/engine-update.md §7）；net.fetch 走系统代理
     nodeRuntime: createNodeRuntime({
