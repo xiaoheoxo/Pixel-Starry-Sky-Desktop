@@ -18,6 +18,10 @@ describe('输入框音频（docs/ui/codex-audio-input.md）', () => {
     expect(hearsAudio({ ...base, explicit: false })).toBe(false)
     expect(hearsAudio({ ...base, model: 'deepseek-v4-pro', explicit: true })).toBe(true)
     expect(hearsAudio({ ...base, source: 'platform' })).toBe(false)
+    // 平台线路按分组：勾了「能听音频」才算，模型名、自定义设置都不管（docs/ui/codex-audio-input.md §5）
+    expect(hearsAudio({ ...base, source: 'platform', groupAudio: true })).toBe(true)
+    expect(hearsAudio({ ...base, source: 'platform', groupAudio: false, explicit: true })).toBe(false)
+    expect(hearsAudio({ ...base, source: 'platform', groupAudio: true, engineAudio: false })).toBe(false)
     expect(hearsAudio({ ...base, engineAudio: false })).toBe(false)
     expect(hearsAudio({ ...base, source: 'self', model: null })).toBe(false)
   })

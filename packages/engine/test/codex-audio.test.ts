@@ -61,7 +61,7 @@ describe('Codex 发音频', () => {
     expect(parseCodexInput(undefined)).toEqual({})
   })
 
-  it('目录写了能听音频才直接发：自定义接口开了「听音频」；关了的、平台线路都不算', async () => {
+  it('目录写了能听音频才直接发：自定义接口开了「听音频」、平台线路的分组勾了「能听音频」；没开的都不算', async () => {
     const env = { PIXELSKY_CODEX_BASE_URL: 'http://127.0.0.1:1/v1', PIXELSKY_CODEX_TOKEN: 't' }
     const options = { modelCatalog: async () => '/tmp/catalog.json' }
     const launch = (record: object, input?: string) =>
@@ -81,7 +81,11 @@ describe('Codex 发音频', () => {
       )
     expect((await launch({ provider: { id: 'p1' } }, '{"audio":true}')).audio).toBe(true)
     expect((await launch({ provider: { id: 'p1' } }, '{"audio":false}')).audio).toBe(false)
-    expect((await launch({ platform: { groupId: '101', account: 'a' } }, '{"audio":true}')).audio).toBe(false)
+    // 平台线路：宿主只在分组勾了 audio_input 时带 {audio:true}（docs/ui/codex-audio-input.md §5）
+    const platform = { platform: { groupId: '35', account: 'a' } }
+    expect((await launch(platform, '{"audio":true}')).audio).toBe(true)
+    expect((await launch(platform)).audio).toBe(false)
+    expect((await launch(platform, '{"audio":false}')).audio).toBe(false)
   })
 
   it('听不了时音频按路径引用写进正文，不发 localAudio', () => {

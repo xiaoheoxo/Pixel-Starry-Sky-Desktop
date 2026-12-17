@@ -83,7 +83,7 @@ async function jsonRequest(path: string, method = 'GET'): Promise<unknown> {
  * 最近读到的分组：platform（openai / anthropic …）和 supported_apis，像素星空按它们选 Responses 还是 Messages；
  * 名字写在子智能体卡片上。存一份到磁盘（groupCacheFile）：重启后续接的会话在界面读分组目录之前就要选协议
  */
-type GroupBrief = Pick<PlatformGroupInfo, 'platform' | 'name' | 'supported_apis'>
+type GroupBrief = Pick<PlatformGroupInfo, 'platform' | 'name' | 'supported_apis' | 'audio_input'>
 const groupCache = new Map<string, GroupBrief>()
 let groupCacheFile: string | null = null
 
@@ -100,7 +100,12 @@ export function loadGroupCache(file: string): void {
   for (const [id, g] of Object.entries(raw as Record<string, Partial<GroupBrief>>)) {
     if (!/^\d+$/.test(id) || groupCache.has(id) || !g || typeof g.platform !== 'string') continue
     const apis = Array.isArray(g.supported_apis) ? g.supported_apis.filter(a => typeof a === 'string') : undefined
-    groupCache.set(id, { platform: g.platform, name: typeof g.name === 'string' ? g.name : '', supported_apis: apis })
+    groupCache.set(id, {
+      platform: g.platform,
+      name: typeof g.name === 'string' ? g.name : '',
+      supported_apis: apis,
+      ...(g.audio_input === true ? { audio_input: true } : {}),
+    })
   }
 }
 
@@ -115,6 +120,7 @@ function rememberGroups(groups: PlatformGroupInfo[]): void {
       platform: g.platform,
       name: g.name,
       supported_apis: Array.isArray(g.supported_apis) ? g.supported_apis : undefined,
+      ...(g.audio_input ? { audio_input: true } : {}),
     })
   if (!groupCacheFile) return
   try {
@@ -170,12 +176,17 @@ export function groupKey(value: unknown): PlatformGroupKey | null {
 
 const BADGES = new Set<unknown>(['recommended', 'new', 'beta'])
 
-/** 线路的说明和角标（docs/ui/route-intro.md）：不是字符串、空白、认不出的角标都当作没设 */
-export function groupExtras(value: { note?: unknown; badge?: unknown }): Pick<PlatformGroupInfo, 'note' | 'badge'> {
+/** 线路的说明和角标（docs/ui/route-intro.md）、能不能听音频：不是字符串、空白、认不出的角标、不是 true 都当作没设 */
+export function groupExtras(value: {
+  note?: unknown
+  badge?: unknown
+  audio_input?: unknown
+}): Pick<PlatformGroupInfo, 'note' | 'badge' | 'audio_input'> {
   const note = typeof value.note === 'string' ? value.note.trim() : ''
   return {
     note: note || undefined,
     badge: BADGES.has(value.badge) ? (value.badge as PlatformGroupInfo['badge']) : undefined,
+    audio_input: value.audio_input === true ? true : undefined,
   }
 }
 
@@ -631,11 +642,13 @@ export async function initPlatform(
         PIXELSKY_CODEX_TOKEN: entry.secret,
         [CODEX_ROUTE_MODELS_ENV]: JSON.stringify(models),
         ...(window ? { [CODEX_WINDOW_ENV]: String(window) } : {}),
-        // 自定义 API 的模型能不能听音频：写进 Codex 的模型目录（docs/ui/codex-audio-input.md §2）；
-        // 看图照旧不带（Codex 当作能看，「看图」设置只管 Pixel）
+        // 能不能听音频：写进 Codex 的模型目录（docs/ui/codex-audio-input.md §2、§5）。自定义 API 按模型设置；
+        // 平台线路按分组（管理员实测后勾的 audio_input，没读到分组时按听不了）。看图照旧不带（Codex 当作能看，「看图」设置只管 Pixel）
         ...(provider && record.model
           ? { [CODEX_INPUT_ENV]: JSON.stringify({ audio: providerModel?.audio ?? autoAudioInput(record.model) }) }
-          : {}),
+          : record.platform && groupBrief(record.platform.groupId)?.audio_input
+            ? { [CODEX_INPUT_ENV]: JSON.stringify({ audio: true }) }
+            : {}),
       }
     }
     if (record.engine === 'antigravity') {

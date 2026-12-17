@@ -93,6 +93,9 @@ describe('线路的说明和角标', () => {
     expect(groupExtras({})).toEqual({ note: undefined, badge: undefined })
     expect(groupExtras({ note: '  ', badge: 'hot' })).toEqual({ note: undefined, badge: undefined })
     expect(groupExtras({ note: 3, badge: ['new'] })).toEqual({ note: undefined, badge: undefined })
+    // 能听音频只认 true（老云端没有这个字段）
+    expect(groupExtras({ audio_input: true }).audio_input).toBe(true)
+    expect(groupExtras({ audio_input: 'true' }).audio_input).toBeUndefined()
   })
 })
 

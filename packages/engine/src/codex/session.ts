@@ -439,8 +439,8 @@ export async function codexLaunchConfig(
   // 经网关时这条线路有哪些模型（宿主带来，docs/ui/codex-subagent-model.md §10）；只给我们自己核对用，不传给 Codex
   const routeModels = gatewayProvider ? (parseRouteModels(environment[CODEX_ROUTE_MODELS_ENV]) ?? []) : null
   delete environment[CODEX_ROUTE_MODELS_ENV]
-  // 自定义 API 的模型能不能看图、听音频：写进生成的目录（平台线路按平台规则，不读这个）
-  const input = record.provider ? parseCodexInput(environment[CODEX_INPUT_ENV]) : {}
+  // 能不能看图、听音频（宿主带来）：自定义 API 两样都按它；平台线路只读音频（分组的 audio_input），看图照旧按平台规则
+  const input = record.provider || record.platform ? parseCodexInput(environment[CODEX_INPUT_ENV]) : {}
   delete environment[CODEX_INPUT_ENV]
   // 子智能体会用到、线路里也有的模型：补进经网关生成的目录
   const routeSubagents = routeModels ? codexSubagentModels(options).filter(m => routeModels.includes(m)) : undefined
@@ -500,6 +500,7 @@ export async function codexLaunchConfig(
           reviewModel,
           asyncAsk,
           extraModels: routeSubagents,
+          ...(input.audio ? { audio: true } : {}),
         }
       : {
           ...(reviewModel ? { reviewModel } : {}),

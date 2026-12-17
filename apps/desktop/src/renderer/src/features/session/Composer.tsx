@@ -707,6 +707,7 @@ export function Composer({
     model: audioModel,
     // 没手动指定时先按模型资料（docs/magpie-learn.md 第 1 条），和主进程写进 Codex 目录的一致
     explicit: audioProviderModel?.audio ?? audioProviderModel?.info?.audio,
+    groupAudio: platformCatalog.groups.find(g => g.id === live?.groupId)?.audio_input === true,
   })
   const audioNote: AudioNote | null = !withAudio
     ? null

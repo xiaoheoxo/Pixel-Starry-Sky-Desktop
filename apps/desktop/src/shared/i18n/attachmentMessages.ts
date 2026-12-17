@@ -153,8 +153,8 @@ export const attachmentMessages = {
     en: '{p0} can’t hear audio. Switch to a model that can (e.g. Gemini 2.5+), or remove the audio',
   },
   'composer.audio.platform': {
-    zh: '平台线路暂时不能发音频。换成自定义接口里能听音频的模型，或去掉这段音频',
-    en: 'Platform routes can’t send audio yet. Use a custom API model that can hear audio, or remove the audio',
+    zh: '这条线路不能发音频。换一条能听音频的线路或自定义接口，或去掉这段音频',
+    en: 'This route can’t send audio. Switch to a route or custom API that can hear audio, or remove the audio',
   },
   'composer.audio.otherEngine': {
     zh: '只有 Codex 会话能直接听音频；这里只发文件路径，智能体用工具处理',

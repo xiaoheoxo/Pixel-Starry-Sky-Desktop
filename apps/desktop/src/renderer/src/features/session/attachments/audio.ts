@@ -38,8 +38,8 @@ export const audioDuration = (ms: number): string => {
 }
 
 /**
- * 当前会话能不能把音频直接发给模型：引擎要能发（Codex），平台线路一律不能（Sub2api 会丢掉音频块），
- * 自定义接口按「听音频」设置，否则按模型名（docs/ui/codex-audio-input.md §2）
+ * 当前会话能不能把音频直接发给模型：引擎要能发（Codex）；平台线路按分组（管理员实测后勾的 audio_input，
+ * 有的渠道会拒绝或丢掉音频块，docs/ui/codex-audio-input.md §5）；自定义接口按「听音频」设置，否则按模型名（§2）
  */
 export function hearsAudio(options: {
   engineAudio: boolean
@@ -47,7 +47,10 @@ export function hearsAudio(options: {
   model: string | null
   /** 自定义接口里这个模型的「听音频」设置 */
   explicit?: boolean | null
+  /** 平台线路：当前分组勾了「能听音频」 */
+  groupAudio?: boolean
 }): boolean {
-  if (!options.engineAudio || options.source === 'platform' || !options.model) return false
+  if (!options.engineAudio || !options.model) return false
+  if (options.source === 'platform') return options.groupAudio === true
   return options.explicit ?? autoAudioInput(options.model)
 }

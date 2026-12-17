@@ -20,6 +20,8 @@ export interface PlatformGroupInfo {
   note?: string
   /** 线路角标；旧云端、没设时没有 */
   badge?: PlatformGroupBadge
+  /** 管理员实测后勾的「能听音频」：Codex 可以直接发音频；旧云端、没勾时没有（docs/ui/codex-audio-input.md §5） */
+  audio_input?: true
 }
 
 /** 线路角标：推荐 / 新 / 内测（云端 published_groups.badge） */
