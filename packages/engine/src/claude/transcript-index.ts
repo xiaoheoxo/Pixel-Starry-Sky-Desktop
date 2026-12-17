@@ -87,6 +87,8 @@ export interface TranscriptIndex {
   aiTitle: string | null
   /** 最后一条主线 assistant 的 message.model（跳过 <synthetic>） */
   lastModel: string | null
+  /** 最后一条主线 assistant 的上下文计数（终端模式里概况跟着变，docs/ui/tui-toggle.md §13.2）；压缩边界之后清掉 */
+  lastUsage: { model: string; input: number; cacheRead: number; cacheWrite: number; output: number } | null
   /** 第一次见到的 entrypoint、cwd */
   entrypoint: string | null
   cwd: string | null
@@ -116,6 +118,7 @@ function emptyIndex(file: string): TranscriptIndex {
     customTitle: null,
     aiTitle: null,
     lastModel: null,
+    lastUsage: null,
     entrypoint: null,
     cwd: null,
   }
@@ -236,6 +239,7 @@ function addRow(idx: TranscriptIndex, e: Row, line: number, offset: number, len:
   if (type === 'system' && e.subtype === 'compact_boundary' && !side) {
     row.boundary = boundaryOf(e)
     idx.boundaryLine = Math.max(idx.boundaryLine, line)
+    idx.lastUsage = null
   }
   if (type === 'user') {
     if (!side) {
@@ -272,6 +276,13 @@ function addRow(idx: TranscriptIndex, e: Row, line: number, offset: number, len:
       row.model = shared(text(e.requestedModel) || model)
       const effort = text(e.effort)
       if (effort) row.effort = shared(effort)
+      const u = message.usage && typeof message.usage === 'object' ? (message.usage as Record<string, unknown>) : null
+      const n = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null)
+      const input = n(u?.input_tokens),
+        cacheRead = n(u?.cache_read_input_tokens) ?? 0,
+        cacheWrite = n(u?.cache_creation_input_tokens) ?? 0
+      if (input !== null)
+        idx.lastUsage = { model: shared(model), input, cacheRead, cacheWrite, output: n(u?.output_tokens) ?? 0 }
     }
   }
   if ((type === 'user' || type === 'assistant') && !side) idx.lastMessage = row

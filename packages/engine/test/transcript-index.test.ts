@@ -392,3 +392,40 @@ describe('大记录不卡事件循环', () => {
     expect(worst).toBeLessThan(100)
   }, 60_000)
 })
+
+describe('最后一条主线回复的计数（终端模式里概况跟着变，docs/ui/tui-toggle.md §13.2）', () => {
+  it('取最后一条，子智能体的不算，压缩边界之后清掉', async () => {
+    const file = join(dir, 'u.jsonl')
+    clearTranscriptIndexCache()
+    const reply = (uuid: string, input: number, side = false) =>
+      JSON.stringify({
+        type: 'assistant',
+        uuid,
+        parentUuid: null,
+        ...(side ? { isSidechain: true } : {}),
+        message: {
+          model: 'claude-opus-4-7',
+          stop_reason: 'end_turn',
+          usage: {
+            input_tokens: input,
+            cache_read_input_tokens: 1000,
+            cache_creation_input_tokens: 20,
+            output_tokens: 5,
+          },
+        },
+      }) + '\n'
+    writeFileSync(file, reply('a1', 10) + reply('a2', 30) + reply('s1', 999, true))
+    expect((await transcriptIndex(file)).lastUsage).toEqual({
+      model: 'claude-opus-4-7',
+      input: 30,
+      cacheRead: 1000,
+      cacheWrite: 20,
+      output: 5,
+    })
+    appendFileSync(
+      file,
+      JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid: 'b', parentUuid: 'a2' }) + '\n',
+    )
+    expect((await transcriptIndex(file)).lastUsage).toBeNull()
+  })
+})

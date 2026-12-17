@@ -5,6 +5,7 @@ import {
   CHAT_PROJECT_ID,
   EFFORTS,
   normalizeSessionTitle,
+  officialPrice,
   type Effort,
   type EngineId,
   type EngineSessionState,
@@ -58,7 +59,14 @@ export class HostNative {
   /** 终端模式里在看设置的会话：切过去时会话的模型、强度（终端里改回来时跟着回到它） */
   private readonly tuiWatches = new Map<
     string,
-    { timer: ReturnType<typeof setInterval>; model: string | null; effort: Effort | null; busy: boolean }
+    {
+      timer: ReturnType<typeof setInterval>
+      model: string | null
+      effort: Effort | null
+      busy: boolean
+      /** 上次发出去的上下文计数（§13.2），没变不再发 */
+      context?: string
+    }
   >()
   private codexImport: Promise<CodexSessionImportResult> | null = null
   /** 每个项目 + 引擎最近一次的列表：第二步（尾部）共用这次的读取预算，导入时也从这里查会话开在哪个子文件夹 */
@@ -499,7 +507,13 @@ export class HostNative {
     this.unwatchTui(id)
     const record = this.ctx.runtimes.get(id)?.snapshot.record
     if (!record?.engineSessionId || !this.ctx.adapters[record.engine]?.tuiSettings) return
-    const timer = setInterval(() => void this.tuiSettingsTick(id).catch(() => {}), TUI_SETTINGS_EVERY)
+    const timer = setInterval(
+      () =>
+        void this.tuiSettingsTick(id)
+          .then(() => this.tuiContextTick(id))
+          .catch(() => {}),
+      TUI_SETTINGS_EVERY,
+    )
     timer.unref?.()
     this.tuiWatches.set(id, { timer, model: record.model, effort: record.effort, busy: false })
   }
@@ -544,6 +558,46 @@ export class HostNative {
       if (!changed?.model && watch.model === null && now.model !== null) patch.model = null
       if (!changed?.effort && watch.effort === null && now.effort !== null) patch.effort = null
       if (Object.keys(patch).length) await ctx.m.sessions.update(id, { ...patch, rememberChoices: false })
+    } finally {
+      watch.busy = false
+    }
+  }
+
+  /** 终端里聊的轮次，上下文占用跟着变（docs/ui/tui-toggle.md §13.2）：记录里最后一次请求的计数变了才发 */
+  async tuiContextTick(id: string): Promise<void> {
+    const { ctx } = this
+    const watch = this.tuiWatches.get(id)
+    if (!watch) return
+    const rt = ctx.runtimes.get(id)
+    const record = rt?.snapshot.record
+    const adapter = record && ctx.adapters[record.engine]
+    if (!rt || !record?.engineSessionId || !adapter?.tuiContext || watch.busy) return
+    watch.busy = true
+    try {
+      const got = await adapter.tuiContext(record.cwd, record.engineSessionId, record)
+      const key = got ? JSON.stringify(got) : undefined
+      if (!got?.used || !got.model || key === watch.context || this.tuiWatches.get(id) !== watch) return
+      if (!rt.snapshot.record.tui || ctx.changingSessions.has(id)) return
+      watch.context = key
+      const prev = rt.snapshot.context ?? rt.lastContext
+      const window =
+        got.window ??
+        (prev?.model === got.model ? prev.window : null) ??
+        officialPrice(got.model)?.contextWindow ??
+        null
+      ctx.m.events.apply(id, {
+        type: 'context',
+        context: {
+          ...got,
+          window,
+          observedAt: Date.now(),
+          source: 'request',
+          stale: false,
+          compacting: false,
+          diagnostic: null,
+          diagnosticStale: false,
+        },
+      })
     } finally {
       watch.busy = false
     }

@@ -975,6 +975,13 @@ export async function settingsSince(
   return null
 }
 
+/** 终端模式里看一眼上下文占用（docs/ui/tui-toggle.md §13.2）：增量索引里最后一条主线回复的计数，压缩过还没新回复时为 null */
+export async function lastUsageOf(projectsDir: string, cwd: string, id: string) {
+  if (!UUID.test(id)) throw new Error('会话 id 不对')
+  const file = findClaudeTranscript(projectsDir, cwd, id)
+  return file ? (await transcriptIndex(file)).lastUsage : null
+}
+
 export async function newerTurns(
   projectsDir: string,
   cwd: string,

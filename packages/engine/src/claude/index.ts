@@ -82,6 +82,7 @@ import {
   newerTurns,
   readClaudeSession,
   settingsSince,
+  lastUsageOf,
   type ClaudeSessionList,
   type ListOptions,
   type LiveState,
@@ -468,6 +469,12 @@ export class ClaudeAdapter implements EngineAdapter {
   async tuiSettings(cwd: string, id: string, afters: readonly string[]): Promise<SettingsChange | undefined | null> {
     const changed = await settingsSince(this.projectsDir(), cwd, id, afters)
     return changed ? (await this.aliased({ changed }))!.changed : changed
+  }
+
+  async tuiContext(cwd: string, id: string) {
+    const u = await lastUsageOf(this.projectsDir(), cwd, id)
+    // 和会话进程的 ContextReader 一样：占用 = 输入 + 缓存读 + 缓存写；窗口宿主按模型补
+    return u && { ...u, used: u.input + u.cacheRead + u.cacheWrite, window: null }
   }
 
   hasNativeSession(record: SessionRecord): boolean {

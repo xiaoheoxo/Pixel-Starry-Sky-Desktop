@@ -305,6 +305,18 @@ export interface EngineAdapter {
     launched: { model: string | null; effort: string | null },
   ): Promise<import('./native/types').SettingsChange | undefined | null>
   /**
+   * 终端模式里定时看一眼上下文占用（docs/ui/tui-toggle.md §13.2）：记录里最后一次请求的计数，window 读不到为 null（宿主按模型补）。
+   * 读不到返回 null
+   */
+  tuiContext?(
+    cwd: string,
+    id: string,
+    record: SessionRecord,
+  ): Promise<Pick<
+    import('@pixelsky/protocol').ContextWindow,
+    'model' | 'used' | 'window' | 'input' | 'cacheRead' | 'cacheWrite' | 'output'
+  > | null>
+  /**
    * 终端模式按位置补轮次（Antigravity 的回放没有稳定 id §12.7；Pixel 沿 parentId §12.8）：切到终端时记下记录里的位置，
    * 切回时从那往后取。fresh：会话是这次切换时新建的（还是空的）。tuiMark 读不到返回 null；
    * newerSinceMark 对不上（终端里 /rewind、/clear、/tree 过）或读不到返回 null。有这一对时宿主不再用 newerNativeTurns 按 id 找

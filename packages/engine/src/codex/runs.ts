@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { AgentRun, AgentRuns, EngineEvent, SubagentUsage } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, ContextWindow, EngineEvent, SubagentUsage } from '@pixelsky/protocol'
 import { object, string } from './process'
 import { CodexTranslator, interruptedAgent, tokenCounts } from './translate'
 
@@ -213,6 +213,65 @@ export function codexChildUsage(text: string, fallbackModel = ''): SubagentUsage
     }
   }
   return usage
+}
+
+/** 终端模式里看一眼上下文占用（docs/ui/tui-toggle.md §13.2）：只读最新一段 rollout 的末尾 */
+const CONTEXT_TAIL = 256 * 1024
+
+/**
+ * 最新一段 rollout 末尾最后一条 token_count 的「最后一次请求」：占用按会话进程的算法（last.total），
+ * 窗口用它报的 model_context_window，模型取末尾最近的 turn_context（没有为 null）。末尾没有 token_count 返回 null
+ */
+export function codexTailContext(
+  codexHome: string,
+  threadId: string,
+): Pick<ContextWindow, 'model' | 'used' | 'window' | 'input' | 'cacheRead' | 'cacheWrite' | 'output'> | null {
+  const file = rolloutsOf(codexHome, threadId).at(-1)
+  if (!file) return null
+  let text: string
+  try {
+    const fd = openSync(file, 'r')
+    try {
+      const size = statSync(file).size,
+        start = Math.max(0, size - CONTEXT_TAIL),
+        buf = Buffer.alloc(size - start)
+      readSync(fd, buf, 0, buf.length, start)
+      text = buf.toString('utf8')
+    } finally {
+      closeSync(fd)
+    }
+  } catch {
+    return null
+  }
+  let model: string | null = null
+  let found: ReturnType<typeof codexTailContext> = null
+  // 第一行可能被切开，解析失败跳过
+  for (const line of text.split('\n')) {
+    if (!line.includes('"token_count"') && !line.includes('"turn_context"')) continue
+    try {
+      const entry = object(JSON.parse(line)),
+        payload = object(entry.payload)
+      if (entry.type === 'turn_context' && string(payload.model)) model = string(payload.model)
+      else if (entry.type === 'event_msg' && payload.type === 'token_count') {
+        const info = object(payload.info)
+        if (!info.last_token_usage) continue
+        const one = rolloutCounts(info.last_token_usage),
+          window = info.model_context_window
+        found = {
+          model,
+          used: one.total || null,
+          window: typeof window === 'number' && window > 0 ? window : null,
+          input: one.input,
+          cacheRead: one.cacheRead,
+          cacheWrite: one.cacheWrite,
+          output: one.output,
+        }
+      }
+    } catch {
+      // 半行
+    }
+  }
+  return found && { ...found, model: found.model ?? model }
 }
 
 /** 每个子智能体（子线程）花掉的量，键是子线程 id（AgentRun.id）；追踪面板算花费用。接着跑过的子线程按最后一段的累计 */

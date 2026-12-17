@@ -60,7 +60,7 @@ import {
   readCodexThread,
 } from './native'
 import { CodexTranslator, interruptedAgent } from './translate'
-import { loadCodexRuns, loadCodexSubagentUsage } from './runs'
+import { codexTailContext, loadCodexRuns, loadCodexSubagentUsage } from './runs'
 import { CODEX_NPM_PACKAGE, installCodexWithNpm, updateCodexWithNpm } from './update'
 import { array } from './process'
 import { codexViewedImage } from './images'
@@ -730,6 +730,9 @@ export class CodexAdapter implements EngineAdapter {
     launched: { model: string | null; effort: string | null },
   ): Promise<SettingsChange | undefined | null> {
     return codexThreadSettings(this.reader, id, launched)
+  }
+  async tuiContext(_cwd: string, id: string, record: SessionRecord) {
+    return codexTailContext(this.codexHome(record), id)
   }
   hasNativeSession(record: SessionRecord): boolean {
     return !record.engineSessionId || codexThreadExists(this.codexHome(record), record.engineSessionId)

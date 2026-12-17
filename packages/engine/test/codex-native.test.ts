@@ -1686,3 +1686,59 @@ describe('CodexReader + 假 Codex', () => {
     await expect(listCodexThreads(reader, proj)).rejects.toThrow(/unexpected argument/)
   })
 })
+
+describe('rollout 末尾的上下文占用（终端模式，docs/ui/tui-toggle.md §13.2）', () => {
+  it('取最后一条 token_count 的最后一次请求和窗口，模型取它前面的 turn_context', async () => {
+    const { codexTailContext } = await import('../src/codex/runs')
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const home = mkdtempSync(join(tmpdir(), 'codex-tail-'))
+    try {
+      // 线程 id 是 UUIDv7：时间取 2026-12-17
+      const thread = '019b2b6e-0000-7000-8000-000000000001'
+      const ms = parseInt(thread.replace(/-/g, '').slice(0, 12), 16)
+      const d = new Date(ms),
+        pad = (n: number) => String(n).padStart(2, '0')
+      const dir = join(home, 'sessions', String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate()))
+      mkdirSync(dir, { recursive: true })
+      const count = (input: number) =>
+        JSON.stringify({
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: {
+              last_token_usage: {
+                input_tokens: input,
+                cached_input_tokens: 2000,
+                output_tokens: 100,
+                total_tokens: input + 100,
+              },
+              model_context_window: 258400,
+            },
+          },
+        })
+      writeFileSync(
+        join(dir, `rollout-x-${thread}.jsonl`),
+        [
+          JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5.5' } }),
+          count(5000),
+          count(9000),
+          '{"type":"event_msg","payload":{"type":"token_cou',
+        ].join('\n'),
+      )
+      expect(codexTailContext(home, thread)).toEqual({
+        model: 'gpt-5.5',
+        used: 9100,
+        window: 258400,
+        input: 7000,
+        cacheRead: 2000,
+        cacheWrite: 0,
+        output: 100,
+      })
+      expect(codexTailContext(home, '019b2b6e-0000-7000-8000-000000000002')).toBeNull()
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+})
