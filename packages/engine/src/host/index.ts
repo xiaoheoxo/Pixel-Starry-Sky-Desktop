@@ -148,6 +148,9 @@ export class EngineHost {
     const settings = new HostSettings(ctx)
     ctx.adapters = opts.adapters ?? {
       claude: new ClaudeAdapter({
+        get networkGuard() {
+          return opts.claudeGuard
+        },
         overridePath: () => settings.file.paths.claude ?? null,
         extraEnv: () => settings.file.env.claude ?? {},
         systemProxy: () => opts.systemProxy?.('claude') ?? null,
