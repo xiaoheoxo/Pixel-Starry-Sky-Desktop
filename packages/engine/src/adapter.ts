@@ -216,6 +216,8 @@ export interface EngineAdapter {
   restoreItem?(record: SessionRecord, item: Item): Item
   /** 智能体追踪：从引擎保存的文件读出这个会话以前的编排和子智能体（不需要进程在跑） */
   loadRuns?(record: SessionRecord): AgentRuns
+  /** 桌面端打开会话时异步读取跟踪数据，避免在主线程整读长历史。 */
+  loadRunsAsync?(record: SessionRecord): Promise<AgentRuns>
   /** 智能体追踪：读一个子智能体的对话（只读） */
   subagentTranscript?(record: SessionRecord, agentId: string): Item[] | Promise<Item[]>
   /** 智能体追踪：每个子智能体花掉的量（键是子智能体 id）；读不出的引擎不实现。agents 是追踪里现有的子智能体（按 id 找文件的引擎用） */

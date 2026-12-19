@@ -1,5 +1,6 @@
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { setImmediate as yieldTurn } from 'node:timers/promises'
 import type { AgentRun, AgentRuns, ContextWindow, EngineEvent, SubagentUsage } from '@pixelsky/protocol'
 import { object, string } from './process'
 import { CodexTranslator, interruptedAgent, tokenCounts } from './translate'
@@ -38,51 +39,121 @@ export function findCodexRollouts(codexHome: string, threadId: string): string[]
   return files.sort((a, b) => basename(a).localeCompare(basename(b)))
 }
 
-/** 重新打开会话时从 rollout 还原子智能体追踪（rollout 里字段是 snake_case） */
+// 按字节找换行。只解码追踪事件，工具输出里的整张图片不进入字符串。
+// 不保留超大行的前缀，跨块时等到下一个换行再恢复。单个追踪事件通常只有几百字节。
+const BLOCK = 1024 * 1024
+const ACTIVITY = Buffer.from('SubAgentActivity')
+function* rolloutBlocks(file: string, activityOnly: boolean): Generator<string[]> {
+  const fd = openSync(file, 'r')
+  try {
+    const buf = Buffer.allocUnsafe(BLOCK)
+    let pending: Buffer | null = Buffer.alloc(0)
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null)
+      const block = buf.subarray(0, n)
+      const lines: string[] = []
+      let start = 0
+      while (start < n || (!n && pending?.length)) {
+        const end = n ? block.indexOf(10, start) : 0
+        const slice = block.subarray(start, end < 0 ? n : end)
+        if (pending && pending.length + slice.length > BLOCK) pending = null
+        if (end < 0) {
+          if (pending) pending = Buffer.concat([pending, slice])
+          break
+        }
+        if (pending) {
+          const row = pending.length ? Buffer.concat([pending, slice]) : slice
+          if (!activityOnly || row.includes(ACTIVITY)) lines.push(row.toString('utf8'))
+        }
+        pending = Buffer.alloc(0)
+        start = end + 1
+      }
+      yield lines
+      if (!n) break
+    }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function* rolloutLines(file: string, activityOnly: boolean): Generator<string> {
+  for (const block of rolloutBlocks(file, activityOnly)) yield* block
+}
+
+function* activities(codexHome: string, threadId: string): Generator<string[]> {
+  for (const file of findCodexRollouts(codexHome, threadId)) {
+    try {
+      yield* rolloutBlocks(file, true)
+    } catch {
+      // 轮转时被移走的一段不影响其它段。
+    }
+  }
+}
+
+export async function loadCodexRunsAsync(codexHome: string, threadId: string): Promise<AgentRuns> {
+  const tracker = runTracker()
+  for (const block of activities(codexHome, threadId)) {
+    tracker.accept(block)
+    await yieldTurn()
+  }
+  return tracker.finish()
+}
+
 export function loadCodexRuns(codexHome: string, threadId: string): AgentRuns {
+  const tracker = runTracker()
+  for (const block of activities(codexHome, threadId)) tracker.accept(block)
+  return tracker.finish()
+}
+
+/** 重新打开会话时从 rollout 还原子智能体追踪（rollout 里字段是 snake_case） */
+function runTracker() {
   const agents = new Map<string, AgentRun>()
   const translator = new CodexTranslator((_: EngineEvent) => {}, undefined, agents)
-  const lines = findCodexRollouts(codexHome, threadId).flatMap(file => readFileSync(file, 'utf8').split('\n'))
-  for (const line of lines) {
-    if (!line.includes('SubAgentActivity')) continue
-    let entry: unknown
-    try {
-      entry = JSON.parse(line)
-    } catch {
-      continue
+  function accept(lines: string[]) {
+    for (const line of lines) {
+      if (!line.includes('SubAgentActivity')) continue
+      let entry: unknown
+      try {
+        entry = JSON.parse(line)
+      } catch {
+        continue
+      }
+      const payload = object(object(entry).payload),
+        item = object(payload.item)
+      if (object(entry).type !== 'event_msg' || payload.type !== 'item_completed' || item.type !== 'SubAgentActivity')
+        continue
+      const startedAt = typeof payload.started_at_ms === 'number' ? payload.started_at_ms : null,
+        agentId = string(item.agent_thread_id),
+        prior = agents.get(agentId)
+      translator.subagent(
+        {
+          id: item.id,
+          kind: item.kind,
+          agentThreadId: agentId,
+          agentPath: item.agent_path,
+          model: item.model,
+        },
+        true,
+      )
+      const agent = agents.get(agentId)
+      if (!agent || startedAt === null) continue
+      // 用 rollout 里的时间，而不是读取时的时间
+      const begun = prior?.startedAt ?? startedAt
+      agents.set(agentId, {
+        ...agent,
+        startedAt: begun,
+        durationMs: agent.state === 'completed' ? Math.max(0, startedAt - begun) : 0,
+      })
     }
-    const payload = object(object(entry).payload),
-      item = object(payload.item)
-    if (object(entry).type !== 'event_msg' || payload.type !== 'item_completed' || item.type !== 'SubAgentActivity')
-      continue
-    const startedAt = typeof payload.started_at_ms === 'number' ? payload.started_at_ms : null,
-      agentId = string(item.agent_thread_id),
-      prior = agents.get(agentId)
-    translator.subagent(
-      {
-        id: item.id,
-        kind: item.kind,
-        agentThreadId: agentId,
-        agentPath: item.agent_path,
-        model: item.model,
-      },
-      true,
-    )
-    const agent = agents.get(agentId)
-    if (!agent || startedAt === null) continue
-    // 用 rollout 里的时间，而不是读取时的时间
-    const begun = prior?.startedAt ?? startedAt
-    agents.set(agentId, {
-      ...agent,
-      startedAt: begun,
-      durationMs: agent.state === 'completed' ? Math.max(0, startedAt - begun) : 0,
-    })
   }
-  // 从磁盘读回来的会话没有活着的子进程：还停在 running 的子智能体不会再有后续，标成已中断（与 Claude 侧把没结束的工具标中断一致）
-  return {
-    workflows: [],
-    agents: [...agents.values()].map(interruptedAgent),
+  function finish(): AgentRuns {
+    // 从磁盘读回来的会话没有活着的子进程：还停在 running 的子智能体不会再有后续，标成已中断（与 Claude 侧把没结束的工具标中断一致）
+    return {
+      workflows: [],
+      agents: [...agents.values()].map(interruptedAgent),
+    }
   }
+  return { accept, finish }
 }
 
 /** 找过的 rollout 文件：目录树大，按线程记下，隔一会儿才重找（接着跑的线程会多出新的一段） */
@@ -105,23 +176,24 @@ function rolloutsOf(codexHome: string, threadId: string, now = Date.now()): stri
 const parsed = new Map<string, { size: number; mtimeMs: number; value: unknown }>()
 const PARSED_CACHE = 2048
 
-function cachedRead<T>(file: string, read: (text: string) => T): T | null {
+function cachedRead<T>(file: string, read: (text: Iterable<string>) => T, activityOnly = false): T | null {
+  const key = (activityOnly ? 'children:' : 'usage:') + file
   let stat: { size: number; mtimeMs: number }
   try {
     stat = statSync(file)
   } catch {
     return null
   }
-  const hit = parsed.get(file)
+  const hit = parsed.get(key)
   if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.value as T
   let value: T
   try {
-    value = read(readFileSync(file, 'utf8'))
+    value = read(rolloutLines(file, activityOnly))
   } catch {
     return null
   }
-  parsed.delete(file)
-  parsed.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, value })
+  parsed.delete(key)
+  parsed.set(key, { size: stat.size, mtimeMs: stat.mtimeMs, value })
   while (parsed.size > PARSED_CACHE) parsed.delete(parsed.keys().next().value!)
   return value
 }
@@ -139,9 +211,9 @@ function rolloutCounts(raw: unknown): ReturnType<typeof tokenCounts> {
 }
 
 /** 主线程 rollout 里派过的子智能体：子线程 id → 派它时报的模型 */
-function childThreads(text: string): Map<string, string> {
+function childThreads(lines: Iterable<string>): Map<string, string> {
   const out = new Map<string, string>()
-  for (const line of text.split('\n')) {
+  for (const line of lines) {
     if (!line.includes('SubAgentActivity')) continue
     try {
       const item = object(object(object(JSON.parse(line)).payload).item)
@@ -159,13 +231,13 @@ function childThreads(text: string): Map<string, string> {
  * 「最后一次请求」是累计值最后一次变化时的 last_token_usage（工具结果后面还会再报一条累计没变的，不算），
  * 用时从它之前最后一条输入（工具结果、用户消息）算起；模型取最近的 turn_context
  */
-export function codexChildUsage(text: string, fallbackModel = ''): SubagentUsage | null {
+export function codexChildUsage(text: string | Iterable<string>, fallbackModel = ''): SubagentUsage | null {
   let total: unknown = null
   let totalKey = ''
   let last: { raw: unknown; at: number; start: number } | null = null
   let model = ''
   let inputAt = 0
-  for (const line of text.split('\n')) {
+  for (const line of typeof text === 'string' ? text.split('\n') : text) {
     if (!line) continue
     const token = line.includes('"token_count"'),
       context = line.includes('"turn_context"'),
@@ -278,7 +350,8 @@ export function codexTailContext(
 export function loadCodexSubagentUsage(codexHome: string, threadId: string): Record<string, SubagentUsage> {
   const children = new Map<string, string>()
   for (const file of rolloutsOf(codexHome, threadId))
-    for (const [id, model] of cachedRead(file, childThreads) ?? []) children.set(id, model || children.get(id) || '')
+    for (const [id, model] of cachedRead(file, childThreads, true) ?? [])
+      children.set(id, model || children.get(id) || '')
   const out: Record<string, SubagentUsage> = {}
   for (const [id, model] of children) {
     let best: SubagentUsage | null = null
