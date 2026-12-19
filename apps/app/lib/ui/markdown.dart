@@ -14,7 +14,43 @@ import 'theme/theme.dart';
 import 'theme/tokens.dart';
 import 'theme/type.dart';
 
-/// 按空行把 Markdown 拆成块；代码块（``` 或 ~~~ 围起来的）里的空行不拆。拼回去和原文一致（块之间用空行连）
+// 代码块、行内代码原样保留，不换公式标记（同电脑 math.ts 的 CODE）
+final _code = RegExp(r'(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)');
+final _dollars = RegExp(r'\$\$([\s\S]+?)\$\$');
+
+/// gpt_markdown 只认 \(…\)、\[…\]：把 $$…$$ 换成它们（独占几行的算块公式，夹在句子里的算行内）。
+/// 单个 $ 不算公式（和电脑一致，避免价格被误认）
+String normalizeMath(String text) {
+  if (!text.contains(r'$$')) return text;
+  // lineStart：这一段的开头是不是行首（前面是代码时不是）
+  String swap(String part, bool lineStart) =>
+      part.replaceAllMapped(_dollars, (m) {
+        final body = m[1]!.trim();
+        final nl = m.start == 0 ? -1 : part.lastIndexOf('\n', m.start - 1);
+        final ownLine =
+            (nl >= 0 || lineStart) &&
+            part.substring(nl + 1, m.start).trim().isEmpty &&
+            RegExp(r'^[ \t]*(\n|$)').hasMatch(part.substring(m.end));
+        return ownLine ? '\\[$body\\]' : '\\($body\\)';
+      });
+  final out = StringBuffer();
+  var last = 0;
+  for (final m in _code.allMatches(text)) {
+    out
+      ..write(
+        swap(
+          text.substring(last, m.start),
+          last == 0 || text[last - 1] == '\n',
+        ),
+      )
+      ..write(m[0]);
+    last = m.end;
+  }
+  out.write(swap(text.substring(last), last == 0 || text[last - 1] == '\n'));
+  return out.toString();
+}
+
+/// 按空行把 Markdown 拆成块；代码块（``` 或 ~~~ 围起来的）、块公式（\[ … \]）里的空行不拆。拼回去和原文一致（块之间用空行连）
 List<String> splitBlocks(String text) {
   final blocks = <String>[];
   final lines = <String>[];
@@ -29,11 +65,15 @@ List<String> splitBlocks(String text) {
     if (fence == null) {
       if (t.startsWith('```') || t.startsWith('~~~')) {
         fence = t.substring(0, 3);
+      } else if (t.startsWith(r'\[') && !t.contains(r'\]')) {
+        fence = r'\]';
       } else if (line.trim().isEmpty) {
         flush();
         continue;
       }
-    } else if (t.startsWith(fence) && t.substring(3).trim().isEmpty) {
+    } else if (fence == r'\]'
+        ? line.contains(fence)
+        : t.startsWith(fence) && t.substring(3).trim().isEmpty) {
       fence = null;
     }
     lines.add(line);
@@ -80,9 +120,8 @@ class _ReplyMarkdownState extends State<ReplyMarkdown> {
       _cache.clear();
       _brightness = brightness;
     }
-    final source = replaceCodexDirectives(
-      widget.text,
-      (x) => '`${citationName(x.path)}`',
+    final source = normalizeMath(
+      replaceCodexDirectives(widget.text, (x) => '`${citationName(x.path)}`'),
     );
     final blocks = splitBlocks(source);
     for (var i = 0; i < blocks.length; i++) {

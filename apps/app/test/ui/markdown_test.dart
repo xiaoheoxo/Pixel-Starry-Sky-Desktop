@@ -45,4 +45,24 @@ void main() {
       ]);
     });
   });
+
+  group(r'normalizeMath：$$ 换成 gpt_markdown 认的写法', () {
+    test('独占一行的是块公式，句子里的是行内，单个 \$ 不动', () {
+      expect(normalizeMath(r'$$\frac{a}{b}$$'), r'\[\frac{a}{b}\]');
+      expect(normalizeMath('看：\n  \$\$ x^2 \$\$\n完'), '看：\n  \\[x^2\\]\n完');
+      expect(normalizeMath(r'面积是 $$\pi r^2$$。'), r'面积是 \(\pi r^2\)。');
+      expect(normalizeMath(r'套餐 $5，另一个 $10'), r'套餐 $5，另一个 $10');
+    });
+
+    test(r'跨行的块公式；代码里的 $$ 原样；没收尾的不换', () {
+      expect(normalizeMath('\$\$\na\n\nb\n\$\$'), '\\[a\n\nb\\]');
+      expect(normalizeMath(r'`$$x$$` 和 $$y$$'), r'`$$x$$` 和 \(y\)');
+      expect(normalizeMath('```\n\$\$x\$\$\n```'), '```\n\$\$x\$\$\n```');
+      expect(normalizeMath(r'写到一半 $$x'), r'写到一半 $$x');
+    });
+
+    test('块公式里的空行不拆块', () {
+      expect(splitBlocks('前\n\n\\[a\n\nb\\]\n\n后'), ['前', '\\[a\n\nb\\]', '后']);
+    });
+  });
 }
