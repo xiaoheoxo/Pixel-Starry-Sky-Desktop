@@ -54,9 +54,9 @@ describe('sessionTail', () => {
     const all = sessionTail(opened(items.slice(0, 2)), tailOptions({}))
     const [u, a] = all.snapshot.items as [Extract<Item, { kind: 'user' }>, Extract<Item, { kind: 'assistant' }>]
     expect(u.attachments?.[0]).toMatchObject({ dataBase64: '', bytes: 5000, width: 10 })
-    expect(a.text).toHaveLength(4096)
-    // 去掉图片不算截断（图片由手机点开时另取），只有被截的文字算
-    expect(all.truncated).toEqual(['a1'])
+    // 正文放宽到 256 KB（手机要看全文）；去掉图片不算截断（图片由手机点开时另取）
+    expect(a.text).toHaveLength(10_000)
+    expect(all.truncated).toEqual([])
     expect(JSON.stringify(tail.snapshot.queue)).not.toContain('AAAA')
   })
 
@@ -98,8 +98,27 @@ describe('itemDetail', () => {
     expect(itemDetail(null)).toBeNull()
   })
 
-  it('slims events the same way', () => {
-    const event = { kind: 'session', sessionId: 's', seq: 1, event: { item: assistant(1, 'q'.repeat(9000)) } }
-    expect(JSON.stringify(slimForPhone(event)).length).toBeLessThan(5000)
+  it('slims events the same way, but keeps a single finished reply whole', () => {
+    const reply = assistant(1, 'q'.repeat(9000))
+    const reset = { kind: 'session', sessionId: 's', seq: 1, event: { type: 'items_reset', items: [reply] } }
+    expect(JSON.stringify(slimForPhone(reset)).length).toBeLessThan(5000)
+    const done = { kind: 'session', sessionId: 's', seq: 2, event: { type: 'item_completed', item: reply } }
+    expect(slimForPhone(done).event.item).toMatchObject({ text: 'q'.repeat(9000) })
+    const output = { kind: 'command', id: 'c', output: 'o'.repeat(9000), text: 'o'.repeat(9000) }
+    const tool = { kind: 'session', sessionId: 's', seq: 3, event: { type: 'item_completed', item: output } }
+    expect(JSON.stringify(slimForPhone(tool)).length).toBeLessThan(9000)
+  })
+
+  it('keeps a long reply whole in the tail but still cuts tool output', () => {
+    const output = {
+      kind: 'command',
+      id: 'c1',
+      command: 'ls',
+      output: 'o'.repeat(5000),
+      status: 'completed',
+    } as unknown as Item
+    const tail = sessionTail(opened([assistant(1, 'r'.repeat(5000)), output]), tailOptions({}))
+    expect((tail.snapshot.items[0] as { text: string }).text).toHaveLength(5000)
+    expect(tail.truncated).toEqual(['c1'])
   })
 })

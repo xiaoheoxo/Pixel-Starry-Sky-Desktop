@@ -30,22 +30,26 @@ export function tailOptions(raw: unknown): TailOptions {
   }
 }
 
+/** 正文类条目的 text：手机要看全文，用 textCut（默认同 cut）；工具输出等其它字符串仍用 cut */
+const PROSE = new Set(['assistant', 'reasoning', 'user'])
+
 /** 去掉图片的 base64、把长字符串截到 cut；hit 在发生截断时置真 */
-function slim<T>(value: T, cut: number, hit: { cut: boolean }, keepImages = false): T {
+function slim<T>(value: T, cut: number, hit: { cut: boolean }, keepImages = false, textCut = cut): T {
   if (typeof value === 'string') {
     if (value.length <= cut) return value
     hit.cut = true
     return value.slice(0, cut) as T
   }
-  if (Array.isArray(value)) return value.map(v => slim(v, cut, hit, keepImages)) as T
+  if (Array.isArray(value)) return value.map(v => slim(v, cut, hit, keepImages, textCut)) as T
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {}
+    const prose = PROSE.has((value as { kind?: unknown }).kind as string)
     for (const [key, v] of Object.entries(value)) {
       if (key === 'dataBase64' && typeof v === 'string') {
         // 图片要么整张带上，要么换成占位（bytes / width / height 等字段保留，手机显示尺寸，点开时经网关的 image 取，
         // docs/mobile-remote.md §17）；去掉图片不算截断，「查看完整」只管文字
         out[key] = keepImages ? v : ''
-      } else out[key] = slim(v, cut, hit, keepImages)
+      } else out[key] = slim(v, prose && key === 'text' ? textCut : cut, hit, keepImages, textCut)
     }
     return out as T
   }
@@ -54,9 +58,14 @@ function slim<T>(value: T, cut: number, hit: { cut: boolean }, keepImages = fals
 
 const size = (value: unknown): number => JSON.stringify(value)?.length ?? 0
 
-/** 推给手机的事件同样去掉图片、截断长文本（单帧 1 MB，和 sessionTail 的条目一致） */
+/**
+ * 推给手机的事件同样去掉图片、截断长文本（单帧 1 MB，和 sessionTail 的条目一致）。
+ * 只带一条的 item_started / item_completed 放宽正文：否则回复结束时 4 KB 的版本会盖掉手机流式拼好的全文
+ */
 export function slimForPhone<T>(value: T): T {
-  return slim(value, STRING_CUT, { cut: false })
+  const type = (value as { event?: { type?: unknown } } | null)?.event?.type
+  const single = type === 'item_started' || type === 'item_completed'
+  return slim(value, STRING_CUT, { cut: false }, false, single ? DETAIL_CUT : STRING_CUT)
 }
 
 export function sessionTail(opened: OpenedSession, options: TailOptions): SessionTail {
@@ -71,7 +80,7 @@ export function sessionTail(opened: OpenedSession, options: TailOptions): Sessio
   let bytes = 0
   for (let i = end - 1; i >= 0 && window.length < options.limit; i--) {
     const hit = { cut: false }
-    const item = slim(items[i], STRING_CUT, hit)
+    const item = slim(items[i], STRING_CUT, hit, false, DETAIL_CUT)
     const itemBytes = size(item)
     // 至少给一条，之后超过字节上限就停
     if (window.length > 0 && bytes + itemBytes > options.maxBytes) break
