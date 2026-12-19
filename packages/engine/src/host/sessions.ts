@@ -14,6 +14,7 @@ import {
   PROVIDER_ID,
   sourceKey,
   sourceLabel,
+  type AgentRuns,
   type EngineId,
   type Item,
   type OpenedSession,
@@ -188,17 +189,23 @@ export class HostSessions {
   prepare(id: string): Promise<void> {
     const { ctx } = this
     if (ctx.runtimes.has(id)) return Promise.resolve()
-    if (!ctx.records.has(id)) return Promise.reject(new Error('会话不存在'))
+    const opening = ctx.records.get(id)
+    if (!opening) return Promise.reject(new Error('会话不存在'))
     let reading = this.preparing.get(id)
     if (!reading) {
-      reading = ctx.store
-        .loadItemsAsync(id)
-        .then(({ items, bytes }) => {
+      const { engine, engineSessionId } = opening
+      const adapter = ctx.adapters[engine]
+      // 追踪数据是可选的。异步读取失败时不要在 build 里同步重试同一份大文件。
+      const runs = adapter?.loadRunsAsync?.(opening).catch(() => ({ workflows: [], agents: [] }))
+      reading = Promise.all([ctx.store.loadItemsAsync(id), runs])
+        .then(([{ items, bytes }, prepared]) => {
           // 期间删掉了：交给之后的 openSession 报「会话不存在」
           const record = ctx.records.get(id)
           if (ctx.runtimes.has(id) || !record) return
-          if (ctx.store.itemsSize(id) !== bytes) this.runtime(id)
-          else this.build(record, items)
+          // 期间追加了条目时只重读条目，避免再同步扫描同一个线程的 rollout。
+          const current = ctx.store.itemsSize(id) === bytes ? items : ctx.store.loadItems(id)
+          const sameThread = record.engine === engine && record.engineSessionId === engineSessionId
+          this.build(record, current, sameThread ? prepared : undefined)
         })
         .finally(() => this.preparing.delete(id))
       this.preparing.set(id, reading)
@@ -207,7 +214,7 @@ export class HostSessions {
   }
 
   /** 用读出的条目建运行时（runtime 同步读、prepare 分块读共用）：补出来的条目、平台计费、队列、追踪数据、续跑结算 */
-  private build(record: SessionRecord, items: Item[]): Runtime {
+  private build(record: SessionRecord, items: Item[], prepared?: AgentRuns): Runtime {
     const { ctx } = this
     const id = record.id
     const snapshot = emptySnapshot(record, items)
@@ -241,7 +248,7 @@ export class HostSessions {
     snapshot.queue = saved.items
     snapshot.queuePaused = saved.paused
     try {
-      const runs = ctx.adapters[record.engine]?.loadRuns?.(record)
+      const runs = prepared ?? adapter?.loadRuns?.(record)
       if (runs) snapshot.runs = runs
     } catch {
       // 读不到以前的追踪数据不影响打开会话

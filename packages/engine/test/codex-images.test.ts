@@ -58,6 +58,31 @@ describe('Codex 看图附件', () => {
     expect(host.item(record.id, 'cx-old-image')).toEqual(full)
   })
 
+  it('已清理的看图记录不从仍然存在的路径重新读图或追加条目', async () => {
+    const dataDir = join(root, 'data')
+    const path = join(root, 'still-there.png')
+    writeFileSync(path, png)
+    host = new EngineHost({ dataDir, adapters: {}, emit: () => {} })
+    const record = host.createSession({ projectId: host.addProject(root).id, engine: 'codex' })
+    await host.shutdown()
+    const store = new Store(dataDir)
+    store.appendItem(record.id, {
+      kind: 'tool',
+      id: 'cleared',
+      tool: 'read',
+      name: 'imageView',
+      title: path,
+      output: '',
+      status: 'completed',
+      images: [],
+    })
+    const before = store.itemsSize(record.id)
+    host = new EngineHost({ dataDir, adapters: { codex: new CodexAdapter() }, emit: () => {} })
+    await host.prepare(record.id)
+    expect(host.openSession(record.id).snapshot.items).toMatchObject([{ id: 'cleared', images: [] }])
+    expect(store.itemsSize(record.id)).toBe(before)
+  })
+
   it('只在看图完成时保存数据，后续重复完成不会因临时文件被删而丢失附件', () => {
     const path = join(root, '尚未生成.png')
     const events: EngineEvent[] = []

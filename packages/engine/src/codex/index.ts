@@ -60,7 +60,7 @@ import {
   readCodexThread,
 } from './native'
 import { CodexTranslator, interruptedAgent } from './translate'
-import { codexTailContext, loadCodexRuns, loadCodexSubagentUsage } from './runs'
+import { codexTailContext, loadCodexRuns, loadCodexRunsAsync, loadCodexSubagentUsage } from './runs'
 import { CODEX_NPM_PACKAGE, installCodexWithNpm, updateCodexWithNpm } from './update'
 import { array } from './process'
 import { codexViewedImage } from './images'
@@ -605,7 +605,8 @@ export class CodexAdapter implements EngineAdapter {
     return env
   }
   restoreItem(record: SessionRecord, item: Item): Item {
-    if (item.kind !== 'tool' || item.name !== 'imageView' || item.status !== 'completed' || item.images?.length)
+    // 旧记录缺少 images，明确保存的空数组表示已清理，不能重新读取可能已经变化的原路径。
+    if (item.kind !== 'tool' || item.name !== 'imageView' || item.status !== 'completed' || item.images != null)
       return item
     const image = codexViewedImage(item.title, item.id, record.cwd)
     return image ? { ...item, images: [image] } : item
@@ -741,6 +742,10 @@ export class CodexAdapter implements EngineAdapter {
     return liveCodexThreads(this.codexHome(), rows, this.ownThreads, this.listed)
   }
   /** 子智能体追踪从线程的 rollout 还原（读不到就是空的） */
+  async loadRunsAsync(record: SessionRecord): Promise<AgentRuns> {
+    if (!record.engineSessionId) return { workflows: [], agents: [] }
+    return loadCodexRunsAsync(this.codexHome(record), record.engineSessionId)
+  }
   loadRuns(record: SessionRecord): AgentRuns {
     if (!record.engineSessionId) return { workflows: [], agents: [] }
     return loadCodexRuns(this.codexHome(record), record.engineSessionId)
