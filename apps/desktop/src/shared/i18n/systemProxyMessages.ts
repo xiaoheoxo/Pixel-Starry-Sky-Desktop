@@ -1,5 +1,10 @@
 // 设置 › 本机引擎「使用系统代理」（renderer features/settings/engines/SystemProxySettings.tsx）
 export const systemProxyMessages = {
+  'systemProxy.guardTitle': { zh: 'Claude Code 联网保护', en: 'Claude Code connectivity guard' },
+  'systemProxy.guardDescription': {
+    zh: '原生账号发送消息、查额度和登录前，检查系统代理、Claude 网站公开资源和 API 连通性。三项都通过才继续，检查不携带账号凭据。开启时仅支持界面模式。',
+    en: 'Before sending, checking usage or signing in, verify the system proxy, a public Claude website resource and the API without account credentials. All three checks must pass. Local native Claude sessions require GUI mode while enabled.',
+  },
   'systemProxy.title': { zh: '使用系统代理', en: 'Use system proxy' },
   'systemProxy.description': {
     zh: 'Claude Code、Codex 和 Pixel 引擎只认 HTTPS_PROXY 这类环境变量，不读系统代理。打开后，系统开着代理时自动传给它们；新开的会话生效，已经开着的会话重开后生效。',

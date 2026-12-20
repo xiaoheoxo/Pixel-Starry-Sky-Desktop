@@ -25,6 +25,8 @@ export const CLAUDE_MIN_VERSION = '2.1.0'
 const EXE = IS_WINDOWS ? 'claude.exe' : 'claude'
 
 export interface ClaudeDiscovery {
+  /** 代理检查失败不代表 CLI 缺失或账号失效，下次操作重新探测。 */
+  guardBlocked?: boolean
   info: EngineInfo
   launcher: Launcher | null
   /** claude auth status 报告的会话记录目录（~/.claude/projects），恢复会话时用 */
@@ -152,6 +154,7 @@ export async function discoverClaude(
   command: string | null,
   env: NodeJS.ProcessEnv,
   wsl: WslOpts = {},
+  networkGuard?: (env: NodeJS.ProcessEnv) => Promise<void>,
 ): Promise<ClaudeDiscovery> {
   await warmPath(env)
   const custom = command ? timedLookup('claude', () => customClaude(command, env)) : null
@@ -185,6 +188,19 @@ export async function discoverClaude(
   }
   const path = launcher.args[0] ?? launcher.command
 
+  const blocked = (err: unknown): ClaudeDiscovery => ({
+    guardBlocked: true,
+    launcher,
+    projectsDir: null,
+    info: { ...base(launch), status: 'error', version: null, path, message: (err as Error).message },
+  })
+  if (networkGuard) {
+    try {
+      await networkGuard(env)
+    } catch (err) {
+      return blocked(err)
+    }
+  }
   const ver = await run(launcher, ['--version'], env)
   const version = /(\d+\.\d+\.\d+)/.exec(ver.stdout)?.[1] ?? null
   // 替换后的程序（套壳脚本等）可能不支持 --version：能启动就照常用，版本未知，不按最低版本拦截
@@ -217,6 +233,13 @@ export async function discoverClaude(
   }
 
   // 登录状态：老版本没有 auth status，查不到就当作已登录，真正出错时会在对话里提示
+  if (networkGuard) {
+    try {
+      await networkGuard(env)
+    } catch (err) {
+      return blocked(err)
+    }
+  }
   const status = parseAuthStatus((await run(launcher, ['auth', 'status', '--json'], env)).stdout)
   const loggedIn = status?.loggedIn ?? true
   const projectsDir = status?.projectsDir ?? null

@@ -2,6 +2,7 @@
 export interface SystemProxyStatus {
   /** 开关：系统开着代理时补给本机引擎（默认开） */
   enabled: boolean
+  claudeGuard: boolean
   /** 查到的 HTTP 代理（http://主机:端口）；没开代理或只有 SOCKS 时为 null */
   proxy: string | null
   /** 系统代理只有 SOCKS（主机:端口）：Claude Code 不支持，不传 */
