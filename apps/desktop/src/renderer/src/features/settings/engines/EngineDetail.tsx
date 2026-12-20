@@ -107,7 +107,7 @@ function ClaudeGuardRow() {
       description={tr('systemProxy.guardDescription')}
       hint={error || undefined}
       control={
-        <Switch label={title} checked={enabled ?? true} disabled={saving || enabled === null} onChange={onChange} />
+        <Switch label={title} checked={enabled ?? false} disabled={saving || enabled === null} onChange={onChange} />
       }
     />
   )

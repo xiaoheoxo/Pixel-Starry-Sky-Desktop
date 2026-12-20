@@ -60,7 +60,7 @@ describe('SystemProxy', () => {
     expect(proxy.forEngine('codex')).toBeNull()
     expect(proxy.status()).toEqual({
       enabled: true,
-      claudeGuard: true,
+      claudeGuard: false,
       proxy: 'http://127.0.0.1:7890',
       socks: null,
       envSet: false,
@@ -74,7 +74,7 @@ describe('SystemProxy', () => {
     expect(proxy.forEngine('claude')).toBeNull()
     expect(JSON.parse(readFileSync(join(dir, 'system-proxy.json'), 'utf8'))).toEqual({
       enabled: false,
-      claudeGuard: true,
+      claudeGuard: false,
     })
     const again = new SystemProxy({ resolve: async () => 'PROXY 127.0.0.1:7890', dir })
     await again.refresh()
@@ -83,11 +83,11 @@ describe('SystemProxy', () => {
 
   it('Claude 联网保护独立保存，重启后仍生效', () => {
     const { proxy, dir } = make({})
-    expect(proxy.claudeGuard).toBe(true)
-    proxy.setClaudeGuard(false)
+    expect(proxy.claudeGuard).toBe(false)
+    proxy.setClaudeGuard(true)
     proxy.setEnabled(false)
     const again = new SystemProxy({ resolve: async () => 'DIRECT', dir })
-    expect(again.status()).toMatchObject({ enabled: false, claudeGuard: false })
+    expect(again.status()).toMatchObject({ enabled: false, claudeGuard: true })
   })
 
   it('只有 SOCKS 时不补，状态里报出来；系统环境里设了代理变量时状态说明按用户的', async () => {
@@ -96,7 +96,7 @@ describe('SystemProxy', () => {
     expect(proxy.forEngine('claude')).toBeNull()
     expect(proxy.status()).toEqual({
       enabled: true,
-      claudeGuard: true,
+      claudeGuard: false,
       proxy: null,
       socks: '127.0.0.1:7891',
       envSet: true,

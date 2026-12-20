@@ -51,7 +51,6 @@ it('新进程、复用进程、两种额度读取均需通过检查，拦截后�
   try {
     await expect(adapter.accountQuota()).rejects.toThrow('guard blocked')
     await expect(adapter.accountProbe(null)).rejects.toThrow('guard blocked')
-    await expect(adapter.accountLogout(null)).rejects.toThrow('guard blocked')
     await expect(adapter.accountLogin(null, 'browser', () => {})).rejects.toThrow('guard blocked')
     expect(() => adapter.tuiLaunch(record)).toThrow('界面模式')
     const send = async (n: number) => {

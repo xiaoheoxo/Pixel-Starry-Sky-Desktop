@@ -515,7 +515,6 @@ export class ClaudeSession implements EngineSession {
    * 旧版退回发 /context，只能在空闲时由宿主调用。
    */
   async context(detail: ContextDetailLevel = 'full'): Promise<ContextDiagnostic> {
-    if (this.deps.networkGuard) await this.deps.networkGuard(this.deps.env)
     if (this.contextJob) throw new Error('上下文明细正在刷新')
     const proc = await this.ensureProcess()
     if (this.usageRequest !== false) {
@@ -1334,7 +1333,6 @@ export class ClaudeSession implements EngineSession {
   }
 
   async mcp(op: McpOp): Promise<McpOpResult> {
-    if (this.deps.networkGuard) await this.deps.networkGuard(this.deps.env)
     const proc = this.proc
     if (!proc?.alive) {
       if (op.kind === 'refresh') return { report: this.mcpReporter.report }

@@ -741,11 +741,11 @@ export class CodexAdapter implements EngineAdapter {
   nativeLive(rows: readonly { id: string; mtimeMs: number }[]): Map<string, LiveState> {
     return liveCodexThreads(this.codexHome(), rows, this.ownThreads, this.listed)
   }
-  /** 子智能体追踪从线程的 rollout 还原（读不到就是空的） */
   async loadRunsAsync(record: SessionRecord): Promise<AgentRuns> {
     if (!record.engineSessionId) return { workflows: [], agents: [] }
     return loadCodexRunsAsync(this.codexHome(record), record.engineSessionId)
   }
+  /** 子智能体追踪从线程的 rollout 还原（读不到就是空的） */
   loadRuns(record: SessionRecord): AgentRuns {
     if (!record.engineSessionId) return { workflows: [], agents: [] }
     return loadCodexRuns(this.codexHome(record), record.engineSessionId)

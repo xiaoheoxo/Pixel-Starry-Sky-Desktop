@@ -925,7 +925,6 @@ export class ClaudeAdapter implements EngineAdapter {
     const d = await this.discover(false)
     if (!d.launcher) throw new Error(d.info.message ?? '没找到 Claude Code')
     const env = this.env()
-    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const r = await this.holding(env, () => runStream(d.launcher!, ['update'], env, 5 * 60_000, onLine))
     // 版本由宿主重新检测后填上（重新检测会广播给界面）
     let result: EngineUpdateResult = { ok: r.ok, output: outputTail(r), version: null }
@@ -979,7 +978,6 @@ ${n.output}`.trim(),
   async accountLogout(dir: string | null | undefined): Promise<EngineUpdateResult> {
     const launcher = await this.loginLauncher()
     const env = this.env(dir)
-    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const r = await this.holding(env, () => run(launcher, ['auth', 'logout'], env))
     return { ok: r.ok, output: outputTail(r), version: null }
   }
@@ -1037,7 +1035,6 @@ ${n.output}`.trim(),
    */
   async install(onLine: (line: string) => void = () => undefined): Promise<EngineUpdateResult> {
     const env = this.env()
-    if (this.opts.networkGuard) await this.opts.networkGuard(env)
     const installer = claudeInstaller(env)
     const canNpm = !!this.opts.nodeRuntime || !!globalNpm(env)
     if (!installer && !canNpm) throw new Error('没找到 PowerShell / curl，请按提示在终端安装 Claude Code')

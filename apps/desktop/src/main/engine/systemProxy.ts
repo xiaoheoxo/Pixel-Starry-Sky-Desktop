@@ -58,7 +58,8 @@ export interface SystemProxyOptions {
 
 export class SystemProxy {
   private enabled = true
-  private guard = true
+  // 默认关：直连、TUN、只有 SOCKS 的用户开着会被全部拦下
+  private guard = false
   get claudeGuard(): boolean {
     return this.guard
   }

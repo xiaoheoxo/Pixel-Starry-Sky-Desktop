@@ -2,7 +2,12 @@ import { request as httpRequest, type ClientRequest, type IncomingHttpHeaders } 
 import { request as httpsRequest } from 'node:https'
 import { connect, type TLSSocket } from 'node:tls'
 
-const blocked = (reason: string) => new Error('Claude 联网保护已拦截本次操作。' + reason + '请在恢复后手动重试。')
+const blocked = (reason: string) =>
+  new Error(
+    'Claude 联网保护已拦截本次操作。' +
+      reason +
+      '请在恢复后手动重试，或在「设置 › 本机引擎 › Claude Code」关闭联网保护。',
+  )
 
 // Never fall back to a direct connection. An ambiguous route cannot establish reachability.
 export function selectedProxy(env: NodeJS.ProcessEnv): URL {
@@ -19,7 +24,7 @@ export function selectedProxy(env: NodeJS.ProcessEnv): URL {
           .replace(/^\*?\./, '')
         return (
           domain &&
-          (domain.includes('*') ||
+          (domain === '*' ||
             ['claude.ai', 'api.anthropic.com'].some(
               h =>
                 h === domain ||

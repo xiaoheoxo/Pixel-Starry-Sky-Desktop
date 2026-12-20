@@ -90,8 +90,9 @@ export interface EngineBridge {
   updateAccount(engine: EngineId, id: string, patch: AccountPatch): Promise<EngineAccounts>
   setAccountAuto(engine: EngineId, patch: Partial<AccountAutoSwitch>): Promise<EngineAccounts>
   retrySettings(): Promise<{ maxRetries: number | null }>
-  /** 系统代理补给本机引擎的状态（会重新查一次系统代理） */
+  /** Claude Code 联网保护开关（设置 › 本机引擎 › Claude Code） */
   setClaudeGuard(enabled: boolean): Promise<import('../shared/types/system-proxy').SystemProxyStatus>
+  /** 系统代理补给本机引擎的状态（会重新查一次系统代理） */
   systemProxy(): Promise<import('../shared/types/system-proxy').SystemProxyStatus>
   setSystemProxy(enabled: boolean): Promise<import('../shared/types/system-proxy').SystemProxyStatus>
   /** 闲置多久关引擎进程（分钟），null 不释放；只管本机（docs/engine-idle-release.md） */
