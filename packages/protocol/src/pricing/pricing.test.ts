@@ -24,7 +24,7 @@ describe('按官方模型定价估算（docs/ui/custom-api.md §4.3）', () => {
   })
 
   it('Google Gemini 官方模型与 Antigravity 编排器别名对得上', () => {
-    expect(officialPrice('gemini-4-carbon')).toMatchObject({ vendor: 'google', input: 2, output: 10, cacheRead: 0.1 })
+    expect(officialPrice('gemini-4-carbon')).toMatchObject({ vendor: 'google', input: 4, output: 20, cacheRead: 0.2 })
     expect(officialPrice('gemini-4-hydrogen')).toMatchObject({
       vendor: 'google',
       input: 1.5,
