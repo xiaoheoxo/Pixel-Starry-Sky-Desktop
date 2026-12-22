@@ -53,7 +53,16 @@ export interface IndexRow extends RowPos {
   end?: true
   /** 同一个 uuid 出现不止一次时，第一次出现的位置（anchorPosition / 复制按第一次算） */
   first?: RowPos
-  /** 主线 assistant 行：这条回复请求的模型和强度（终端里改了设置，切回界面时跟上，docs/ui/tui-toggle.md §13） */
+  /** 终端里执行的 /effort、/model 命令行：它的子行是命令的结果 */
+  setting?: true
+}
+
+/** 模型、强度的一次记录（docs/ui/tui-toggle.md §13）：发出的请求，或终端里 /effort、/model 改成功的结果 */
+export interface SettingRow {
+  line: number
+  at: number
+  command?: true
+  /** 请求的是模型名；命令的是它显示的名字（「Opus 5.5」「opus (claude-opus-5-5)」） */
   model?: string
   effort?: string
 }
@@ -89,6 +98,10 @@ export interface TranscriptIndex {
   lastModel: string | null
   /** 最后一条主线 assistant 的上下文计数（终端模式里概况跟着变，docs/ui/tui-toggle.md §13.2）；压缩边界之后清掉 */
   lastUsage: { model: string; input: number; cacheRead: number; cacheWrite: number; output: number } | null
+  /** 主线请求和终端里改设置的命令，按先后（docs/ui/tui-toggle.md §13） */
+  settings: SettingRow[]
+  /** 记录里有 api-request 行（Claude Code 2.1.332 起核对过）：请求以它为准，没有的旧版本看回复行 */
+  requests: boolean
   /** 第一次见到的 entrypoint、cwd */
   entrypoint: string | null
   cwd: string | null
@@ -119,6 +132,8 @@ function emptyIndex(file: string): TranscriptIndex {
     aiTitle: null,
     lastModel: null,
     lastUsage: null,
+    settings: [],
+    requests: false,
     entrypoint: null,
     cwd: null,
   }
@@ -200,8 +215,46 @@ export function boundaryOf(e: Row): BoundaryInfo {
   }
 }
 
+/** 去掉模型名末尾的 [1m] 这类后缀 */
+export const bareModel = (model: string): string => model.replace(/\[[^\]]*\]$/, '')
+
+function addSetting(idx: TranscriptIndex, row: SettingRow): void {
+  // 重新读到同一行（上次最后一行没有换行）：换掉，不重复记
+  if (idx.settings.at(-1)?.line === row.line) idx.settings.pop()
+  idx.settings.push(row)
+}
+
+const timeOf = (e: Row): number => Date.parse(text(e.timestamp)) || 0
+
+/**
+ * /effort、/model 的结果行里改成的值。只认改成功的开头：没换成（Kept）、被环境变量盖住（Not applied）、查询等都不是这样开头。
+ * 括号里的说明各版本不一样，不匹配
+ */
+function commandSetting(output: string): Pick<SettingRow, 'model' | 'effort'> | null {
+  // eslint-disable-next-line no-control-regex
+  const t = output.replace(/\x1b\[[0-9;]*m/g, '')
+  const effort = /^<local-command-stdout>Set effort level to ([a-z]+)\b/.exec(t)?.[1]
+  if (effort) return { effort: shared(effort) }
+  const model = /^<local-command-stdout>Set model to `([^`]+)`(.*)/s.exec(t)
+  if (!model) return null
+  // 选单里能顺带改强度：「… with `xhigh` effort」
+  const both = / with `([a-z]+)` effort/.exec(model[2])?.[1]
+  return { model: shared(model[1]), ...(both && { effort: shared(both) }) }
+}
+
 function addRow(idx: TranscriptIndex, e: Row, line: number, offset: number, len: number): void {
   const type = text(e.type)
+  if (type === 'api-request') {
+    // 只要主对话的：界面进程是 sdk，终端是 repl_main_thread（可能带 :outputStyle:…）
+    if (!/^(?:sdk$|repl_main_thread)/.test(text(e.querySource))) return
+    const params = isObj(e.params) ? e.params : {}
+    const config = isObj(params.output_config) ? params.output_config : {}
+    const model = text(params.model),
+      effort = text(config.effort)
+    idx.requests = true
+    if (model) addSetting(idx, { line, at: timeOf(e), model: shared(model), ...(effort && { effort: shared(effort) }) })
+    return
+  }
   if (type === 'last-prompt') {
     if (typeof e.leafUuid === 'string') idx.lastPrompt = { leafUuid: e.leafUuid, line }
     if (typeof e.lastPrompt === 'string') idx.lastPromptText = e.lastPrompt.slice(0, 2000)
@@ -252,6 +305,12 @@ function addRow(idx: TranscriptIndex, e: Row, line: number, offset: number, len:
     const content = userContent(message.content)
     const kind = classifyUser(e, content)
     row.user = kind
+    if (!side && kind === 'command' && /^\/(?:effort|model)\b/.test(commandText(content.text) ?? '')) row.setting = true
+    // 父行是命令、又是终端写的才算：用户自己粘贴的同样文字不算
+    if (!side && kind === 'other' && e.isMeta !== true && e.origin === undefined && e.entrypoint === 'cli') {
+      const set = row.parent && idx.rows.get(row.parent)?.setting ? commandSetting(content.text.trimStart()) : null
+      if (set) addSetting(idx, { line, at: timeOf(e), command: true, ...set })
+    }
     if (kind === 'other' && content.text.trimStart().startsWith('[Request interrupted by user')) row.end = true
     if (kind === 'prompt' && !side && typeof e.version !== 'string') row.noVersion = true
     if (kind === 'prompt' && !side && !idx.firstPrompt) idx.firstPrompt = row
@@ -273,9 +332,11 @@ function addRow(idx: TranscriptIndex, e: Row, line: number, offset: number, len:
     if (model && model !== '<synthetic>') {
       idx.lastModel = model
       // requestedModel 是请求时的名字（带 [1m] 这类后缀，经网关时是网关的模型名），没有（旧版本）就用回包里的
-      row.model = shared(text(e.requestedModel) || model)
-      const effort = text(e.effort)
-      if (effort) row.effort = shared(effort)
+      const requested = shared(text(e.requestedModel) || model)
+      if (!idx.requests) {
+        const effort = text(e.effort)
+        addSetting(idx, { line, at: timeOf(e), model: requested, ...(effort && { effort: shared(effort) }) })
+      }
       const u = message.usage && typeof message.usage === 'object' ? (message.usage as Record<string, unknown>) : null
       const n = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null)
       const input = n(u?.input_tokens),

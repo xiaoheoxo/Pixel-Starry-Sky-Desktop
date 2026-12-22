@@ -499,6 +499,8 @@ export class HostNative {
     const since = rt?.tuiSince ?? rt?.snapshot.record.tui?.since
     if (rt) rt.tuiSince = undefined
     if (since) this.ctx.m.usage.recordTuiUsage(id, since)
+    // 终端已经关了：最后几秒里结束的补上，没跑完的算停了。读不到不影响切回
+    if (since) await this.readTuiRuns(id, since, false).catch(() => {})
     return result
   }
 
@@ -511,6 +513,7 @@ export class HostNative {
       () =>
         void this.tuiSettingsTick(id)
           .then(() => this.tuiContextTick(id))
+          .then(() => this.tuiRunsTick(id))
           .catch(() => {}),
       TUI_SETTINGS_EVERY,
     )
@@ -538,26 +541,21 @@ export class HostNative {
     if (watch.busy || !adapter?.tuiSettings || ctx.changingSessions.has(id)) return
     watch.busy = true
     try {
-      const afters = rt.snapshot.items
-        .filter(item => item.kind === 'user')
-        .slice(-8)
-        .reverse()
-        .map(item => item.id)
-      const changed = await adapter.tuiSettings(record.cwd, record.engineSessionId, afters, {
-        model: watch.model,
-        effort: watch.effort,
-      })
+      const launched = { model: watch.model, effort: watch.effort }
+      const changed = await adapter.tuiSettings(record.cwd, record.engineSessionId, record.tui.since, launched, record)
       // await 之后重新取：期间可能切回了界面、换了引擎
       const now = rt.snapshot.record
       if (changed === null || this.tuiWatches.get(id) !== watch || !now.tui || ctx.changingSessions.has(id)) return
       // 没变的项按切过去时的算：终端里改了又改回来，会话也跟着回去
       const patch: { model?: string | null; effort?: Effort | null } = tuiSettingsPatch(now, {
-        model: changed?.model ?? watch.model ?? undefined,
-        effort: changed?.effort ?? watch.effort ?? undefined,
+        model: changed.model ?? watch.model ?? undefined,
+        effort: changed.effort ?? watch.effort ?? undefined,
       })
-      if (!changed?.model && watch.model === null && now.model !== null) patch.model = null
-      if (!changed?.effort && watch.effort === null && now.effort !== null) patch.effort = null
+      if (!changed.model && watch.model === null && now.model !== null) patch.model = null
+      if (!changed.effort && watch.effort === null && now.effort !== null) patch.effort = null
       if (Object.keys(patch).length) await ctx.m.sessions.update(id, { ...patch, rememberChoices: false })
+      // 换模型会把上下文占用标成过期：紧接着重发一次
+      if (patch.model !== undefined) watch.context = undefined
     } finally {
       watch.busy = false
     }
@@ -603,6 +601,35 @@ export class HostNative {
     }
   }
 
+  /** 终端里派的编排、子智能体，概况和智能体追踪跟着变（docs/ui/tui-toggle.md §13.3）；没变不发 */
+  async tuiRunsTick(id: string): Promise<void> {
+    const watch = this.tuiWatches.get(id)
+    const since = this.ctx.runtimes.get(id)?.snapshot.record.tui?.since
+    if (!watch || !since || watch.busy || this.ctx.changingSessions.has(id)) return
+    watch.busy = true
+    try {
+      await this.readTuiRuns(id, since, true, () => this.tuiWatches.get(id) === watch)
+    } finally {
+      watch.busy = false
+    }
+  }
+
+  private async readTuiRuns(id: string, since: number, live: boolean, current = () => true): Promise<void> {
+    const rt = this.ctx.runtimes.get(id)
+    const record = rt?.snapshot.record
+    if (!rt || !record?.engineSessionId) return
+    const found = await this.ctx.adapters[record.engine]?.tuiRuns?.(record, since, live)
+    if (!found || !current()) return
+    // 切过去之前就有的留着原来的：界面里实时记下的比文件里读回来的全（Codex 的 token、Claude 的结果文字）
+    const old = rt.snapshot.runs
+    const keep = <T extends { id: string; startedAt: number }>(before: T[], now: T[]): T[] => {
+      const fresh = now.filter(x => x.startedAt >= since || !before.some(y => y.id === x.id))
+      return [...before.filter(x => !fresh.some(y => y.id === x.id)), ...fresh]
+    }
+    const runs = { workflows: keep(old.workflows, found.workflows), agents: keep(old.agents, found.agents) }
+    if (JSON.stringify(runs) !== JSON.stringify(old)) this.ctx.m.events.apply(id, { type: 'runs', runs })
+  }
+
   private async syncTuiTurns(
     id: string,
     savedMark: import('@pixelsky/protocol').TuiMark | null | undefined,
@@ -639,21 +666,29 @@ export class HostNative {
           found = await adapter.newerNativeTurns(record.cwd, sid, user.id, {
             turns: 50,
             afterTurn: true,
-            settings: { model: record.model, effort: record.effort },
           })
           if (found) break
         }
       }
-      if (!found) return { added: 0, mismatched: true }
-      if (!found.items.length) return { added: 0, mismatched: false }
-      // 终端里改了模型 / 强度（改完又聊过才看得出来）：会话设置跟上，不记成新会话的默认值（docs/ui/tui-toggle.md §13）
-      const settings = tuiSettingsPatch(rt.snapshot.record, found.changed)
+      // 终端里改了模型 / 强度：会话设置跟上，不记成新会话的默认值（docs/ui/tui-toggle.md §13）。轮次对不上、没聊也跟
+      // 不是从终端模式切回的（自己开的终端里接着聊）：看已知的最后一轮之后的，有新轮次才跟。
+      // 那个终端不是带着会话设置起的，不能和会话设置比，只认终端里真的换过的
+      const tui = rt.tuiSince ?? record.tui?.since
+      const since = tui ?? Math.max(record.updatedAt, all.at(-1)?.createdAt ?? 0)
+      const launched = tui ? { model: record.model, effort: record.effort } : { model: null, effort: null }
+      const changed =
+        adapter.tuiSettings && (tui || found?.items.length)
+          ? await adapter.tuiSettings(record.cwd, sid, since, launched, record).catch(() => null)
+          : found?.changed
+      const settings = tuiSettingsPatch(rt.snapshot.record, changed ?? undefined)
       const applied =
         Object.keys(settings).length > 0 &&
         (await m.sessions.update(id, { ...settings, rememberChoices: false }).then(
           () => true,
           () => false,
         ))
+      if (!found) return { added: 0, mismatched: true }
+      if (!found.items.length) return { added: 0, mismatched: false }
       const tagged = found.items.map(item => (item.kind === 'user' ? { ...item, source: 'tui' as const } : item))
       if (applied)
         tagged.push({

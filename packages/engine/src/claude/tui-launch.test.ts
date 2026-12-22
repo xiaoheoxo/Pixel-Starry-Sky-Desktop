@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modelAlias } from './index'
+import { modelAlias, pickedModel } from './index'
 import { claudeTuiArgs, TO_CLAUDE_MODE } from './session'
 import type { SessionSettings } from '@pixelsky/protocol'
 
@@ -92,5 +92,17 @@ describe('modelAlias（终端里改的模型换回别名，docs/ui/tui-toggle.md
     expect(modelAlias(models, 'claude-sonnet-5-5')).toBe('sonnet')
     expect(modelAlias([{ id: 'default', resolved: 'claude-haiku-5-5' }], 'claude-haiku-5-5')).toBe('default')
     expect(modelAlias(models, 'my-gateway-model')).toBe('my-gateway-model')
+  })
+  it('/model 结果里的显示名、别名、完整名都认得出；认不出是 null', () => {
+    expect(pickedModel(models, 'Opus 5.5')).toBe('opus')
+    expect(pickedModel(models, 'Sonnet 5.5 (default)')).toBe('sonnet')
+    expect(pickedModel(models, 'opus (claude-opus-5-6)')).toBe('opus')
+    expect(pickedModel(models, 'claude-sonnet-5-5')).toBe('sonnet')
+    expect(pickedModel(models, 'Mythos 5.2')).toBeNull()
+    expect(pickedModel(models, 'opusplan (claude-sonnet-5-5)')).toBe('opusplan')
+    expect(pickedModel(models, 'haiku (deepseek-flash)')).toBe('deepseek-flash')
+    // 1M 版本不认成普通版
+    expect(pickedModel(models, 'Opus 5.5 (1M context)')).toBeNull()
+    expect(pickedModel([...models, { id: 'opus[1m]' }], 'Opus 5.5 (1M context)')).toBe('opus[1m]')
   })
 })

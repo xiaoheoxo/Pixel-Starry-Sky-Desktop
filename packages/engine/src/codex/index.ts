@@ -60,7 +60,14 @@ import {
   readCodexThread,
 } from './native'
 import { CodexTranslator, interruptedAgent } from './translate'
-import { codexTailContext, loadCodexRuns, loadCodexRunsAsync, loadCodexSubagentUsage } from './runs'
+import {
+  codexStartSettings,
+  codexTailContext,
+  loadCodexRuns,
+  loadCodexRunsAsync,
+  loadCodexSubagentUsage,
+  rolloutStamp,
+} from './runs'
 import { CODEX_NPM_PACKAGE, installCodexWithNpm, updateCodexWithNpm } from './update'
 import { array } from './process'
 import { codexViewedImage } from './images'
@@ -718,19 +725,42 @@ export class CodexAdapter implements EngineAdapter {
     cwd: string,
     id: string,
     after: string,
-    opts?: { turns?: number; afterTurn?: boolean; settings?: { model: string | null; effort: string | null } },
+    opts?: { turns?: number; afterTurn?: boolean },
   ): Promise<NewerTurns | null> {
     // 终端里正开着：末尾还没结束的那一轮不补（和导入时一样），等它结束了下次 check 再补
     const live = this.nativeLive([{ id, mtimeMs: 0 }]).get(id) != null
-    return newerCodexTurns(this.reader, cwd, id, after, { turns: opts?.turns, live, settings: opts?.settings })
+    return newerCodexTurns(this.reader, cwd, id, after, { turns: opts?.turns, live })
   }
-  tuiSettings(
+  /** 切到终端时线程实际用的设置：记下来，rollout 变长后末尾就读不到了 */
+  private readonly tuiStarts = new Map<
+    string,
+    { since: number; start: NonNullable<ReturnType<typeof codexStartSettings>> }
+  >()
+  async tuiSettings(
     _cwd: string,
     id: string,
-    _afters: readonly string[],
+    since: number,
     launched: { model: string | null; effort: string | null },
-  ): Promise<SettingsChange | undefined | null> {
-    return codexThreadSettings(this.reader, id, launched)
+    record: SessionRecord,
+  ): Promise<SettingsChange | null> {
+    const home = this.codexHome(record)
+    const known = this.tuiStarts.get(id)
+    const start = known?.since === since ? known.start : codexStartSettings(home, id, since)
+    // 终端里还没写过设置：线程报的是以前用的，不能当成终端里改的
+    if (!start) return {}
+    // 第一轮实际用的强度知道了才定下来
+    if (start.effort !== undefined) this.tuiStarts.set(id, { since, start })
+    return codexThreadSettings(this.reader, id, launched, start)
+  }
+  private readonly tuiStamps = new Map<string, string>()
+  async tuiRuns(record: SessionRecord, since: number, live: boolean): Promise<AgentRuns | null> {
+    const id = record.engineSessionId
+    if (!id) return null
+    const home = this.codexHome(record)
+    const stamp = since + ':' + rolloutStamp(home, id)
+    if (live && this.tuiStamps.get(id) === stamp) return null
+    this.tuiStamps.set(id, stamp)
+    return loadCodexRunsAsync(home, id, live ? since : undefined)
   }
   async tuiContext(_cwd: string, id: string, record: SessionRecord) {
     return codexTailContext(this.codexHome(record), id)

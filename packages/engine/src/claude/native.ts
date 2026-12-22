@@ -13,6 +13,7 @@ import { UUID, encodeCwd, findClaudeTranscript } from './transcript'
 import {
   boundaryOf,
   classifyUser,
+  bareModel,
   commandText,
   leafOf,
   readRowsAt,
@@ -20,6 +21,7 @@ import {
   userContent,
   type IndexRow,
   type RowPos,
+  type SettingRow,
   type TranscriptIndex,
 } from './transcript-index'
 
@@ -860,21 +862,6 @@ function sourceOf(idx: TranscriptIndex): 'terminal' | 'other' {
  * 在最近一次压缩处停下（摘要放在 summary 里）。记录不在时返回 null；id 不是 uuid 时抛错；signal 触发时抛出，不返回条目。
  * opts.before：加载更早的，返回 before 之前的 turns 轮（可以越过压缩边界一直到文件开头）
  */
-/**
- * 这几轮里模型、强度变了没有（docs/ui/tui-toggle.md §13）：最后一条回复和之前最后一条回复比；
- * 之前没有回复（新对话直接在终端里聊）就和这几轮的第一条比。只给变了的，都没变返回 undefined
- */
-export function settingsChange(before: readonly IndexRow[], rows: readonly IndexRow[]): SettingsChange | undefined {
-  const now = rows.findLast(r => r.model)
-  const was = before.findLast(r => r.model) ?? rows.find(r => r.model)
-  if (!now || !was) return undefined
-  const changed: SettingsChange = {
-    ...(now.model !== was.model && { model: now.model }),
-    ...(now.effort && was.effort && now.effort !== was.effort && { effort: now.effort }),
-  }
-  return changed.model || changed.effort ? changed : undefined
-}
-
 export async function readClaudeSession(
   projectsDir: string,
   cwd: string,
@@ -928,7 +915,6 @@ export async function readClaudeSession(
     summary: await summaryText(idx, chain),
     source: sourceOf(idx),
     model: idx.lastModel,
-    changed: settingsChange([], chain),
     leafUuid: chain.at(-1)?.uuid ?? leaf,
     at: lastMessageUuid(chain),
     earliestShownUuid: earliest,
@@ -955,24 +941,79 @@ function anchorAt(chain: readonly IndexRow[], after: string, afterTurn?: boolean
 }
 
 /**
- * 终端模式里看一眼（docs/ui/tui-toggle.md §13.1）：afters（像素星空认识的用户消息，新的在前）里第一条在记录里的那一轮之后，
- * 模型、强度变了没有。只看索引、不读条目；记录不在、一条都对不上返回 null
+ * 终端里改的设置：model 是请求里的完整名（不带 [1m]），picked 是 /model 最后选的显示名；
+ * pending：选了还没发过请求，model 是选之前的
  */
+export type TerminalSettings = SettingsChange & { picked?: string; pending?: true }
+
+/**
+ * 切到终端（since）之后改了的模型、强度（docs/ui/tui-toggle.md §13）：命令执行完、请求一发出就看得出来，以最后一次为准。
+ * launched 是终端启动时带的。强度带了就直接比实际用的；「跟随默认」的不知道默认是什么，要有命令、或两次请求不一样才算改了。
+ * 模型名和会话里的别名对不上（网关、[1m]），所以只看命令、和前一次请求比
+ */
+export function terminalSettings(
+  rows: readonly SettingRow[],
+  since: number,
+  launched: { model: string | null; effort: string | null },
+): TerminalSettings {
+  const out: TerminalSettings = {}
+  let request: SettingRow | undefined
+  let before: SettingRow | undefined
+  let effortSet = launched.effort !== null
+  // 这几个在计划模式里由 Claude Code 自动换别的模型发请求，请求的模型不一样不等于用户换了
+  const swaps = (): boolean => /haiku|opusplan/i.test(out.picked ?? launched.model ?? '')
+  for (const row of rows) {
+    if (row.at < since) {
+      if (!row.command) before = row
+      continue
+    }
+    if (row.command) {
+      if (row.effort) {
+        out.effort = row.effort
+        effortSet = true
+      }
+      if (row.model) {
+        out.picked = row.model
+        out.pending = true
+      }
+      continue
+    }
+    const model = row.model!
+    // 换了模型后强度不同，可能只是那个模型的默认值
+    if (
+      request?.effort &&
+      row.effort &&
+      row.effort !== request.effort &&
+      bareModel(request.model!) === bareModel(model)
+    )
+      effortSet = true
+    if (effortSet && row.effort) out.effort = row.effort
+    // 切过去后的第一次请求和之前的比：会话带的就是它、或别名指向的版本升级了（opus：5.5 → 5.6）不算
+    const was = request ?? (launched.model ? before : undefined)
+    const own = bareModel(launched.model ?? '')
+    const same = !request && (bareModel(model) === own || model.includes(`-${own}-`))
+    const moved = !!was && !same && bareModel(was.model!) !== bareModel(model)
+    if (out.pending || (moved && !swaps())) {
+      out.model = model
+      if (!out.pending) delete out.picked
+    }
+    delete out.pending
+    request = row
+  }
+  return out
+}
+
+/** 终端模式里看一眼（docs/ui/tui-toggle.md §13.1）：只看索引、不读条目；记录不在返回 null */
 export async function settingsSince(
   projectsDir: string,
   cwd: string,
   id: string,
-  afters: readonly string[],
-): Promise<SettingsChange | undefined | null> {
+  since: number,
+  launched: { model: string | null; effort: string | null },
+): Promise<TerminalSettings | null> {
   if (!UUID.test(id)) throw new Error('会话 id 不对')
   const file = findClaudeTranscript(projectsDir, cwd, id)
-  if (!file) return null
-  const chain = branchRows(await transcriptIndex(file))
-  for (const after of afters) {
-    const at = anchorAt(chain, after, true)
-    if (at >= 0) return settingsChange(chain.slice(0, at + 1), chain.slice(at + 1))
-  }
-  return null
+  return file ? terminalSettings((await transcriptIndex(file)).settings, since, launched) : null
 }
 
 /** 终端模式里看一眼上下文占用（docs/ui/tui-toggle.md §13.2）：增量索引里最后一条主线回复的计数，压缩过还没新回复时为 null */
@@ -1017,7 +1058,6 @@ export async function newerTurns(
     items.unshift({ kind: 'notice', id: randomUUID(), level: 'info', text: NATIVE_TEXT.gap(gap), detail: null })
   return {
     items,
-    changed: settingsChange(chain.slice(0, at + 1), rest),
     turns: starts.length,
     shown: countUsers(items),
     gap,

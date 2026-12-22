@@ -259,6 +259,29 @@ describe('TUI seed-only flush (§5.3)', () => {
     expect(snap().items.at(-1)).toMatchObject({ id: 'tui-a', source: 'tui' })
   })
 
+  it('自己开的终端里接着聊：不拿界面里刚选的强度去比，只看已知的最后一轮之后；补过的不再从头看', async () => {
+    const { host, claude, record, say, snap } = setup()
+    await say('界面里一轮', '77777777-7777-4777-8777-777777777777')
+    await host.update(record.id, { effort: 'high' })
+    const asked: [number, unknown][] = []
+    Object.assign(claude, {
+      tuiSettings: async (_c: string, _i: string, since: number, launched: unknown) => {
+        asked.push([since, launched])
+        return {}
+      },
+    })
+    const later = Date.now() + 60_000
+    const turn = (id: string) => [{ kind: 'user', id, text: 'x', attachments: [], createdAt: later, mode: 'normal' }]
+    claude.native = turn('88888888-8888-4888-8888-888888888888') as Item[]
+    await host.nativeSessionAction(record.id, 'sync')
+    claude.native = turn('99999999-9999-4999-8999-999999999999') as Item[]
+    await host.nativeSessionAction(record.id, 'sync')
+    expect(asked.map(a => a[1])).toEqual(Array(2).fill({ model: null, effort: null }))
+    expect(asked[0][0]).toBeLessThan(later)
+    expect(asked[1][0]).toBe(later)
+    expect(snap().record.effort).toBe('high')
+  })
+
   it('回归（审查 1）：补上之后关掉空闲开着的引擎进程，下一条消息重新启动、从记录接着', async () => {
     const { host, claude, record, say } = setup()
     await say('界面里一轮', '44444444-4444-4444-8444-444444444444')

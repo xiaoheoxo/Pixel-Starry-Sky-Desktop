@@ -90,13 +90,14 @@ function* activities(codexHome: string, threadId: string): Generator<string[]> {
   }
 }
 
-export async function loadCodexRunsAsync(codexHome: string, threadId: string): Promise<AgentRuns> {
+/** since：终端模式里还开着（docs/ui/tui-toggle.md §13.3），切过去之后派的没结束就是在跑 */
+export async function loadCodexRunsAsync(codexHome: string, threadId: string, since?: number): Promise<AgentRuns> {
   const tracker = runTracker()
   for (const block of activities(codexHome, threadId)) {
     tracker.accept(block)
     await yieldTurn()
   }
-  return tracker.finish()
+  return tracker.finish(since)
 }
 
 export function loadCodexRuns(codexHome: string, threadId: string): AgentRuns {
@@ -141,16 +142,17 @@ function runTracker() {
       const begun = prior?.startedAt ?? startedAt
       agents.set(agentId, {
         ...agent,
+        ...(item.kind === 'interrupted' && { state: 'interrupted' }),
         startedAt: begun,
         durationMs: agent.state === 'completed' ? Math.max(0, startedAt - begun) : 0,
       })
     }
   }
-  function finish(): AgentRuns {
+  function finish(since = Infinity): AgentRuns {
     // 从磁盘读回来的会话没有活着的子进程：还停在 running 的子智能体不会再有后续，标成已中断（与 Claude 侧把没结束的工具标中断一致）
     return {
       workflows: [],
-      agents: [...agents.values()].map(interruptedAgent),
+      agents: [...agents.values()].map(a => (a.startedAt >= since ? a : interruptedAgent(a))),
     }
   }
   return { accept, finish }
@@ -290,6 +292,85 @@ export function codexChildUsage(text: string | Iterable<string>, fallbackModel =
 /** 终端模式里看一眼上下文占用（docs/ui/tui-toggle.md §13.2）：只读最新一段 rollout 的末尾 */
 const CONTEXT_TAIL = 256 * 1024
 
+/** since：末尾这一段不够长、开头还在 since 之后时往前多读，最多 MAX_TAIL */
+const MAX_TAIL = 64 * 1024 * 1024
+const firstTime = (text: string): number => Date.parse(/"timestamp":"([^"]+)"/.exec(text)?.[1] ?? '') || 0
+
+function rolloutTail(codexHome: string, threadId: string, since = Infinity, want = CONTEXT_TAIL): string | null {
+  const file = rolloutsOf(codexHome, threadId).at(-1)
+  if (!file) return null
+  try {
+    const fd = openSync(file, 'r')
+    try {
+      const size = statSync(file).size,
+        start = Math.max(0, size - want),
+        buf = Buffer.alloc(size - start)
+      readSync(fd, buf, 0, buf.length, start)
+      const text = buf.toString('utf8')
+      // 第一行可能被切开：从下一行开始看
+      if (start > 0 && want < MAX_TAIL && firstTime(text.slice(text.indexOf('\n'))) >= since)
+        return rolloutTail(codexHome, threadId, since, want * 4)
+      return text
+    } finally {
+      closeSync(fd)
+    }
+  } catch {
+    return null
+  }
+}
+
+/** 全部 rollout 的大小：没变就不用重扫子智能体 */
+export function rolloutStamp(codexHome: string, threadId: string): string {
+  return rolloutsOf(codexHome, threadId)
+    .map(file => {
+      try {
+        return statSync(file).size
+      } catch {
+        return 0
+      }
+    })
+    .join()
+}
+
+/** 恢复线程时会连写几条设置（先是空强度，几十毫秒后才是真的）：这段时间里最后一条才算启动时的 */
+const SETTINGS_SETTLE = 3000
+
+/**
+ * since（切到终端）之后线程一开始用的模型、强度（docs/ui/tui-toggle.md §13.1）：会话是「跟随默认」时拿它当比较的基准。
+ * 启动时强度是空的，看第一轮实际用的；第一轮还没开始时 effort 为 undefined（还不知道）。
+ * since 之后没写过设置、也没开始过一轮返回 null：thread/read 报的还是切过去之前的
+ */
+export function codexStartSettings(
+  codexHome: string,
+  threadId: string,
+  since: number,
+): { model: string | null; effort: string | null | undefined } | null {
+  let first = 0
+  let found: ReturnType<typeof codexStartSettings> = null
+  for (const line of rolloutTail(codexHome, threadId, since)?.split('\n') ?? []) {
+    if (!line.includes('"thread_settings_applied"') && !line.includes('"turn_context"')) continue
+    try {
+      const entry = object(JSON.parse(line)),
+        payload = object(entry.payload),
+        at = Date.parse(string(entry.timestamp)) || 0
+      if (at < since) continue
+      if (entry.type === 'turn_context') {
+        found ??= { model: string(payload.model) || null, effort: undefined }
+        if (found.effort === undefined) found.effort = string(payload.effort) || null
+        break
+      }
+      if (payload.type !== 'thread_settings_applied') continue
+      first ||= at
+      if (at > first + SETTINGS_SETTLE) continue
+      const settings = object(payload.thread_settings)
+      found = { model: string(settings.model) || null, effort: string(settings.reasoning_effort) || undefined }
+    } catch {
+      // 半行
+    }
+  }
+  return found
+}
+
 /**
  * 最新一段 rollout 末尾最后一条 token_count 的「最后一次请求」：占用按会话进程的算法（last.total），
  * 窗口用它报的 model_context_window，模型取末尾最近的 turn_context（没有为 null）。末尾没有 token_count 返回 null
@@ -298,23 +379,8 @@ export function codexTailContext(
   codexHome: string,
   threadId: string,
 ): Pick<ContextWindow, 'model' | 'used' | 'window' | 'input' | 'cacheRead' | 'cacheWrite' | 'output'> | null {
-  const file = rolloutsOf(codexHome, threadId).at(-1)
-  if (!file) return null
-  let text: string
-  try {
-    const fd = openSync(file, 'r')
-    try {
-      const size = statSync(file).size,
-        start = Math.max(0, size - CONTEXT_TAIL),
-        buf = Buffer.alloc(size - start)
-      readSync(fd, buf, 0, buf.length, start)
-      text = buf.toString('utf8')
-    } finally {
-      closeSync(fd)
-    }
-  } catch {
-    return null
-  }
+  const text = rolloutTail(codexHome, threadId)
+  if (text === null) return null
   let model: string | null = null
   let found: ReturnType<typeof codexTailContext> = null
   // 第一行可能被切开，解析失败跳过

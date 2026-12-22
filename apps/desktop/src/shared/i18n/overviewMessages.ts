@@ -82,6 +82,11 @@ export const overviewMessages = {
   'overview.ctxUsed': { zh: '已用 {n}', en: 'Used {n}' },
   'overview.ctxFree': { zh: '空闲 {n}', en: 'Free {n}' },
   'overview.ctxBuffer': { zh: '自动压缩预留 {n}', en: 'Auto-compact reserve {n}' },
+  'overview.ctxNoWindow': { zh: '窗口大小未知', en: 'Window size unknown' },
+  'overview.ctxNoWindowNote': {
+    zh: '还不知道这个模型的上下文窗口有多大，算不出比例',
+    en: "This model's context window size isn't known yet, so no percentage",
+  },
   'overview.ctxCategories': { zh: '分类', en: 'Categories' },
   'overview.ctxShare': { zh: '占窗口', en: 'Of window' },
   'overview.ctxDeferred': {

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { EngineInfo, SessionRecord, TuiMark } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, EngineInfo, SessionRecord, TuiMark } from '@pixelsky/protocol'
 import type { EngineAdapter, EngineSession, TuiLaunch } from '../src/adapter'
 import { EngineHost } from '../src/host'
 import type { NativeRead, NativeSessionList, NewerTurns, SettingsChange } from '../src/native/types'
@@ -23,7 +23,7 @@ afterEach(async () => {
 /** 终端里改的设置按 changed 给 */
 class FakeTui implements EngineAdapter {
   readonly engine = 'pixel' as const
-  changed: SettingsChange | undefined | null = undefined
+  changed: SettingsChange | null = {}
   asked: { model: string | null; effort: string | null }[] = []
   async info(): Promise<EngineInfo> {
     return { ...ENGINES.pixel, status: 'ready', version: '0', path: null, message: null }
@@ -46,15 +46,19 @@ class FakeTui implements EngineAdapter {
   async tuiSettings(
     _cwd: string,
     _id: string,
-    _afters: readonly string[],
+    _since: number,
     launched: { model: string | null; effort: string | null },
-  ): Promise<SettingsChange | undefined | null> {
+  ): Promise<SettingsChange | null> {
     this.asked.push(launched)
     return this.changed
   }
   context: Awaited<ReturnType<NonNullable<EngineAdapter['tuiContext']>>> = null
   async tuiContext() {
     return this.context
+  }
+  runs: (live: boolean) => AgentRuns | null = () => null
+  tuiRuns(_r: SessionRecord, _since: number, live: boolean) {
+    return this.runs(live)
   }
   tuiLaunch(r: SessionRecord): TuiLaunch {
     return { command: 'node', args: [], env: {}, cwd: r.cwd, engineSessionId: 's.jsonl' }
@@ -84,7 +88,7 @@ describe('终端模式里改的模型、强度', () => {
     await tick()
     expect([now().model, now().effort]).toEqual(['beta', 'high'])
     // 终端里改回切过去时的：跟着回去（强度原来是跟随默认）
-    fake.changed = undefined
+    fake.changed = {}
     await tick()
     expect([now().model, now().effort]).toEqual(['alpha', null])
 
@@ -103,6 +107,14 @@ describe('终端模式里改的模型、强度', () => {
     fake.context = { model: 'm', used: 52_000, window: 400_000, ...counts }
     await ctxTick()
     expect(host.loaded(rec.id)!.context).toMatchObject({ used: 52_000, window: 400_000 })
+    // 只换模型、没聊：上下文不消失
+    fake.changed = { model: 'beta' }
+    await tick()
+    await ctxTick()
+    expect(host.loaded(rec.id)!.context).toMatchObject({ used: 52_000, stale: false })
+    fake.changed = {}
+    await tick()
+    await ctxTick()
 
     // 终端在不在干活（§5.6）：进摘要，变了才推送；切回后清掉
     const busy = () => host.sessions().find(s => s.record.id === rec.id)?.tuiBusy
@@ -120,5 +132,42 @@ describe('终端模式里改的模型、强度', () => {
     await tick()
     expect(fake.asked.length).toBe(asked)
     expect(now().model).toBe('alpha')
+  })
+
+  it('终端里派的子智能体跟着变，切回时没跑完的算停了；改了没聊就切回也同步设置', async () => {
+    const fake = new FakeTui()
+    let runsEvents = 0
+    const host = new EngineHost({
+      dataDir: join(root, 'data'),
+      adapters: { pixel: fake },
+      emit: e => void (e.kind === 'session' && e.event.type === 'runs' && runsEvents++),
+    })
+    hosts.push(host)
+    const rec = host.createSession({
+      projectId: host.addProject(root).id,
+      engine: 'pixel',
+      model: 'alpha',
+      effort: null,
+    })
+    await host.prepareTui(rec.id)
+    const tick = () =>
+      (host as unknown as { m: { native: { tuiRunsTick(id: string): Promise<void> } } }).m.native.tuiRunsTick(rec.id)
+    const agent = (state: string) => ({ id: 'a1', label: '查', state, startedAt: Date.now() + 1000 }) as AgentRun
+    fake.runs = live => ({ workflows: [], agents: [agent(live ? 'running' : 'stopped')] })
+    await tick()
+    await tick()
+    expect(host.loaded(rec.id)!.runs.agents.map(a => a.state)).toEqual(['running'])
+    expect(runsEvents).toBe(1)
+    // 界面里跑过的留着实时记下的，不换成文件里读回来的
+    const live = { ...agent('completed'), id: 'old', startedAt: 1, tokens: 99 }
+    host.loaded(rec.id)!.runs.agents.push(live)
+    fake.runs = l => ({ workflows: [], agents: [agent(l ? 'running' : 'stopped'), { ...live, tokens: 0 }] })
+    await tick()
+    expect(host.loaded(rec.id)!.runs.agents.find(a => a.id === 'old')!.tokens).toBe(99)
+    fake.changed = { effort: 'high' }
+    await host.syncFromTui(rec.id)
+    host.clearTui(rec.id)
+    expect(host.loaded(rec.id)!.runs.agents.find(a => a.id === 'a1')!.state).toBe('stopped')
+    expect(host.record(rec.id)!.effort).toBe('high')
   })
 })

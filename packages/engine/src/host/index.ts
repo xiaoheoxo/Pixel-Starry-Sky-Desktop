@@ -1174,7 +1174,6 @@ export class EngineHost {
     this.m.events.patchRecord(id, { tui: { ...record.tui, terminalId } })
   }
 
-  /** 切回界面：清 tui 标记（补轮次由 syncFromTui 做） */
   /** 终端模式里引擎在不在干活（主进程按终端输出节奏判断，docs/ui/tui-toggle.md §5.6）：变了才推送会话列表 */
   setTuiBusy(id: string, busy: boolean): void {
     const set = this.m.sessions.tuiBusy
@@ -1184,6 +1183,7 @@ export class EngineHost {
     this.m.events.broadcastSessions()
   }
 
+  /** 切回界面：清 tui 标记（补轮次由 syncFromTui 做） */
   clearTui(id: string): void {
     this.m.sessions.tuiBusy.delete(id)
     this.m.native.unwatchTui(id)

@@ -5,7 +5,10 @@ import { OFFICIAL_PRICES } from './official'
 // Short-context Standard prices verified on 2026-11-22. The generated catalog wins once it includes these IDs.
 // https://developers.openai.com/api/docs/models/gpt-6.2-astra
 // https://developers.openai.com/api/docs/models/gpt-6.2-sol
+// claude-*-5-6：2026-12-22 按 LiteLLM 价格表补的，等下次重新生成 official.ts 时以那边为准
 const PRICES: typeof OFFICIAL_PRICES = {
+  'claude-opus-5-6': ['a', 4, 20, 0.2, 5, 1000000],
+  'claude-sonnet-5-6': ['a', 2, 10, 0.1, 2.5, 1000000],
   'gpt-6.2-astra': ['o', 8, 40, 0.4, 10, 922000],
   'gpt-6.2-sol': ['o', 2, 10, 0.1, 2.5, 922000],
   ...OFFICIAL_PRICES,

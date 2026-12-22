@@ -15,6 +15,7 @@ import {
   codexTurnIndex,
   liveCodexThreads,
   listCodexThreads,
+  codexThreadSettings,
   newerCodexTurns,
   readCodexThread,
   type CodexTurn,
@@ -1009,19 +1010,19 @@ describe('readCodexThread', () => {
     expect(rpc.of('thread/turns/list')).toHaveLength(3)
   })
 
-  it('终端里改了模型、强度：线程现在的和会话带过去的比，只报变了的；会话跟随默认（null）时不报', async () => {
-    const rpc = new FakeRpc().add({ ...thread(tid(1)), model: 'gpt-6.2-sol', reasoningEffort: 'high' }, [
-      simple(1),
-      simple(2),
-    ])
-    const changed = async (model: string | null, effort: string | null) =>
-      (await newerCodexTurns(rpc, proj, tid(1), 'turn-1', { settings: { model, effort } }))!.changed
-    expect(await changed('gpt-6.2-sol', 'high')).toBeUndefined()
-    expect(await changed('gpt-6.2-astra', 'high')).toEqual({ model: 'gpt-6.2-sol' })
+  it('终端里改了模型、强度：线程现在的和会话带过去的比；跟随默认的和启动时实际用的比，不知道就不报', async () => {
+    const rpc = new FakeRpc().add({ ...thread(tid(1)), model: 'gpt-6.2-sol', reasoningEffort: 'high' }, [simple(1)])
+    const changed = (model: string | null, effort: string | null, start?: Parameters<typeof codexThreadSettings>[3]) =>
+      codexThreadSettings(rpc, tid(1), { model, effort }, start)
+    expect(await changed('gpt-6.2-sol', 'high')).toEqual({})
     expect(await changed('gpt-6.2-astra', 'low')).toEqual({ model: 'gpt-6.2-sol', effort: 'high' })
-    expect(await changed(null, null)).toBeUndefined()
-    // 不是终端模式的补轮次（没给会话设置）：不比
-    expect((await newerCodexTurns(rpc, proj, tid(1), 'turn-1'))!.changed).toBeUndefined()
+    expect(await changed(null, null)).toEqual({})
+    expect(await changed(null, null, { model: 'gpt-6.2-sol', effort: 'high' })).toEqual({})
+    expect(await changed(null, null, { model: 'gpt-6.2-astra', effort: null })).toEqual({
+      model: 'gpt-6.2-sol',
+      effort: 'high',
+    })
+    expect(await codexThreadSettings(rpc, tid(7), { model: null, effort: null })).toBeNull()
   })
 
   it('同一秒（updatedAt 不变）里新增轮次：首次导入 / 再读都能读到；没变化时不整份重读；核对失败照常抛', async () => {
@@ -1689,7 +1690,7 @@ describe('CodexReader + 假 Codex', () => {
 
 describe('rollout 末尾的上下文占用（终端模式，docs/ui/tui-toggle.md §13.2）', () => {
   it('取最后一条 token_count 的最后一次请求和窗口，模型取它前面的 turn_context', async () => {
-    const { codexTailContext } = await import('../src/codex/runs')
+    const { codexStartSettings, codexTailContext } = await import('../src/codex/runs')
     const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
@@ -1737,6 +1738,39 @@ describe('rollout 末尾的上下文占用（终端模式，docs/ui/tui-toggle.m
         output: 100,
       })
       expect(codexTailContext(home, '019b2b6e-0000-7000-8000-000000000002')).toBeNull()
+      // 启动时实际用的设置：切过去之前的不算，恢复时先写的空强度不算，后来改的不算
+      const at = Date.parse('2026-12-20T00:00:00Z')
+      const applied = (ms: number, effort: string | null) =>
+        JSON.stringify({
+          timestamp: new Date(at + ms).toISOString(),
+          type: 'event_msg',
+          payload: {
+            type: 'thread_settings_applied',
+            thread_settings: { model: 'gpt-6.3-astra', reasoning_effort: effort },
+          },
+        })
+      writeFileSync(
+        join(dir, `rollout-x-${thread}.jsonl`),
+        [applied(-5000, 'low'), applied(100, null), applied(170, 'high'), applied(60_000, 'xhigh')].join('\n'),
+      )
+      expect(codexStartSettings(home, thread, at)).toEqual({ model: 'gpt-6.3-astra', effort: 'high' })
+      expect(codexStartSettings(home, thread, at + 90_000)).toBeNull()
+      // 启动时强度是空的：第一轮开始前不知道，开始后按第一轮的；后面写了很多也找得到
+      const file = join(dir, `rollout-x-${thread}.jsonl`)
+      writeFileSync(file, [applied(-5000, 'low'), applied(100, null)].join('\n'))
+      expect(codexStartSettings(home, thread, at)).toEqual({ model: 'gpt-6.3-astra', effort: undefined })
+      const turn = JSON.stringify({
+        timestamp: new Date(at + 60_000).toISOString(),
+        type: 'turn_context',
+        payload: { model: 'gpt-6.3-astra', effort: 'medium' },
+      })
+      const big = JSON.stringify({
+        timestamp: new Date(at + 61_000).toISOString(),
+        type: 'x',
+        payload: 'x'.repeat(9000),
+      })
+      writeFileSync(file, [applied(-5000, 'low'), applied(100, null), turn, ...Array(50).fill(big)].join('\n'))
+      expect(codexStartSettings(home, thread, at)).toEqual({ model: 'gpt-6.3-astra', effort: 'medium' })
     } finally {
       rmSync(home, { recursive: true, force: true })
     }

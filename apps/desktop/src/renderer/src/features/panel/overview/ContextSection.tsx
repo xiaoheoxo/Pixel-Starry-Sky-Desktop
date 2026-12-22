@@ -38,6 +38,19 @@ export function ContextSection({ sessionId, active }: SectionProps) {
   const context = useSessionContext(sessionId, active)
   const percent = contextPercentage(context)
   const split = context && contextSplit(context)
+  // 不认识的模型查不到窗口大小：算不出比例，只写用了多少，不整格消失
+  if (context && !context.stale && context.used !== null && !context.window)
+    return (
+      <StatusTile
+        id="context"
+        icon={Gauge}
+        title={tr('session.ContextWindowButton.context2')}
+        value={contextNumber(context.used)}
+        sub={tr('overview.ctxNoWindow')}
+      >
+        <p className={NOTE}>{[context.model, tr('overview.ctxNoWindowNote')].filter(Boolean).join(' · ')}</p>
+      </StatusTile>
+    )
   if (!context || percent === null || !split) return null
   const level = contextLevel(percent)
   const soon = split.buffer > 0 && split.free < split.window * SOON

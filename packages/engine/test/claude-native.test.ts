@@ -12,8 +12,9 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Item } from '@pixelsky/protocol'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Item, SessionRecord } from '@pixelsky/protocol'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ClaudeAdapter } from '../src/claude'
 import { NO_REPLY } from '../src/chat-log'
 import { buildHandoff } from '../src/handoff'
 import {
@@ -811,47 +812,146 @@ describe('导入：行的取舍', () => {
     ])
   })
 
-  it('终端里改了模型、强度又聊过：补轮次时报出变了的（docs/ui/tui-toggle.md §13）', async () => {
-    const used = (model: string, effort: string) => ({ requestedModel: model, effort })
-    const log = new Log(id(1))
-    log
-      .user('u1', null, '界面里问的', { origin: { kind: 'human' } })
-      .assistant('a1', 'u1', '答', used('claude-opus-5-5', 'high'))
-      .save()
-    // 终端里没改：不报
-    log.rows = []
-    log
-      .user('t1', 'a1', '终端里问的', { origin: { kind: 'human' } })
-      .assistant('ta1', 't1', '答', used('claude-opus-5-5', 'high'))
-      .append()
-    expect((await newerTurns(projects, cwd, id(1), 'u1', { afterTurn: true }))!.changed).toBeUndefined()
-    // /model、/effort 之后又聊了一轮：只报变了的那一项；两项都变都报
-    log
-      .user('t2', 'ta1', '换了强度', { origin: { kind: 'human' } })
-      .assistant('ta2', 't2', '答', used('claude-opus-5-5', 'xhigh'))
-      .append()
-    clearNativeCaches()
-    expect((await newerTurns(projects, cwd, id(1), 'u1', { afterTurn: true }))!.changed).toEqual({ effort: 'xhigh' })
-    log
-      .user('t3', 'ta2', '换了模型', { origin: { kind: 'human' } })
-      .assistant('ta3', 't3', '答', used('claude-fable-5-2', 'xhigh'))
-      .append()
-    clearNativeCaches()
-    expect((await newerTurns(projects, cwd, id(1), 'u1', { afterTurn: true }))!.changed).toEqual({
-      model: 'claude-fable-5-2',
-      effort: 'xhigh',
+  describe('终端里改的模型、强度（docs/ui/tui-toggle.md §13）', () => {
+    const OUT = (t: string) => `<local-command-stdout>${t}</local-command-stdout>`
+    const EFFORT = (e: string) => OUT(`Set effort level to ${e} (saved as your default for new sessions): 说明`)
+    const since = () => T0 + 1000
+    /** 第 0 行（切过去之前）是界面里的请求，之后都是终端里的 */
+    const file = () => {
+      const log = new Log(id(1))
+      const api = (model: string, effort: string, querySource = 'repl_main_thread') => {
+        log.rows.push({
+          type: 'api-request',
+          timestamp: new Date(T0 + log.n++ * 1000).toISOString(),
+          querySource,
+          params: { model, output_config: { effort } },
+        })
+      }
+      let last: string | null = null
+      const user = (text: string, more: Record<string, unknown> = {}) => {
+        const uuid = `r${log.n}`
+        log.user(uuid, last, text, more)
+        last = uuid
+      }
+      const command = (name: string, out: string) => {
+        user(`<command-name>${name}</command-name><command-args></command-args>`)
+        user(out)
+      }
+      const read = (model: string | null, effort: string | null) => {
+        log.save()
+        clearNativeCaches()
+        clearTranscriptIndexCache()
+        return settingsSince(projects, cwd, id(1), since(), { model, effort })
+      }
+      return { log, api, user, command, read }
+    }
+
+    it('/effort、/model 执行完就看得出来，不用等回复；没换成的、粘贴的不算', async () => {
+      const f = file()
+      f.api('claude-opus-5-5', 'high', 'sdk')
+      expect(await f.read('opus', 'high')).toEqual({})
+      f.command('/effort', EFFORT('medium'))
+      expect(await f.read('opus', 'high')).toEqual({ effort: 'medium' })
+      expect(await f.read(null, null)).toEqual({ effort: 'medium' })
+      f.command('/model', OUT('Set model to `Opus 5.6` and saved as your default for new sessions with `xhigh` effort'))
+      expect(await f.read('opus', 'high')).toEqual({ picked: 'Opus 5.6', pending: true, effort: 'xhigh' })
+      // 请求一发出就有完整名
+      f.api('claude-opus-5-6', 'xhigh')
+      const picked = { picked: 'Opus 5.6', model: 'claude-opus-5-6', effort: 'xhigh' }
+      expect(await f.read('opus', 'high')).toEqual(picked)
+      f.command('/effort', OUT('Not applied: CLAUDE_CODE_EFFORT_LEVEL=low overrides effort this session'))
+      f.command('/model', OUT('Kept model as `Sonnet 5.6`'))
+      f.user('随便说一句')
+      f.user(EFFORT('low'))
+      f.command('/effort', '占位')
+      f.user(EFFORT('low'), { origin: { kind: 'human' } })
+      expect(await f.read('opus', 'high')).toEqual(picked)
     })
-    // 终端模式里只看设置（§13.1）：从第一条对得上的用户消息算起，一条都对不上是 null
-    expect(await settingsSince(projects, cwd, id(1), ['不在的', 'u1'])).toEqual({
-      model: 'claude-fable-5-2',
-      effort: 'xhigh',
+
+    it('界面里改了没聊就切过去、在终端改回原来的：按终端实际用的', async () => {
+      const f = file()
+      f.api('claude-opus-5-5', 'high', 'sdk')
+      f.api('claude-opus-5-5', 'high')
+      expect(await f.read('opus', 'low')).toEqual({ effort: 'high' })
     })
-    expect(await settingsSince(projects, cwd, id(1), ['t2'])).toEqual({ model: 'claude-fable-5-2' })
-    expect(await settingsSince(projects, cwd, id(1), ['不在的'])).toBeNull()
-    // 新对话直接在终端里聊的（之前没有回复）：和第一条回复比
-    expect((await readClaudeSession(projects, cwd, id(1)))!.changed).toEqual({
-      model: 'claude-fable-5-2',
-      effort: 'xhigh',
+
+    it('没改就不报：别名升级了版本、跟随默认；两次请求不一样才算改了；子智能体的请求不看', async () => {
+      const f = file()
+      f.api('claude-opus-5-5', 'high', 'sdk')
+      f.api('claude-opus-5-6', 'high')
+      expect(await f.read('opus', null)).toEqual({})
+      expect(await f.read(null, null)).toEqual({})
+      f.api('claude-haiku-5-5', 'low', 'agent:custom')
+      expect(await f.read(null, null)).toEqual({})
+      f.api('claude-sonnet-5-6', 'medium')
+      // 换了模型后强度不同是那个模型的默认值，同一个模型里变了才是改的
+      expect(await f.read(null, null)).toEqual({ model: 'claude-sonnet-5-6' })
+      f.api('claude-sonnet-5-6', 'low')
+      expect(await f.read(null, null)).toEqual({ model: 'claude-sonnet-5-6', effort: 'low' })
+    })
+
+    it('会话带的就是完整名、haiku 在计划模式里自动换的模型：不算改了', async () => {
+      const f = file()
+      f.api('claude-sonnet-5-6', 'high', 'sdk')
+      f.api('claude-opus-5-5', 'high')
+      expect(await f.read('claude-opus-5-5', 'high')).toEqual({ effort: 'high' })
+      expect(await f.read('haiku', 'high')).toEqual({ effort: 'high' })
+      expect(await f.read('sonnet', 'high')).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+    })
+
+    it('换成会话里的写法：别名、1M 版本；网关会话原样用完整名', async () => {
+      const adapter = new ClaudeAdapter({ projectsDir: projects })
+      vi.spyOn(adapter, 'catalog').mockResolvedValue({
+        models: [
+          { id: 'opus', resolved: 'claude-opus-5-5' },
+          { id: 'opus[1m]', resolved: 'claude-opus-5-5[1m]' },
+          { id: 'sonnet', resolved: 'claude-sonnet-5-5' },
+        ],
+      } as unknown as Awaited<ReturnType<typeof adapter.catalog>>)
+      const ask = async (model: string, record = {}) =>
+        (await adapter.tuiSettings(cwd, id(1), since(), { model, effort: null }, record as SessionRecord))?.model
+      const f = file()
+      f.api('claude-sonnet-5-5', 'high', 'sdk')
+      f.command('/model', OUT('Set model to `opus[1m]`'))
+      await f.read(null, null)
+      expect(await ask('sonnet')).toBe('opus[1m]')
+      f.api('claude-opus-5-5', 'high')
+      await f.read(null, null)
+      expect(await ask('sonnet')).toBe('opus[1m]')
+      f.command('/model', OUT('Set model to `Sonnet 5.5`'))
+      f.api('claude-sonnet-5-5', 'high')
+      await f.read(null, null)
+      expect(await ask('opus')).toBe('sonnet')
+      const gateway = { provider: { id: 'mine' } }
+      expect(await ask('claude-opus-5-5', gateway)).toBe('claude-sonnet-5-5')
+      // 选了认不出的显示名、还没聊：保持选之前的；写的就是完整名直接用
+      f.command('/model', OUT('Set model to `Mythos 5.2`'))
+      await f.read(null, null)
+      expect(await ask('claude-opus-5-5', gateway)).toBe('claude-sonnet-5-5')
+      f.command('/model', OUT('Set model to `claude-mythos-5-2`'))
+      await f.read(null, null)
+      expect(await ask('claude-opus-5-5', gateway)).toBe('claude-mythos-5-2')
+      // 网关里换成 haiku：请求发出就跟上
+      f.command('/model', OUT('Set model to `Haiku 5.5`'))
+      f.api('claude-haiku-5-5', 'high')
+      f.api('claude-haiku-5-5', 'high')
+      await f.read(null, null)
+      expect(await ask('claude-opus-5-5', gateway)).toBe('claude-haiku-5-5')
+    })
+
+    it('没有请求行的旧版本看回复行；记录不在返回 null', async () => {
+      const log = new Log(id(1))
+      log
+        .user('u1', null, '界面里问的', { origin: { kind: 'human' } })
+        .assistant('a1', 'u1', '答', { requestedModel: 'claude-opus-5-5', effort: 'high' })
+        .assistant('a2', 'a1', '答', { requestedModel: 'claude-fable-5-2', effort: 'xhigh' })
+        .save()
+      const launched = { model: 'opus', effort: 'high' }
+      expect(await settingsSince(projects, cwd, id(1), T0 + 2000, launched)).toEqual({
+        model: 'claude-fable-5-2',
+        effort: 'xhigh',
+      })
+      expect(await settingsSince(projects, cwd, id(9), T0, launched)).toBeNull()
     })
   })
 

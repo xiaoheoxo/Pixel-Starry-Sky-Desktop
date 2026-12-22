@@ -293,19 +293,24 @@ export interface EngineAdapter {
     cwd: string,
     id: string,
     after: string,
-    /** settings：会话现在的模型、强度，终端模式补轮次时给，看终端里改没改（NewerTurns.changed） */
-    opts?: { turns?: number; afterTurn?: boolean; settings?: { model: string | null; effort: string | null } },
+    opts?: { turns?: number; afterTurn?: boolean },
   ): Promise<NewerTurns | null>
   /**
-   * 终端模式里定时看一眼终端里改的模型、强度（docs/ui/tui-toggle.md §13.1），不读条目：Claude 和 afters（像素星空认识的用户消息，
-   * 新的在前）那一轮之前的回复比，Codex 和切过去时带的 launched 比。只给变了的；记录不在、对不上返回 null
+   * 切到终端（since）之后在终端里改了的模型、强度（docs/ui/tui-toggle.md §13.1），终端模式里定时看、切回时再看一次，不读条目。
+   * launched 是切过去时会话的设置。只给变了的；记录不在返回 null
    */
   tuiSettings?(
     cwd: string,
     id: string,
-    afters: readonly string[],
+    since: number,
     launched: { model: string | null; effort: string | null },
-  ): Promise<import('./native/types').SettingsChange | undefined | null>
+    record: SessionRecord,
+  ): Promise<import('./native/types').SettingsChange | null>
+  /**
+   * 终端模式里定时看一眼智能体（docs/ui/tui-toggle.md §13.3）：和 loadRuns 一样，加上 since 之后没跑完的
+   * （live：终端还开着，算运行中；否则算已停止）。和上次一样时可以返回 null
+   */
+  tuiRuns?(record: SessionRecord, since: number, live: boolean): AgentRuns | null | Promise<AgentRuns | null>
   /**
    * 终端模式里定时看一眼上下文占用（docs/ui/tui-toggle.md §13.2）：记录里最后一次请求的计数，window 读不到为 null（宿主按模型补）。
    * 读不到返回 null

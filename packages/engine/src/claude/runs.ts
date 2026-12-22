@@ -4,7 +4,7 @@
 //   <会话目录>.jsonl 里 Agent 工具的结果         子智能体的模型和总数
 //   <会话目录>/subagents/agent-<id>.jsonl       子智能体自己的对话
 //   <会话目录>/subagents/workflows/<run>/agent-<id>.jsonl   编排里智能体的对话
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentRun, AgentRuns, Item, ModelTurnUsage, SubagentUsage, WorkflowRun } from '@pixelsky/protocol'
 import { completeToolItem, toolItem } from './tools'
@@ -259,8 +259,9 @@ const noteField = (text: string, name: string): string => new RegExp(`<${name}>(
  * 后台任务结束的通知（按任务 id，同一个任务通知过几次的取最后一次）：后台子智能体的 Agent 工具结果只说「已在后台启动」，
  * 状态和总数在这里。通知进队列时记一行 queue-operation，内容是 <task-notification>…</task-notification>
  */
-function taskNotes(rows: readonly Msg[]): Map<string, { status: string; tokens: number; tools: number; ms: number }> {
-  const out = new Map<string, { status: string; tokens: number; tools: number; ms: number }>()
+type TaskNote = { status: string; at: number; tokens: number; tools: number; ms: number }
+function taskNotes(rows: readonly Msg[]): Map<string, TaskNote> {
+  const out = new Map<string, TaskNote>()
   for (const row of rows) {
     if (row.type !== 'queue-operation' || row.operation !== 'enqueue') continue
     const text = str(row.content)
@@ -273,6 +274,7 @@ function taskNotes(rows: readonly Msg[]): Map<string, { status: string; tokens: 
     const usage = text.slice(Math.max(0, text.lastIndexOf('<usage>')))
     out.set(id, {
       status: noteField(head, 'status') || 'completed',
+      at: Date.parse(str(row.timestamp)) || 0,
       tokens: Number(noteField(usage, 'subagent_tokens')) || 0,
       tools: Number(noteField(usage, 'tool_uses')) || 0,
       ms: Number(noteField(usage, 'duration_ms')) || 0,
@@ -281,8 +283,174 @@ function taskNotes(rows: readonly Msg[]): Map<string, { status: string; tokens: 
   return out
 }
 
-/** 从 Claude Code 保存的文件读出以前的编排和子智能体（sessionDir 是 <会话 id> 目录，旁边是 <会话 id>.jsonl） */
-export function loadSavedRuns(sessionDir: string): AgentRuns {
+/** loadSavedRuns 真正用到的行：增量缓存只留这些（带 toolUseResult 的大多是普通工具结果，很大） */
+const savedRunsUsed = (row: Msg): boolean => {
+  const result = obj(row.toolUseResult)
+  return (
+    !!str(result.agentId) ||
+    result.taskType === 'local_workflow' ||
+    row.type === 'queue-operation' ||
+    arr(obj(row.message).content).some(b => b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task'))
+  )
+}
+
+const tails = new Map<string, { since: number; offset: number; rows: Msg[] }>()
+const TAIL_CACHE = 32
+
+/** 终端模式里每几秒读一次：只读主记录新追加的完整行。since 变了（重新切过去）、文件变短了就从头读 */
+function appendedRows(file: string, since: number): Msg[] {
+  let hit = tails.get(file)
+  try {
+    const size = statSync(file).size
+    // 第一次只读末尾这么多，之后只读新追加的：大会话里刚启动的编排也读得到
+    if (!hit || hit.since !== since || size < hit.offset)
+      hit = { since, offset: Math.max(0, size - MAX_FILE), rows: [] }
+    if (size > hit.offset) {
+      const buf = Buffer.allocUnsafe(size - hit.offset)
+      const fd = openSync(file, 'r')
+      let n: number
+      try {
+        n = readSync(fd, buf, 0, buf.length, hit.offset)
+      } finally {
+        closeSync(fd)
+      }
+      // 最后半行（正在写）留给下次
+      const end = buf.subarray(0, n).lastIndexOf(10) + 1
+      for (const line of buf.toString('utf8', 0, end).split('\n')) {
+        if (!savedRunsRow(line)) continue
+        try {
+          const row = JSON.parse(line) as Msg
+          if (savedRunsUsed(row)) hit.rows.push(row)
+        } catch {
+          // 跳过写坏的行
+        }
+      }
+      hit.offset += end
+    }
+  } catch {
+    return hit?.rows ?? []
+  }
+  tails.delete(file)
+  tails.set(file, hit)
+  while (tails.size > TAIL_CACHE) tails.delete(tails.keys().next().value!)
+  return hit.rows
+}
+
+const savedWorkflows = new Map<string, { size: number; mtimeMs: number; value: Msg }>()
+
+/** 一次编排的结果文件；大小和修改时间没变就用上次读的 */
+function workflowFile(file: string): Msg | null {
+  try {
+    const { size, mtimeMs } = statSync(file)
+    const hit = savedWorkflows.get(file)
+    if (hit && hit.size === size && hit.mtimeMs === mtimeMs) return hit.value
+    const all = JSON.parse(readFileSync(file, 'utf8')) as Msg
+    // 脚本和结果正文很大，用不到
+    const value: Msg = { ...all, script: undefined, result: undefined }
+    savedWorkflows.delete(file)
+    savedWorkflows.set(file, { size, mtimeMs, value })
+    while (savedWorkflows.size > 256) savedWorkflows.delete(savedWorkflows.keys().next().value!)
+    return value
+  } catch {
+    return null
+  }
+}
+
+/** 终端模式（docs/ui/tui-toggle.md §13.3）：since 切过去的时间；live 终端还开着，没跑完的算运行中，否则算已停止 */
+export interface TerminalRuns {
+  since: number
+  live: boolean
+}
+
+// shortcut: 引擎不报「在跑」，按记录文件多久没动静猜；单个命令跑得比这久会先显示成已停止，下次有动静再变回来
+const RUNNING_IDLE = 10 * 60_000
+
+const recent = (at: number, term: TerminalRuns): boolean =>
+  term.live && at >= term.since && Date.now() - at < RUNNING_IDLE
+
+const mtimeOf = (file: string): number => {
+  try {
+    return statSync(file).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+/** 还没有结果文件的编排（跑完才写）：从启动它的工具结果、journal 和各智能体的记录拼出来 */
+function unfinishedWorkflow(
+  sessionDir: string,
+  row: Msg,
+  term: TerminalRuns,
+  status?: string,
+  /** 停掉后又用同一个 runId 恢复了：这次启动只算到恢复的时候 */
+  until = Infinity,
+): WorkflowRun | null {
+  const launched = obj(row.toolUseResult)
+  const runId = str(launched.runId)
+  if (!/^wf_[\w-]+$/.test(runId)) return null
+  const dir = join(sessionDir, 'subagents', 'workflows', runId)
+  const journal = readRows(join(dir, 'journal.jsonl'))
+  const startedAt = Date.parse(str(row.timestamp)) || 0
+  const done = new Set(journal.filter(e => e.type === 'result').map(e => str(e.agentId)))
+  // 恢复时重跑的调用 key 相同：只留最后一次
+  const started = [
+    ...new Map(
+      journal
+        .filter(e => e.type === 'started' && /^[A-Za-z0-9]+$/.test(str(e.agentId)))
+        .map(e => [str(e.key) || str(e.agentId), e]),
+    ).values(),
+  ]
+  const files = started.map(e => join(dir, `agent-${str(e.agentId)}.jsonl`))
+  const lastAt = Math.min(until, Math.max(startedAt, mtimeOf(join(dir, 'journal.jsonl')), ...files.map(mtimeOf)))
+  const running = !status && recent(lastAt, term)
+  const titles = [...new Set(started.map(e => str(e.phase)).filter(Boolean))]
+  const agents = started.map((e, i): AgentRun => {
+    const sum = summarizeAgentFile(files[i])
+    // 和结果文件同一个口径：tokens 是最后一次请求的大小，不是累计
+    const last = sum?.usage.last
+    return {
+      ...emptyAgent(),
+      id: str(e.agentId),
+      label: str(e.label),
+      model: sum?.usage.model ?? '',
+      state: done.has(str(e.agentId)) ? 'done' : running ? 'running' : 'stopped',
+      startedAt: sum?.startedAt ?? 0,
+      durationMs: last ? Math.max(0, last.at - sum!.startedAt) : 0,
+      tokens: last ? last.input + last.output + last.cacheRead + last.cacheWrite : 0,
+      toolCalls: sum?.toolCalls ?? 0,
+      phase: str(e.phase) ? titles.indexOf(str(e.phase)) + 1 : null,
+      prompt: sum?.task.slice(0, 400) ?? '',
+    }
+  })
+  return {
+    id: str(launched.taskId),
+    name: str(launched.workflowName),
+    description: str(launched.summary),
+    status: status ?? (running ? 'running' : 'stopped'),
+    startedAt,
+    durationMs: Math.max(0, lastAt - startedAt),
+    tokens: agents.reduce((n, a) => n + a.tokens, 0),
+    toolCalls: agents.reduce((n, a) => n + a.toolCalls, 0),
+    phases: titles.map((title, i) => ({ index: i + 1, title })),
+    agents,
+    toolUseId: str(obj(arr(obj(row.message).content)[0]).tool_use_id) || null,
+  }
+}
+
+/** 子智能体的 meta 文件：说明、派它的工具调用、跑完没有（旧版本没有这个文件） */
+function agentMeta(file: string): Msg {
+  try {
+    return JSON.parse(readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as Msg
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * 从 Claude Code 保存的文件读出以前的编排和子智能体（sessionDir 是 <会话 id> 目录，旁边是 <会话 id>.jsonl）。
+ * 给了 term 是终端模式：还没跑完的也给
+ */
+export function loadSavedRuns(sessionDir: string, term?: TerminalRuns): AgentRuns {
   const workflows: WorkflowRun[] = []
   const wfDir = join(sessionDir, 'workflows')
   let names: string[] = []
@@ -292,12 +460,8 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
     // 没有编排
   }
   for (const n of names) {
-    let w: Msg
-    try {
-      w = JSON.parse(readFileSync(join(wfDir, n), 'utf8')) as Msg
-    } catch {
-      continue
-    }
+    const w = workflowFile(join(wfDir, n))
+    if (!w) continue
     workflows.push({
       id: str(w.taskId),
       name: str(w.workflowName),
@@ -312,7 +476,14 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
     })
   }
 
-  const rows = readRows(`${sessionDir}.jsonl`, savedRunsRow)
+  const rows = term ? appendedRows(`${sessionDir}.jsonl`, term.since) : readRows(`${sessionDir}.jsonl`, savedRunsRow)
+  const notes = taskNotes(rows)
+  const lastLaunch = new Map(
+    rows.flatMap(row => {
+      const launched = obj(row.toolUseResult)
+      return launched.taskType === 'local_workflow' ? [[str(launched.runId), row] as const] : []
+    }),
+  )
   // 启动编排的 Workflow 工具调用（按任务 id 对应）
   for (const row of rows) {
     const launched = obj(row.toolUseResult)
@@ -320,13 +491,21 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
     const call = str(obj(arr(obj(row.message).content)[0]).tool_use_id)
     const w = workflows.find(x => x.id === str(launched.taskId))
     if (w && call) w.toolUseId = call
+    if (w || !term || (Date.parse(str(row.timestamp)) || 0) < term.since) continue
+    // 停掉再恢复的编排共用一个 runId：前几次启动都算停了
+    const latest = lastLaunch.get(str(launched.runId))!
+    const status = notes.get(str(launched.taskId))?.status
+    const open =
+      latest === row
+        ? unfinishedWorkflow(sessionDir, row, term, status)
+        : unfinishedWorkflow(sessionDir, row, term, status ?? 'stopped', Date.parse(str(latest.timestamp)) || Infinity)
+    if (open) workflows.push(open)
   }
   workflows.sort((a, b) => a.startedAt - b.startedAt)
 
   // Agent 工具调用，以及带总数的结果
   const labels = new Map<string, { label: string; type: string; prompt: string }>()
   const agents: AgentRun[] = []
-  const notes = taskNotes(rows)
   // 后台子智能体：先记下，磁盘上有它自己的记录时按记录补（更全），没有记录才用结束的通知
   const async: AgentRun[] = []
   for (const row of rows) {
@@ -357,7 +536,7 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
           type: meta.type,
           prompt: (meta.prompt || str(result.prompt)).slice(0, 400),
           model: str(result.resolvedModel),
-          state: note?.status ?? 'stopped',
+          state: note?.status ?? (term && recent(Date.parse(str(row.timestamp)) || 0, term) ? 'running' : 'stopped'),
           startedAt: Date.parse(str(row.timestamp)) || 0,
           durationMs: note?.ms ?? 0,
           tokens: note?.tokens ?? 0,
@@ -400,19 +579,28 @@ export function loadSavedRuns(sessionDir: string): AgentRuns {
     if (!sum) continue
     const from = launched.get(id)
     const u = sum.usage
+    const at = term ? mtimeOf(file) : 0
+    const meta = term && at >= term.since ? agentMeta(file) : {}
+    // 通知过之后又接着跑了（SendMessage）：那条通知不算数
+    const noted = notes.get(id)
+    const again = !!noted?.at && sum.lastAt > noted.at + 5000
+    const note = again ? undefined : noted
+    const done = sum.done || (!sum.interrupted && ((meta.finished === true && !again) || note?.status === 'completed'))
+    const running = !done && !sum.interrupted && !note && !!term && recent(at, term)
     agents.push({
       ...emptyAgent(),
       id,
-      label: from?.label || sum.task.split('\n')[0].slice(0, 80),
+      label: from?.label || str(meta.description) || sum.task.split('\n')[0].slice(0, 80),
       type: sum.type || from?.type || '',
       prompt: (from?.prompt || sum.task).slice(0, 400),
       model: u.model,
-      state: sum.done ? 'completed' : 'stopped',
+      state: running ? 'running' : done ? 'completed' : 'stopped',
       startedAt: sum.startedAt,
+      ...(running && { lastAt: at }),
       durationMs: sum.activeMs,
       tokens: u.input + u.output + u.cacheRead + u.cacheWrite,
       toolCalls: sum.toolCalls,
-      toolUseId: from?.call || null,
+      toolUseId: from?.call || str(meta.toolUseId) || null,
     })
   }
   for (const a of async) if (!agents.some(x => x.id === a.id)) agents.push(a)
@@ -450,11 +638,14 @@ interface AgentFileSummary {
   type: string
   toolCalls: number
   startedAt: number
+  lastAt: number
   /** 干活的时间：相邻两行隔了 5 分钟以上的不算（接着用之前的空档） */
   activeMs: number
   task: string
   /** 最后一行是不带工具调用的回复 */
   done: boolean
+  /** 用户按 Esc 打断了 */
+  interrupted: boolean
 }
 const IDLE_GAP = 5 * 60_000
 const summaries = new Map<string, { size: number; mtimeMs: number; summary: AgentFileSummary }>()
@@ -480,9 +671,15 @@ function summarizeAgentFile(file: string): AgentFileSummary | null {
   let last = 0
   let activeMs = 0
   let done = false
+  let interrupted = false
   // 最后一次请求：同一条回复（message.id 相同）分几行写时取最后一行；用时从它前面那一行算起
   let lastReq = null as { id: string; start: number; at: number; model: string; usage: Msg } | null
   for (const row of rows) {
+    const message = obj(row.message)
+    const content = message.content
+    const said = typeof content === 'string' ? content : str(arr(content).find(b => b.type === 'text')?.text)
+    // 编排智能体的第一行可能是转述的用户原话，时间是用户发消息的时候：不是任务，也不算开始
+    if (row.type === 'user' && !task && said.startsWith('[Workflow harness — user request]')) continue
     const at = Date.parse(str(row.timestamp)) || 0
     const before = last
     if (at) {
@@ -490,10 +687,9 @@ function summarizeAgentFile(file: string): AgentFileSummary | null {
       if (last && at - last < IDLE_GAP) activeMs += at - last
       last = at
     }
-    const message = obj(row.message)
-    const content = message.content
-    if (row.type === 'user' && !task)
-      task = taskText(typeof content === 'string' ? content : str(arr(content).find(b => b.type === 'text')?.text))
+    if (row.type === 'user' && !task) task = taskText(said)
+    if (row.type === 'user' || row.type === 'assistant')
+      interrupted = row.type === 'user' && said.startsWith('[Request interrupted by user')
     if (row.type !== 'assistant') continue
     const blocks = arr(content)
     for (const b of blocks) if (b.type === 'tool_use') tools.add(str(b.id))
@@ -530,7 +726,7 @@ function summarizeAgentFile(file: string): AgentFileSummary | null {
   } catch {
     // 旧版本没有 meta 文件
   }
-  const summary = { usage, type, toolCalls: tools.size, startedAt, activeMs, task, done }
+  const summary = { usage, type, toolCalls: tools.size, startedAt, lastAt: last, activeMs, task, done, interrupted }
   summaries.delete(file)
   summaries.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, summary })
   while (summaries.size > SUMMARY_CACHE) summaries.delete(summaries.keys().next().value!)

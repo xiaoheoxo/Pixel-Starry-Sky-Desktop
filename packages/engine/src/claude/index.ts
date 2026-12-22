@@ -91,6 +91,7 @@ import {
   type ReadOptions,
 } from './native'
 import type { SettingsChange } from '../native/types'
+import { bareModel } from './transcript-index'
 import { LONG_CONTEXT_ENV, claudeModelName, windowSettings } from './long-context'
 import { appPromptFile } from './auto-plan'
 
@@ -214,6 +215,27 @@ export function modelAlias(models: readonly Pick<EngineModel, 'id' | 'resolved'>
   const hit = models.find(m => m.resolved === model && m.id !== 'default') ?? models.find(m => m.resolved === model)
   return hit?.id ?? model
 }
+
+/** /model 结果里的名字（「opus (claude-opus-5-5)」「Opus 5.5」「claude-opus-5-5」）对应的模型目录 id；认不出为 null */
+export function pickedModel(models: readonly Pick<EngineModel, 'id' | 'resolved'>[], name: string): string | null {
+  const [, shown = '', inner] = /^(.*?)(?: \(([^)]*)\))?$/.exec(name) ?? []
+  const long = /1m context/i.test(inner ?? '')
+  const lower = shown.toLowerCase()
+  // 目录里没有这一项，括号里只是它平时用的模型
+  if (/^opusplan/.test(shown)) return shown
+  for (const n of [shown, lower, 'claude-' + lower.replace(/[ .]+/g, '-'), long ? '' : inner]) {
+    if (!n || n === 'default') continue
+    const alias = models.some(m => m.id === n) ? n : modelAlias(models, n)
+    if (alias === n && !models.some(m => m.id === n)) continue
+    // 选的是 1M 版本：没有对应的一项就认不出，不当成普通版
+    return long ? (models.find(m => m.id === `${alias}[1m]`)?.id ?? null) : alias
+  }
+  // 目录里没有、但写的就是完整名（平台、自定义接口、旧版本模型）
+  return [inner, shown].find(n => n && /^[\w./:[\]-]*[-\d][\w./:[\]-]*$/.test(n)) ?? null
+}
+
+/** 计划模式里 Claude Code 自动换别的模型发请求的几个 */
+const PLAN_SWAPS = /haiku|opusplan/i
 
 export class ClaudeAdapter implements EngineAdapter {
   private cached: ClaudeDiscovery | null = null
@@ -450,15 +472,7 @@ export class ClaudeAdapter implements EngineAdapter {
   }
 
   readNativeSession(cwd: string, id: string, opts?: ReadOptions): Promise<NativeRead | null> {
-    return readClaudeSession(this.projectsDir(), cwd, id, opts).then(r => this.aliased(r))
-  }
-
-  /** 记录里是完整模型名，会话设置和模型菜单里是别名（opus）：改了的模型换回别名，菜单才认得（docs/ui/tui-toggle.md §13） */
-  private async aliased<T extends { changed?: { model?: string } }>(read: T | null): Promise<T | null> {
-    const model = read?.changed?.model
-    if (!read || !model) return read
-    const models = (await this.catalog().catch(() => null))?.models ?? []
-    return { ...read, changed: { ...read.changed, model: modelAlias(models, model) } }
+    return readClaudeSession(this.projectsDir(), cwd, id, opts)
   }
 
   newerNativeTurns(
@@ -473,12 +487,36 @@ export class ClaudeAdapter implements EngineAdapter {
       turns: opts?.turns,
       afterTurn: opts?.afterTurn,
       live: live === 'terminal' || live === 'other',
-    }).then(r => this.aliased(r))
+    })
   }
 
-  async tuiSettings(cwd: string, id: string, afters: readonly string[]): Promise<SettingsChange | undefined | null> {
-    const changed = await settingsSince(this.projectsDir(), cwd, id, afters)
-    return changed ? (await this.aliased({ changed }))!.changed : changed
+  /** 记录里是完整模型名或显示名，会话设置和模型菜单里是别名（opus）：换回别名，菜单才认得（docs/ui/tui-toggle.md §13） */
+  async tuiSettings(
+    cwd: string,
+    id: string,
+    since: number,
+    launched: { model: string | null; effort: string | null },
+    record: SessionRecord,
+  ): Promise<SettingsChange | null> {
+    const found = await settingsSince(this.projectsDir(), cwd, id, since, launched)
+    if (!found) return null
+    const { picked, pending, ...changed } = found
+    if (!changed.model && !picked) return changed
+    // 平台 / 自定义接口的模型名就是完整名，不换成本机登录的别名
+    const models = viaGateway(record) ? [] : ((await this.catalog().catch(() => null))?.models ?? [])
+    const chosen = picked ? pickedModel(models, picked) : null
+    const full = (name: string): string => bareModel(models.find(m => m.id === name)?.resolved ?? name)
+    // 请求里的名字不带 [1m]：和会话带的、刚选的是同一个时用它们的写法。
+    // 刚选的认不出是哪个：先按之前的，发出下一个请求就有完整名了
+    const now = changed.model
+    const own = [chosen, launched.model].find(n => n && now && full(n) === bareModel(now))
+    const model = chosen && (pending || PLAN_SWAPS.test(chosen)) ? chosen : (own ?? (now && modelAlias(models, now)))
+    return { effort: changed.effort, ...(model && { model }) }
+  }
+
+  tuiRuns(record: SessionRecord, since: number, live: boolean): AgentRuns {
+    const dir = this.sessionDir(record)
+    return dir ? loadSavedRuns(dir, { since, live }) : { workflows: [], agents: [] }
   }
 
   async tuiContext(cwd: string, id: string) {

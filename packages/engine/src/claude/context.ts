@@ -1,3 +1,4 @@
+import { bareModel } from './transcript-index'
 import {
   contextCount,
   contextDiagnostic,
@@ -11,7 +12,6 @@ import { obj } from './shape'
 
 type Frame = Record<string, unknown>
 /** modelUsage 的键可能带 [1m] 之类的后缀，请求里返回的 model 不带 */
-const bare = (model: string): string => model.replace(/\[[^\]]*\]$/, '')
 const empty = (): ContextWindow => ({
   model: null,
   used: null,
@@ -47,7 +47,7 @@ export class ContextReader {
     for (const known of [this.diagnosed, this.capacities]) {
       const exact = known.get(model)
       if (exact !== undefined) return exact
-      for (const [name, window] of known) if (bare(name) === bare(model)) return window
+      for (const [name, window] of known) if (bareModel(name) === bareModel(model)) return window
     }
     return officialPrice(model)?.contextWindow ?? null
   }
