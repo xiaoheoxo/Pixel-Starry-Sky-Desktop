@@ -5,6 +5,7 @@ import {
   insertSpoken,
   parseVoiceSettings,
   pushVoiceLevel,
+  spokenLine,
   voiceClock,
   voiceLevel,
 } from './model'
@@ -17,6 +18,12 @@ describe('语音输入', () => {
       model: 'gpt-4o-transcribe',
       language: 'zh',
     })
+  })
+
+  it('填进终端的文字：换行、转义序列的控制字符换成空格', () => {
+    expect(spokenLine(' 第一句\r\n第二句\n')).toBe('第一句 第二句')
+    expect(spokenLine('a\x1b[201~\rrm')).toBe('a [201~ rm')
+    expect(spokenLine('保留  普通空格')).toBe('保留  普通空格')
   })
 
   it('wav：44 字节文件头加 16 位采样，超出范围的削平', () => {

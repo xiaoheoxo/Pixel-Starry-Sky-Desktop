@@ -14,7 +14,8 @@ import { previewHtml } from '@/features/files/htmlPreview'
 import { terminalFilePath, terminalRef } from './fileLinks'
 import { findUrls, terminalText } from './termLinks'
 import { COMMAND_PALETTE, NEW_TERMINAL, TOGGLE_TERMINAL, TOGGLE_TUI_MODE } from '@/features/layout/shortcuts'
-import { isMac } from '@/features/layout/keybindings'
+import { bindingOf, isMac } from '@/features/layout/keybindings'
+import { matchesBinding } from '@/features/layout/keybindingModel'
 import { isCopyKey, isPasteKey, zoomKey } from './copyKey'
 import { cursorOptions, setTerminalFontSize, terminalPrefs, useTerminalPrefs, zoomedFontSize } from './prefs'
 import { quotePath } from './dropPath'
@@ -393,6 +394,11 @@ export function TerminalView({
         TOGGLE_TUI_MODE.match(event)
       )
         return false
+      // 语音输入只有会话的终端有，别的终端照常给 Shell；不用 action 的 match：它不认长按的重复键，会漏进终端
+      if (latest.current.record.sessionId && matchesBinding(event, bindingOf('toggleTuiVoice'), isMac)) {
+        event.preventDefault()
+        return false
+      }
       if ((event.ctrlKey || event.metaKey) && event.code === 'KeyF' && !event.altKey) {
         event.preventDefault()
         event.stopPropagation()

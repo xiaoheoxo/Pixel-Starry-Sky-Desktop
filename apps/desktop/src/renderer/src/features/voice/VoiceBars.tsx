@@ -3,7 +3,7 @@
 // 识别中换成转圈 + 依次起伏的小点；结束后淡出
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { X } from 'lucide-react'
-import { Spinner } from '@/ui'
+import { Spinner, cn } from '@/ui'
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { useReducedMotion } from '@/features/appearance/ThemeProvider'
@@ -27,7 +27,16 @@ const FADE_MS = 350
 
 const keyHint = 'rounded-sm border border-line px-1 font-mono text-label text-fg-muted'
 
-export function VoiceBars({ voice }: { voice: Pick<VoiceInput, 'state' | 'level' | 'seconds' | 'cancel'> }) {
+export function VoiceBars({
+  voice,
+  shortcut = TOGGLE_VOICE,
+  below,
+}: {
+  voice: Pick<VoiceInput, 'state' | 'level' | 'seconds' | 'cancel'>
+  shortcut?: { readonly label: string }
+  /** 挂在定位父元素的下面（终端模式的顶部横幅） */
+  below?: boolean
+}) {
   useI18n()
   const reduced = useReducedMotion()
   const { state, seconds } = voice
@@ -86,7 +95,10 @@ export function VoiceBars({ voice }: { voice: Pick<VoiceInput, 'state' | 'level'
       data-voice-capsule={shown}
       data-leaving={state === 'idle' || undefined}
       data-still={reduced || undefined}
-      className="voice-capsule absolute bottom-full left-1/2 z-10 mb-2 flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-full border border-line bg-popover pr-1.5 pl-3 text-meta text-fg-faint shadow-popover"
+      className={cn(
+        'voice-capsule absolute left-1/2 z-10 flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-full border border-line bg-popover pr-1.5 pl-3 text-meta text-fg-faint shadow-popover',
+        below ? 'top-full mt-2' : 'bottom-full mb-2',
+      )}
     >
       <span
         data-near={near || undefined}
@@ -107,7 +119,7 @@ export function VoiceBars({ voice }: { voice: Pick<VoiceInput, 'state' | 'level'
       ) : recording ? (
         <>
           <span className="voice-capsule-keys inline-flex items-center gap-1">
-            <kbd className={keyHint}>{TOGGLE_VOICE.label}</kbd>
+            <kbd className={keyHint}>{shortcut.label}</kbd>
             {tr('voice.capsule.stop')}
             <span aria-hidden>·</span>
             <kbd className={keyHint}>Esc</kbd>

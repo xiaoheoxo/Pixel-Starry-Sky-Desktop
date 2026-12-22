@@ -2759,6 +2759,15 @@ svg[data-run='bot'] > :nth-last-child(-n + 2) {
 .voice-capsule[data-silent] .voice-capsule-silent {
   display: inline;
 }
+/* 终端模式的横幅窄（分屏）时胶囊只留时长、音量和取消，快捷键提示收起（docs/ui/tui-toggle.md §15） */
+.tui-banner {
+  container: tui-banner / inline-size;
+}
+@container tui-banner (max-width: 480px) {
+  .voice-capsule-keys {
+    display: none;
+  }
+}
 .voice-capsule-bars {
   height: 18px;
   mask-image: linear-gradient(90deg, transparent, #000 30%);

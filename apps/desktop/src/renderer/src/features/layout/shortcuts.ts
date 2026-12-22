@@ -46,6 +46,8 @@ export const CYCLE_PERMISSION = action('cyclePermission')
 export const CYCLE_VIEW_MODE = action('cycleViewMode')
 /** 语音输入开始 / 结束并识别：默认 Alt+V，在当前对话区生效（docs/ui/voice-input.md §11） */
 export const TOGGLE_VOICE = action('toggleVoice')
+/** 终端模式的语音输入：默认 Alt+Shift+V（docs/ui/tui-toggle.md §15） */
+export const TOGGLE_TUI_VOICE = action('toggleTuiVoice')
 
 const mod = (e: KeyboardEvent): boolean => (isMac ? e.metaKey : e.ctrlKey)
 

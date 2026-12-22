@@ -52,7 +52,11 @@ export function insertSpoken(text: string, from: number, to: number, spoken: str
   return { text: before + gap + spoken + text.slice(to), caret: from + gap.length + spoken.length }
 }
 
-/** 录音时长显示成 0:07 */
+/** 填进终端的文字：换行等控制字符换成空格，不会被终端当成回车或转义序列执行（docs/ui/tui-toggle.md §15） */
+export const spokenLine = (text: string): string =>
+  // eslint-disable-next-line no-control-regex -- 就是要去掉控制字符
+  text.replace(/\s*[\u0000-\u001f\u007f-\u009f]+\s*/g, ' ').trim()
+
 /**
  * 一段麦克风采样的音量，0–1（输入框上方的音量条，docs/ui/voice-aura.md）：均方根放大 5 倍再封顶，
  * 正常说话大约 0.3–0.8，安静的房间不到 0.05
@@ -75,6 +79,7 @@ export function pushVoiceLevel(history: number[], smooth: number, raw: number): 
   return next
 }
 
+/** 录音时长显示成 0:07 */
 export const voiceClock = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 

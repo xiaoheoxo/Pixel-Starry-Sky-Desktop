@@ -47,6 +47,8 @@ export const ACTIONS = [
   { id: 'cycleViewMode', label: 'viewMode.cycle', binding: key('KeyO') },
   // 语音输入：按一次开始、再按一次结束并识别（docs/ui/voice-input.md §11）；默认 Alt+V
   { id: 'toggleVoice', label: 'voice.shortcut', binding: key('KeyV', { mod: false, alt: true }) },
+  // 终端模式的语音输入（docs/ui/tui-toggle.md §15）：Windows 上 Claude Code 自己用 Alt+V 粘贴图片，不能占
+  { id: 'toggleTuiVoice', label: 'voice.shortcutTui', binding: key('KeyV', { mod: false, alt: true, shift: true }) },
 ] as const satisfies readonly { id: string; label: TranslationKey; binding: Binding }[]
 
 export type ActionId = (typeof ACTIONS)[number]['id']

@@ -9,6 +9,7 @@ import { screens } from '@/features/terminal/screens'
 import { useTerminalStore } from '@/features/terminal/store'
 import { useOptionalTerminalUi } from '@/features/terminal/TerminalProvider'
 import { RunPills } from '@/features/terminal/RunPills'
+import { TuiVoice } from '@/features/voice/TuiVoice'
 import { isDemoTuiTerminal } from './tuiMode'
 import { useTuiToggle } from './tuiToggle'
 import { takeTerminalStart, useTerminalStartMark } from './newTaskView'
@@ -704,10 +705,11 @@ function LiveSessionView({
                     />
                   ) : (
                     <>
-                      <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5 text-meta text-fg-muted">
+                      <div className="tui-banner relative flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 text-meta text-fg-muted">
                         <span className="min-w-0 flex-1 truncate">
                           {tr(record?.engine === 'antigravity' ? 'session.tui.bannerAgy' : 'session.tui.bannerShort')}
                         </span>
+                        {tuiTerminal && <TuiVoice key={tuiTerminal.id} record={tuiTerminal} />}
                         {tuiTerminal && (
                           <button
                             type="button"

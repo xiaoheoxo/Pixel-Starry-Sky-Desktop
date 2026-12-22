@@ -204,16 +204,27 @@ export function useVoiceInput(handlers: Handlers) {
 
 export type VoiceInput = ReturnType<typeof useVoiceInput>
 
-/** 麦克风按钮：录音中是红点 + 时长，识别中转圈；`stopOnly`：上方有胶囊（VoiceBars）显示时长，录音中只剩红色停止方块 */
-export function VoiceButton({ voice, size = 32, stopOnly }: { voice: VoiceInput; size?: number; stopOnly?: boolean }) {
+/** 麦克风按钮：录音中是红点 + 时长，识别中转圈；`stopOnly`：上方有胶囊（VoiceBars）显示时长，录音中只剩红色停止方块；
+ * `shortcut`：终端模式用另一个快捷键 */
+export function VoiceButton({
+  voice,
+  size = 32,
+  stopOnly,
+  shortcut = TOGGLE_VOICE,
+}: {
+  voice: VoiceInput
+  size?: number
+  stopOnly?: boolean
+  shortcut?: { readonly label: string }
+}) {
   useI18n()
   const { state } = voice
   const label =
     state === 'recording'
-      ? tr('voice.stop', { key: TOGGLE_VOICE.label })
+      ? tr('voice.stop', { key: shortcut.label })
       : state === 'transcribing'
         ? tr('voice.cancel')
-        : withShortcut(tr('voice.start'), TOGGLE_VOICE)
+        : withShortcut(tr('voice.start'), shortcut)
   return (
     <button
       type="button"
