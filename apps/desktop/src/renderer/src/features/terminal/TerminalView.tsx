@@ -10,7 +10,8 @@ import { screens } from './screens'
 import { isDemo } from '@/data'
 import { openFile } from '@/features/files/store'
 import { findPathMatches } from '@/features/files/pathMatch'
-import { terminalFilePath } from './fileLinks'
+import { previewHtml } from '@/features/files/htmlPreview'
+import { terminalFilePath, terminalRef } from './fileLinks'
 import { findUrls, terminalText } from './termLinks'
 import { COMMAND_PALETTE, NEW_TERMINAL, TOGGLE_TERMINAL, TOGGLE_TUI_MODE } from '@/features/layout/shortcuts'
 import { isMac } from '@/features/layout/keybindings'
@@ -466,10 +467,14 @@ export function TerminalView({
                 text: value.slice(m.start, m.end),
                 range: found.range(m.start, m.end),
                 activate: (event: MouseEvent) => {
-                  if (event.ctrlKey || event.metaKey)
-                    void openFile({ projectId: current.projectId }, path, m.line ?? undefined, m.column ?? 1).catch(
-                      terminalError,
-                    )
+                  if (!event.ctrlKey && !event.metaKey) return
+                  // HTML 没带行号时和对话里一样在浏览器里看效果，看不了的（远程机器）照旧打开源码
+                  const ref = terminalRef(current)
+                  const open = async (): Promise<void> => {
+                    if (m.line || !(await previewHtml(ref, path)))
+                      await openFile(ref, path, m.line ?? undefined, m.column ?? 1)
+                  }
+                  void open().catch(terminalError)
                 },
               },
             ]

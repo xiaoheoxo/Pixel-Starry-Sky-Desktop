@@ -4,7 +4,7 @@ import { tr } from '../../i18n/core'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Extension } from '@codemirror/state'
 import { Eye, FileText, Globe, RefreshCw, Save, FolderTree, WrapText, Columns2 } from 'lucide-react'
-import { IconButton, Spinner } from '@/ui'
+import { useToast, IconButton, Spinner } from '@/ui'
 import {
   activateFile,
   checkFile,
@@ -27,7 +27,7 @@ import { OfficePreview } from './OfficePreview'
 import { ExternalFileButton } from './ExternalFileButton'
 import { FileBreadcrumbs } from './FileBreadcrumbs'
 import { isDemo } from '@/data'
-import { isHtmlPath, previewHtml } from '@/features/files/htmlPreview'
+import { canPreviewHtml, previewHtml } from '@/features/files/htmlPreview'
 import { machineOf } from '@/features/machines/store'
 import { usePacksRevision } from '@/features/extpacks/store'
 import { onStoredChange, readStoredFlag } from '@/features/settings/storedValue'
@@ -71,6 +71,7 @@ export function FileEditor({
   const [wordWrap, setWordWrap] = useState(() => readStoredFlag(WRAP_KEY))
   // 另一个窗口或云同步改了自动换行：跟着变
   useEffect(() => onStoredChange(WRAP_KEY, () => setWordWrap(readStoredFlag(WRAP_KEY))), [])
+  const toast = useToast()
   const files = useFiles(),
     tab = files.tabs.find(t => t.id === id),
     // 不受控时预览开没开记在标签上（没设过时 Markdown 默认开）；打开时指名了行会被设成关（files/store openFile）
@@ -141,13 +142,15 @@ export function FileEditor({
               }}
             />
           )}
-          {isHtmlPath(tab.path) && !isDemo && machineOf(tab.ref.projectId ?? tab.ref.sessionId) === 'local' && (
+          {canPreviewHtml(tab.path) && !isDemo && machineOf(tab.ref.projectId ?? tab.ref.sessionId) === 'local' && (
             <IconButton
               icon={Globe}
               size={28}
               iconSize={15}
               label={tr('htmlPreview.open')}
-              onClick={() => void previewHtml(tab.ref, tab.path)}
+              onClick={() =>
+                void previewHtml(tab.ref, tab.path).then(shown => shown || toast(tr('htmlPreview.outside')))
+              }
             />
           )}
           {doc?.kind === 'text' && (
