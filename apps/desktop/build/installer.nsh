@@ -38,9 +38,11 @@ Function pixelskyCheckDir
   ${endif}
 
   ; 2. 有别的文件：列一下目录，除了 . 和 .. 还有东西就不让装
+  ; 有 uninstallerIcon.ico 的是上次装到一半被打断的残留（模板最先写这个文件，主程序最后才到位），放行
   ${GetFileAttributes} "$INSTDIR" "DIRECTORY" $4
   ${if} $4 == 1
   ${andIfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  ${andIfNot} ${FileExists} "$INSTDIR\uninstallerIcon.ico"
     StrCpy $7 ""
     ClearErrors
     FindFirst $5 $6 "$INSTDIR\*.*"
