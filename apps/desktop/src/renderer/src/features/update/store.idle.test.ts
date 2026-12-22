@@ -32,8 +32,12 @@ const { updateActions, useUpdateState: startStore } = await import('./store')
 startStore()
 await Promise.resolve()
 
-beforeEach(() => push(ready))
+beforeEach(() => {
+  vi.useFakeTimers()
+  push(ready)
+})
 afterEach(() => {
+  vi.useRealTimers()
   install.mockClear()
   updateActions.cancelWaitInstall()
 })
@@ -42,6 +46,9 @@ const change = (states: string[]): void => {
   engine.sessions = states.map(state => ({ state }))
   for (const l of [...engine.listeners]) l()
 }
+
+/** 空闲够久，过了等排队消息的那一下 */
+const settle = (): void => void vi.advanceTimersByTime(1000)
 
 describe('跑完后自动重启', () => {
   it('还有任务在跑时不装，最后一个停下才装一次', () => {
@@ -52,12 +59,26 @@ describe('跑完后自动重启', () => {
     expect(install).not.toHaveBeenCalled()
     change(['idle', 'idle'])
     change(['idle', 'idle'])
+    settle()
     expect(install).toHaveBeenCalledTimes(1)
   })
 
-  it('没有在跑的：马上装', () => {
+  it('排队的下一条接着跑：中间那一下空闲不装，全跑完才装', () => {
+    change(['running'])
+    updateActions.installWhenIdle()
+    change(['idle'])
+    change(['starting'])
+    settle()
+    expect(install).not.toHaveBeenCalled()
+    change(['idle'])
+    settle()
+    expect(install).toHaveBeenCalledTimes(1)
+  })
+
+  it('没有在跑的：稍等一下就装', () => {
     change(['idle'])
     updateActions.installWhenIdle()
+    settle()
     expect(install).toHaveBeenCalledTimes(1)
   })
 
@@ -66,13 +87,17 @@ describe('跑完后自动重启', () => {
     updateActions.installWhenIdle()
     updateActions.cancelWaitInstall()
     change(['idle'])
+    settle()
+    expect(install).not.toHaveBeenCalled()
     updateActions.installWhenIdle()
+    settle()
     expect(install).toHaveBeenCalledTimes(1)
     install.mockClear()
     change(['running'])
     updateActions.installWhenIdle()
     updateActions.dismissNotice('0.9.25-beta')
     change(['idle'])
+    settle()
     expect(install).not.toHaveBeenCalled()
   })
 
@@ -81,8 +106,10 @@ describe('跑完后自动重启', () => {
     updateActions.installWhenIdle()
     push({ ...ready, status: 'downloading', version: '0.9.31-beta' })
     change(['idle'])
+    settle()
     expect(install).not.toHaveBeenCalled()
     push({ ...ready, version: '0.9.31-beta' })
+    settle()
     expect(install).toHaveBeenCalledTimes(1)
   })
 })

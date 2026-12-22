@@ -55,19 +55,30 @@ const active = (s: SessionSummary): boolean => s.state !== 'idle' || !!s.tuiBusy
 const running = (): number => getEngineState().sessions.filter(active).length
 export const useRunningTasks = (): number => useEngineState(s => s.sessions.filter(active).length)
 
+/** 都停下后再等这么久才装：排队的下一条消息在上一轮结束后才开始，中间会短暂显示空闲 */
+const IDLE_SETTLE = 1000
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+const clearSettle = (): void => {
+  clearTimeout(settleTimer)
+  settleTimer = undefined
+}
+
 let waiting = false
 let stopWatch: (() => void) | null = null
 const stopWaiting = (): void => {
   waiting = false
+  clearSettle()
   stopWatch?.()
   stopWatch = null
   notify()
 }
 const installIfIdle = (): void => {
   // 等的时候又有新版本在下载（不是 ready）：主进程会拒绝安装，接着等它下好
-  if (!waiting || running() > 0 || state?.status !== 'ready') return
-  stopWaiting()
-  void window.pixelsky?.update.install()
+  if (!waiting || running() > 0 || state?.status !== 'ready') return clearSettle()
+  settleTimer ??= setTimeout(() => {
+    stopWaiting()
+    void window.pixelsky?.update.install()
+  }, IDLE_SETTLE)
 }
 
 /** 在等任务跑完再重启 */
@@ -88,7 +99,7 @@ export const updateActions = {
     if (waiting) stopWaiting()
     return window.pixelsky?.update.install()
   },
-  /** 等正在跑的任务都停下再重启以更新；已经没有在跑的就马上装 */
+  /** 等正在跑的任务都停下再重启以更新；已经没有在跑的也等 IDLE_SETTLE 再装 */
   installWhenIdle: (): void => {
     waiting = true
     stopWatch ??= subscribeEngine(installIfIdle)
