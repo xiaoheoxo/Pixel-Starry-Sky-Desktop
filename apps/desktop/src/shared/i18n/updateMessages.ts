@@ -49,8 +49,8 @@ export const updateMessages = {
   'update.availableTitle': { zh: '有新版本 {p0}', en: 'Version {p0} is available' },
   'update.downloadingTitle': { zh: '正在下载新版本 {p0}', en: 'Downloading version {p0}' },
   'update.readyHint': {
-    zh: '重启时显示安装进度，装完自动打开；不重启的话，下次退出时安装',
-    en: "Restart to install it now (you'll see the progress and it reopens when done), or it'll install the next time you quit",
+    zh: '重启时显示安装进度，装完自动打开；不重启就先不装，下次打开时再提醒',
+    en: "Restart to install it now (you'll see the progress and it reopens when done), or skip it for now and you'll be reminded next time you open the app",
   },
   'update.portableHint': {
     zh: '便携版不能自动更新、以后也不再提供，请下载安装版（以后能自动更新）',

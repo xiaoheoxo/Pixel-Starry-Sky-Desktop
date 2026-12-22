@@ -1,5 +1,6 @@
 // 自动更新（docs/release-update.md §7）：更新源是 GitHub Releases。
-// 安装版：启动 10 秒后查一次、之后每 4 小时一次，有新版就后台下载，下好提示「重启以更新」，不点也在退出时装上。
+// 安装版：启动 10 秒后查一次、之后每 4 小时一次，有新版就后台下载，下好提示「重启以更新」，点了才装；
+// 不点就留着，下次启动再提示（D481：退出时看不见的静默安装被关机打断，应用就没了）。
 // 便携版：只检查，有新版提示去下载页。开发模式不检查（PIXELSKY_UPDATE_FEED 指向本机静态服务器时除外，用来测完整流程）。
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,6 +16,16 @@ const FIRST_CHECK_DELAY = 10_000
 const CHECK_EVERY = 4 * 60 * 60 * 1000
 /** 点了「重启以更新」后这么久没退出（有没保存的文件时选了返回）：不再在退出时打开安装程序，按钮恢复 */
 const INSTALL_WAIT = 15_000
+let installTimer: NodeJS.Timeout | undefined
+let onInstallReset = (): void => {}
+function armInstallReset(): void {
+  clearTimeout(installTimer)
+  installTimer = setTimeout(() => {
+    installOnQuit = false
+    onInstallReset()
+  }, INSTALL_WAIT)
+  installTimer.unref()
+}
 
 /** 点了「重启以更新」：退出流程（未保存确认、关终端、shutdown）走完后再打开安装程序 */
 let installOnQuit = false
@@ -22,19 +33,20 @@ let installOnQuit = false
 let installRequested = false
 /** 退出流程的最后一步（index.ts 的 before-quit）：点过「重启以更新」就打开安装程序，装完自动打开新版本。
  * 不能在点按钮时直接 quitAndInstall：安装程序一启动，几秒内就会强制结束应用，未保存确认和退出清理都来不及
- * （审查报告 2026-10-14 第 3 条）。没点过时由 autoInstallOnAppQuit 在退出时静默安装 */
-/** 返回是否打开了安装程序（安装完会自己重新打开像素星空） */
-/**
- * 重启（托盘「重启」、换数据位置）时不在退出时静默装更新：安装程序会杀掉刚重启的那份（可能正在搬数据），装完也不再打开。
- * 更新留到下次正常退出再装
- */
-export function skipInstallOnQuit(): void {
-  autoUpdater.autoInstallOnAppQuit = false
+ * （审查报告 2026-10-14 第 3 条）。没点过就不装。
+ * 返回是否打开了安装程序（安装完会自己重新打开像素星空） */
+export function runPendingInstall(): boolean {
+  if (!installOnQuit) return false
+  installOnQuit = false
+  autoUpdater.quitAndInstall(false, true)
+  return true
 }
 
-/** 退出流程里关的窗口，确认框开得久、最后确认了退出：计时复位过的「重启以更新」接着算 */
+/** 退出流程里关的窗口，确认框开得久、最后确认了退出：计时复位过的「重启以更新」接着算，计时重新开始（后面还要关终端、关引擎） */
 export function rearmPendingInstall(): void {
-  if (installRequested) installOnQuit = true
+  if (!installRequested) return
+  installOnQuit = true
+  armInstallReset()
 }
 
 /** 新的一次退出开始（before-quit 关窗口前）：不是「重启以更新」刚发起的，就不再接着之前点过、被「返回保存」拦下的那次 */
@@ -47,12 +59,6 @@ export function cancelPendingInstall(): void {
   installRequested = installOnQuit = false
 }
 
-export function runPendingInstall(): boolean {
-  if (!installOnQuit) return false
-  installOnQuit = false
-  autoUpdater.quitAndInstall(false, true)
-  return true
-}
 const [OWNER, REPO] = new URL(REPO_URL).pathname.slice(1).split('/')
 
 /** 「接收测试版」开关存在 userData/update.json，默认开（现在只有测试版） */
@@ -96,7 +102,7 @@ export function initUpdater(ctx: AppContext): void {
 
   if (supported) {
     autoUpdater.autoDownload = !portable
-    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.allowPrerelease = state.beta
     autoUpdater.logger = null
     if (feed) {
@@ -155,10 +161,8 @@ export function initUpdater(ctx: AppContext): void {
       installOnQuit = installRequested = true
       setTimeout(() => app.quit(), 150)
       // 退出被拦下（有没保存的文件时选了返回）：过一会儿按钮恢复，之后退出时不再重启
-      setTimeout(() => {
-        installOnQuit = false
-        set({ installing: false })
-      }, INSTALL_WAIT).unref()
+      onInstallReset = () => set({ installing: false })
+      armInstallReset()
     },
     deny,
   )

@@ -10,13 +10,14 @@ vi.mock('electron', () => ({
   app: { isPackaged: true, quit, getPath: () => '' },
   shell: { openExternal: vi.fn() },
 }))
+const autoUpdater = vi.hoisted(() => ({}) as { autoInstallOnAppQuit?: boolean })
 vi.mock('electron-updater', () => ({
-  autoUpdater: {
+  autoUpdater: Object.assign(autoUpdater, {
     on: (name: string, fn: (...args: unknown[]) => void) => listeners.set(name, fn),
     setFeedURL: vi.fn(),
     checkForUpdates: () => Promise.resolve(),
     quitAndInstall,
-  },
+  }),
 }))
 vi.mock('../ipc/guard', () => ({
   handle: (name: string, fn: (...args: unknown[]) => unknown) => handlers.set(name, fn),
@@ -50,7 +51,8 @@ describe('重启以更新', () => {
     runPendingInstall()
     expect(quitAndInstall).toHaveBeenCalledTimes(1)
   })
-  it('没点过按钮的普通退出：不打开安装程序（交给 autoInstallOnAppQuit 静默安装）', () => {
+  it('没点过按钮的普通退出：不打开安装程序，也不交给 electron-updater 静默安装', () => {
+    expect(autoUpdater.autoInstallOnAppQuit).toBe(false)
     runPendingInstall()
     expect(quitAndInstall).not.toHaveBeenCalled()
   })
@@ -64,6 +66,14 @@ describe('重启以更新', () => {
     handlers.get('update:install')!()
     vi.advanceTimersByTime(16_000)
     rearmPendingInstall()
+    runPendingInstall()
+    expect(quitAndInstall).toHaveBeenCalledWith(false, true)
+  })
+  it('第 12 秒才确认退出、关终端时过了第 15 秒：照样打开安装程序', () => {
+    handlers.get('update:install')!()
+    vi.advanceTimersByTime(12_000)
+    rearmPendingInstall()
+    vi.advanceTimersByTime(5_000)
     runPendingInstall()
     expect(quitAndInstall).toHaveBeenCalledWith(false, true)
   })

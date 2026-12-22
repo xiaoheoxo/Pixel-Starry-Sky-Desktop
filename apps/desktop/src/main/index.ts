@@ -25,7 +25,6 @@ import {
   initUpdater,
   rearmPendingInstall,
   runPendingInstall,
-  skipInstallOnQuit,
 } from './app/updater'
 import { quitWhenAllClosed } from './app/quit'
 import { initEngine } from './engine/ipc'
@@ -224,7 +223,6 @@ app.on('before-quit', event => {
     const installing = runPendingInstall()
     // 托盘「重启像素星空」：退出后用同样的参数再打开一份；在装更新时安装程序装完会自己打开，不再另开
     if ((relaunchOnQuit || relaunchPending) && !installing) {
-      skipInstallOnQuit()
       app.relaunch()
     }
     app.quit()
