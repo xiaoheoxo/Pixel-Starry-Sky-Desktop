@@ -1,5 +1,9 @@
 import { useMemo } from 'react'
 import { encode } from 'uqr'
+import { tr } from '../i18n/core'
+import { Button } from './Button'
+import { PrivacyBlur } from './privacy/PrivacyCover'
+import { usePeek } from './privacy/usePeek'
 
 /** 固定显示尺寸：整数倍放大后落在 min–max 像素之间（付款码用，docs/ui/in-app-payment.md §6.7） */
 export interface QrFitSize {
@@ -39,6 +43,7 @@ export function QrCode({
   /** 深色主题 */
   dark?: boolean
 }) {
+  const peek = usePeek('code')
   // 四周留 4 格空白（规范要求）；每格整数像素，不然边缘发虚、扫不出来
   const qr = useMemo(() => encode(text, { ecc, border: 4 }), [text, ecc])
   const size = qr.size * (fit ? qrFitScale(qr.size, fit) : scale)
@@ -51,6 +56,18 @@ export function QrCode({
     )
     return d
   }, [qr])
+  // 直播隐私模式：不画出来（糊掉的二维码仍可能扫得出），同样大小的占位，点两次显示 10 秒
+  if (peek.hidden)
+    return (
+      <div className="relative rounded-md ring-1 ring-line" style={{ width: size, height: size }}>
+        <PrivacyBlur className="rounded-md">
+          <p className="text-meta font-medium text-fg">{tr('privacy.cover.code')}</p>
+          <Button className="h-7 px-2 text-meta" onClick={peek.click}>
+            {tr(peek.asking ? 'privacy.confirm' : 'privacy.show10')}
+          </Button>
+        </PrivacyBlur>
+      </div>
+    )
   return (
     <svg
       role="img"

@@ -690,6 +690,8 @@ function Waiting({ acc, onLogin }: { acc: UseAccountResult; onLogin: () => void 
         <Spinner />
         <span className="font-semibold">{tr('onboarding.waiting')}</span>
         <span
+          data-private="code"
+          data-peek
           className="ml-2 font-mono text-[17px] font-semibold tracking-[0.12em]"
           aria-label={`${tr('onboarding.codeLabel')} ${code}`}
         >

@@ -874,7 +874,11 @@ export function DotConversation({
                       <div className="dot-queued-files">
                         {item.files.map(file => (
                           <span key={file.id}>
-                            {thumbs[file.id] ? <img src={thumbs[file.id]} alt="" /> : <Paperclip size={12} />}
+                            {thumbs[file.id] ? (
+                              <img data-private-image src={thumbs[file.id]} alt="" />
+                            ) : (
+                              <Paperclip size={12} />
+                            )}
                             {file.name}
                           </span>
                         ))}

@@ -533,6 +533,7 @@ export function ZoomableImage({
         style={style}
         onLoad={onLoad}
         data-zoomable-image=""
+        data-private-image
         onDoubleClick={() => setOpen(true)}
         className={cn('cursor-zoom-in', className)}
       />

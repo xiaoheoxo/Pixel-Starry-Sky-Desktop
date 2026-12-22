@@ -1,5 +1,7 @@
 // 开发版用自己的数据目录（app/data-dir.ts），要在其他模块之前
 import './app/data-dir'
+import { DEFAULT_PRIVACY } from '../shared/privacy'
+import { initPrivacy } from './app/privacy'
 import { dirname, join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
@@ -425,7 +427,10 @@ ipc.on('log:uncaught', event => {
 
 // 演示模式：PIXELSKY_DEMO=1 或启动参数带 --demo 时界面显示演示数据（pnpm dev:demo / 打包版 exe --demo），否则是空界面
 ipc.on('app:config', event => {
-  event.returnValue = { demo: process.env.PIXELSKY_DEMO === '1' || process.argv.includes('--demo') }
+  event.returnValue = {
+    demo: process.env.PIXELSKY_DEMO === '1' || process.argv.includes('--demo'),
+    privacy: ctx.privacy?.state ?? DEFAULT_PRIVACY,
+  }
 })
 
 // 新页面报到（界面订阅好引擎事件之后、拉列表和快照之前调）：结束「恢复中」，之后的推送才会送到；不在恢复中时什么都不做
@@ -604,7 +609,8 @@ app.whenReady().then(async () => {
   initGlass()
   startup.step('initWindowControls')
   initExport() // 导出对话的保存对话框，见 export/ipc.ts
-  initNotifications() // 系统通知，见 notifications/notifications.ts
+  ctx.privacy = initPrivacy(ctx) // 直播隐私模式，见 app/privacy.ts
+  initNotifications(ctx) // 系统通知，见 notifications/notifications.ts
   startup.step('initNotifications')
   initAccount() // 账号登录与额度，见 account/account.ts
   startup.step('initAccount')

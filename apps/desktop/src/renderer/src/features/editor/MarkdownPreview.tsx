@@ -1,3 +1,4 @@
+import { originalText } from '@/ui/privacy/veil'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
@@ -79,7 +80,7 @@ export function MarkdownPreview({
   useLayoutEffect(() => {
     const list = Array.from(scroller.current?.querySelectorAll<HTMLElement>('h1[id],h2[id],h3[id]') ?? [], el => ({
       id: el.id,
-      text: el.textContent ?? '',
+      text: originalText(el),
       level: Number(el.tagName[1]),
     }))
     setHeadings(prev =>

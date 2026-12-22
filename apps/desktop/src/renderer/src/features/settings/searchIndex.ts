@@ -553,6 +553,11 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   { section: 'about', title: '关于', keywords: '版本 更新 运行环境 链接' },
   // 原来搜不到的（docs/ui/settings-reorg.md §5）
   { section: 'general', title: allMessages['settingsNav.general'].zh, keywords: allMessages['settingsSearch.k1'].zh },
+  ...(['privacy.title', 'privacy.auto', 'privacy.level'] as const).map(key => ({
+    section: 'general' as const,
+    title: allMessages[key].zh,
+    keywords: `${allMessages[key].zh} ${allMessages[key].en} ${allMessages['privacy.searchWords'].zh}`,
+  })),
   { section: 'general', title: allMessages['whatsNew.setting'].zh, keywords: allMessages['settingsSearch.k2'].zh },
   { section: 'general', title: allMessages['update.beta'].zh, keywords: allMessages['settingsSearch.k3'].zh },
   { section: 'chat', title: allMessages['settingsNav.chat'].zh, keywords: allMessages['settingsSearch.k4'].zh },

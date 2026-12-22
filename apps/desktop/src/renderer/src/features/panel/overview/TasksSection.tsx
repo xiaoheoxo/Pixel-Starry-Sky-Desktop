@@ -283,7 +283,11 @@ function ServiceCard({
         </>
       ) : (
         line && (
-          <p title={line} className="mt-1 ml-[19px] truncate font-mono text-label text-fg-muted">
+          <p
+            data-private="terminal"
+            title={line}
+            className="mt-1 ml-[19px] truncate font-mono text-label text-fg-muted"
+          >
             {line}
           </p>
         )

@@ -1,3 +1,4 @@
+import { PrivacyMenu } from '@/features/privacy/PrivacyMenu'
 import { useI18n } from '@/i18n/I18nProvider'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { PanelLeft } from 'lucide-react'
@@ -77,6 +78,7 @@ export function CodingTopBar({ leftEdge }: { leftEdge: number }) {
         style={{ paddingRight: 'var(--titlebar-reserve)' }}
       >
         <RunWidget />
+        <PrivacyMenu />
         <MachineSwitch />
         {/* 用户的图标位置设置照样生效；代码模式没有右侧面板开关 */}
         {layout.header.length > 0 && (

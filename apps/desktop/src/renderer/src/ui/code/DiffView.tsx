@@ -1,3 +1,4 @@
+import { isSecretFile } from '../../../../shared/privacy'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { useContext, useMemo, useState } from 'react'
@@ -61,7 +62,10 @@ export function DiffView({
       </div>
     )
   return (
-    <pre className={cn('overflow-auto font-mono text-meta leading-[1.6]', className)}>
+    <pre
+      data-private={path && isSecretFile(path) ? 'secret' : undefined}
+      className={cn('overflow-auto font-mono text-meta leading-[1.6]', className)}
+    >
       {lines.map((line, i) => {
         const code = isCodeLine(line)
         const added = line.startsWith('+'),

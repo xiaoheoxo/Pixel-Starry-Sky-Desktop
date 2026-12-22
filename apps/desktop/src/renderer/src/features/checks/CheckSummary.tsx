@@ -21,6 +21,7 @@ function PageDetail({ item, onOpen }: { item: CheckPageResult; onOpen?: (url: st
     <div data-check-page-detail className="flex min-w-0 gap-2.5">
       {item.shot && (
         <img
+          data-private-image
           src={item.shot}
           alt={tr('checks.pageShot')}
           className="h-24 w-40 shrink-0 rounded border border-line-card object-cover object-top"

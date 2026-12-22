@@ -30,6 +30,7 @@ import { contentMessages } from '../../../shared/i18n/contentMessages'
 import { branchMessages } from '../../../shared/i18n/branchMessages'
 import { branchMergeMessages } from '../../../shared/i18n/branchMergeMessages'
 import { updateMessages } from '../../../shared/i18n/updateMessages'
+import { privacyMessages } from '../../../shared/i18n/privacyMessages'
 import { customApiMessages } from '../../../shared/i18n/customApiMessages'
 import { logMessages } from '../../../shared/i18n/logMessages'
 import { feedbackMessages } from '../../../shared/i18n/feedbackMessages'
@@ -145,6 +146,7 @@ const dictionaries: Record<string, Record<string, unknown>> = {
   branchMessages,
   branchMergeMessages,
   updateMessages,
+  privacyMessages,
   customApiMessages,
   logMessages,
   feedbackMessages,

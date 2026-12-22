@@ -1,3 +1,4 @@
+import { PrivacyCover } from '@/ui/privacy/PrivacyCover'
 import { dotError } from './errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Maximize, Monitor, RefreshCw, X } from 'lucide-react'
@@ -175,7 +176,8 @@ export function DotComputer({ onClose }: { onClose: () => void }) {
         />
         <IconButton icon={X} label={tr('dot.closeComputer')} size={32} onClick={onClose} />
       </header>
-      <div className="dot-computer-stage">
+      <div className="dot-computer-stage relative">
+        <PrivacyCover topic="browser" text="computer" />
         <video
           ref={video}
           autoPlay

@@ -211,7 +211,9 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
         <p>{tr('modelChannels.auth.deviceStep')}</p>
         {login.url && (
           <div className="flex items-center gap-2 rounded-lg border border-line bg-subtle px-3 py-2">
-            <span className="selectable min-w-0 flex-1 truncate font-mono text-meta text-fg">{login.url}</span>
+            <span data-private="code" className="selectable min-w-0 flex-1 truncate font-mono text-meta text-fg">
+              {login.url}
+            </span>
             <CopyButton text={login.url} label={tr('modelChannels.auth.copyLink')} />
             <button
               type="button"
@@ -227,6 +229,8 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
           <div className="flex items-center gap-3">
             <span
               data-auth-user-code
+              data-private="code"
+              data-peek
               className="selectable font-mono text-[22px] font-semibold tracking-widest text-fg"
             >
               {login.userCode}
@@ -257,7 +261,11 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
           <span className="shrink-0 text-fg">{tr('modelChannels.auth.waiting')}</span>
           {login.url ? (
             <>
-              <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted" title={login.url}>
+              <span
+                data-private="code"
+                className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted"
+                title={login.url}
+              >
                 {login.url.replace(/^https:\/\//, '')}
               </span>
               <CopyButton text={login.url} label={tr('modelChannels.auth.copyLink')} />
@@ -289,6 +297,7 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
             <div className="flex gap-2">
               <input
                 id={`${titleId}-code`}
+                data-private="code"
                 value={code}
                 onChange={e => setCode(e.target.value)}
                 spellCheck={false}

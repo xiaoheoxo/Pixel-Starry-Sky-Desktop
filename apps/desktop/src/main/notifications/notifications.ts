@@ -2,6 +2,10 @@
 import { app, BrowserWindow, Notification } from 'electron'
 import * as ipc from '../ipc/guard'
 import type { NotificationInput } from '../../shared/types/notifications'
+import { isHidden } from '../../shared/privacy'
+import { privacyMessages } from '../../shared/i18n/privacyMessages'
+import type { AppContext } from '../app/context'
+import { nativeText } from '../app/ui-language'
 import { sendWhenReady } from '../app/rendererHealth'
 
 const MAX_LIVE = 20
@@ -62,13 +66,35 @@ function show(win: BrowserWindow, input: NotificationInput): void {
   }
 }
 
-export function initNotifications(): void {
+/** 直播隐私模式：只说有事，不带标题和正文。所有通知都走这个出口，新加的种类不会漏 */
+export function privateNotification(input: NotificationInput): NotificationInput {
+  const text = (key: 'privacy.notify.title' | 'privacy.notify.attention' | 'privacy.notify.news'): string =>
+    nativeText(null, privacyMessages[key].zh)
+  return {
+    ...input,
+    title: text('privacy.notify.title'),
+    body: text(input.attention ? 'privacy.notify.attention' : 'privacy.notify.news'),
+  }
+}
+
+export function initNotifications(ctx: AppContext): void {
+  const hidden = (): boolean => !!ctx.privacy && isHidden(ctx.privacy.state, 'notify')
+  let was = hidden()
+  ctx.privacy?.listeners.add(() => {
+    // 刚打开：已经弹出来、还在通知中心里的也收走
+    if (hidden() && !was) {
+      for (const n of live.values()) n.close()
+      live.clear()
+    }
+    was = hidden()
+  })
   ipc.handle('notify:supported', () => Notification.isSupported(), { onUntrusted: () => false })
   ipc.handle('notify:show', (event, raw: unknown) => {
     if (!Notification.isSupported()) return false
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win || win.isDestroyed()) return false
-    show(win, parseNotification(raw))
+    const input = parseNotification(raw)
+    show(win, hidden() ? privateNotification(input) : input)
     return true
   })
   // 自动化验证用：开发环境带调试端口时，从主进程 CDP 读取 / 点击已弹出的通知

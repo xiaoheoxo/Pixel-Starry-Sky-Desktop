@@ -95,6 +95,7 @@ function ChannelCard({
                   autoComplete="off"
                   spellCheck={false}
                   value={appId}
+                  data-private="account"
                   onChange={e => setAppId(e.target.value)}
                 />
               </label>
@@ -153,7 +154,9 @@ function ChannelCard({
       {channel.pairing && (
         <div className="mt-3">
           <p className="text-meta text-fg-muted">{t('im.pairHint', { minutes: PAIR_MINUTES })}</p>
-          <p className="selectable mt-1 font-mono text-section font-semibold text-fg">{channel.pairing.code}</p>
+          <p data-private="code" data-peek className="selectable mt-1 font-mono text-section font-semibold text-fg">
+            {channel.pairing.code}
+          </p>
         </div>
       )}
 

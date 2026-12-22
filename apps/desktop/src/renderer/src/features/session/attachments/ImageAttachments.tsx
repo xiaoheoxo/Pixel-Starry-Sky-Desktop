@@ -202,7 +202,7 @@ function ImageTile({
             onClick={() => (onOpen ? onOpen() : setOpen(true))}
           >
             <span className="size-4 shrink-0 overflow-hidden rounded-[2px] bg-subtle">
-              {url && <img src={url} alt="" className="size-full object-cover" />}
+              {url && <img data-private-image src={url} alt="" className="size-full object-cover" />}
             </span>
             <span className="min-w-0 truncate">{image.name || tr('markdown.image.name')}</span>
           </button>
@@ -231,7 +231,7 @@ function ImageTile({
           {/* 悬停看大一点的图：浮在标签上面，不接点击 */}
           {url && (
             <span className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 hidden overflow-hidden rounded-md border border-line-card bg-popover shadow-popover group-hover:block">
-              <img src={url} alt="" className="block max-h-40 max-w-60 object-contain" />
+              <img data-private-image src={url} alt="" className="block max-h-40 max-w-60 object-contain" />
             </span>
           )}
         </div>
@@ -263,6 +263,7 @@ function ImageTile({
         >
           {url && (
             <img
+              data-private-image
               src={url}
               alt={image.name}
               onLoad={e => setMeasured({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}

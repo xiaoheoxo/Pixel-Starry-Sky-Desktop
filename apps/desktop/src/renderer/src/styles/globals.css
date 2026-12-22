@@ -2125,6 +2125,51 @@ section:has([data-session-row], [data-project-row])
   color: var(--text);
 }
 
+/* 直播隐私模式（docs/ui/stream-privacy.md）：占位文字糊掉（ui/privacy/veil.ts 换好的固定占位，不是原文）；
+   可编辑区域不能换内容，盖成实心色块。data-privacy 写在 <html> 上，列出现在藏哪几项 */
+::highlight(privacy-blur) {
+  color: transparent;
+  text-shadow:
+    0 0 5px var(--text-secondary),
+    0 0 6px var(--text-secondary);
+}
+::highlight(privacy-solid) {
+  color: transparent;
+  background-color: var(--border-strong);
+  text-shadow: none;
+}
+/* 输入框的值不在页面文字里：显示成圆点，值不变 */
+:root[data-privacy] :is(input, textarea)[data-private-value],
+:root[data-privacy~='secret'] :is(input, textarea)[data-private='secret'],
+:root[data-privacy~='code'] :is(input, textarea)[data-private='code'],
+:root[data-privacy~='account'] :is(input, textarea)[data-private='account'],
+:root[data-privacy~='host'] :is(input, textarea)[data-private='host'],
+:root[data-privacy~='browser'] :is(input, textarea)[data-private='browser'] {
+  -webkit-text-security: disc;
+}
+:root[data-privacy] [data-peek]:not([data-peeking]) {
+  cursor: pointer;
+}
+[data-peeking] {
+  border-radius: 3px;
+  background-color: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+/* 图片（严格档）：内容图整张糊掉，图标和头像不带 data-private-image */
+:root[data-privacy~='images'] [data-private-image] {
+  filter: blur(32px);
+}
+/* 整块遮挡底下的假文字 */
+.privacy-lines {
+  filter: blur(6px);
+}
+.privacy-lines > i {
+  flex: none;
+  width: var(--w);
+  height: 9px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
 /* 循环动画的开销（docs/ui/performance.md）：只要有一个东西在动，整个窗口就按屏幕刷新率（144 / 170Hz）一直重绘，
    GPU 进程和页面各占掉一截 CPU，和动的东西有几个关系不大。
    - 加载转圈改成一步一步跳（12 步一圈，每秒不到 10 次），看起来还是在转，重绘少很多；

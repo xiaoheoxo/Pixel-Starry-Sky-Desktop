@@ -10,6 +10,7 @@ import type { Channels } from '../core/channels/service'
 import type { PhoneFeedback } from '../../shared/types/feedback'
 import type { PhonePrs } from '../../shared/types/session-status'
 import type { ReviewStore } from '../reviews/store'
+import type { Privacy } from './privacy'
 import { EventBus } from './events'
 import { Lifecycle } from './lifecycle'
 
@@ -61,6 +62,8 @@ export interface AppContext {
   prs: PhonePrs | null
   /** AI 审查结果（reviews/ipc.ts 的 initReviews，读完文件后才有；docs/mobile-app.md §15.5） */
   reviews: ReviewStore | null
+  /** 直播隐私模式（app/privacy.ts 的 initPrivacy，建窗口之前就有） */
+  privacy: Privacy | null
 }
 
 export type EngineCall = (channel: string, args: unknown[], owner: string) => Promise<unknown>
@@ -85,6 +88,7 @@ export function createAppContext(): AppContext {
     feedback: null,
     prs: null,
     reviews: null,
+    privacy: null,
   }
 }
 

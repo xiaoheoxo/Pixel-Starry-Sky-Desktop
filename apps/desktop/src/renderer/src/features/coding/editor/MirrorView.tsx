@@ -1,3 +1,5 @@
+import { PrivacyCover } from '@/ui/privacy/PrivacyCover'
+import { isSecretFile } from '../../../../../shared/privacy'
 import { useEffect, useRef } from 'react'
 import { Compartment, EditorState, type StateEffect } from '@codemirror/state'
 import { EditorView, lineNumbers } from '@codemirror/view'
@@ -86,7 +88,10 @@ export function MirrorView({ tab }: { tab: OpenFile }) {
   return (
     <div data-code-mirror={id} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <p className="shrink-0 bg-subtle px-3 py-1 text-meta text-fg-muted">{tr('coding.editor.mirror')}</p>
-      <div ref={host} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={host} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
+        {isSecretFile(path) && <PrivacyCover topic="secret" />}
+      </div>
     </div>
   )
 }

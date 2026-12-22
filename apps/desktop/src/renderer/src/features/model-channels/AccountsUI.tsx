@@ -223,7 +223,13 @@ export function AccountLoginRow({ engine, names }: { engine: AccountEngine; name
             <>
               <span className="font-medium text-fg">{title}</span>
               {' · '}
-              {login.userCode ? tr('accounts.deviceCode', { code: login.userCode }) : tr('accounts.addingHint')}
+              {login.userCode ? (
+                <span data-private="code" data-peek>
+                  {tr('accounts.deviceCode', { code: login.userCode })}
+                </span>
+              ) : (
+                tr('accounts.addingHint')
+              )}
               {login.url && (
                 <button
                   type="button"

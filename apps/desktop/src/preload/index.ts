@@ -24,6 +24,8 @@ import type { ArtifactsBridge } from './artifacts'
 import type { ExportBridge } from './export'
 import type { LogBridge } from './log'
 import type { TrayBridge } from './tray'
+import type { PrivacyBridge } from './privacy'
+import type { PrivacyState } from '../shared/privacy'
 import type { MobileBridge } from './mobile'
 import type { MobileState } from '../shared/types/mobile'
 import type { ImBridgeApi } from './im'
@@ -49,7 +51,7 @@ const on = (channel: IpcChannelName, listener: Listener): void => {
 }
 
 // 启动配置由主进程同步提供（沙箱里的 preload 拿不到命令行参数）
-const config = sendSync('app:config') as { demo: boolean }
+const config = sendSync('app:config') as { demo: boolean; privacy: PrivacyState }
 
 // 账号登录与额度：所有网络请求都在主进程，这里只转发 IPC（规格见 docs/ui/account.md §4.2）
 const account: AccountBridge = {
@@ -704,8 +706,19 @@ const feedback: FeedbackBridge = {
     return () => ipcRenderer.removeListener('feedback:changed', listener)
   },
 }
+// 直播隐私模式（docs/ui/stream-privacy.md）：状态在主进程，几个窗口共用
+const privacy: PrivacyBridge = {
+  initial: config.privacy,
+  set: patch => call('privacy:set', patch),
+  onChange: cb => {
+    const listener = (_event: Electron.IpcRendererEvent, value: PrivacyState): void => cb(value)
+    on('privacy:changed', listener)
+    return () => ipcRenderer.removeListener('privacy:changed', listener)
+  },
+}
 contextBridge.exposeInMainWorld('pixelsky', {
   tray,
+  privacy,
   settingsWindow,
   dotChat: {
     open: (key?: string) => invoke<void>('dotChat:open', key),

@@ -140,6 +140,7 @@ export function DotFile({
                 {!ready && <span className="dot-image-skeleton" aria-hidden />}
                 {source && (
                   <img
+                    data-private-image
                     src={source}
                     alt={name}
                     data-decoded={ready || undefined}

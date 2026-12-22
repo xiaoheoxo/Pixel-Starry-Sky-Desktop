@@ -62,6 +62,7 @@ export function VoiceSettings() {
             aria-label={t('voice.settings.baseUrl')}
             placeholder={t('voice.settings.baseUrl')}
             value={baseUrl}
+            data-private="host"
             spellCheck={false}
             maxLength={500}
             onChange={event => typing(setBaseUrl)(event.target.value)}
@@ -70,6 +71,7 @@ export function VoiceSettings() {
           />
           <input
             type="password"
+            data-private-label="secret"
             autoComplete="off"
             aria-label={t('voice.settings.apiKey')}
             placeholder={

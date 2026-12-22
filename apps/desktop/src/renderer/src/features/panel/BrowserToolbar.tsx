@@ -438,6 +438,7 @@ function AddressBar({
         <input
           ref={addressRef}
           data-browser-address
+          data-private="browser"
           aria-label={tr('projectTools.enterUrl')}
           aria-expanded={open && list.length > 0}
           aria-controls="browser-address-list"
@@ -492,6 +493,7 @@ function AddressBar({
         {!focused && parts && (
           <span
             data-browser-short-address
+            data-private="browser"
             title={current}
             className="flex min-w-0 flex-1 items-center overflow-hidden text-list whitespace-nowrap"
           >
@@ -515,7 +517,9 @@ function AddressBar({
         )}
       </form>
       {open && list.length > 0 && (
-        <AddressList list={list} active={active} onPick={s => go(s.url)} onHover={setActive} />
+        <div data-private="browser" className="contents">
+          <AddressList list={list} active={active} onPick={s => go(s.url)} onHover={setActive} />
+        </div>
       )}
     </div>
   )

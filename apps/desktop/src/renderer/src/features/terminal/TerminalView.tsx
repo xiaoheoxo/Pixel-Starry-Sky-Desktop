@@ -1,3 +1,5 @@
+import { PrivacyCover } from '@/ui/privacy/PrivacyCover'
+import { PrivacyLiveBar } from '@/features/privacy/PrivacyMenu'
 import '@xterm/xterm/css/xterm.css'
 import { Terminal, type ILink, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -674,6 +676,7 @@ export function TerminalView({
         setFix(null)
       }}
     >
+      <PrivacyLiveBar topic="terminal" />
       <div
         ref={host}
         data-terminal-input={record.id}
@@ -683,6 +686,7 @@ export function TerminalView({
         }}
         className="terminal-xterm min-h-0 flex-1 font-mono text-list"
       />
+      <PrivacyCover topic="terminal" />
       {bar && (
         <SelectionBar
           x={bar.x}

@@ -371,6 +371,7 @@ export function ImageStageView({
       >
         <img
           ref={stage.img}
+          data-private-image
           src={src}
           alt={alt}
           draggable={false}

@@ -10,6 +10,7 @@ import type {
   GitContextContent,
   GitContextFile,
 } from '../../../shared/types/project-tools'
+import { isSecretFile } from '../../../shared/privacy'
 import { parseCommitFiles } from './git-parse'
 
 export const CONTEXT_LIMITS = {
@@ -52,18 +53,11 @@ const LOCKFILES = new Set([
   'mix.lock',
 ])
 const GENERATED = /\.(min\.(js|mjs|cjs|css)|map)$/i
-const SECRETS: readonly RegExp[] = [
-  /^\.env(\..+)?$/i,
-  /\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk|asc|gpg)$/i,
-  /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
-  /^\.(npmrc|pypirc|netrc|git-credentials|htpasswd)$/i,
-  /^(credentials|secrets?)(\.[a-z]+)?$/i,
-]
 
 /** 只列名字的文件：listed 锁文件 / 压缩过的文件，secret 可能有密钥 */
 export function contextKind(path: string): 'listed' | 'secret' | null {
   const name = path.slice(path.lastIndexOf('/') + 1)
-  if (SECRETS.some(re => re.test(name))) return 'secret'
+  if (isSecretFile(name)) return 'secret'
   if (LOCKFILES.has(name.toLowerCase()) || GENERATED.test(name)) return 'listed'
   return null
 }

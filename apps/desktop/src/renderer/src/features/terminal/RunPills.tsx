@@ -117,7 +117,10 @@ function Detail({
         <span className="ml-auto shrink-0 text-label text-fg-muted">{statusText(pill, port)}</span>
       </div>
       {lines.length > 0 && (
-        <pre className="my-1.5 max-h-32 overflow-hidden rounded-md bg-hover px-2 py-1.5 font-mono text-label break-all whitespace-pre-wrap text-fg-secondary">
+        <pre
+          data-private="terminal"
+          className="my-1.5 max-h-32 overflow-hidden rounded-md bg-hover px-2 py-1.5 font-mono text-label break-all whitespace-pre-wrap text-fg-secondary"
+        >
           {lines.join('\n')}
         </pre>
       )}
@@ -320,11 +323,14 @@ function BrowserDetail({
           {browserStatus(pill)}
         </span>
       </div>
-      <div title={pill.url} className="truncate pt-0.5 font-mono text-label text-fg-faint">
+      <div data-private="browser" title={pill.url} className="truncate pt-0.5 font-mono text-label text-fg-faint">
         {pill.url}
       </div>
       {lines.length > 0 && (
-        <pre className="my-1.5 max-h-32 overflow-hidden rounded-md bg-hover px-2 py-1.5 font-mono text-label break-all whitespace-pre-wrap text-fg-secondary">
+        <pre
+          data-private="browser"
+          className="my-1.5 max-h-32 overflow-hidden rounded-md bg-hover px-2 py-1.5 font-mono text-label break-all whitespace-pre-wrap text-fg-secondary"
+        >
           {lines.join('\n')}
         </pre>
       )}

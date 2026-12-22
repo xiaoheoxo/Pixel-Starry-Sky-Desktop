@@ -1,3 +1,4 @@
+import { useHidden } from '@/ui/privacy/store'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { useCallback, useRef, useState } from 'react'
@@ -35,6 +36,8 @@ export function SidebarFooter() {
         : acc.status === 'loading'
           ? tr('account.AccountMenu.loadingAccount')
           : tr('sidebar.SidebarFooter.notSignedInShort')
+  // 直播隐私模式：头像上的姓也不露
+  const anonymous = useHidden('account')
   const title = name ?? tr('sidebar.SidebarFooter.platformAccount')
   // 侧栏窄，第二行只写「未登录 · 可选」，鼠标提示里写全
   const accountLabel = [
@@ -67,7 +70,7 @@ export function SidebarFooter() {
           )}
         >
           <span className="flex size-6 shrink-0 items-center justify-center">
-            {name ? <Avatar name={name} size={24} /> : <UserRound size={16} strokeWidth={1.5} />}
+            {name && !anonymous ? <Avatar name={name} size={24} /> : <UserRound size={16} strokeWidth={1.5} />}
           </span>
           {showText && (
             <span className="flex min-w-0 flex-1 flex-col leading-tight">

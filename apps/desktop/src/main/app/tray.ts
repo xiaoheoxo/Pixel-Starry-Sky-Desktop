@@ -24,6 +24,7 @@ import { isSettingsWindow } from './settingsWindowRegistry'
 import { sendWhenReady } from './rendererHealth'
 import { mergeWindowFile } from './windowFile'
 import type { AppContext } from './context'
+import { isHidden } from '../../shared/privacy'
 
 // ---------------------------------------------------------------------------
 // 纯函数：状态、图标、提示、菜单（tray.test.ts）
@@ -84,6 +85,7 @@ export interface TrayActions {
   newTask(): void
   open(sessionId: string): void
   dnd(until: number | null): void
+  privacy(on: boolean): void
   checkUpdate(): void
   restart(): void
   quit(): void
@@ -97,14 +99,19 @@ export function trayMenu(
     now: number
     /** 开发模式（pnpm dev）下为 false：Electron 一退出 electron-vite 的开发服务也跟着退，重开的那份连不上，只能灰掉 */
     canRestart?: boolean
+    /** 直播隐私模式开着；hideTitles 时任务只写编号 */
+    privacy?: boolean
+    hideTitles?: boolean
   },
   act: TrayActions,
 ): MenuItemConstructorOptions[] {
   const { t } = opts
   const list = (tasks: TrayTask[]): MenuItemConstructorOptions[] => [
-    ...tasks.slice(0, TRAY_LIST_MAX).map(task => ({
+    ...tasks.slice(0, TRAY_LIST_MAX).map((task, i) => ({
       // & 在 Windows 菜单里是快捷键标记，标题里的要转义
-      label: (task.title || t('tray.untitled')).replace(/&/g, '&&').slice(0, 60),
+      label: (opts.hideTitles ? t('privacy.task', { n: i + 1 }) : task.title || t('tray.untitled'))
+        .replace(/&/g, '&&')
+        .slice(0, 60),
       click: () => act.open(task.id),
     })),
     ...(tasks.length > TRAY_LIST_MAX
@@ -130,6 +137,7 @@ export function trayMenu(
     dnd
       ? { label: t('tray.dndEnd'), click: () => act.dnd(null) }
       : { label: t('tray.dndHour'), click: () => act.dnd(opts.now + 60 * 60_000) },
+    { label: t(opts.privacy ? 'privacy.turnOff' : 'privacy.turnOn'), click: () => act.privacy(!opts.privacy) },
     { label: t('tray.checkUpdate'), click: act.checkUpdate },
     { type: 'separator' },
     { label: t('tray.restart'), enabled: opts.canRestart !== false, click: act.restart },
@@ -259,7 +267,9 @@ export function initTray(ctx: AppContext, deps: TrayDeps): TrayController {
     const now = Date.now()
     const dnd = dndUntil !== null && dndUntil > now
     // 流式输出时会话状态每 250ms 变一次，但托盘看的内容多半没变：签名一样就不重设提示、菜单、叠加图标
-    const base = [windowLocale(target()), icon, dnd, status.running, status.waiting]
+    const privacy = ctx.privacy?.state
+    const hideTitles = !!privacy && isHidden(privacy, 'notify')
+    const base = [windowLocale(target()), icon, dnd, privacy?.on, hideTitles, status.running, status.waiting]
     const menuSig = JSON.stringify(base)
     if (menuSig !== shownMenu) {
       shownMenu = menuSig
@@ -268,13 +278,21 @@ export function initTray(ctx: AppContext, deps: TrayDeps): TrayController {
         Menu.buildFromTemplate(
           trayMenu(
             status,
-            { t: text, dndUntil, now, canRestart: !process.env.ELECTRON_RENDERER_URL },
+            {
+              t: text,
+              dndUntil,
+              now,
+              canRestart: !process.env.ELECTRON_RENDERER_URL,
+              privacy: privacy?.on,
+              hideTitles,
+            },
             {
               show: () => void showWindow(),
               newTask: () => command({ kind: 'newTask' }),
               open: sessionId => command({ kind: 'openSession', sessionId }),
               // 菜单可能很久才重建一次：「勿扰 1 小时」按点击那一刻算，不用建菜单时的时间
               dnd: until => command({ kind: 'dnd', until: until === null ? null : until - now + Date.now() }),
+              privacy: on => void ctx.privacy?.set({ on }),
               checkUpdate: () => command({ kind: 'checkUpdate' }),
               restart: () => void quit(true),
               quit: () => void quit(),
@@ -305,6 +323,7 @@ export function initTray(ctx: AppContext, deps: TrayDeps): TrayController {
       refresh()
     }, 250)
   })
+  ctx.privacy?.listeners.add(refresh)
   // 勿扰到期后菜单换回「勿扰 1 小时」
   setInterval(() => {
     if (dndUntil !== null && dndUntil <= Date.now()) {

@@ -86,6 +86,7 @@ function NoteItem({
       </div>
       {a.shot && (
         <img
+          data-private-image
           src={a.shot}
           alt={tr('projectTools.annotationShot')}
           draggable={false}

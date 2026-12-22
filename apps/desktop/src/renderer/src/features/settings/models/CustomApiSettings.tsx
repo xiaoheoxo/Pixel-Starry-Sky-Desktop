@@ -298,7 +298,9 @@ function ProviderRow({ p, onEdit, onRemove }: { p: ProviderView; onEdit: () => v
             </span>
           </span>
           <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted">{p.baseUrl}</span>
+            <span data-private="host" className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted">
+              {p.baseUrl}
+            </span>
             <span className="flex shrink-0 items-center gap-1.5">
               {!p.keyHint && <Tag tone="danger">{tr('customApi.noKey')}</Tag>}
               {p.models.length === 0 && <Tag tone="warn">{tr('customApi.modelCount', { n: 0 })}</Tag>}
@@ -939,6 +941,7 @@ export function ProviderDialog({
                     <div className="flex gap-2">
                       <input
                         className={cn(FIELD, 'font-mono')}
+                        data-private="host"
                         value={baseUrl}
                         spellCheck={false}
                         placeholder={
@@ -1247,6 +1250,7 @@ export function ProviderDialog({
                       <Field label={tr('customApi.headers')} hint={tr('customApi.headersHint')}>
                         <textarea
                           className={cn(FIELD, 'min-h-16 font-mono text-meta')}
+                          data-private="secret"
                           value={headersText}
                           spellCheck={false}
                           placeholder="OpenAI-Organization: org-…"

@@ -108,6 +108,7 @@ export function ExtensionForm({
       <span>{t(label)}</span>
       {multiline ? (
         <textarea
+          data-private="secret"
           className={INPUT + ' min-h-24 resize-y font-mono'}
           value={value}
           onChange={event => set(event.target.value)}

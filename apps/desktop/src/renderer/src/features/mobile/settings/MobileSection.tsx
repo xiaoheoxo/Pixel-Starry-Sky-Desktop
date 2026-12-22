@@ -258,7 +258,9 @@ export function MobileSection() {
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-ui text-fg">{row.name}</span>
+                  <span data-private="account" className="truncate text-ui text-fg">
+                    {row.name}
+                  </span>
                   {seats?.available && (
                     <Tag tone={row.local ? 'accent' : 'muted'}>
                       {row.local

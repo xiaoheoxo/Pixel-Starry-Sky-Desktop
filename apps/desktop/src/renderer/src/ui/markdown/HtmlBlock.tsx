@@ -1,5 +1,7 @@
 // 回复里的 ```html 代码块（docs/ui/chat-images.md §3，样稿 chat-images-mockup.html）：默认在沙盒里画成预览，
 // 和 ```svg 同一套工具（预览 / 源码、展开、复制）；回复还在输出时先显示源码
+import { usePrivacy } from '@/ui/privacy/store'
+import { hideText } from '../../../../shared/privacy'
 import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
@@ -44,6 +46,7 @@ function HtmlFrame({
   height: number | null
   onHeight(height: number): void
 }) {
+  const privacy = usePrivacy()
   const frame = useRef<HTMLIFrameElement>(null)
   const [reloads, setReloads] = useState(0)
   const measure = useCallback(() => {
@@ -103,7 +106,7 @@ function HtmlFrame({
         title={tr('html.previewTitle')}
         sandbox="allow-same-origin"
         referrerPolicy="no-referrer"
-        srcDoc={doc}
+        srcDoc={hideText(privacy, doc)}
         onLoad={onLoad}
         style={{ height: Math.min(height ?? 120, expanded ? EXPANDED_MAX : PREVIEW_MAX) }}
         className="block w-full border-0 bg-white"

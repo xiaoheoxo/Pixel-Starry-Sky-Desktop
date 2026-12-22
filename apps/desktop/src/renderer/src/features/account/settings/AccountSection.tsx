@@ -1,3 +1,4 @@
+import { useHidden } from '@/ui/privacy/store'
 import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
@@ -62,6 +63,7 @@ const ROUTE_MODES: Array<SegmentedOption<CloudRouteInfo['mode']>> = [
 export function AccountSection() {
   useI18n()
   const acc = useAccount()
+  const anonymous = useHidden('account')
   const [tab, setTab] = useState<AccountTab>('overview')
   const [confirmingLogout, setConfirmingLogout] = useState(false)
 
@@ -98,7 +100,7 @@ export function AccountSection() {
       {/* 身份条：不算一节；名字用 text-ui，不和吸顶页标题一样大 */}
       <div className="mb-8 rounded-xl bg-surface shadow-sm">
         <div className="flex items-center gap-3 px-5 py-3.5">
-          <Avatar name={acc.user.name} size={36} />
+          {!anonymous && <Avatar name={acc.user.name} size={36} />}
           <div className="min-w-0 flex-1">
             <div className="truncate text-ui font-semibold text-fg">{acc.user.name}</div>
             <div className="selectable truncate text-meta text-fg-muted">{acc.user.email}</div>

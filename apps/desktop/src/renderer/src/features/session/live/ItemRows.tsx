@@ -1,3 +1,4 @@
+import { isSecretFile } from '../../../../../shared/privacy'
 import { useI18n } from '@/i18n/I18nProvider'
 import { useApprovalWait, locateApproval, useSelectedApprovalItem } from './approvals/focus'
 import { tr, translateMessage, type TranslationKey } from '../../../i18n/core'
@@ -1391,6 +1392,7 @@ function ToolRowBody({ item }: { item: ItemOf<'command' | 'file_change' | 'tool'
           </div>
         ) : (
           <pre
+            data-private={readParts && isSecretFile(readParts.fullPath) ? 'secret' : undefined}
             className={cn(OUTPUT_BOX, 'p-3 font-mono text-meta leading-[1.6] whitespace-pre-wrap text-fg-secondary')}
           >
             <Clamp on={clamp} cut={cut} running={item.status === 'running'} onExpand={expand}>

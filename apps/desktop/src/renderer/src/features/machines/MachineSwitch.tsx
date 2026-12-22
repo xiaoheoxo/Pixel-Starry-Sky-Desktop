@@ -93,7 +93,11 @@ export function MachineSwitch() {
       >
         {view.warn && <span className="size-1.5 shrink-0 rounded-full bg-warn" />}
         <Cloud size={14} strokeWidth={1.5} />
-        <span data-machine-label className="max-w-40 truncate @max-[680px]:hidden">
+        <span
+          data-machine-label
+          data-private={view.side === 'cloud' ? 'host' : undefined}
+          className="max-w-40 truncate @max-[680px]:hidden"
+        >
           {cloudLabel}
         </span>
         <ChevronDown

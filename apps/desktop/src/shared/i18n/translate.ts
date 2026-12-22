@@ -23,6 +23,7 @@ import { contentMessages } from './contentMessages'
 import { branchMessages } from './branchMessages'
 import { branchMergeMessages } from './branchMergeMessages'
 import { updateMessages } from './updateMessages'
+import { privacyMessages } from './privacyMessages'
 import { customApiMessages } from './customApiMessages'
 import { logMessages } from './logMessages'
 import { feedbackMessages } from './feedbackMessages'
@@ -140,6 +141,7 @@ export const allMessages = {
   ...branchMessages,
   ...branchMergeMessages,
   ...updateMessages,
+  ...privacyMessages,
   ...customApiMessages,
   ...logMessages,
   ...feedbackMessages,

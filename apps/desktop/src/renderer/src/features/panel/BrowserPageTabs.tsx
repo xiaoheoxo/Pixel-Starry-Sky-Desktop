@@ -111,6 +111,7 @@ export function BrowserPageTabs({
                 type="button"
                 role="tab"
                 aria-selected={on}
+                data-private="browser"
                 title={`${p.title}\n${p.remoteUrl ?? p.url}`}
                 disabled={busy}
                 onClick={() => onSelect(p.id)}

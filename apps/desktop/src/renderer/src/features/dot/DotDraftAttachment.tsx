@@ -59,7 +59,13 @@ export function DotDraftAttachment({
   const content = (
     <>
       <span className="dot-file-thumb">
-        {thumbnail ? <img src={thumbnail} alt="" /> : image ? <ImageIcon size={16} /> : <File size={16} />}
+        {thumbnail ? (
+          <img data-private-image src={thumbnail} alt="" />
+        ) : image ? (
+          <ImageIcon size={16} />
+        ) : (
+          <File size={16} />
+        )}
       </span>
       <span className="dot-file-text">
         <b>{file.name}</b>

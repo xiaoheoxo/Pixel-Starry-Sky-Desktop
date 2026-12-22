@@ -1,6 +1,7 @@
 // 对话区右键菜单（scratch/2026-10-14-context-menu/plan.md 第一批）：
 // 选中的文字（复制、引用到输入框、在旁聊里问、在对话中搜索）、整条消息、代码块、链接、文件路径。
 // 挂在对话区外层，只管对话流里的右键；菜单键、Shift+F10 也能打开
+import { originalSelection } from '@/ui/privacy/veil'
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react'
 import {
   AtSign,
@@ -73,7 +74,7 @@ function selectionItem(): string | null {
 function selectionIn(stream: Element): string {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.anchorNode || !stream.contains(selection.anchorNode)) return ''
-  return cleanSelection(selection.toString())
+  return cleanSelection(originalSelection(selection.getRangeAt(0)))
 }
 
 export function TranscriptMenu({

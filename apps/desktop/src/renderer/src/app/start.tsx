@@ -37,6 +37,7 @@ import { MainActionHost } from '../features/settings/MainActionHost'
 import { WorkspaceReporter } from '../features/settings/WorkspaceReporter'
 import { AuthDialogHost } from '../features/model-channels/AuthDialog'
 import { BranchDialogHost } from '../features/session/branch/BranchViews'
+import { startPrivacyVeil } from '../ui/privacy/veil'
 import { startWindowActivity } from '../features/layout/windowActivity'
 import { startAutoSave } from '../features/editor/autoSave'
 import { startLoopClock } from '../features/layout/loopClock'
@@ -45,6 +46,8 @@ import { startPerfTier } from '../features/layout/perfTier'
 document.documentElement.dataset.platform = window.pixelsky?.platform ?? 'web'
 // 页面报错、未处理的 Promise 拒绝写进本机日志（docs/ui/logging.md §4.5）
 installRendererErrorLog()
+// 直播隐私模式：第一帧之前就盯住页面（docs/ui/stream-privacy.md）
+startPrivacyVeil()
 // 界面一次卡住超过 2 秒记一条（docs/ui/logging.md §4.9）
 installLongTaskLog()
 // 窗口在前台却连着 3 秒画不出一帧（GPU 进程卡住）记一条（docs/ui/logging.md §4.9）

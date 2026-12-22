@@ -3,6 +3,7 @@
 // 更新提示、设置云同步、全局快捷键）都不挂，免得两个窗口各响一次、各推一次。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '@/i18n/I18nProvider'
+import { PrivacyHost } from '@/features/privacy/PrivacyHost'
 import { AuthDialogHost } from '@/features/model-channels/AuthDialog'
 import { refreshMachineEngine } from '@/features/engine/store'
 import { useEngineBoot } from '@/features/engine/hooks'
@@ -91,6 +92,7 @@ export function SettingsWindowApp() {
     <SettingsContext.Provider value={value}>
       <SettingsWindow section={section} onSectionChange={setSection} jumpToken={jumpToken} />
       <AuthDialogHost />
+      <PrivacyHost />
     </SettingsContext.Provider>
   )
 }

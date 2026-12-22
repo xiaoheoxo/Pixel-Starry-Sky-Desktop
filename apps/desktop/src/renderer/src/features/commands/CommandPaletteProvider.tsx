@@ -1,4 +1,5 @@
 import { machineOf, openMachineManager, openWorkspacePicker } from '@/features/machines/store'
+import { getPrivacy, togglePrivacy } from '@/ui/privacy/store'
 import { openResumePicker } from '@/features/resume/store'
 import { openWorkbenchTour } from '@/features/onboarding/tourSteps'
 import { isChatProject } from '@pixelsky/protocol'
@@ -10,6 +11,8 @@ import {
   BellOff,
   Code2,
   Download,
+  Eye,
+  EyeOff,
   Command,
   File,
   History,
@@ -66,6 +69,7 @@ import {
   SPLIT_RIGHT,
   TOGGLE_BOTTOM_PANEL,
   TOGGLE_PANEL,
+  TOGGLE_PRIVACY,
   TOGGLE_SIDEBAR,
   TOGGLE_TERMINAL,
   ZOOM_PANE,
@@ -677,6 +681,14 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
       Settings,
       () => settings.openSettings(),
       OPEN_SETTINGS.label,
+    )
+    add(
+      'privacy.toggle',
+      getPrivacy().on ? 'privacy.turnOff' : 'privacy.turnOn',
+      'terminal.categorySettings',
+      getPrivacy().on ? EyeOff : Eye,
+      togglePrivacy,
+      TOGGLE_PRIVACY.label,
     )
     // 勿扰（docs/ui/notifications.md §2）
     add('notifications.dndHour', 'notifications.palette.dndHour', 'terminal.categorySettings', Bell, () =>

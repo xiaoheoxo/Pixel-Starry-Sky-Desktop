@@ -437,7 +437,7 @@ function ImageThumb({ threadId, meta }: { threadId: string; meta: FeedbackAttach
         className="press flex size-12 items-center justify-center overflow-hidden rounded-md border border-line-card bg-subtle text-fg-faint"
       >
         {url ? (
-          <img src={url} alt={meta.name} className="size-full object-cover" />
+          <img data-private-image src={url} alt={meta.name} className="size-full object-cover" />
         ) : unavailable ? (
           <FileText size={16} />
         ) : (
@@ -472,7 +472,7 @@ function Lightbox({ url, name, onClose }: { url: string; name: string; onClose: 
       onClick={onClose}
       className="fade-in fixed inset-0 z-[70] flex items-center justify-center bg-scrim p-8 outline-none"
     >
-      <img src={url} alt={name} className="max-h-full max-w-full rounded-lg shadow-popover" />
+      <img data-private-image src={url} alt={name} className="max-h-full max-w-full rounded-lg shadow-popover" />
     </div>,
     document.body,
   )

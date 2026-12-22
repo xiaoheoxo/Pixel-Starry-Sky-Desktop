@@ -75,6 +75,7 @@ export function TerminalTab({
         {service ? (
           <pre
             data-coding-service-output={service.id}
+            data-private="terminal"
             className="min-h-0 min-w-0 flex-1 overflow-auto px-4 py-2 font-mono text-meta leading-5 whitespace-pre-wrap text-fg-body select-text"
           >
             {stripAnsi(service.output)}

@@ -1,5 +1,7 @@
 // 回复里的 mermaid 代码块（docs/ui/mermaid.md）：默认画成图，可切回源码、复制源码、放大；
 // 回复还在输出时先显示源码，写完再画；渲染失败退回源码并提示原因
+import { ImageCover } from '@/ui/privacy/PrivacyCover'
+import { useHasPrivate } from '@/ui/privacy/store'
 import { createContext, memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import { AlertTriangle, Maximize2, Minimize2 } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -131,6 +133,8 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
   const [showSource, setShowSource] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [zoomed, setZoomed] = useState(false)
+  // 画成图的文字遮挡器够不着：源码里有要藏的就整张盖住
+  const covered = useHasPrivate(code)
   const [force, setForce] = useState(false)
   const large = tooLargeToAutoRender(text)
   const result = useDiagram(text, !streaming && (!large || force), attempt)
@@ -176,8 +180,10 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
     )
   )
   const view = diagram ? (
-    <div className="flex justify-center bg-surface px-3 py-3.5">
+    <div className="relative flex min-h-24 justify-center bg-surface px-3 py-3.5">
+      {covered && <ImageCover />}
       <img
+        data-private-image
         src={svgDataUrl(svg)}
         alt={tr('mermaid.diagramLabel')}
         draggable={false}
@@ -195,7 +201,9 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
   return (
     <>
       <CodeBlock code={code} lang="mermaid" tools={tools} notice={notice} view={view} />
-      {zoomed && svg && <ImageViewer src={svgDataUrl(svg)} name="mermaid" onClose={() => setZoomed(false)} />}
+      {zoomed && !covered && svg && (
+        <ImageViewer src={svgDataUrl(svg)} name="mermaid" onClose={() => setZoomed(false)} />
+      )}
     </>
   )
 })

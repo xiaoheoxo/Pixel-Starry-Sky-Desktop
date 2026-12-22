@@ -5,6 +5,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { LOCALE_OPTIONS, type Locale } from '../../../../shared/i18n/messages'
 import { updateActions, useUpdateState } from '@/features/update/store'
 import { useWhatsNew, whatsNewActions } from '@/features/update/whatsNew'
+import { PrivacySettings } from '@/features/privacy/PrivacySettings'
 import { CloseActionSettings } from './CloseActionSettings'
 import { KeepAwakeSettings } from './KeepAwakeSettings'
 import { SectionTitle, SettingGroup, SettingRow, Toggle } from './SettingRow'
@@ -32,6 +33,8 @@ export function GeneralSection() {
         <CloseActionSettings />
         <KeepAwakeSettings />
       </SettingGroup>
+
+      <PrivacySettings />
 
       <SettingGroup title={tr('update.group')}>
         <SettingRow

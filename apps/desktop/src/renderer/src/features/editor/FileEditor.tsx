@@ -1,3 +1,6 @@
+import { useHidden } from '@/ui/privacy/store'
+import { PrivacyCover } from '@/ui/privacy/PrivacyCover'
+import { isSecretFile } from '../../../../shared/privacy'
 import { translateMessage } from '../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
@@ -63,6 +66,7 @@ export function FileEditor({
 }) {
   useI18n()
   usePacksRevision()
+  const secretsHidden = useHidden('secret')
   const [treeOpen, setTreeOpen] = useState(() => localStorage.getItem('pixelsky.editor.tree') !== 'false')
   const [narrow, setNarrow] = useState(false),
     [drawerOpen, setDrawerOpen] = useState(false)
@@ -107,6 +111,8 @@ export function FileEditor({
         {tr('editor.FileEditor.loadingFile')}
       </div>
     )
+  // 遮住时编辑器不留焦点：看不见地打字会改坏文件
+  const covered = secretsHidden && isSecretFile(tab.path)
   const doc = tab.document,
     readonly = doc?.kind === 'text' && doc.readonly
   return (
@@ -221,7 +227,8 @@ export function FileEditor({
         </div>
       </div>
       <div className="relative flex min-h-0 min-w-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {covered && <PrivacyCover topic="secret" />}
           {tab.external && (
             <div
               role="status"
@@ -269,8 +276,13 @@ export function FileEditor({
           )}
           {doc?.kind === 'text' ? (
             <>
-              <div className={preview ? 'hidden' : 'flex min-h-0 flex-1'} inert={preview}>
-                <CodeEditor tab={tab} active={active && !preview} wordWrap={wordWrap} extensions={extensions} />
+              <div className={preview ? 'hidden' : 'flex min-h-0 flex-1'} inert={preview || covered}>
+                <CodeEditor
+                  tab={tab}
+                  active={active && !preview && !covered}
+                  wordWrap={wordWrap}
+                  extensions={extensions}
+                />
               </div>
               {preview && (
                 <TextPreview

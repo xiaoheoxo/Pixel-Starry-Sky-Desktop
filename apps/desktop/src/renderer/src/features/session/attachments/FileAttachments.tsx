@@ -1,3 +1,4 @@
+import { isSecretFile } from '../../../../../shared/privacy'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -89,7 +90,10 @@ export function FilePreview({ file, onClose }: { file: FileAttachment; onClose: 
             <X size={16} />
           </button>
         </div>
-        <pre className="min-h-0 flex-1 overflow-auto border-t border-line-card px-4 py-3 font-mono text-meta whitespace-pre-wrap break-words text-fg">
+        <pre
+          data-private={isSecretFile(file.name) ? 'secret' : undefined}
+          className="min-h-0 flex-1 overflow-auto border-t border-line-card px-4 py-3 font-mono text-meta whitespace-pre-wrap break-words text-fg"
+        >
           {file.pathOnly ? (
             <span>{tr('composer.file.referencePreview', { p0: file.path ?? '' })}</span>
           ) : (

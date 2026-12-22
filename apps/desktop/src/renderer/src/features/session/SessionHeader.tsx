@@ -1,3 +1,4 @@
+import { PrivacyMenu } from '@/features/privacy/PrivacyMenu'
 import { Ellipsis, PanelLeft, PanelRight } from 'lucide-react'
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { cn, IconButton, SEGMENT_ICON, SEGMENT_TRACK } from '@/ui'
@@ -91,6 +92,7 @@ export function SessionHeader({
 
   const tools = (
     <>
+      <PrivacyMenu />
       <MachineSwitch />
       {(items.length > 0 || panelToggle !== null) && (
         <div data-header-group className={SEGMENT_TRACK}>

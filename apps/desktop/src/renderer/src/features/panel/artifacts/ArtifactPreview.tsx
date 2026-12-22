@@ -1,3 +1,5 @@
+import { usePrivacy } from '@/ui/privacy/store'
+import { hideText, isSecretFile } from '../../../../../shared/privacy'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Copy, ExternalLink, FileCode2, FolderOpen } from 'lucide-react'
 import { IconButton, Segmented, Spinner } from '@/ui'
@@ -26,6 +28,7 @@ export function ArtifactPreview({
   onOpenInEditor?: () => void
   onError: (message: string) => void
 }) {
+  const privacy = usePrivacy()
   useI18n()
   const [preview, setPreview] = useState<Preview | null>(null)
   const [error, setError] = useState('')
@@ -157,11 +160,14 @@ export function ArtifactPreview({
               <iframe
                 title={name}
                 sandbox=""
-                srcDoc={preview.content}
+                srcDoc={hideText(privacy, preview.content)}
                 className="h-full min-h-[480px] w-full border-0 bg-white"
               />
             ) : (
-              <pre className="selectable p-3 font-mono text-meta whitespace-pre-wrap break-words text-fg-body">
+              <pre
+                data-private={isSecretFile(name) ? 'secret' : undefined}
+                className="selectable p-3 font-mono text-meta whitespace-pre-wrap break-words text-fg-body"
+              >
                 {preview.content}
               </pre>
             )}

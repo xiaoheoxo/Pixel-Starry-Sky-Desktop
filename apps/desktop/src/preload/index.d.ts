@@ -89,6 +89,8 @@ export interface PixelskyBridge {
   feedback: import('./feedback').FeedbackBridge
   /** 系统托盘（docs/ui/tray.md） */
   tray: import('./tray').TrayBridge
+  /** 直播隐私模式（docs/ui/stream-privacy.md） */
+  privacy: import('./privacy').PrivacyBridge
   /** 设置独立窗口（docs/ui/settings-window.md） */
   settingsWindow: import('./settings-window').SettingsWindowBridge
   dotChat: import('../shared/types/dot-chat').DotChatBridge

@@ -872,6 +872,9 @@ export const IPC_CONTRACT = {
   'reviews:load': { kind: 'invoke', route: 'local', trust: 'window' },
   'reviews:set': { kind: 'invoke', route: 'local', trust: 'window' },
   'reviews:changed': { kind: 'push', route: 'push', trust: 'none' },
+  // 直播隐私模式（docs/ui/stream-privacy.md）：状态在主进程，启动时随 app:config 给，之后推送
+  'privacy:changed': { kind: 'push', route: 'push', trust: 'none' },
+  'privacy:set': { kind: 'invoke', route: 'local', trust: 'sender' },
   'providers:billing': { kind: 'invoke', route: 'local', trust: 'sender' },
   'providers:changed': { kind: 'push', route: 'push', trust: 'none' },
   'providers:ccSwitch': { kind: 'invoke', route: 'local', trust: 'sender' },

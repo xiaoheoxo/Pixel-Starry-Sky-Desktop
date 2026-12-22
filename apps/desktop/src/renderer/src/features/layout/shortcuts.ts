@@ -48,6 +48,8 @@ export const CYCLE_VIEW_MODE = action('cycleViewMode')
 export const TOGGLE_VOICE = action('toggleVoice')
 /** 终端模式的语音输入：默认 Alt+Shift+V（docs/ui/tui-toggle.md §15） */
 export const TOGGLE_TUI_VOICE = action('toggleTuiVoice')
+/** 开关直播隐私模式：默认 Ctrl+Shift+H，哪里都生效（终端、输入框、弹窗里也是） */
+export const TOGGLE_PRIVACY = action('togglePrivacy')
 
 const mod = (e: KeyboardEvent): boolean => (isMac ? e.metaKey : e.ctrlKey)
 

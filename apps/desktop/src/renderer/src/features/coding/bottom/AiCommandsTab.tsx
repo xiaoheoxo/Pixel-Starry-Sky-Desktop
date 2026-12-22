@@ -127,7 +127,10 @@ export function AiCommandsTab({
               </div>
             )}
             {text ? (
-              <pre className="min-h-0 flex-1 overflow-auto px-4 pb-3 font-mono text-meta leading-5 whitespace-pre-wrap text-fg-body select-text">
+              <pre
+                data-private="terminal"
+                className="min-h-0 flex-1 overflow-auto px-4 pb-3 font-mono text-meta leading-5 whitespace-pre-wrap text-fg-body select-text"
+              >
                 {text}
               </pre>
             ) : (

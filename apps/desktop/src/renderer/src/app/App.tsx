@@ -1,3 +1,4 @@
+import { PrivacyHost } from '../features/privacy/PrivacyHost'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../i18n/core'
 import { useEffect, useRef, useState } from 'react'
@@ -317,6 +318,7 @@ export function App() {
       <CacheMissAlerts />
       <NotificationDispatcher />
       <FeedbackNotifier />
+      <PrivacyHost />
       <TeamNotifier />
       <JoinChannelHost />
       <MachineDialogs />

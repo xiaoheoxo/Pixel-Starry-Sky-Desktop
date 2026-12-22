@@ -291,6 +291,7 @@ export function MachineDialogs() {
                   <Field label={t('machines.host')}>
                     <input
                       required
+                      data-private="host"
                       value={form.host}
                       onChange={e => setForm({ ...form, host: e.target.value })}
                       className={FIELD}
@@ -312,6 +313,7 @@ export function MachineDialogs() {
                 <Field label={t('machines.user')}>
                   <input
                     required
+                    data-private="host"
                     value={form.username}
                     onChange={e => setForm({ ...form, username: e.target.value })}
                     className={FIELD}
@@ -332,6 +334,7 @@ export function MachineDialogs() {
                       <div className="flex gap-2">
                         <input
                           required
+                          data-private="host"
                           value={form.privateKeyPath ?? ''}
                           className={FIELD}
                           onChange={e => setForm({ ...form, privateKeyPath: e.target.value })}

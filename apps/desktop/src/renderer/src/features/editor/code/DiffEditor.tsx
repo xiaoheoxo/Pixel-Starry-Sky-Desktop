@@ -1,6 +1,9 @@
 // 差异编辑器：并排用 MergeView（左边原文只读），行内用 unifiedMergeView。代码模式的「变更 / 并排」和 Git 面板共用。
 // 只用 readOnly 管能不能改、不关 editable：只读时也能点进去选中、Ctrl+C / Ctrl+A（docs/ui/git-diff-copy-edit.md）。
 // tabId 给了就是能改的文件：改动写回 files/store 的草稿，Ctrl+S 保存，自动保存照编辑器的设置。
+import { PrivacyCover } from '@/ui/privacy/PrivacyCover'
+import { useHidden } from '@/ui/privacy/store'
+import { isSecretFile } from '../../../../../shared/privacy'
 import { useEffect, useRef, useState } from 'react'
 import { ClipboardPaste, Copy, Scissors, TextSelect } from 'lucide-react'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
@@ -203,10 +206,13 @@ export function DiffEditor({
   useEffect(() => {
     navRef.current?.dispatch({ effects: marking.current.reconfigure(marks ?? []) })
   }, [marks, navRef])
+  const covered = useHidden('secret') && isSecretFile(path)
   return (
     <>
+      {covered && <PrivacyCover topic="secret" flow />}
       <div
         ref={host}
+        hidden={covered}
         {...{ [`data-${marker}`]: mode }}
         className={
           autoHeight

@@ -1,4 +1,5 @@
 // 计划审阅（docs/ui/plan-review.md）：计划分段显示，选中文字或按段批注；意见写在固定的输入区；可放大成盖住对话窗格的全屏审阅
+import { originalSelection } from '@/ui/privacy/veil'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
@@ -88,7 +89,7 @@ function PlanSections({ editing, root }: { editing: Editing; root: RefObject<HTM
 
   const onMouseUp = (): void => {
     const sel = getSelection()
-    const text = sel && !sel.isCollapsed ? quoteOf(sel.toString()) : ''
+    const text = sel && !sel.isCollapsed ? quoteOf(originalSelection(sel.getRangeAt(0))) : ''
     const at = (node: Node | null | undefined): HTMLElement | null =>
       (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>('[data-plan-section]') ?? null
     const section = at(sel?.anchorNode)

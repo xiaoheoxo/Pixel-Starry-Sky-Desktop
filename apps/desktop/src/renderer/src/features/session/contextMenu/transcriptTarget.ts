@@ -1,4 +1,5 @@
 // 对话区右键菜单（scratch/2026-10-14-context-menu/plan.md 第一批）：认出点在什么上面、拼引用文字。纯函数，不碰 React
+import { originalText } from '@/ui/privacy/veil'
 import type { PathTarget } from '@/ui/markdown/pathLinks'
 import { QUOTE_MAX_CHARS, QUOTE_MAX_LINES } from '../quote'
 
@@ -23,6 +24,7 @@ const lineNumber = (value: string | undefined): number | null => {
 /** 从点到的元素往上找：代码块、链接、文件路径、对话条目 */
 export function transcriptTarget(el: Element | null): TranscriptTarget {
   const block = el?.closest<HTMLElement>('[data-code-block]')
+  const code = block?.querySelector('pre code')
   const pathEl = el?.closest<HTMLElement>('[data-path]')
   const outsideEl = el?.closest<HTMLElement>('[data-path-outside]')
   const anchor = el?.closest<HTMLAnchorElement>('a[href]')
@@ -35,7 +37,7 @@ export function transcriptTarget(el: Element | null): TranscriptTarget {
     item: el?.closest<HTMLElement>('[data-search-item]')?.dataset.searchItem ?? null,
     code: block
       ? {
-          text: (block.querySelector('pre code')?.textContent ?? '').replace(/\n$/, ''),
+          text: (code ? originalText(code) : '').replace(/\n$/, ''),
           lang: block.dataset.codeLang || null,
         }
       : null,

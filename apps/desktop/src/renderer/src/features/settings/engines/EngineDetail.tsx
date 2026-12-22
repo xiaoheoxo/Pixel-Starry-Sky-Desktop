@@ -942,6 +942,7 @@ function LaunchRows({
       >
         <textarea
           value={env}
+          data-private="secret"
           onChange={ev => {
             setEnv(ev.target.value)
             unsavedEnv.current = true

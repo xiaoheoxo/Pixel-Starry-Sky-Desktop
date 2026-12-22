@@ -1,6 +1,8 @@
 // Markdown 预览里选文字批注（docs/ui/feature-gaps-batch2.md §1）：选中文字浮出「批注」，写好存成会话的代码评论
 // （session/reviewComments），输入框上方「N 条代码评论 · 交给 AI」和右栏「评论」页照旧列出、和 diff 评论一起发出。
 // 批注过的块左边一条强调色竖线：悬停看内容，点开改 / 删
+import { getPrivacy } from '@/ui/privacy/store'
+import { originalSelection } from '@/ui/privacy/veil'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { MessageSquarePlus, Trash2 } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -41,6 +43,9 @@ function startBlock(range: Range, box: HTMLElement): HTMLElement | null {
   return null
 }
 
+/** 批注记的是原文：直播隐私模式换过的文字先还原 */
+const rangeText = (range: Range): string => (getPrivacy().on ? originalSelection(range) : range.toString())
+
 /** 当前选区落在预览内容（box）里、有字时：批注的 line / code，「批注」按钮放在选区末尾；没有时 null */
 function pickSelection(box: HTMLElement, base: HTMLElement): Picked | null {
   const sel = getSelection()
@@ -50,7 +55,7 @@ function pickSelection(box: HTMLElement, base: HTMLElement): Picked | null {
   // 拖出了预览（拖到目录上）：只算预览里的那段
   if (!box.contains(range.startContainer)) range.setStart(box, 0)
   if (!box.contains(range.endContainer)) range.setEnd(box, box.childNodes.length)
-  const found = selectionAnnotation(Number(startBlock(range, box)?.dataset.line), range.toString())
+  const found = selectionAnnotation(Number(startBlock(range, box)?.dataset.line), rangeText(range))
   if (!found) return null
   const rects = [...range.getClientRects()].filter(r => r.width > 0)
   const end = rects[rects.length - 1] ?? range.getBoundingClientRect()

@@ -11,7 +11,7 @@ const session = (id: string, state: SessionState, extra: Partial<SessionSummary[
 
 const zh = trayText('zh-CN'),
   en = trayText('en-US')
-const noop = { show() {}, newTask() {}, open() {}, dnd() {}, checkUpdate() {}, restart() {}, quit() {} }
+const noop = { show() {}, newTask() {}, open() {}, dnd() {}, privacy() {}, checkUpdate() {}, restart() {}, quit() {} }
 
 describe('托盘状态', () => {
   it('运行中含启动中；等你处理单独算；归档的不算', () => {
@@ -54,6 +54,7 @@ describe('托盘菜单', () => {
       '运行中（0）',
       '等你处理（0）',
       '勿扰 1 小时',
+      '打开隐私模式',
       '检查更新…',
       '重启像素星空',
       '退出像素星空',
@@ -86,6 +87,21 @@ describe('托盘菜单', () => {
     expect(open).toHaveBeenCalledWith('3')
   })
 
+  it('隐私模式：任务只写编号，点了照样打开；菜单项变成「关闭」', () => {
+    const open = vi.fn()
+    const privacy = vi.fn()
+    const items = trayMenu(
+      trayStatus([session('a', 'running')]),
+      { t: zh, dndUntil: null, now: 0, privacy: true, hideTitles: true },
+      { ...noop, open, privacy },
+    )
+    const menu = items.find(i => Array.isArray(i.submenu))!.submenu as { label: string; click(): void }[]
+    expect(menu.map(i => i.label)).toEqual(['任务 1'])
+    menu[0].click()
+    expect(open).toHaveBeenCalledWith('a')
+    ;(items.find(i => i.label === '关闭隐私模式') as unknown as { click(): void }).click()
+    expect(privacy).toHaveBeenCalledWith(false)
+  })
   it('勿扰：没开时「勿扰 1 小时」，开着（没到期）时「结束勿扰」', () => {
     const dnd = vi.fn()
     const now = 1_000_000

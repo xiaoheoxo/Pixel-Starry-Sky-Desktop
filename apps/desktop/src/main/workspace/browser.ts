@@ -25,6 +25,7 @@ import { JsonStore, value, type ToolsHost } from '../core/project-tools/common'
 import { workspaceRef } from '../core/workspace-files'
 import { nativeText } from '../app/ui-language'
 import type { AppContext } from '../app/context'
+import { isHidden } from '../../shared/privacy'
 import { machineOf } from '../machines/identity'
 import { browserRemoteUrl, browserTunnelUrl, remoteBrowserPort } from '../machines/browser-url'
 import {
@@ -420,6 +421,8 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
   const hide = (owner: BrowserWindow): void => {
     for (const v of views.values()) if (v.owner === owner) v.view.setVisible(false)
   }
+  /** 直播隐私模式：网页视图盖在界面上面，样式遮不住，只能不显示 */
+  const isPrivate = (): boolean => !!ctx.privacy && isHidden(ctx.privacy.state, 'browser')
   const place = (v: View): void => {
     const b = bounds.get(v.owner.id),
       current = state(v.scope)
@@ -444,10 +447,16 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
       )
       void emulate(v, size)
     }
-    v.view.setVisible(show)
+    v.view.setVisible(show && !isPrivate())
     // 藏着时文件变过：显示出来时补一次刷新
     if (show && staleFiles.delete(v) && !v.view.webContents.isDestroyed()) v.view.webContents.reload()
   }
+  let wasPrivate = isPrivate()
+  ctx.privacy?.listeners.add(() => {
+    if (isPrivate() === wasPrivate) return
+    wasPrivate = isPrivate()
+    for (const v of views.values()) if (!v.view.webContents.isDestroyed()) place(v)
+  })
   /** 按工作区的设备、网页主题模拟；手机 / 平板标识变了重新加载（服务器按标识出页面） */
   const emulate = (v: View, size = deviceSize(state(v.scope).preview)): Promise<void> => {
     const wc = v.view.webContents,
@@ -756,6 +765,12 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || input.isAutoRepeat) return
       const mac = process.platform === 'darwin'
+      // 直播隐私模式：网页有焦点时也要能马上遮住。shortcut: 只认默认的 Ctrl+Shift+H，改过键的先点一下界面再按；要认改过的得让界面把绑定报过来
+      if (input.code === 'KeyH' && input.shift && !input.alt && (mac ? input.meta : input.control) && ctx.privacy) {
+        event.preventDefault()
+        ctx.privacy.set({ on: !ctx.privacy.state.on })
+        return
+      }
       const shortcut = browserShortcut(
         { key: input.key, code: input.code, mod: mac ? input.meta : input.control, shift: input.shift, alt: input.alt },
         mac,
@@ -955,7 +970,7 @@ export async function initProjectBrowser(ctx: AppContext, dir: string, host: Too
     viewportSeq.set(win.id, seq)
     // 被弹出层挡住要藏（docs/ui/browser-overlay-settings-window.md §A.2）：先给正在显示的网页截一张图，界面拿它顶替，看起来网页没动
     let snapshot: string | null = null
-    if (raw === null && (opts as { freeze?: unknown } | undefined)?.freeze === true) {
+    if (raw === null && !isPrivate() && (opts as { freeze?: unknown } | undefined)?.freeze === true) {
       const b = bounds.get(win.id)
       const shown =
         b && [...views.values()].find(v => v.owner === win && v.scope === b.scope && state(v.scope).activeId === v.id)

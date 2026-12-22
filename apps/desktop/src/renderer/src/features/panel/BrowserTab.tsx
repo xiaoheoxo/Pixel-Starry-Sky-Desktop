@@ -1,3 +1,5 @@
+import { PrivacyLiveBar } from '@/features/privacy/PrivacyMenu'
+import { PrivacyCover } from '@/ui/privacy/PrivacyCover'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Clock, Globe } from 'lucide-react'
 import { Button, cn, useToast } from '@/ui'
@@ -749,7 +751,9 @@ function BrowserBody({
       {find && page && <BrowserFindBar focusSeq={find.seq} onFind={findInPage} onClose={closeFind} />}
       {/* 整页打不开时原因在错误页里，这里只放操作出错和批注上限之类 */}
       <ToolError error={error || (failed ? '' : page?.error) || ''} />
-      <div className={cn('flex min-h-0 flex-1 gap-2', DOCK_FLOW[placed])}>
+      <PrivacyLiveBar topic="browser" />
+      <div className={cn('relative flex min-h-0 flex-1 gap-2', DOCK_FLOW[placed])}>
+        {page && <PrivacyCover topic="browser" />}
         {/* min-h-0：控制台抽屉拖得很高、窗口又矮时，这一列能缩，抽屉按剩下的高度封顶（不把批注栏挤出去） */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
           {page && state?.preview && state.preview.device !== 'responsive' && (

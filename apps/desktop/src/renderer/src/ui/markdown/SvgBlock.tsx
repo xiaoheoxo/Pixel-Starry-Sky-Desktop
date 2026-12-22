@@ -1,5 +1,7 @@
 // 回复里的 ```svg 代码块（示意图 docs/ui/svg-render-mockup.html）：默认画成图，和 Mermaid 图块同一套工具（图 / 源码、放大、复制）；
 // 回复还在输出时先显示源码；写错（解析不了 / 画不出来）时提示原因并显示源码。透明底的图垫棋盘格，可换白 / 黑底
+import { ImageCover } from '@/ui/privacy/PrivacyCover'
+import { useHasPrivate } from '@/ui/privacy/store'
 import { memo, useContext, useMemo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -41,6 +43,8 @@ export const SvgBlock = memo(function SvgBlock({ code }: { code: string }) {
   const streaming = useContext(StreamingContext)
   const [showSource, setShowSource] = useState(false)
   const [zoomed, setZoomed] = useState(false)
+  // 画成图的文字遮挡器够不着：源码里有要藏的就整张盖住
+  const covered = useHasPrivate(code)
   const [backdrop, setBackdrop] = useState<SvgBackdrop>('check')
   const [broken, setBroken] = useState<string | null>(null)
   const prepared = useMemo(() => {
@@ -76,8 +80,10 @@ export const SvgBlock = memo(function SvgBlock({ code }: { code: string }) {
     </div>
   )
   const view = diagram ? (
-    <div className={cn('flex justify-center px-3 py-3.5', SVG_BACKDROP[backdrop])}>
+    <div className={cn('relative flex min-h-24 justify-center px-3 py-3.5', SVG_BACKDROP[backdrop])}>
+      {covered && <ImageCover />}
       <img
+        data-private-image
         src={url}
         alt={tr('svg.imageLabel')}
         draggable={false}
@@ -91,7 +97,7 @@ export const SvgBlock = memo(function SvgBlock({ code }: { code: string }) {
   return (
     <>
       <CodeBlock code={code} lang="svg" tools={tools} notice={notice} view={view} />
-      {zoomed && url && <ImageViewer src={url} name="svg" onClose={() => setZoomed(false)} />}
+      {zoomed && !covered && url && <ImageViewer src={url} name="svg" onClose={() => setZoomed(false)} />}
     </>
   )
 })

@@ -443,7 +443,10 @@ function EnvironmentBody({ target, demo }: { target: WorkspaceRef; demo: boolean
                 {service.output && (
                   <details className="mt-2 text-meta text-fg-muted">
                     <summary>{tr('projectTools.logs')}</summary>
-                    <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-subtle p-2 font-mono">
+                    <pre
+                      data-private="terminal"
+                      className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-subtle p-2 font-mono"
+                    >
                       {service.output}
                     </pre>
                     <Button onClick={() => void run(() => navigator.clipboard.writeText(service.output))}>

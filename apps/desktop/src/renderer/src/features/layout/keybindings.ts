@@ -49,6 +49,8 @@ export const ACTIONS = [
   { id: 'toggleVoice', label: 'voice.shortcut', binding: key('KeyV', { mod: false, alt: true }) },
   // 终端模式的语音输入（docs/ui/tui-toggle.md §15）：Windows 上 Claude Code 自己用 Alt+V 粘贴图片，不能占
   { id: 'toggleTuiVoice', label: 'voice.shortcutTui', binding: key('KeyV', { mod: false, alt: true, shift: true }) },
+  // 直播隐私模式（docs/ui/stream-privacy.md）
+  { id: 'togglePrivacy', label: 'privacy.toggle', binding: key('KeyH', { shift: true }) },
 ] as const satisfies readonly { id: string; label: TranslationKey; binding: Binding }[]
 
 export type ActionId = (typeof ACTIONS)[number]['id']

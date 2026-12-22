@@ -183,7 +183,12 @@ function PdfPage({
     h = viewport?.height ?? 842 * scale
   return (
     <div ref={box} data-pdf-page={number} className="shrink-0 bg-white shadow-md" style={{ width: w, height: h }}>
-      <canvas ref={canvas} aria-label={tr('pdfView.page', { n: number })} style={{ width: w, height: h }} />
+      <canvas
+        ref={canvas}
+        data-private-image
+        aria-label={tr('pdfView.page', { n: number })}
+        style={{ width: w, height: h }}
+      />
     </div>
   )
 }
