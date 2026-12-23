@@ -1,18 +1,27 @@
-// 数学公式（docs/ui/content-highlight.md §2 I）：只认 $$…$$、\(…\)、\[…\]，单个 $ 不算（用户选择，避免价格被误识别）。
+// 数学公式（docs/ui/content-highlight.md §2 I）：认 $$…$$、\(…\)、\[…\]，和看起来确实是公式的 $…$（价格、环境变量不算）。
 // KaTeX 和它的样式、字体按需加载：文字里出现公式标记时才动态导入，主程序不变大。
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Options } from 'react-markdown'
 
 export type PluggableList = NonNullable<Options['remarkPlugins']>
 
-/** 有公式标记（$$、\(、\[）才需要加载；代码里的也算进来，加载了也不会把代码当公式 */
-export const hasMath = (text: string): boolean => /\$\$|\\\(|\\\[/.test(text)
+// $…$：同一行里、两个 $ 内侧都不是空格、外侧都不挨着字母数字（「$5 到 $10」「US$5」「$HOME/$USER」都不算）
+const SINGLE = /(?<![\\$\w])\$(?![\s$])((?:\\.|[^$\\\n])+)(?<!\s)\$(?![\w$])/
+// 先认 $$…$$，里面的单个 $ 不再单独认
+const DOLLARS = new RegExp(`\\$\\$([\\s\\S]+?)\\$\\$|${SINGLE.source}`, 'g')
+
+/** 有公式标记（$$、\(、\[、$…$）才需要加载；代码里的也算进来，加载了也不会把代码当公式 */
+export const hasMath = (text: string): boolean => /\$\$|\\\(|\\\[/.test(text) || SINGLE.test(text)
 
 // 代码块、行内代码原样保留，不换公式标记
-const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/
+const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|``[^\n]+?``|`[^`\n]*`)/
+
+/** $$ 和公式写在同一行、公式又跨了几行：remark-math 不认，要换成块。隔了空行的不是一个公式，引用块里的不动 */
+const gluedBlock = (body: string): boolean =>
+  body.includes('\n') && !(/^[ \t]*\n/.test(body) && /\n[ \t]*$/.test(body)) && !/\n[ \t]*(?:\n|>)/.test(body)
 
 /**
- * \[…\] 换成独占几行的 $$ 块，\(…\) 换成行内的 $$…$$（remark-math 认的写法）。
+ * \[…\] 换成独占几行的 $$ 块，\(…\)、$…$ 换成行内的 $$…$$（remark-math 认的写法）。
  * Markdown 会把 \( 当成转义的括号，所以要在解析之前换。
  */
 export function normalizeMath(text: string): string {
@@ -23,7 +32,11 @@ export function normalizeMath(text: string): string {
         ? part
         : part
             .replace(/\\\[([\s\S]+?)\\\]/g, (_m, body: string) => `\n$$\n${body.trim()}\n$$\n`)
-            .replace(/\\\(([\s\S]+?)\\\)/g, (_m, body: string) => `$$${body.trim()}$$`),
+            .replace(/\\\(([\s\S]+?)\\\)/g, (_m, body: string) => `$$${body.trim()}$$`)
+            .replace(DOLLARS, (whole, double: string | undefined, single: string | undefined) => {
+              if (single !== undefined) return `$$${single}$$`
+              return double && gluedBlock(double) ? `\n$$\n${double.trim()}\n$$\n` : whole
+            }),
     )
     .join('')
 }

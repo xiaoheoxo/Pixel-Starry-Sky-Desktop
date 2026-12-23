@@ -105,8 +105,52 @@ describe('公式标记', () => {
     expect(require('katex').version).toBe(renderer('katex').version)
   })
 
-  it('单个 $ 不算公式', () => {
-    expect(hasMath('价格 $5 和 $10')).toBe(false)
+  it('单个 $ 包起来的公式也显示', async () => {
+    await loadMath()
+    for (const text of [
+      '质能方程 $E = mc^2$ 结束',
+      '设$x$、$y$为正数',
+      '| a |\n|---|\n| $x_1$ |',
+      '费用 $\\$5 + x$。',
+      '$a_1$ 和 *$b_1$*',
+    ]) {
+      expect(hasMath(text)).toBe(true)
+      const out = html(text)
+      expect(out).toContain('class="katex"')
+      expect(out).not.toContain('katex-error')
+    }
+  })
+
+  it('价格、环境变量、转义的 $、代码里的 $ 不算公式', () => {
+    for (const text of [
+      '价格 $5 和 $10',
+      '$5/$10',
+      '$5-$10，$20',
+      'US$5、HK$6',
+      '5$ 或 10$',
+      '$HOME/$USER',
+      '$PATH、$HOME',
+      '\\$x\\$',
+    ]) {
+      expect(hasMath(text)).toBe(false)
+      expect(normalizeMath(text)).toBe(text)
+    }
+    for (const code of ['`$x$`', '``a ` $x$``', '```sh\necho $x$\n```']) expect(normalizeMath(code)).toBe(code)
+  })
+
+  it('$$ 和公式写在同一行、公式跨几行时也显示成独立公式', async () => {
+    await loadMath()
+    for (const text of ['前\n$$E = mc^2\n+ 1$$\n后', '前\n$$\nE = mc^2\n+ 1$$\n后', '1. 甲\n   $$a\n   + b$$\n2. 乙']) {
+      const out = html(text)
+      expect(out).toContain('katex-display')
+      expect(out).not.toContain('katex-error')
+    }
+    // 本来就认的写法、隔了空行的两处 $$ 都不动
+    for (const text of ['$$\nx\n$$', '$$x$$', '> $$\n> x\n> $$', '进程号 $$ 一\n\n二 $$ 三'])
+      expect(normalizeMath(text)).toBe(text)
+  })
+
+  it('有公式标记才加载', () => {
     expect(hasMath('$$x$$')).toBe(true)
     expect(hasMath('\\(x\\)')).toBe(true)
   })
