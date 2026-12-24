@@ -53,7 +53,7 @@ export function menuModelPrice(
   return { price: ref, basis: isRelay ? 'relay-reference' : 'standard' }
 }
 
-const CURRENCY_SYMBOL: Record<ModelTokenPrice['currency'], string> = {
+export const CURRENCY_SYMBOL: Record<ModelTokenPrice['currency'], string> = {
   USD: '$',
   CNY: '¥',
   EUR: '€',

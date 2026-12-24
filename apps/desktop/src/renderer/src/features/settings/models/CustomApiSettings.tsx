@@ -1,3 +1,4 @@
+import { usePendingRemoval } from '../usePendingRemoval'
 // 设置 › 模型通道 › 自定义 API（docs/ui/custom-api.md §3.1）：接口列表、添加 / 编辑对话框、测试连接、读取模型、计价参照。
 // Key 只进不出：对话框里 Key 留空表示不改，附加请求头已保存的值显示为打码
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -13,6 +14,7 @@ import {
   Minimize2,
   Plus,
   RefreshCw,
+  Search,
   SlidersHorizontal,
   Trash2,
   X,
@@ -37,6 +39,7 @@ import { tr, translateMessage } from '@/i18n/core'
 import {
   readProviderModels,
   readRelayBilling,
+  getProviders,
   removeProvider,
   saveProvider,
   testProvider,
@@ -177,22 +180,100 @@ export function CustomApiSettings() {
   useI18n()
   const providers = useProviders()
   const [editing, setEditing] = useState<ProviderView | 'new' | null>(null)
-  const [removing, setRemoving] = useState<ProviderView | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [query, setQuery] = useState('')
+  const [managing, setManaging] = useState(false)
+  const [selection, setSelection] = useState(new Set<string>())
+  const [removing, setRemoving] = useState<ProviderView[]>([])
   const [error, setError] = useState<string | null>(null)
+  const { pending, schedule, status, busy, locked } = usePendingRemoval(
+    n => tr('channelSettings.pending', { n }),
+    commitRemoval,
+  )
+  const available = providers.providers.filter(p => !pending.some(item => item.id === p.id))
+  const selected = available.filter(p => selection.has(p.id))
+  const search = query.trim().toLowerCase()
+  const rows = available.filter(p =>
+    [p.name, p.baseUrl, PROTOCOL_SHORT[p.protocol], protocolLabel(p.protocol)].some(value =>
+      value.toLowerCase().includes(search),
+    ),
+  )
+  const visibleCount = rows.filter(p => selection.has(p.id)).length
+  function select(items: ProviderView[], checked: boolean) {
+    setSelection(prev => {
+      const next = new Set(prev)
+      for (const p of items)
+        if (checked) next.add(p.id)
+        else next.delete(p.id)
+      return next
+    })
+  }
 
+  // 密钥只在主进程保存。撤销窗口结束后才调用删除接口，逐条处理并保留失败项。
+  async function commitRemoval(items: ProviderView[]) {
+    const failed: string[] = []
+    for (const item of items) {
+      const current = getProviders().providers.find(p => p.id === item.id)
+      if (!current) continue
+      if (current.updatedAt !== item.updatedAt) {
+        failed.push(item.name)
+        continue
+      }
+      try {
+        await removeProvider(item.id)
+      } catch (e) {
+        failed.push(item.name + ' (' + translateMessage((e as Error).message) + ')')
+      }
+    }
+    select(items, false)
+    if (failed.length) {
+      const message = tr('channelSettings.failed') + ' · ' + failed.join('、')
+      setError(message)
+      void import('@/features/panes/store').then(m => m.notify(message))
+    }
+  }
+  function confirmRemoval() {
+    const items = removing
+    setRemoving([])
+    setError(null)
+    schedule(items)
+  }
   return (
     <div data-setting-title={tr('settings.models.ModelsSection.customApi')} className="mt-3 scroll-mt-4">
-      <div className="mb-2 flex items-start justify-between gap-3">
-        <p className="text-meta text-fg-muted">{tr('customApi.intro')}</p>
-        <span className="flex shrink-0 items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className="text-ui font-semibold text-fg">{tr('modelChannels.channel.custom')}</h3>
+        <Tag>{available.length}</Tag>
+        <span className="h-px flex-1 bg-line" />
+        <div className="flex w-full flex-wrap items-center gap-2 @min-[820px]:w-auto">
+          <label className="flex h-8 min-w-32 flex-1 items-center gap-1.5 rounded-md border border-line bg-surface px-2 text-fg-muted focus-within:border-line-strong @min-[820px]:w-40 @min-[820px]:flex-none">
+            <Search size={14} />
+            <input
+              type="search"
+              className="min-w-0 flex-1 text-meta text-fg outline-none"
+              placeholder={tr('channelSettings.search')}
+              aria-label={tr('channelSettings.search')}
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+          </label>
+          <Button
+            disabled={locked}
+            onClick={() => {
+              setManaging(!managing)
+              setSelection(new Set())
+            }}
+          >
+            {tr(managing ? 'channelSettings.done' : 'channelSettings.manage')}
+          </Button>
           <CcSwitchImportButton
-            onDone={n => void import('@/features/panes/store').then(m => m.notify(tr('ccSwitch.done', { n })))}
+            onDone={n => {
+              setQuery('')
+              void import('@/features/panes/store').then(m => m.notify(tr('ccSwitch.done', { n })))
+            }}
           />
-          <Button variant="outline" icon={Plus} onClick={() => setEditing('new')}>
+          <Button variant="primary" icon={Plus} onClick={() => setEditing('new')}>
             {tr('customApi.add')}
           </Button>
-        </span>
+        </div>
       </div>
       {(!providers.persistent || providers.warning) && (
         <p className="mb-2 flex items-center gap-1.5 text-meta text-warn">
@@ -200,38 +281,116 @@ export function CustomApiSettings() {
           {providers.warning ? translateMessage(providers.warning) : tr('customApi.notPersistent')}
         </p>
       )}
-      {providers.providers.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-line px-4 py-4 text-meta text-fg-muted">
-          {tr('customApi.empty')}
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-xl bg-surface shadow-sm">
-          {providers.providers.map(p => (
-            <ProviderRow key={p.id} p={p} onEdit={() => setEditing(p)} onRemove={() => setRemoving(p)} />
-          ))}
-        </div>
+      {error && (
+        <p role="alert" className="mb-2 text-meta break-words text-danger">
+          {error}
+        </p>
       )}
-      {editing && <ProviderDialog provider={editing === 'new' ? null : editing} close={() => setEditing(null)} />}
-      {removing && (
+      <div className="overflow-hidden rounded-xl bg-surface shadow-sm">
+        {status}
+        {locked ? null : managing ? (
+          <div className="flex flex-wrap items-center gap-3 bg-subtle px-4 py-2 text-meta text-fg-secondary">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                className="size-4 accent-accent"
+                ref={el => {
+                  if (el) el.indeterminate = visibleCount > 0 && visibleCount < rows.length
+                }}
+                disabled={!rows.length}
+                checked={!!rows.length && visibleCount === rows.length}
+                onChange={e => select(rows, e.target.checked)}
+              />
+              {tr('channelSettings.all')}
+            </label>
+            <span className="flex-1">
+              {selected.length === visibleCount
+                ? tr('projects.selected', { n: selected.length })
+                : tr('channelSettings.selected', { n: selected.length, hidden: selected.length - visibleCount })}
+            </span>
+            <Button variant="ghost" disabled={!selected.length} onClick={() => setSelection(new Set())}>
+              {tr('channelSettings.clear')}
+            </Button>
+            <Button
+              variant="ghost"
+              className="text-danger hover:text-danger"
+              disabled={!selected.length}
+              onClick={() => setRemoving(selected)}
+            >
+              {tr('channelSettings.delete')}
+            </Button>
+          </div>
+        ) : (
+          <div className="hidden items-center gap-3 bg-subtle py-2 pr-11 pl-4 text-meta text-fg-muted @min-[680px]:flex">
+            <span className="flex-1">{tr('channelSettings.endpoint')}</span>
+            <span className="w-40">{tr('channelSettings.protocol')}</span>
+            <span className="w-16">{tr('channelSettings.models')}</span>
+            <span className="w-16">{tr('channelSettings.rate')}</span>
+            <span className="w-3.5" />
+          </div>
+        )}
+        {!rows.length && !locked && (
+          <div className="p-6 text-center text-meta text-fg-muted">
+            {tr(available.length ? 'channelSettings.empty' : 'customApi.empty')}
+          </div>
+        )}
+        {rows.map(p => (
+          <ProviderRow
+            key={p.id}
+            p={p}
+            managing={managing}
+            locked={locked}
+            checked={selection.has(p.id)}
+            onCheck={value => select([p], value)}
+            onEdit={() => setEditing(p)}
+            onRemove={() => setRemoving([p])}
+          />
+        ))}
+      </div>
+      <details className="mt-2 text-meta text-fg-muted">
+        <summary className="cursor-pointer">{tr('modelChannels.custom.desc')}</summary>
+        <p className="mt-1">{tr('customApi.intro')}</p>
+      </details>
+      {editing && (
+        <ProviderDialog
+          provider={editing === 'new' ? null : editing}
+          close={() => setEditing(null)}
+          onSaved={() => setQuery('')}
+          onRemove={
+            editing === 'new' || locked
+              ? undefined
+              : () => {
+                  setEditing(null)
+                  setRemoving([editing])
+                }
+          }
+        />
+      )}
+      {removing.length > 0 && (
         <ConfirmDialog
           danger
-          title={tr('customApi.deleteTitle', { p0: removing.name })}
-          description={tr('customApi.deleteBody')}
+          title={
+            removing.length === 1
+              ? tr('customApi.deleteTitle', { p0: removing[0].name })
+              : tr('channelSettings.confirm', { n: removing.length })
+          }
+          description={
+            <>
+              {tr('customApi.deleteBody')}
+              <span className="mt-2 block max-h-48 overflow-y-auto rounded-md bg-subtle p-2">
+                {removing.map(p => (
+                  <span key={p.id} className="block break-all">
+                    {p.name} · {p.baseUrl}
+                  </span>
+                ))}
+              </span>
+            </>
+          }
           confirmLabel={tr('customApi.delete')}
           cancelLabel={tr('customApi.cancel')}
           busy={busy}
-          error={error}
-          onCancel={() => {
-            setRemoving(null)
-            setError(null)
-          }}
-          onConfirm={() => {
-            setBusy(true)
-            removeProvider(removing.id)
-              .then(() => setRemoving(null))
-              .catch(e => setError(translateMessage((e as Error).message)))
-              .finally(() => setBusy(false))
-          }}
+          onCancel={() => setRemoving([])}
+          onConfirm={confirmRemoval}
         />
       )}
     </div>
@@ -263,59 +422,84 @@ function Tag({ tone, children }: { tone?: 'danger' | 'warn'; children: ReactNode
   )
 }
 
-/**
- * 接口列表的一行（docs/ui/custom-api.md §16）：名称、地址各自截断；谁来执行、协议、模型数和状态标签放右边不截断。
- * 整行点开编辑，删除悬停 / 聚焦时出现
- */
-function ProviderRow({ p, onEdit, onRemove }: { p: ProviderView; onEdit: () => void; onRemove: () => void }) {
+function ProviderRow({
+  p,
+  managing,
+  locked,
+  checked,
+  onCheck,
+  onEdit,
+  onRemove,
+}: {
+  p: ProviderView
+  managing: boolean
+  locked: boolean
+  checked: boolean
+  onCheck: (value: boolean) => void
+  onEdit: () => void
+  onRemove: () => void
+}) {
   return (
-    <div className="group flex items-center gap-1 border-t border-line-subtle pr-2 first:border-t-0 hover:bg-hover">
+    <div
+      className={cn(
+        'group flex items-center gap-1 border-t border-line-subtle pr-2 first:border-t-0 hover:bg-hover',
+        checked && 'bg-accent-soft',
+      )}
+    >
+      {managing && (
+        <input
+          type="checkbox"
+          className="ml-4 size-4 shrink-0 cursor-pointer accent-accent"
+          aria-label={p.name}
+          checked={checked}
+          disabled={locked}
+          onChange={e => onCheck(e.target.checked)}
+        />
+      )}
       <button
         type="button"
         onClick={onEdit}
         title={tr('customApi.edit')}
-        className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left"
+        className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 py-2.5 pl-4 text-left"
       >
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-ui text-fg">{p.name}</span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              <span className="flex items-center gap-0.5">
-                {protocolExecutors(p.protocol).map(e => (
-                  <EngineIcon key={e} engine={e} size={14} />
-                ))}
-              </span>
-              <span title={protocolLabel(p.protocol)}>
-                <Tag>
-                  <span className="font-mono">{PROTOCOL_SHORT[p.protocol]}</span>
-                </Tag>
-              </span>
-              {p.models.length > 0 && (
-                <span className="text-meta text-fg-muted tabular-nums">
-                  {tr('customApi.modelCount', { n: p.models.length })}
-                </span>
-              )}
-            </span>
+        <span className="flex min-w-0 basis-full flex-col gap-0.5 @min-[680px]:flex-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="truncate text-ui text-fg">{p.name}</span>
+            {!p.keyHint && <Tag tone="danger">{tr('customApi.noKey')}</Tag>}
+            {!p.models.length && <Tag tone="warn">{tr('customApi.modelCount', { n: 0 })}</Tag>}
+            {p.insecure && <Tag tone="warn">{tr('customApi.insecure')}</Tag>}
           </span>
-          <span className="flex min-w-0 items-center gap-2">
-            <span data-private="host" className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted">
-              {p.baseUrl}
-            </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              {!p.keyHint && <Tag tone="danger">{tr('customApi.noKey')}</Tag>}
-              {p.models.length === 0 && <Tag tone="warn">{tr('customApi.modelCount', { n: 0 })}</Tag>}
-              {p.insecure && <Tag tone="warn">{tr('customApi.insecure')}</Tag>}
-              {p.costMultiplier != null && <Tag>{formatMultiplier(p.costMultiplier)}</Tag>}
-            </span>
+          <span className="truncate font-mono text-meta text-fg-muted">{p.baseUrl}</span>
+        </span>
+        <span className="flex flex-wrap items-center gap-1.5 @min-[680px]:w-40" title={protocolLabel(p.protocol)}>
+          <Tag>
+            <span className="font-mono">{PROTOCOL_SHORT[p.protocol]}</span>
+          </Tag>
+          <span className="inline-flex gap-0.5">
+            {protocolExecutors(p.protocol).map(e => (
+              <EngineIcon key={e} engine={e} size={13} />
+            ))}
           </span>
         </span>
-        <ChevronRight size={14} strokeWidth={1.5} className="shrink-0 text-fg-faint" />
+        <span className="text-meta text-fg-secondary tabular-nums @min-[680px]:w-16">
+          <span className="@min-[680px]:hidden">{tr('customApi.modelCount', { n: p.models.length })}</span>
+          <span className="hidden @min-[680px]:inline">{p.models.length}</span>
+        </span>
+        <span className="text-meta text-fg-secondary tabular-nums @min-[680px]:w-16">
+          {p.costMultiplier != null ? formatMultiplier(p.costMultiplier) : '—'}
+        </span>
+        <ChevronRight size={14} className="ml-auto shrink-0 text-fg-faint" />
       </button>
       <IconButton
         icon={Trash2}
-        label={tr('customApi.delete')}
+        label={tr('customApi.delete') + ' · ' + p.name}
+        disabled={locked}
         onClick={onRemove}
-        className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+        className={
+          managing
+            ? 'text-danger'
+            : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100'
+        }
       />
     </div>
   )
@@ -436,10 +620,14 @@ const saveBox = (b: DialogBox): void => {
 export function ProviderDialog({
   provider,
   close,
+  onRemove,
+  onSaved,
   initialProtocol,
 }: {
   provider: ProviderView | null
   close(): void
+  onRemove?(): void
+  onSaved?(): void
   /** 新建时先选好的协议（新手指导按默认引擎给）：按「自定义」开，地址留空，协议还能改 */
   initialProtocol?: ProviderProtocol
 }) {
@@ -644,6 +832,7 @@ export function ProviderDialog({
     try {
       if (kind === 'save') {
         await saveProvider(data)
+        onSaved?.()
         close()
       } else if (kind === 'test') setResult(await testProvider(data))
       else if (kind === 'billing') {
@@ -1266,7 +1455,14 @@ export function ProviderDialog({
           </div>
         </div>
         <footer className="flex shrink-0 items-center gap-2 border-t border-line px-5 py-2.5">
-          <span className="text-meta text-fg-faint">{tr('customApi.shortcut', { p0: isMac ? '⌘S' : 'Ctrl+S' })}</span>
+          {onRemove && (
+            <Button variant="ghost" className="text-danger" disabled={locked} onClick={onRemove}>
+              {tr('customApi.delete')}
+            </Button>
+          )}
+          <span className="text-meta text-fg-faint @max-[520px]:hidden">
+            {tr('customApi.shortcut', { p0: isMac ? '⌘S' : 'Ctrl+S' })}
+          </span>
           <span className="flex-1" />
           <Button variant="ghost" disabled={locked} onClick={requestClose}>
             {tr('customApi.cancel')}

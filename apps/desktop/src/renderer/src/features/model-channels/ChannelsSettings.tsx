@@ -1,10 +1,8 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-// 设置 › 模型通道（docs/ui/model-channels.md §2.1）：四张通道卡（状态 + 授权 / 登录按钮），自定义接口列在第四张里；
-// 最下面「新对话用：接着上次 / 固定为」（§2.6）
 import { useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, Columns2, LogIn, PanelTop } from 'lucide-react'
-import { Button, EngineIcon, PlanBadge, Popover, Segmented, Select, Spinner, cn } from '@/ui'
+import { Logo, Button, EngineIcon, PlanBadge, Popover, Segmented, Select, Spinner, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { useAccount } from '@/features/account/useAccount'
 import { usePlatformCatalog } from '@/features/account/platform'
@@ -25,7 +23,6 @@ import {
   type ChannelId,
 } from './channelModel'
 import {
-  CHANNEL_DIGIT,
   CHANNEL_NUMBER,
   accountText,
   channelFix,
@@ -48,16 +45,17 @@ export function ChannelsSettings() {
   return (
     <div data-setting-title={tr('modelChannels.title')} className="flex flex-col gap-3">
       <PlatformCard />
-      <AuthCard channel="claude" />
-      <AuthCard channel="chatgpt" />
-      <AuthCard channel="google" />
-      <Card channel="custom" status={tr('modelChannels.custom.desc')}>
-        <div className="border-t border-line-subtle px-4 pb-3">
-          <CustomApiSettings />
-        </div>
-      </Card>
-      <NewTaskRow />
-      <MenuLayoutRow />
+      <h3 className="mt-2 flex items-center gap-3 text-ui font-semibold text-fg">
+        {tr('channelSettings.subscriptions')}
+        <span className="h-px flex-1 bg-line" />
+      </h3>
+      {/* 单列时共用操作栏宽度，避免账号下拉箭头把某一行的授权标记挤向左边。 */}
+      <div className="grid grid-cols-1 gap-3 @min-[max(520px,36em)]:@max-[800px]:grid-cols-[minmax(0,1fr)_auto] @min-[800px]:grid-cols-3">
+        <AuthCard channel="claude" />
+        <AuthCard channel="chatgpt" />
+        <AuthCard channel="google" />
+      </div>
+      <CustomApiSettings />
     </div>
   )
 }
@@ -70,46 +68,80 @@ function Card({
   primary,
   secondary,
   children,
+  ready,
+  balance,
 }: {
   channel: ChannelId
   status: ReactNode
   sub?: ReactNode
-  /** 右边按钮区分三列：图标、主按钮、次按钮，宽度至少这么宽，几张卡的按钮上下对齐（按钮自己用 w-full）；字大、英文长时跟着变宽，不换行 */
   icon?: ReactNode
   primary?: ReactNode
   secondary?: ReactNode
   children?: ReactNode
+  ready?: boolean
+  balance?: string | null
 }) {
+  const platform = channel === 'platform'
   return (
     <div
       data-channel-card={channel}
       data-setting-title={channelLabel(channel)}
-      className="scroll-mt-4 rounded-xl bg-surface shadow-sm"
+      className={cn(
+        'min-w-0 rounded-xl bg-surface shadow-sm',
+        !platform && '@max-[800px]:col-span-full @max-[800px]:grid @max-[800px]:grid-cols-subgrid [&>*]:col-span-full',
+      )}
     >
-      <div className="flex items-center gap-3 px-4 py-3">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-subtle text-meta font-semibold text-fg-secondary">
-          {CHANNEL_DIGIT[channel]}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-ui font-medium text-fg">{channelLabel(channel)}</span>
-          <span className="block truncate text-meta text-fg-muted">{status}</span>
-          {/* 说明和报错可能较长：换行显示，不截断 */}
-          {sub && <span className="block break-words text-meta text-fg-faint">{sub}</span>}
-        </span>
-        {(icon || primary || secondary) && (
-          <span className="flex shrink-0 items-center gap-2">
-            <span className="flex w-4 justify-center">{icon}</span>
-            {secondary ? (
-              <>
-                <span className="flex min-w-28">{primary}</span>
-                <span className="flex min-w-24">{secondary}</span>
-              </>
-            ) : (
-              // 只有一个按钮（登录、授权、修复）：占两列，靠右
-              <span className="flex min-w-[13.5rem] justify-end">{primary}</span>
+      <div
+        className={cn(
+          'items-center gap-3 px-4 py-3',
+          platform ? 'flex flex-wrap' : 'grid grid-cols-subgrid @min-[800px]:grid-cols-1 @min-[800px]:py-4',
+        )}
+      >
+        {platform && <Logo size={36} />}
+        <div
+          className={cn(
+            'min-w-0',
+            platform && 'flex-1 basis-44 @min-[800px]:basis-auto',
+            ready && 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2',
+          )}
+        >
+          <div className="flex items-center gap-2 text-ui font-medium text-fg">
+            {icon}
+            <span className={ready ? 'truncate' : undefined}>
+              {platform ? channelLabel(channel) : channelShort(channel)}
+            </span>
+          </div>
+          {ready && (
+            <span className="flex items-center gap-1.5 text-label whitespace-nowrap text-success @min-[max(520px,36em)]:@max-[800px]:row-span-2">
+              <span className="size-1.5 rounded-full bg-current" />
+              {tr('modelChannels.auth.done')}
+            </span>
+          )}
+          <div
+            className={cn(
+              'mt-1 min-w-0 truncate text-meta text-fg-muted',
+              ready && 'col-span-full leading-[max(18px,1.4em)] @min-[max(520px,36em)]:@max-[800px]:col-auto',
             )}
+          >
+            {status}
+          </div>
+          {sub && <div className="col-span-full mt-1 text-meta break-words text-fg-muted">{sub}</div>}
+        </div>
+        {balance && (
+          <span className="text-ui font-semibold text-fg tabular-nums">
+            <span className="mr-2 text-meta font-normal text-fg-muted">{tr('channelSettings.balance')}</span>
+            {balance}
           </span>
         )}
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-2 empty:hidden',
+            !platform && '@min-[800px]:border-t @min-[800px]:border-line-subtle @min-[800px]:pt-3',
+          )}
+        >
+          {primary}
+          {secondary}
+        </div>
       </div>
       {children}
     </div>
@@ -121,6 +153,7 @@ function PlatformCard() {
   const account = useAccount()
   const catalog = usePlatformCatalog()
   const settings = useSettings()
+  const [signOut, setSignOut] = useState(false)
   if (!catalog.email)
     return (
       <Card
@@ -136,27 +169,34 @@ function PlatformCard() {
   return (
     <Card
       channel="platform"
-      status={
-        <>
-          <span className="text-fg">{catalog.email}</span>
-          {account.balanceText && (
-            <span className="tabular-nums">
-              {' '}
-              {tr('settings.models.ModelsSection.balance', { p0: account.balanceText })}
-            </span>
-          )}
-        </>
-      }
-      sub={tr('modelChannels.platform.engines')}
+      status={catalog.email}
+      balance={account.balanceText}
       primary={
-        <Button className={FILL} onClick={() => settings.openSettings('account')}>
+        <Button className="justify-center" onClick={() => settings.openSettings('account')}>
           {tr('modelChannels.platform.account')}
         </Button>
       }
       secondary={
-        <Button variant="ghost" className={FILL} onClick={() => void account.logout()}>
-          {tr('modelChannels.platform.signOut')}
-        </Button>
+        <>
+          <Button variant="ghost" className="justify-center" onClick={() => setSignOut(true)}>
+            {tr('modelChannels.platform.signOut')}
+          </Button>
+          {signOut && (
+            <ConfirmDialog
+              danger
+              title={tr('channelSettings.signOut')}
+              description={<span data-private="email">{catalog.email}</span>}
+              confirmLabel={tr('modelChannels.platform.signOut')}
+              cancelLabel={tr('customApi.cancel')}
+              busy={false}
+              onCancel={() => setSignOut(false)}
+              onConfirm={() => {
+                setSignOut(false)
+                void account.logout()
+              }}
+            />
+          )}
+        </>
       }
     />
   )
@@ -186,7 +226,8 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
   const remote = machine !== 'local'
   // Codex 用 config.toml 里自己的接口（docs/ui/model-channels.md §3 第 6 条）
   const provider = state.kind === 'ready' && info?.auth?.kind === 'provider' ? (info.auth.provider ?? '') : null
-  const canNote = channel === 'google' && state.kind === 'ready' && !remote && info?.auth?.kind !== 'apiKey'
+  const localLogin = state.kind === 'ready' && !remote && provider === null && info?.auth?.kind !== 'apiKey'
+  const canNote = channel === 'google' && localLogin
   // 订阅账号多开（docs/ui/engine-accounts.md）：本机、用订阅登录的才有账号下拉和「管理账号」
   const accountEngine = ACCOUNT_ENGINE[channel]
   const accounts = useAccounts(accountEngine)
@@ -214,7 +255,7 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
       const googlePlan = planInfo('google', info?.account?.plan)
       status = (
         <span className="inline-flex max-w-full items-center gap-1.5 align-bottom">
-          <span className="truncate text-fg">{prefs.googleNote || tr('modelChannels.auth.done')}</span>
+          <span className="truncate text-fg">{prefs.googleNote || 'Google'}</span>
           {googlePlan && <PlanBadge label={googlePlan.label} tone={googlePlan.tone} />}
           {canNote && !editingNote && (
             <button
@@ -232,14 +273,15 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
         </span>
       )
     } else {
-      const signedIn = accountText(info?.account, channel)
+      const fallback = localLogin
+        ? executorName(engine)
+        : tr(info?.auth?.kind === 'apiKey' ? 'modelChannels.authCard.apiKey' : 'modelChannels.auth.done')
       status = (
         <>
           <span className="text-fg">
             {provider !== null
               ? tr('modelChannels.authCard.provider', { p0: provider })
-              : signedIn ||
-                tr(info?.auth?.kind === 'apiKey' ? 'modelChannels.authCard.apiKey' : 'modelChannels.auth.done')}
+              : accountText(info?.account, channel) || fallback}
           </span>
           {multi && accounts.accounts.length > 1 && (
             <span> · {tr('accounts.count', { n: accounts.accounts.length })}</span>
@@ -251,8 +293,13 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
     if (multi) {
       primary = (
         <>
-          <span ref={pickerAnchor} className="flex w-full">
-            <Button className={FILL} aria-haspopup="menu" aria-expanded={picker} onClick={() => setPicker(v => !v)}>
+          <span ref={pickerAnchor} className="flex">
+            <Button
+              className="justify-center"
+              aria-haspopup="menu"
+              aria-expanded={picker}
+              onClick={() => setPicker(v => !v)}
+            >
               {tr('accounts.switch')}
               <ChevronDown size={13} strokeWidth={1.75} className="text-fg-muted" />
             </Button>
@@ -294,19 +341,19 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
         </>
       )
       secondary = (
-        <Button variant="ghost" className={FILL} onClick={() => openAccountsPage(channel)}>
+        <Button variant="ghost" className="justify-center" onClick={() => openAccountsPage(channel)}>
           {tr('accounts.manage')}
         </Button>
       )
     } else if (!remote && !(provider !== null && !info?.account)) {
       const logoutButton = (
-        <Button variant="ghost" className={FILL} onClick={() => setConfirm('logout')}>
+        <Button variant="ghost" className="justify-center" onClick={() => setConfirm('logout')}>
           {tr('modelChannels.authCard.logout')}
         </Button>
       )
       if (provider === null) {
         primary = (
-          <Button className={FILL} onClick={() => setConfirm('switch')}>
+          <Button className="justify-center" onClick={() => setConfirm('switch')}>
             {tr('modelChannels.authCard.switch')}
           </Button>
         )
@@ -342,7 +389,8 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
             desc
           ) : null
         }
-        icon={<EngineIcon engine={engine} size={14} className="opacity-70" />}
+        ready={localLogin}
+        icon={<EngineIcon engine={engine} size={21} />}
         primary={primary}
         secondary={secondary}
       >
@@ -357,7 +405,7 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
               setEditingNote(false)
             }}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 autoFocus
                 data-google-note-input
@@ -373,7 +421,7 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
                 spellCheck={false}
                 placeholder={tr('modelChannels.google.notePlaceholder')}
                 aria-label={tr('modelChannels.google.noteLabel')}
-                className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2.5 text-meta text-fg outline-none placeholder:text-fg-faint focus:border-line-strong"
+                className="h-8 min-w-24 flex-1 rounded-md border border-line bg-surface px-2.5 text-meta text-fg outline-none placeholder:text-fg-faint focus:border-line-strong"
               />
               <Button type="submit">{tr('modelChannels.google.noteSave')}</Button>
               {prefs.googleNote && (
@@ -422,13 +470,12 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
 }
 
 /** 按钮撑满它那一列、文字居中 */
-const FILL = 'w-full justify-center'
 
 const fixKey = (fix: NonNullable<ReturnType<typeof channelFix>>): 'install' | 'update' | 'view' =>
   fix === 'install' ? 'install' : fix === 'update' ? 'update' : 'view'
 
 /** 输入框模型菜单的排法：标签页（默认）/ 两栏（§2.3） */
-function MenuLayoutRow() {
+export function MenuLayoutRow() {
   useI18n()
   const prefs = useChannelPrefs()
   return (
@@ -454,7 +501,7 @@ function MenuLayoutRow() {
 }
 
 /** 「新对话用」：接着上次（默认）/ 固定为某个模型 */
-function NewTaskRow() {
+export function NewTaskRow() {
   useI18n()
   const prefs = useChannelPrefs()
   const defaultEngine = useEngineState(s => s.defaults?.engine) ?? 'claude'

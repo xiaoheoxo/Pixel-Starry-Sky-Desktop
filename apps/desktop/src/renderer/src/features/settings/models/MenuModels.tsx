@@ -2,7 +2,7 @@
 // 每行显示名 + id、新 / 旧版、能跑它的工具、线路数、最低倍率、上下文窗口（灰字是官方标的窗口，留空时引擎用自己知道的）、开关
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EngineId } from '@pixelsky/protocol'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
 import { EngineIcon, Switch, cn } from '@/ui'
 import { tr, translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -11,9 +11,9 @@ import {
   groupsForModel,
   setModelHidden,
   setModelsHidden,
-  showAllModels,
   usePlatformCatalog,
 } from '@/features/account/platform'
+import { useChannelPrefs } from '@/features/model-channels/channelPrefs'
 import { ContextWindowInput } from './ContextWindowInput'
 import { formatTokens } from './tokenCount'
 import {
@@ -22,6 +22,8 @@ import {
   groupByVendor,
   groupState,
   oldModels,
+  matchesModel,
+  normalizeModelSearch,
   prettyModelName,
   type Vendor,
 } from './menuModelRules'
@@ -47,7 +49,6 @@ function readSeen(): string[] | null {
 }
 
 type Filter = 'all' | 'shown' | 'hidden'
-const norm = (s: string) => s.toLowerCase().replace(/[\s-]+/g, '')
 
 export function MenuModels({
   models,
@@ -71,6 +72,10 @@ export function MenuModels({
   const catalog = usePlatformCatalog()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const { newTask } = useChannelPrefs()
+  const defaultModel = newTask.mode === 'fixed' && newTask.choice.channel === 'platform' ? newTask.choice.model : null
+  const [hideOld, setHideOld] = useState(false)
+  const [filteredClosed, setFilteredClosed] = useState(new Set<Vendor>())
   const [closed, setClosed] = useState<Set<Vendor>>(() => new Set(['image']))
   // 「新」：和打开这一页之前记下的比；记录在下面的 effect 里更新，这一次打开的标记留到离开
   const [seenBefore] = useState(readSeen)
@@ -89,20 +94,31 @@ export function MenuModels({
   }, [modelsKey])
 
   const old = useMemo(() => oldModels(models), [models])
-  const shownCount = models.filter(m => !hidden.includes(m)).length
-  const q = norm(query)
-  const pass = (m: string) =>
-    (!q || norm(m).includes(q) || norm(prettyModelName(m)).includes(q)) &&
-    (filter === 'all' || (filter === 'shown') === !hidden.includes(m))
+  const scope = hideOld ? models.filter(m => !old.has(m)) : models
+  const shownCount = scope.filter(m => !hidden.includes(m)).length
+  const q = normalizeModelSearch(query)
+  const pass = (m: string) => matchesModel(m, q) && (filter === 'all' || (filter === 'shown') === !hidden.includes(m))
   const oldShown = [...old].filter(m => !hidden.includes(m))
-  const sections = groupByVendor(models)
+  const filtering = !!q || filter !== 'all'
+  const sections = groupByVendor(scope)
     .map(g => ({ ...g, rows: g.models.filter(pass) }))
     .filter(g => g.rows.length > 0)
 
   return (
     <>
       <div className="mb-2">
-        <div className="text-ui font-medium text-fg">{tr('settings.models.ModelsSection.modelsShownInMenu')}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-ui font-medium text-fg">
+          {tr('settings.models.ModelsSection.modelsShownInMenu')}
+          {old.size > 0 && (
+            <div
+              title={tr('menuModels.collapseHint')}
+              className="flex items-center gap-2 text-meta font-normal text-fg-secondary"
+            >
+              {tr('menuModels.collapse', { n: old.size })}
+              <Switch checked={hideOld} label={tr('menuModels.collapse', { n: old.size })} onChange={setHideOld} />
+            </div>
+          )}
+        </div>
         <p className="mt-1 text-meta text-fg-muted">{tr('menuModels.hint')}</p>
         {windowError && (
           <p role="alert" className="mt-1 text-meta text-danger">
@@ -111,20 +127,27 @@ export function MenuModels({
         )}
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <input
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          placeholder={tr('menuModels.search')}
-          aria-label={tr('menuModels.search')}
-          spellCheck={false}
-          className="h-8 min-w-44 flex-1 rounded-lg border border-transparent bg-surface px-2.5 text-meta text-fg shadow-sm outline-none placeholder:text-fg-faint focus:border-accent-line"
-        />
+        <label className="flex h-9 min-w-44 flex-1 items-center gap-2 rounded-lg border border-transparent bg-surface px-2.5 text-fg-muted shadow-sm focus-within:border-accent-line">
+          <Search size={15} />
+          <input
+            type="search"
+            value={query}
+            onChange={e => {
+              setQuery(e.target.value)
+              setFilteredClosed(new Set())
+            }}
+            placeholder={tr('menuModels.search')}
+            aria-label={tr('menuModels.search')}
+            spellCheck={false}
+            className="min-w-0 flex-1 text-meta text-fg outline-none placeholder:text-fg-faint"
+          />
+        </label>
         <div role="tablist" className="inline-flex rounded-md bg-subtle p-0.5">
           {(
             [
-              ['all', 'menuModels.filterAll', models.length],
+              ['all', 'menuModels.filterAll', scope.length],
               ['shown', 'menuModels.filterShown', shownCount],
-              ['hidden', 'menuModels.filterHidden', models.length - shownCount],
+              ['hidden', 'menuModels.filterHidden', scope.length - shownCount],
             ] as const
           ).map(([f, key, n]) => (
             <button
@@ -132,7 +155,10 @@ export function MenuModels({
               type="button"
               role="tab"
               aria-selected={filter === f}
-              onClick={() => setFilter(f)}
+              onClick={() => {
+                setFilter(f)
+                setFilteredClosed(new Set())
+              }}
               className={cn(
                 'rounded px-2.5 py-1 text-meta whitespace-nowrap',
                 filter === f ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg',
@@ -153,10 +179,10 @@ export function MenuModels({
             {tr('menuModels.hideOld', { n: oldShown.length })}
           </button>
         )}
-        {hidden.some(m => models.includes(m)) && (
+        {shownCount < scope.length && (
           <button
             type="button"
-            onClick={showAllModels}
+            onClick={() => setModelsHidden(scope, false)}
             className="h-6 rounded-full border border-dashed border-line-strong px-2.5 text-meta text-fg-muted hover:border-solid hover:text-fg"
           >
             {tr('settings.models.ModelsSection.showAll')}
@@ -166,11 +192,17 @@ export function MenuModels({
       <div className="overflow-hidden rounded-xl bg-surface shadow-sm">
         {sections.length === 0 && (
           <div className="px-4 py-3 text-center text-meta text-fg-faint">
-            {tr('session.ModelSourceMenu.noMatchingModels')}
+            {hideOld && [...old].some(pass) ? (
+              <button type="button" className="text-accent-fg hover:underline" onClick={() => setHideOld(false)}>
+                {tr('menuModels.showOlder')}
+              </button>
+            ) : (
+              tr('session.ModelSourceMenu.noMatchingModels')
+            )}
           </div>
         )}
         {sections.map(g => {
-          const isClosed = closed.has(g.vendor) && !q
+          const isClosed = (filtering ? filteredClosed : closed).has(g.vendor)
           const state = groupState(g.models, hidden)
           const rates = g.models.map(m => groupsForModel(catalog.groups, m)[0]?.rate_multiplier ?? Infinity)
           const minRate = Math.min(...rates)
@@ -182,7 +214,7 @@ export function MenuModels({
                   type="button"
                   aria-expanded={!isClosed}
                   onClick={() =>
-                    setClosed(s => {
+                    (filtering ? setFilteredClosed : setClosed)(s => {
                       const next = new Set(s)
                       if (next.has(g.vendor)) next.delete(g.vendor)
                       else next.add(g.vendor)
@@ -227,12 +259,17 @@ export function MenuModels({
                   return (
                     <div
                       key={m}
-                      className="group flex min-h-9 items-center gap-2.5 border-t border-line-subtle px-3 hover:bg-hover"
+                      className="group flex min-h-12 flex-wrap items-center gap-2.5 border-t border-line-subtle px-3 py-2 hover:bg-hover @max-[600px]:gap-2"
                     >
-                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5 @max-[600px]:basis-full">
                         <span className={cn('truncate text-list', shown ? 'text-fg' : 'text-fg-faint')}>{name}</span>
                         {name.toLowerCase() !== m.toLowerCase() && (
                           <span className="truncate font-mono text-label text-fg-faint">{m}</span>
+                        )}
+                        {defaultModel === m && (
+                          <span className="shrink-0 rounded bg-accent-soft px-1 text-label text-accent-fg">
+                            {tr('menuModels.default')}
+                          </span>
                         )}
                         {fresh.has(m) && (
                           <span
@@ -251,9 +288,9 @@ export function MenuModels({
                           </span>
                         )}
                       </span>
-                      <span className="flex shrink-0 items-center gap-0.5">
+                      <span className="flex shrink-0 items-center gap-0.5 @max-[600px]:mr-auto">
                         {modelEngines(m, lists).map(e => (
-                          <EngineIcon key={e} engine={e} size={12} />
+                          <EngineIcon key={e} engine={e} size={15} />
                         ))}
                       </span>
                       <span className="w-14 shrink-0 text-right text-meta text-fg-faint tabular-nums">
