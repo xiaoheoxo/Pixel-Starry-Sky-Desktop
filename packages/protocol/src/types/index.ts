@@ -6,6 +6,8 @@ export type {
   MessageInput,
   ProjectRecord,
   AddProjectsResult,
+  ProjectRemoval,
+  RemoveProjectsResult,
   EngineSessionState,
   ProjectFolder,
   QueueSettings,

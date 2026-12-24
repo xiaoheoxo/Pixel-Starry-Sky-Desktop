@@ -26,6 +26,16 @@ export interface AddProjectsResult {
   failed: { path: string; error: string }[]
 }
 
+/** 确认移出时看到的项目和会话数，撤销期结束后由宿主复核。 */
+export type ProjectRemoval = Pick<ProjectRecord, 'id' | 'name' | 'path'> & { count: number }
+
+export interface RemoveProjectsResult {
+  /** 实际移出的项目 ID，供侧栏清理分区、置顶等偏好。 */
+  ids: string[]
+  /** 确认后有变化而跳过的项目名。 */
+  changed: string[]
+}
+
 export type TurnOutcome = 'completed' | 'interrupted' | 'failed'
 
 export interface SessionSettings {

@@ -96,6 +96,8 @@ export type {
   PermissionMode,
   ProjectRecord,
   AddProjectsResult,
+  ProjectRemoval,
+  RemoveProjectsResult,
   EngineSessionState,
   ProjectFolder,
   Question,

@@ -29,6 +29,8 @@ import type {
   SearchResponse,
   OpenedSession,
   ProjectRecord,
+  ProjectRemoval,
+  RemoveProjectsResult,
   ProjectFolder,
   AddProjectsResult,
   SessionGoal,
@@ -120,6 +122,7 @@ export interface EngineBridge {
   pickProjectImports(kind: ProjectImportPicker): Promise<ProjectImportBatch | null>
   previewProjectPaths(text: string): Promise<ProjectImportBatch>
   removeProject(id: string): Promise<void>
+  removeProjects(items: ProjectRemoval[]): Promise<RemoveProjectsResult>
   /** 只改显示名，磁盘上的文件夹不变 */
   renameProject(id: string, name: string): Promise<ProjectRecord>
   /** 改项目的附加文件夹（整组替换；只对之后新建的对话生效，docs/ui/multi-root-projects.md §3） */

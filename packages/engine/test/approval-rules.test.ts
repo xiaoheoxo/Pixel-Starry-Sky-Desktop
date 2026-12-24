@@ -226,7 +226,7 @@ describe('存和删', () => {
         .map(r => r.value),
     ).toEqual(['git status', 'npm test'])
     expect(emitted).toHaveLength(2)
-    rules.dropProject('p1')
+    rules.dropProjects(new Set(['p1']))
     expect(rules.list().map(r => r.value)).toEqual(['npm test'])
     expect(rules.remove(rules.list()[0].id)).toEqual([])
     expect(reload().list()).toEqual([])
