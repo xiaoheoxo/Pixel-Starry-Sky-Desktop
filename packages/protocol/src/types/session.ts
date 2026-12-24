@@ -518,6 +518,21 @@ export interface SideTurn {
 }
 
 /**
+ * 旁聊附带的图片、文件（前几问发过的由界面一起带上，新的在前）。给了它（哪怕是空的）就放开只读工具：读文件、搜索、查网页；
+ * 不给还是只能就对话回答（手机上的旁聊，docs/ui/rewind-fork-sidechat.md §3）
+ */
+export interface SideExtra {
+  attachments?: ImageAttachment[]
+  files?: FileAttachment[]
+}
+
+/** 旁聊正在查什么：读文件、搜索、查网页、跑只读命令（Codex） */
+export interface SideStep {
+  kind: 'read' | 'search' | 'web' | 'run'
+  target: string
+}
+
+/**
  * 会话运行状态（不保存，只在内存里）：
  * - idle 空闲
  * - starting 正在启动引擎

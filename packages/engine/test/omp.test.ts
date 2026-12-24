@@ -562,6 +562,22 @@ describe('oh-my-pi 适配器', () => {
     await host!.send(session.id, '再来')
     await wait(() => idle(session.id) && snap(session.id).items.filter(i => i.kind === 'user').length === 2)
   })
+  it('旁聊能查东西时：不用 btw，复制会话文件起只有只读工具的临时进程照普通消息问', async () => {
+    const { session, argvs, messages } = setup()
+    await host!.send(session.id, '你好')
+    await wait(() => idle(session.id) && !!snap(session.id).record.engineSessionId)
+    const before = readFileSync(snap(session.id).record.engineSessionId!, 'utf8')
+    const from = messages().length
+    const answer = await host!.sideQuestion(session.id, '看一下', [], {})
+    expect(answer).toBeTruthy()
+    expect(argvs().at(-1).argv).toContain('--tools=read,grep,glob,web_search')
+    const types = messages()
+      .slice(from)
+      .map(m => m.type)
+    expect(types).toContain('prompt')
+    expect(types).not.toContain('btw')
+    expect(readFileSync(snap(session.id).record.engineSessionId!, 'utf8')).toBe(before)
+  })
   it('旁聊：会话是 Persistent 时不用会话进程的 btw，复制会话文件起临时进程按 max 问', async () => {
     const { session, adapter, argvs, messages } = setup()
     await host!.send(session.id, '你好')

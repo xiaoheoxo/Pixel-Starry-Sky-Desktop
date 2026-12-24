@@ -8,7 +8,7 @@ import type { EngineId, EngineInfo, HostEvent, Item } from '@pixelsky/protocol'
 import { ClaudeAdapter, EngineHost } from '../src'
 import type { EngineAdapter, EngineSession, SessionContext } from '../src/adapter'
 import { ENGINES } from '../src/registry'
-import { helpersExited, parseRewindReply, parseSideAnswer, sideQuestionArgs } from '../src/claude/helper'
+import { helpersExited, parseRewindReply, parseSideAnswer, readRule, sideQuestionArgs } from '../src/claude/helper'
 import { claudeArgs } from '../src/claude/session'
 import { sidePrompt, sideTranscript } from '../src/host/branch'
 import { codexAnchor, type CodexTurnInfo } from '../src/codex/branch'
@@ -184,6 +184,20 @@ describe('辅助进程的参数和回复', () => {
     expect(parseSideAnswer('noise\n{"type":"result","result":"好","is_error":false}\n')).toBe('好')
     expect(() => parseSideAnswer('{"result":"额度用完","is_error":true}')).toThrow('额度用完')
     expect(sidePrompt('再问', [{ question: '先问', answer: '先答' }])).toMatch(/问：先问\n答：先答\n\n问：再问$/)
+  })
+
+  it('旁聊能查东西时：工具是只读白名单、不起 MCP、按每次询问（没人答就是拒绝），项目外只放行用户附上的文件', () => {
+    const args = sideQuestionArgs(['--resume', 's'], null, { paths: ['D:\\下载\\a (1)[2].txt'] })
+    expect(args[args.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,WebSearch,WebFetch')
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('default')
+    expect(args).toContain('--strict-mcp-config')
+    expect(args.slice(args.indexOf('--allowedTools') + 1)).toEqual([
+      'WebSearch',
+      'WebFetch',
+      'Read(//d/下载/a (1)?2?.txt)',
+    ])
+    expect(readRule('/home/me/a.txt')).toBe('Read(//home/me/a.txt)')
+    expect(parseSideAnswer('{"type":"assistant"}\n{"type":"result","result":"好"}\n{"type":"system"}\n')).toBe('好')
   })
 
   it('分叉的启动参数：从原会话的截断点复制，用新 id 保存', () => {

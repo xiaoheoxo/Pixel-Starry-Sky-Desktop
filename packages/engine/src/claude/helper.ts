@@ -1,16 +1,17 @@
 // 短命的辅助进程（docs/ui/rewind-fork-sidechat.md §0）：不占用会话进程，做完就退出。
 // - 恢复代码：stream-json 模式发 rewind_files 控制请求（可以只预览），不调用模型
-// - 旁聊：-p 单次问答，--fork-session --no-session-persistence --tools ""，没有工具、不写会话记录
+// - 旁聊：-p 单次问答，--fork-session --no-session-persistence，不写会话记录；没有工具，或只给只读工具（SideLook）
 // - 单独问一次（AI 写提交信息）：-p，不带会话，在临时目录里跑
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import type { Launcher, RewindFilesReply } from '../adapter'
+import type { Launcher, RewindFilesReply, SideLook } from '../adapter'
 export type { RewindFilesReply }
 import { IS_WINDOWS, killTree } from '../exec'
 import { logger } from '../log'
 import { ONE_SHOT_TIMEOUT, OneShotError, oneShotProblem, type OneShotReply, type OneShotRequest } from '../oneshot'
 import { holdConfigDir } from './accounts'
-import { ClaudeProcess, ownClaudePids } from './process'
+import { sideToolStep } from '../side-steps'
+import { ClaudeProcess, ownClaudePids, userMessageContent } from './process'
 
 const log = logger('engine.claude')
 
@@ -107,19 +108,54 @@ export async function rewindFilesOnce(
   }
 }
 
-/** 旁聊的启动参数（单测用） */
-export function sideQuestionArgs(resumeArgs: string[], model: string | null): string[] {
+/** 放行读这个文件的权限规则：绝对路径以 // 开头，盘符写成 /d/；规则里的通配字符换成 ?（配一个任意字符） */
+export function readRule(path: string): string {
+  const p = path.replaceAll('\\', '/').replace(/^([a-z]):/i, (_, drive: string) => `/${drive.toLowerCase()}`)
+  return `Read(/${p.replace(/[[\]*!]/g, '?')})`
+}
+
+/**
+ * 旁聊的启动参数。look：只有只读工具（--tools 是白名单，写文件、跑命令的根本不存在），MCP 不起；
+ * 项目外的文件 Claude Code 默认要问，这里没人答就是不让读，只放行用户附上的那几个（2.1.355 实测）
+ */
+export function sideQuestionArgs(resumeArgs: string[], model: string | null, look?: Pick<SideLook, 'paths'>): string[] {
   return [
-    '-p',
-    '--output-format',
-    'json',
+    ...(look ? STREAM_ARGS : ['-p', '--output-format', 'json']),
     ...resumeArgs,
     '--fork-session',
     '--no-session-persistence',
     '--tools',
-    '',
+    ...(look
+      ? [
+          'Read,Grep,Glob,WebSearch,WebFetch',
+          '--strict-mcp-config',
+          '--permission-mode',
+          'default',
+          '--allowedTools',
+          'WebSearch',
+          'WebFetch',
+          ...look.paths.map(readRule),
+        ]
+      : ['']),
     ...(model ? ['--model', model] : []),
   ]
+}
+
+/** stream-json 的一行里用了哪些工具 */
+function reportSteps(line: string, look: SideLook): void {
+  if (!line.includes('"tool_use"')) return
+  let message: { type?: unknown; message?: { content?: unknown } }
+  try {
+    message = JSON.parse(line)
+  } catch {
+    return
+  }
+  if (message.type !== 'assistant' || !Array.isArray(message.message?.content)) return
+  for (const block of message.message.content as { type?: unknown; name?: unknown; input?: unknown }[]) {
+    if (block.type !== 'tool_use') continue
+    const step = sideToolStep(String(block.name), (block.input ?? {}) as Record<string, unknown>)
+    if (step) look.step(step)
+  }
 }
 
 /** 单次问答：问题从 stdin 进（不受命令行长度和引号影响），stdout 是一个 JSON 结果 */
@@ -128,12 +164,13 @@ export function sideQuestionOnce(
   prompt: string,
   model: string | null,
   signal: AbortSignal,
+  look?: SideLook,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('已停止'))
     const child = spawn(
       target.launcher.command,
-      [...target.launcher.args, ...sideQuestionArgs(target.resumeArgs, model)],
+      [...target.launcher.args, ...sideQuestionArgs(target.resumeArgs, model, look)],
       {
         cwd: target.cwd,
         env: target.env,
@@ -159,7 +196,14 @@ export function sideQuestionOnce(
       kill()
       reject(new Error('旁聊超时（5 分钟）'))
     }, 5 * 60_000)
-    child.stdout.on('data', (d: Buffer) => (out += d.toString('utf8')))
+    // 按行读：一个汉字可能跨两块，用流自己的解码
+    child.stdout.setEncoding('utf8')
+    let seen = 0
+    child.stdout.on('data', (d: string) => {
+      out += d
+      if (!look) return
+      for (let end; (end = out.indexOf('\n', seen)) >= 0; seen = end + 1) reportSteps(out.slice(seen, end), look)
+    })
     child.stderr.on('data', (d: Buffer) => (err = (err + d.toString('utf8')).slice(-4000)))
     child.stdin.on('error', () => undefined)
     child.on('error', e => {
@@ -181,7 +225,16 @@ export function sideQuestionOnce(
         reject(new Error(lastLine(err) || (e as Error).message))
       }
     })
-    child.stdin.end(prompt)
+    child.stdin.end(
+      look
+        ? JSON.stringify({
+            type: 'user',
+            message: { role: 'user', content: userMessageContent(prompt, look.images) },
+            parent_tool_use_id: null,
+            session_id: '',
+          }) + '\n'
+        : prompt,
+    )
   })
 }
 
@@ -301,13 +354,13 @@ export function parseOneShot(stdout: string): OneShotReply {
   }
 }
 
-/** -p --output-format json 的结果；is_error 时把 result 当错误原因 */
+/** -p 的结果（json 只有它一行，stream-json 在最后）；is_error 时把 result 当错误原因 */
 export function parseSideAnswer(stdout: string): string {
   const line = stdout
     .trim()
     .split(/\r?\n/)
     .reverse()
-    .find(l => l.trim().startsWith('{'))
+    .find(l => l.trim().startsWith('{') && l.includes('"result"'))
   if (!line) throw new Error('Claude Code 没有回答')
   const j = JSON.parse(line) as { result?: unknown; is_error?: unknown }
   const text = typeof j.result === 'string' ? j.result : ''

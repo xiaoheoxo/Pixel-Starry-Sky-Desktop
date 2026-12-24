@@ -6,6 +6,7 @@ import type {
   EngineAdapter,
   EngineSession,
   Launcher,
+  SideLook,
   LoginProcess,
   RewindAnchor,
   SessionContext,
@@ -410,7 +411,7 @@ export class CodexAdapter implements EngineAdapter {
   }
 
   /** 旁聊：从会话的线程临时分叉、只读不审批，问一次就关（docs/ui/codex-sidechat.md）；启动配置和会话进程一样（走网关的也是） */
-  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string> {
+  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal, look?: SideLook): Promise<string> {
     if (!record.engineSessionId) throw new Error('先在主对话里发一条消息')
     await this.info()
     const result = this.cached
@@ -441,6 +442,7 @@ export class CodexAdapter implements EngineAdapter {
         effort: isSessionOnlyEffort(record.effort) ? 'max' : record.effort,
         // 和会话进程一样显式带来源，不然沿用线程存的来源，平台会话可能绕过网关
         modelProvider: launched.gatewayProvider ?? (launched.env.PIXELSKY_CODEX_PROVIDER || null),
+        look,
       },
     )
     return reply.text

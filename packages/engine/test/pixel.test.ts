@@ -187,6 +187,17 @@ describe('Pixel 引擎适配器', () => {
     expect(side.mcpFile).toBeNull()
     await expect(host!.sideQuestion(session.id, '旁聊失败', [])).rejects.toThrow('side boom')
   })
+  it('旁聊能查东西时：从 JSON 输出里取最后一条回答，工具报成一步一步的', async () => {
+    const { session, argvs, events } = setup()
+    await host!.send(session.id, '你好')
+    await wait(() => idle(session.id) && !!snap(session.id).record.engineSessionId)
+    expect(await host!.sideQuestion(session.id, '查一下', [], {})).toBe('查到了')
+    expect(argvs().find(a => a.argv.includes('-p')).allowTools).toBe('web_fetch,web_search')
+    expect(events.filter(e => e.kind === 'side_step')).toEqual([
+      { kind: 'side_step', sessionId: session.id, step: { kind: 'read', target: 'src/a.ts' } },
+    ])
+    await expect(host!.sideQuestion(session.id, '旁聊报错', [], {})).rejects.toThrow('bad key')
+  })
   it('旁聊的参数：用户追加的照带、去掉选工具 / 加技能的；模型按网关规则；报错取第一行；会话文件截到完整的行', () => {
     expect(sideUserArgs(['-e', 'x.ts', '--tools', 'bash', '-nt', '--tools=read', '--skill', 'd', '--verbose'])).toEqual(
       ['-e', 'x.ts', '--verbose'],
@@ -200,6 +211,12 @@ describe('Pixel 引擎适配器', () => {
       '--no-tools',
       '--no-skills',
     ])
+    // 能查东西时：工具是只读白名单，图片用 @路径
+    const look = pixelSideArgs('s.jsonl', null, ['--tools', 'bash'], ['a.png'])
+    expect(look.filter(a => a === '--tools')).toHaveLength(1)
+    expect(look[look.indexOf('--tools') + 1]).toBe('read,grep,find,ls,web_fetch,web_search')
+    expect(look).toEqual(expect.arrayContaining(['--mode', 'json', '--no-mcp', '--no-skills', '@a.png']))
+    expect(look).not.toContain('--no-tools')
     expect(pixelSideModel({ model: 'fake/m', platform: null, provider: null })).toBe('fake/m')
     expect(pixelSideModel({ model: 'glm-5', platform: { groupId: 'g', account: 'a' }, provider: null })).toBe(
       'pixelsky/glm-5',

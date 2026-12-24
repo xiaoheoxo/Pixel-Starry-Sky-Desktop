@@ -1,4 +1,5 @@
 // Codex 回退 / 分叉（docs/codex-engine.md「回退与分叉」）：截断点纯函数 + 宿主 + 假 Codex
+import { codexSideConfig } from '../src/codex/oneshot'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -330,6 +331,46 @@ describe('Codex 旁聊（docs/ui/codex-sidechat.md）', { timeout: 20_000 }, () 
     expect(Object.keys(threads())).toEqual(['fake-thread'])
     expect(clientIds('fake-thread')).toEqual(['m0', 'm1'])
     expect(host!.open(session.id).items.length).toBe(before)
+  })
+  it('能查东西时：带上图片和附件，关掉用户的 MCP；没带附件参数的（手机）照旧不放开', async () => {
+    const { session, messages, conversation } = setup()
+    await conversation(['一'])
+    const from = messages().length
+    const dataBase64 = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(8)]).toString(
+      'base64',
+    )
+    await host!.sideQuestion(session.id, '图里是什么', [], {
+      attachments: [{ id: 'i1', name: 'a.png', mediaType: 'image/png', bytes: 16, width: 1, height: 1, dataBase64 }],
+      files: [{ id: 'f1', name: 'a.txt', bytes: 3, lines: 1, encoding: 'utf-8', text: '附件内容' }],
+    })
+    const sent = messages().slice(from)
+    expect(sent.find(m => m.method === 'thread/fork')!.params).toMatchObject({
+      sandbox: 'read-only',
+      approvalPolicy: 'never',
+      config: { mcp_servers: {}, web_search: 'live' },
+    })
+    const inputOf = (list: ReturnType<typeof messages>) =>
+      list.find(m => m.method === 'turn/start')!.params!.input as { text?: string }[]
+    const input = inputOf(sent)
+    expect(input[0]!.text).toContain('附件内容')
+    expect(input[0]!.text).not.toContain('不能使用任何工具')
+    expect(input[1]).toEqual({ type: 'image', url: `data:image/png;base64,${dataBase64}` })
+    const plain = messages().length
+    await host!.sideQuestion(session.id, '问', [])
+    const old = messages().slice(plain)
+    expect(old.find(m => m.method === 'thread/fork')!.params).not.toHaveProperty('config')
+    expect(inputOf(old)[0]!.text).toContain('不能使用任何工具')
+  })
+  it('能查东西时的配置：用户的 MCP 逐个关掉；Windows 没开沙箱才替他开；设过的网页搜索不动', () => {
+    expect(codexSideConfig({ mcp_servers: { 'a.b': { command: 'x' } } }, true)).toEqual({
+      mcp_servers: { 'a.b': { enabled: false } },
+      windows: { sandbox: 'unelevated' },
+      web_search: 'live',
+    })
+    expect(codexSideConfig({ windows: { sandbox: 'elevated' }, web_search: 'disabled' }, true)).toEqual({
+      mcp_servers: {},
+    })
+    expect(codexSideConfig({}, false)).toEqual({ mcp_servers: {}, web_search: 'live' })
   })
   it('会话是 Persistent：旁聊这一轮按 max（一轮可能跑很久，旁聊有超时）', async () => {
     const { session, messages, conversation } = setup()

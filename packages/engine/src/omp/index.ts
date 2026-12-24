@@ -18,7 +18,15 @@ import {
   type SubagentUsage,
   type TuiMark,
 } from '@pixelsky/protocol'
-import type { EngineAdapter, EngineSession, Launcher, RewindAnchor, SessionContext, TuiLaunch } from '../adapter'
+import type {
+  EngineAdapter,
+  EngineSession,
+  Launcher,
+  RewindAnchor,
+  SessionContext,
+  SideLook,
+  TuiLaunch,
+} from '../adapter'
 import type { ListOptions, NativeRead, NativeSessionList, NewerTurns, ReadOptions } from '../native/types'
 import { markOfFile, readSinceMark } from '../pixel/tui'
 import { engineEnv, systemProxyEnv } from '../env'
@@ -37,7 +45,8 @@ import { ompNativeSessions, ompReadNative, ompCwd, ompSessionFile } from './nati
 import { ompApproval, ompLaunch, ompTuiArgs, reservedOmpArg } from './launch'
 import { ompOverlayText, writeOmpOverlay } from './overlay'
 import { writeOmpPlan } from './plan-ext'
-import { ompSideQuestion } from './side'
+import { OMP_SIDE_TOOLS, ompSideQuestion } from './side'
+import { sideUserArgs } from '../pixel/side'
 import { cleanOmpPlugins, writeOmpPlugin } from './plugin-dir'
 import { writeOmpSubagents } from './subagent-ext'
 import { writeOmpTools } from './tools-ext'
@@ -372,11 +381,13 @@ export class OmpAdapter implements EngineAdapter {
    * 旁聊（docs/omp-engine.md §11.6）：这个对话有会话对象时在它的进程里用 btw 问（进程没在跑就先起，续接同一会话），
    * 和 omp 终端里的 /btw 一样记进它的会话文件；这次打开应用后还没起过的，复制会话文件起临时进程问（side.ts）
    */
-  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string> {
+  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal, look?: SideLook): Promise<string> {
     const session = this.live.get(record.id)
     // 会话是 Persistent 时不在会话进程里问：btw 跟会话的思考档，一轮可能跑很久，旁聊有超时；
     // 主轮可能同时在跑，也不能临时改会话进程的档。走下面复制会话文件的路，按 max 问（side.ts）
-    if (session && !session.isClosed && !isSessionOnlyEffort(record.effort)) return session.ompSide(prompt, signal)
+    // 能看图、查东西的也走那条路：btw 只收文字，模型要用工具它就丢掉
+    if (!look && session && !session.isClosed && !isSessionOnlyEffort(record.effort))
+      return session.ompSide(prompt, signal)
     await this.info()
     const launcher = this.launcher()
     // 分叉出来还没启动的：在来源会话的截断点上问
@@ -385,6 +396,7 @@ export class OmpAdapter implements EngineAdapter {
     if (!file || !isAbsolute(file)) throw new Error('先在主对话里发一条消息')
     // 旁聊不派子智能体
     const options = { ...this.launchOptions(record), subagentFile: undefined }
+    if (look) options.args = [...sideUserArgs(options.args ?? []), `--tools=${OMP_SIDE_TOOLS}`]
     // 权限按每次询问：btw 里模型发起的工具调用 omp 本来就丢掉不执行
     const { args, env } = ompLaunch(this.sessionEnvironment(record), record, 'ask', undefined, options)
     return ompSideQuestion({
@@ -396,6 +408,7 @@ export class OmpAdapter implements EngineAdapter {
       gateway: viaGateway(record),
       prompt,
       signal,
+      look,
     })
   }
 

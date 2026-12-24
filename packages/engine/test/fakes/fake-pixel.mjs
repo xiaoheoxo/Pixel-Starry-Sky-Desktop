@@ -39,6 +39,18 @@ if (process.argv.includes('-p')) {
     process.stderr.write('Error: side boom' + String.fromCharCode(10))
     process.exit(1)
   }
+  // --mode json（旁聊能查东西时）：读一个文件，先出错重试一次再回答；问题里有「旁聊报错」时最后一条是错误
+  if (process.argv.includes('json')) {
+    const say = message => ({ type: 'message_end', message: { role: 'assistant', ...message } })
+    const failed = say({ content: [], stopReason: 'error', errorMessage: 'bad key' })
+    const rows = [
+      { type: 'tool_execution_start', toolName: 'read', args: { path: 'src/a.ts' } },
+      failed,
+      ...(input.includes('旁聊报错') ? [] : [say({ content: [{ type: 'text', text: '查到了' }], stopReason: 'stop' })]),
+    ]
+    for (const row of rows) process.stdout.write(JSON.stringify(row) + String.fromCharCode(10))
+    process.exit(0)
+  }
   const tools = process.argv.includes('--no-tools') ? 'no-tools' : 'tools'
   const question = input.trim().split(String.fromCharCode(10)).at(-1)
   process.stdout.write(`旁聊回答：${lines} 行，${tools}，问：${question}` + String.fromCharCode(10))

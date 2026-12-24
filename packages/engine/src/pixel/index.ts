@@ -14,7 +14,7 @@ import {
   type TuiMark,
   viaGateway,
 } from '@pixelsky/protocol'
-import type { EngineAdapter, EngineSession, Launcher, SessionContext, TuiLaunch } from '../adapter'
+import type { EngineAdapter, EngineSession, Launcher, SessionContext, SideLook, TuiLaunch } from '../adapter'
 import { logger } from '../log'
 import type { NewerTurns } from '../native/types'
 import type { NodeRuntime } from '../npm'
@@ -34,7 +34,7 @@ import {
   reservedPixelArg,
   type PixelLaunchOptions,
 } from './session'
-import { pixelSideModel, pixelSideQuestion } from './side'
+import { pixelSideModel, pixelSideQuestion, SIDE_WEB_TOOLS } from './side'
 import { transcriptItems } from './transcript'
 import { findNode, markOfFile, needsRealNode, pixelTuiArgs, privateNode, readSinceMark } from './tui'
 
@@ -211,8 +211,8 @@ export class PixelAdapter implements EngineAdapter {
     return new PixelSession(result.launcher, env, ctx, launch)
   }
 
-  /** 旁聊：复制会话文件单独问一次（side.ts），不用工具，不改原会话；MCP、技能都不带 */
-  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string> {
+  /** 旁聊：复制会话文件单独问一次（side.ts），不改原会话；MCP、技能都不带 */
+  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal, look?: SideLook): Promise<string> {
     await this.info()
     const result = this.cached
     if (!result?.launcher || result.info.status !== 'ready')
@@ -223,6 +223,7 @@ export class PixelAdapter implements EngineAdapter {
     applyPixelModels(env, record, this.opts.launchOptions?.().contextWindows)
     delete env[MCP_FILE_ENV]
     delete env[ALLOW_TOOLS_ENV]
+    if (look) env[ALLOW_TOOLS_ENV] = SIDE_WEB_TOOLS
     return pixelSideQuestion({
       launcher: result.launcher,
       sessionFile: file,
@@ -232,6 +233,7 @@ export class PixelAdapter implements EngineAdapter {
       userArgs: this.opts.launchOptions?.().args,
       prompt,
       signal,
+      look,
     })
   }
 

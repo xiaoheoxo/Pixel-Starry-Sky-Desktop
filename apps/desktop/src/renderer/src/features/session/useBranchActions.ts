@@ -20,7 +20,7 @@ import { paneActions } from '@/features/panes/store'
 import { branchReadOnly, openBranchDialog } from './branch/store'
 import type { MessageActionsValue } from './live/MessageActions'
 import type { RewindDone } from './ComposerNotices'
-import type { SideAsk, SideCancel } from './sidechat/store'
+import { addSideStep, type SideAsk, type SideCancel } from './sidechat/store'
 import type { CheckpointsValue } from './undo/checkpoints'
 
 type UserItem = Extract<Item, { kind: 'user' }>
@@ -172,15 +172,27 @@ export function useBranchActions(
     if (currentSession.current === sessionId) setUndo(null)
   }
 
-  const sideAsk: SideAsk = (id, question, history) =>
-    bridge
-      ? bridge.sideQuestion(id, question, history)
-      : new Promise(resolve => setTimeout(() => resolve(demo().conversations.sideAnswer(question)), 900))
+  const sideAsk: SideAsk = async (id, question, history, extra) => {
+    if (!bridge) {
+      await new Promise(resolve => setTimeout(resolve, 900))
+      return demo().conversations.sideAnswer(question)
+    }
+    const off = bridge.onEvent(e => {
+      if (e.kind === 'side_step' && e.sessionId === id) addSideStep(id, e.step)
+    })
+    try {
+      return await bridge.sideQuestion(id, question, history, caps?.sideLook ? extra : undefined)
+    } finally {
+      off()
+    }
+  }
   const sideCancel: SideCancel = id => bridge?.cancelSideQuestion(id)
   const sideChat = caps?.sideChat
     ? {
         ask: sideAsk,
         cancel: sideCancel,
+        /** 能看图、读文件、查网页（只读） */
+        look: !!caps.sideLook,
         disabledReason: bridge && !snapshot?.record.engineSessionId ? tr('side.needMessage') : null,
       }
     : null

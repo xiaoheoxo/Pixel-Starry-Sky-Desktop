@@ -2,7 +2,13 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, relative } from 'node:path'
-import { normalizeSessionTitle, SESSION_TITLE_LIMIT } from '@pixelsky/protocol'
+import {
+  messageWithFiles,
+  normalizeSessionTitle,
+  SESSION_TITLE_LIMIT,
+  validateFiles,
+  validateImages,
+} from '@pixelsky/protocol'
 import { clipTitle } from './title'
 import type {
   EngineId,
@@ -18,6 +24,7 @@ import type {
   RewindResult,
   SessionBranch,
   SessionRecord,
+  SideExtra,
   SideTurn,
 } from '@pixelsky/protocol'
 import { CHECKPOINT_EXPIRED } from '../checkpoints'
@@ -621,25 +628,38 @@ export class HostBranch {
   }
 
   /** 旁聊：带着主对话的上下文单独问一次（主任务运行中也可以） */
-  async sideQuestion(id: string, question: string, history: SideTurn[]): Promise<string> {
+  async sideQuestion(id: string, question: string, history: SideTurn[], extra?: SideExtra): Promise<string> {
     const { ctx } = this
     const record = ctx.m.sessions.stored(id)
     const adapter = ctx.adapters[record.engine]
     if (!ENGINES[record.engine].caps.sideChat || !adapter?.sideQuestion) throw new Error('当前引擎暂不支持旁聊')
     if (!record.engineSessionId) throw new Error('先在主对话里发一条消息')
+    const canLook = !!extra && ENGINES[record.engine].caps.sideLook === true
+    const images = canLook ? validateImages(extra.attachments) : [],
+      files = canLook ? validateFiles(extra.files) : []
     const text = question.trim()
-    if (!text) throw new Error('请输入问题')
+    if (!text && !images.length && !files.length) throw new Error('请输入问题')
     this.sideQuestions.get(id)?.abort()
     const controller = new AbortController()
     this.sideQuestions.set(id, controller)
     try {
-      let prompt = sidePrompt(text, history)
+      let prompt = messageWithFiles(sidePrompt(text, history, canLook), files)
       // 引擎分叉不了会话（Antigravity）：把对话整理成文字放在前面
       if (adapter.sideTranscript) {
         const transcript = sideTranscript(ctx.m.sessions.runtime(id).snapshot.items, record.engine, id)
         if (transcript) prompt = `${transcript}\n\n${prompt}`
       }
-      return await adapter.sideQuestion(record, prompt, controller.signal)
+      if (!canLook) return await adapter.sideQuestion(record, prompt, controller.signal)
+      return await adapter.sideQuestion(record, prompt, controller.signal, {
+        images,
+        paths: files.flatMap(file => (file.path ? [file.path] : [])),
+        step: ({ kind, target }) => {
+          // 停了、换成下一问了：迟到的不算
+          if (controller.signal.aborted || this.sideQuestions.get(id) !== controller) return
+          const shown = kind === 'read' && isAbsolute(target) ? displayPath(record.cwd, target) : target
+          ctx.opts.emit({ kind: 'side_step', sessionId: id, step: { kind, target: shown.slice(0, 200) } })
+        },
+      })
     } finally {
       if (this.sideQuestions.get(id) === controller) this.sideQuestions.delete(id)
     }
@@ -692,12 +712,14 @@ export function sideTranscript(items: readonly Item[], engine: EngineId, convers
   )
 }
 
-/** 旁聊的问题：说明规则，带上前几问，最后是这次的问题 */
-export function sidePrompt(question: string, history: SideTurn[]): string {
+/** 旁聊的问题：说明规则（canLook：能用只读工具），带上前几问，最后是这次的问题 */
+export function sidePrompt(question: string, history: SideTurn[], canLook = false): string {
   const lines = [
-    '（旁聊：用户就上面的对话顺便问一个问题。这段问答不会进入主对话。你不能使用任何工具，请直接、简短地回答，用用户提问的语言。）',
+    canLook
+      ? '（旁聊：用户就上面的对话顺便问一个问题。这段问答不会进入主对话。需要时可以读文件、搜索、查网页，但不能改任何东西，也不要接着做主对话里的任务；用户要改东西时，告诉他到主对话里说。附带的图片和文件新的在前，后面的可能是前几问发的。请直接、简短地回答，用用户提问的语言。）'
+      : '（旁聊：用户就上面的对话顺便问一个问题。这段问答不会进入主对话。你不能使用任何工具，请直接、简短地回答，用用户提问的语言。）',
   ]
   for (const turn of history.slice(-10)) lines.push('', `问：${turn.question}`, `答：${turn.answer}`)
-  lines.push('', `问：${question}`)
+  lines.push('', `问：${question || '（看附带的图片或文件）'}`)
   return lines.join('\n')
 }

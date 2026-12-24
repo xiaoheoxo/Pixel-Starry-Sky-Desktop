@@ -201,6 +201,13 @@ export interface TuiLaunch {
   engineSessionId: string
 }
 
+/** 旁聊能查东西时带的：图片、用户附上的文件路径（项目外的也让读）、每查一步报一次 */
+export interface SideLook {
+  images: import('@pixelsky/protocol').ImageAttachment[]
+  paths: string[]
+  step(step: import('@pixelsky/protocol').SideStep): void
+}
+
 export interface EngineAdapter {
   /** 检测引擎状态；结果会缓存，force 时重新检测 */
   info(force?: boolean): Promise<EngineInfo>
@@ -348,8 +355,8 @@ export interface EngineAdapter {
   ): Promise<import('@pixelsky/protocol').ResetCreditOutcome>
   /** 应用退出时关掉适配器自己的常驻进程（Codex 的只读 app-server、Claude 的额度临时进程）；quick 同会话的 close：最多等 1 秒 */
   close?(opts?: CloseOptions): Promise<void>
-  /** 旁聊：带着会话上下文单独问一次，没有工具、不写记录（§3） */
-  sideQuestion?(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string>
+  /** 旁聊：带着会话上下文单独问一次，不写记录（§3）；给了 look 能看图、用只读工具，没给就没有工具 */
+  sideQuestion?(record: SessionRecord, prompt: string, signal: AbortSignal, look?: SideLook): Promise<string>
   /** 旁聊带不了引擎自己的会话（Antigravity）：宿主把对话整理成文字放在 prompt 前面 */
   readonly sideTranscript?: boolean
   /** 引擎自己的 HTML 导出（oh-my-pi，docs/omp-engine.md §13.3）：返回整个网页 */

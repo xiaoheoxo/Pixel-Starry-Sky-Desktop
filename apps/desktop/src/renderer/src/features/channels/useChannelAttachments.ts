@@ -1,4 +1,4 @@
-// 频道输入框的附件（本机频道）：粘贴、拖进来、点回形针选的图片和文件，规则照会话输入框
+// 频道输入框（本机频道）和旁聊的附件：粘贴、拖进来、点回形针选的图片和文件，规则照会话输入框
 // （features/session/Composer.tsx 的 addFiles / addImages）；草稿按频道存在 IndexedDB
 import { useRef, useState } from 'react'
 import { MAX_FILE_COUNT, MAX_IMAGE_COUNT, MAX_IMAGE_TOTAL, type FileAttachment } from '@pixelsky/protocol'
@@ -6,6 +6,8 @@ import { tr } from '@/i18n/core'
 import { readImage } from '@/features/session/attachments/images'
 import { needsConversion } from '@/features/session/attachments/convertImage'
 import { isImageFile, isOversizeImage, pathReference, readOrReference } from '@/features/session/attachments/files'
+import { stageFile } from '@/features/session/attachments/stage'
+import type { WorkspaceRef } from '../../../../shared/types/workspace'
 import { updateFiles, updateImages, useFileDraft, useImageDraft } from '@/features/session/attachments/drafts'
 
 /** 剪贴板 / 拖进来的东西里的文件；文件夹不收（频道不支持 @路径） */
@@ -29,7 +31,12 @@ export async function readChannelFile(file: File, path: string): Promise<FileAtt
 
 const pathOf = (file: File): string => window.pixelsky?.pathForFile(file) ?? ''
 
-export function useChannelAttachments(key: string) {
+/** 会话在远端机器上：本机路径那边读不到，读不了内容的先传到它的暂存目录（30 天后自动清理） */
+const readForRemote = (file: File, remote: WorkspaceRef): Promise<FileAttachment> =>
+  readOrReference(file, async () => pathReference(file, await stageFile(file, remote), true))
+
+/** remote：附件给远端机器上的会话用（旁聊） */
+export function useChannelAttachments(key: string, remote: WorkspaceRef | null = null) {
   const imageDraft = useImageDraft(key),
     fileDraft = useFileDraft(key)
   const { images } = imageDraft,
@@ -83,7 +90,7 @@ export function useChannelAttachments(key: string) {
   const add = (list: FileList | File[]): void => {
     const all = [...list]
     const imageFiles = all.filter(isImageFile)
-    const pathImages = imageFiles.filter(file => isOversizeImage(file) && pathOf(file))
+    const pathImages = imageFiles.filter(file => isOversizeImage(file) && (remote || pathOf(file)))
     addImages(imageFiles.filter(file => !pathImages.includes(file)))
     const others = [...all.filter(file => !isImageFile(file)), ...pathImages]
     if (!others.length) return
@@ -92,7 +99,9 @@ export function useChannelAttachments(key: string) {
       return
     }
     read(async () => {
-      const results = await Promise.allSettled(others.map(file => readChannelFile(file, pathOf(file))))
+      const results = await Promise.allSettled(
+        others.map(file => (remote ? readForRemote(file, remote) : readChannelFile(file, pathOf(file)))),
+      )
       const loaded = results.flatMap(r => (r.status === 'fulfilled' ? [r.value] : []))
       if (loaded.length) await updateFiles(key, current => [...current, ...loaded])
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')

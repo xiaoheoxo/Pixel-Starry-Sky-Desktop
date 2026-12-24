@@ -25,6 +25,7 @@ import type {
   EngineAdapter,
   EngineSession,
   Launcher,
+  SideLook,
   LoginProcess,
   SessionContext,
   TuiLaunch,
@@ -773,9 +774,9 @@ export class ClaudeAdapter implements EngineAdapter {
   }
 
   /** 旁聊：带着这个会话的上下文单独问一次，没有工具、不写记录（docs/ui/rewind-fork-sidechat.md §3） */
-  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal): Promise<string> {
+  async sideQuestion(record: SessionRecord, prompt: string, signal: AbortSignal, look?: SideLook): Promise<string> {
     const target = await this.helperTarget(record)
-    return sideQuestionOnce(target, prompt, record.model && claudeModelName(record.model, target.env), signal)
+    return sideQuestionOnce(target, prompt, record.model && claudeModelName(record.model, target.env), signal, look)
   }
 
   /** 不带会话、用当前订阅账号单独问一次（AI 写提交信息，docs/ui/ai-commit-channels.md §4） */

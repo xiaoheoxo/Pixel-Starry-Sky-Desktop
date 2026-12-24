@@ -48,6 +48,7 @@ import type {
   RewindOptions,
   RewindPreview,
   RewindResult,
+  SideExtra,
   SideTurn,
   SendReceipt,
   SessionRecord,
@@ -1192,8 +1193,8 @@ export class EngineHost {
   }
 
   /** 旁聊：单独问一次，不进主对话（§3） */
-  sideQuestion(id: string, question: string, history: SideTurn[]): Promise<string> {
-    return this.m.branch.sideQuestion(id, question, history)
+  sideQuestion(id: string, question: string, history: SideTurn[], extra?: SideExtra): Promise<string> {
+    return this.m.branch.sideQuestion(id, question, history, extra)
   }
 
   cancelSideQuestion(id: string): void {

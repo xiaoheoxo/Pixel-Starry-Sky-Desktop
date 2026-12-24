@@ -32,6 +32,7 @@
     "rewindCode": true,
     "fork": true,
     "sideChat": true,
+    "sideLook": true,
     "liveModelSwitch": true,
     "livePermissionSwitch": true,
     "permissionModes": [
@@ -79,6 +80,7 @@
     "rewind": true,
     "fork": true,
     "sideChat": true,
+    "sideLook": true,
     "liveModelSwitch": false,
     "livePermissionSwitch": false,
     "permissionModes": [
@@ -123,6 +125,7 @@
     "steer": true,
     "rewind": false,
     "sideChat": true,
+    "sideLook": true,
     "liveModelSwitch": true,
     "livePermissionSwitch": true,
     "permissionModes": [
@@ -240,6 +243,7 @@
     "rewind": true,
     "fork": true,
     "sideChat": true,
+    "sideLook": true,
     "liveModelSwitch": true,
     "livePermissionSwitch": false,
     "permissionModes": [

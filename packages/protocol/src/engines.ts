@@ -32,6 +32,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       rewindCode: true,
       fork: true,
       sideChat: true,
+      sideLook: true,
       liveModelSwitch: true,
       livePermissionSwitch: true,
       // auto：Claude Code 自己的自动模式（--permission-mode auto）
@@ -71,6 +72,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       fork: true,
       // 旁聊：单次进程临时分叉（docs/ui/codex-sidechat.md）
       sideChat: true,
+      sideLook: true,
       liveModelSwitch: false,
       livePermissionSwitch: false,
       // 计划模式用 Codex 原生的计划协作模式，Fast 用服务档位 priority（docs/codex-engine.md §3.5）
@@ -110,6 +112,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       steer: true,
       rewind: false,
       sideChat: true,
+      sideLook: true,
       // 模型 / 强度走 RPC set_model / set_thinking_level，权限模式走批准扩展的 /pixelsky-mode 命令，都是运行中实时生效
       liveModelSwitch: true,
       livePermissionSwitch: true,
@@ -236,6 +239,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       fork: true,
       // 旁聊：复制会话文件起临时进程用 btw 问一次（omp/side.ts）
       sideChat: true,
+      sideLook: true,
       liveModelSwitch: true,
       // omp 没有运行中切换确认档的命令：会话等这一轮结束后换进程（--approval-mode），续接同一个会话，下一轮才生效
       livePermissionSwitch: false,

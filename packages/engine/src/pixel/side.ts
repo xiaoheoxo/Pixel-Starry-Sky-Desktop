@@ -1,13 +1,15 @@
-// 像素星空的旁聊（docs/ui/rewind-fork-sidechat.md §3）：带着这个会话的上下文单独问一次，没有工具、不改原会话。
+// 像素星空的旁聊（docs/ui/rewind-fork-sidechat.md §3）：带着这个会话的上下文单独问一次，不改原会话；没有工具，或只给只读工具（SideLook）。
 // Pi 的引擎会话 id 就是会话文件路径：复制一份到临时目录，`-p --session <副本> --no-tools --no-skills` 从 stdin 读问题、
 // 回答印在 stdout，问完把副本删掉。主会话可能正在写这个文件，复制时截到最后一个完整的行。
 import { spawn } from 'node:child_process'
-import { closeSync, ftruncateSync, mkdtempSync, openSync, readSync, writeSync } from 'node:fs'
+import { closeSync, ftruncateSync, mkdtempSync, openSync, readSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { viaGateway, type SessionRecord } from '@pixelsky/protocol'
-import type { Launcher } from '../adapter'
+import type { Launcher, SideLook } from '../adapter'
 import { IS_WINDOWS, killTree, removeTree } from '../exec'
+import { sideToolStep } from '../side-steps'
+import { array, object, string, type Message } from './process'
 import { GATEWAY_PROVIDER } from './session'
 
 /** 旁聊最长等多久（和 Claude 的一样） */
@@ -68,16 +70,30 @@ export function sideUserArgs(args: readonly string[]): string[] {
   return kept
 }
 
-/** 用户的参数放前面，旁聊自己的放后面（Pi 同一个参数以后面的为准） */
-export function pixelSideArgs(sessionCopy: string, model: string | null, userArgs: readonly string[] = []): string[] {
+/** 查网页的两个工具平时要问，旁聊里没人答：放进不用问的名单（approval.ts 的 ALLOW_TOOLS_ENV） */
+export const SIDE_WEB_TOOLS = 'web_fetch,web_search'
+
+/**
+ * 用户的参数放前面，旁聊自己的放后面（Pi 同一个参数以后面的为准）。
+ * images 给了（哪怕是空的）就是能查东西的：--tools 是白名单，写文件、跑命令的不存在；--mode json 才看得到用了哪些工具
+ */
+export function pixelSideArgs(
+  sessionCopy: string,
+  model: string | null,
+  userArgs: readonly string[] = [],
+  images?: readonly string[],
+): string[] {
   return [
     ...sideUserArgs(userArgs),
     '-p',
     '--session',
     sessionCopy,
-    '--no-tools',
+    ...(images
+      ? ['--mode', 'json', '--tools', `read,grep,find,ls,${SIDE_WEB_TOOLS}`, '--no-mcp', '--permission-mode', 'default']
+      : ['--no-tools']),
     '--no-skills',
     ...(model ? ['--model', model] : []),
+    ...(images ?? []).map(path => `@${path}`),
   ]
 }
 
@@ -92,6 +108,27 @@ export function answerOf(stdout: string, stderr: string): string {
   throw new Error(first?.trim().replace(/^Error:\s*/, '') || 'Pixel 没有回答')
 }
 
+/** 一条助手消息：说了什么；出错时是原因（omp 的同一种格式，omp/side.ts 也用） */
+export function sideMessage(event: Message): { text: string; error: string } | null {
+  const message = object(event.message)
+  if (event.type !== 'message_end' || message.role !== 'assistant') return null
+  const text = array(message.content)
+    .map(object)
+    .flatMap(part => (part.type === 'text' ? [string(part.text)] : []))
+    .join('')
+    .trim()
+  return { text, error: message.stopReason === 'error' ? string(message.errorMessage) || 'Pixel 没有回答' : '' }
+}
+
+/** --mode json 的一行：工具报一步，助手消息交给调用方记（最后一条是回答，中途出错重试过的不算） */
+export function sideEvent(event: Message, look: SideLook): ReturnType<typeof sideMessage> {
+  if (event.type === 'tool_execution_start') {
+    const step = sideToolStep(string(event.toolName), object(event.args))
+    if (step) look.step(step)
+  }
+  return sideMessage(event)
+}
+
 export function pixelSideQuestion(opts: {
   launcher: Launcher
   sessionFile: string
@@ -102,6 +139,7 @@ export function pixelSideQuestion(opts: {
   prompt: string
   signal: AbortSignal
   timeoutMs?: number
+  look?: SideLook
 }): Promise<string> {
   const { signal } = opts
   if (signal.aborted) return Promise.reject(new Error('已停止'))
@@ -132,10 +170,22 @@ export function pixelSideQuestion(opts: {
     cleanup()
     return Promise.reject(new Error('先在主对话里发一条消息'))
   }
+  const { look } = opts
+  let images: string[] | undefined
+  try {
+    images = look?.images.map((image, i) => {
+      const path = join(dir, `image-${i + 1}.${image.mediaType.slice('image/'.length)}`)
+      writeFileSync(path, Buffer.from(image.dataBase64, 'base64'))
+      return path
+    })
+  } catch (error) {
+    cleanup()
+    return Promise.reject(error as Error)
+  }
   return new Promise<string>((resolve, reject) => {
     const child = spawn(
       opts.launcher.command,
-      [...opts.launcher.args, ...pixelSideArgs(copy, opts.model, opts.userArgs)],
+      [...opts.launcher.args, ...pixelSideArgs(copy, opts.model, opts.userArgs, images)],
       {
         cwd: opts.cwd,
         env: opts.env,
@@ -163,7 +213,20 @@ export function pixelSideQuestion(opts: {
       killTree(child)
       done(() => reject(new Error('旁聊超时（5 分钟）')))
     }, opts.timeoutMs ?? SIDE_TIMEOUT_MS)
-    child.stdout.on('data', (d: Buffer) => (out += d.toString('utf8')))
+    child.stdout.setEncoding('utf8')
+    let last: ReturnType<typeof sideMessage> = null
+    child.stdout.on('data', (d: string) => {
+      out += d
+      if (!look) return
+      const lines = out.split('\n')
+      out = lines.pop()!
+      for (const line of lines)
+        try {
+          last = sideEvent(object(JSON.parse(line)), look) ?? last
+        } catch {
+          // 不是 JSON 的输出（扩展打印的）不管
+        }
+    })
     child.stderr.on('data', (d: Buffer) => (err = (err + d.toString('utf8')).slice(-4000)))
     child.stdin.on('error', () => undefined)
     child.on('error', e => {
@@ -174,7 +237,8 @@ export function pixelSideQuestion(opts: {
       cleanup()
       done(() => {
         try {
-          resolve(answerOf(out, err))
+          if (last?.error) throw new Error(last.error)
+          resolve(answerOf(look ? (last?.text ?? '') : out, err))
         } catch (e) {
           reject(e)
         }

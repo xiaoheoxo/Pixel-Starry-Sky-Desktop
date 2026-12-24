@@ -192,7 +192,7 @@ const engine: EngineBridge = {
     call('engine:importNativeSession', projectId, engine, nativeId, opts),
   cancelNativeImport: token => call('engine:cancelNativeImport', token),
   nativeSessionAction: (id, kind) => call('engine:nativeSessionAction', id, kind),
-  sideQuestion: (id, question, history) => call('engine:sideQuestion', id, question, history),
+  sideQuestion: (id, question, history, extra) => call('engine:sideQuestion', id, question, history, extra),
   cancelSideQuestion: id => call('engine:cancelSideQuestion', id),
   handoffCodexToMobile: sessionId => call('engine:handoffCodexToMobile', sessionId),
   approvalRules: () => call('engine:approvalRules'),

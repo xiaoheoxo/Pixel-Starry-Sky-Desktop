@@ -49,6 +49,18 @@ export function unregisterOwnClaudePid(pid: number): void {
   ownClaudePids.delete(pid)
 }
 
+/** 用户消息的内容：没有图片就是原文 */
+export function userMessageContent(text: string, images: ImageAttachment[]): unknown {
+  if (!images.length) return text
+  return [
+    ...(text.trim() ? [{ type: 'text', text }] : []),
+    ...images.map(image => ({
+      type: 'image',
+      source: { type: 'base64', media_type: image.mediaType, data: image.dataBase64 },
+    })),
+  ]
+}
+
 export class ClaudeProcess {
   private readonly child: ChildProcessWithoutNullStreams
   private readonly pending = new Map<string, Pending>()
@@ -192,16 +204,7 @@ export class ClaudeProcess {
   }
 
   sendUserMessage(text: string, uuid: string, attachments: ImageAttachment[] = []): void {
-    const content =
-      attachments.length > 0
-        ? [
-            ...(text.trim() ? [{ type: 'text', text }] : []),
-            ...attachments.map(image => ({
-              type: 'image',
-              source: { type: 'base64', media_type: image.mediaType, data: image.dataBase64 },
-            })),
-          ]
-        : text
+    const content = userMessageContent(text, attachments)
     this.write({
       type: 'user',
       message: { role: 'user', content },

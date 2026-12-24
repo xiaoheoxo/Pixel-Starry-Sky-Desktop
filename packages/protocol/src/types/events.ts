@@ -180,5 +180,7 @@ export type HostEvent =
   | { kind: 'engine_login'; login: EngineLogin }
   /** 订阅账号列表变了（添加、切换、移除、自动切换，docs/ui/engine-accounts.md） */
   | { kind: 'engine_accounts'; accounts: EngineAccounts }
+  /** 旁聊查了一步（只在内存里显示，不推给手机） */
+  | { kind: 'side_step'; sessionId: string; step: import('./session').SideStep }
   /** 写入了新的用量记录（或清空了），用量页据此刷新 */
   | { kind: 'usage_recorded' }

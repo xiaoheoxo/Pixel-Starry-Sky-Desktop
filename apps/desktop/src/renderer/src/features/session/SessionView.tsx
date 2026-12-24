@@ -1040,6 +1040,7 @@ function LiveSessionView({
                       sessionId={sessionId}
                       ask={branch.sideChat.ask}
                       cancel={branch.sideChat.cancel}
+                      look={branch.sideChat.look}
                       disabledReason={branch.sideChat.disabledReason}
                       initialQuestion={side.text ? side : null}
                       belowHeader={!embedded}

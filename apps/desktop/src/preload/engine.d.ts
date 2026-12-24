@@ -231,8 +231,13 @@ export interface EngineBridge {
     id: string,
     kind: import('@pixelsky/protocol').NativeAction,
   ): Promise<import('@pixelsky/protocol').NativeActionResult>
-  /** 旁聊：单独问一次，不进主对话（§3） */
-  sideQuestion(id: string, question: string, history: import('@pixelsky/protocol').SideTurn[]): Promise<string>
+  /** 旁聊：单独问一次，不进主对话（§3）；给了 extra 能看图、读文件、查网页，每查一步推一个 side_step 事件 */
+  sideQuestion(
+    id: string,
+    question: string,
+    history: import('@pixelsky/protocol').SideTurn[],
+    extra?: import('@pixelsky/protocol').SideExtra,
+  ): Promise<string>
   cancelSideQuestion(id: string): Promise<void>
   handoffCodexToMobile(sessionId: string): Promise<'released' | 'busy' | 'unsupported'>
   /** 像素星空记的「始终允许」规则（本机，docs/ui/always-allow-scopes.md） */

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Launcher } from '../adapter'
+import type { Launcher, SideLook } from '../adapter'
 import {
   AdvisorIsolationError,
   ONE_SHOT_TIMEOUT,
@@ -18,7 +18,8 @@ import {
 import { CodexProcess, object, string, type Message } from './process'
 import { tokenCounts } from './translate'
 import { advisorOutputSchema } from './subagent-advisor'
-import { removeTree } from '../exec'
+import { IS_WINDOWS, removeTree } from '../exec'
+import { codexSideSteps } from '../side-steps'
 
 /** Codex 错误里的 codexErrorInfo → 原因；认不出时按原话分类 */
 export function codexOneShotProblem(error: unknown): OneShotProblem {
@@ -53,6 +54,8 @@ export interface CodexSideFork {
   cwd: string
   effort: string | null
   modelProvider: string | null
+  /** 能看图、查东西（只读） */
+  look?: SideLook
 }
 
 /** 旁聊和 Claude 旁聊一样等 5 分钟（会话强度可能很高）；提交信息这类单次问答仍是 ONE_SHOT_TIMEOUT */
@@ -76,6 +79,25 @@ export const ADVISOR_DISABLED = [
   'skill_search',
   'memories',
 ] as const
+/** 旁聊能查东西时关掉的：沙箱只管命令，插件、连接器、电脑控制这些能改东西的不归它管 */
+const SIDE_ARGS = ADVISOR_DISABLED.filter(flag => flag !== 'shell_tool' && flag !== 'unified_exec').flatMap(flag => [
+  '-c',
+  `features.${flag}=false`,
+])
+
+/**
+ * 旁聊能查东西时分叉带的配置（codex-cli 0.178 实测）：用户配的 MCP 逐个关掉（同样不归沙箱管）；
+ * Windows 上没开沙箱时，只读 + 不审批会连读文件的命令都拒绝，要开不用管理员权限的那种；网页搜索没设过就开实时的
+ */
+export function codexSideConfig(config: unknown, windows = IS_WINDOWS): Record<string, unknown> {
+  const c = object(config)
+  return {
+    mcp_servers: Object.fromEntries(Object.keys(object(c.mcp_servers)).map(name => [name, { enabled: false }])),
+    ...(windows && !object(c.windows).sandbox ? { windows: { sandbox: 'unelevated' } } : {}),
+    ...(c.web_search ? {} : { web_search: 'live' }),
+  }
+}
+
 const ADVISOR_ARGS = [
   '-c',
   'mcp_servers={}',
@@ -153,6 +175,7 @@ export async function codexOneShot(
       '--listen',
       'stdio://',
       ...(req.requireEphemeral ? [...ADVISOR_ARGS, ...advisorOverrides, ...profileConfig] : launchArgs),
+      ...(fork?.look ? SIDE_ARGS : []),
     ],
     fork?.cwd ?? home,
     env,
@@ -165,6 +188,8 @@ export async function codexOneShot(
             return
           }
         }
+        if (fork?.look && (method === 'item/started' || method === 'item/completed'))
+          for (const step of codexSideSteps(method, object(params.item))) fork.look.step(step)
         if (method === 'item/completed') {
           const item = object(params.item)
           if (item.type === 'agentMessage' && string(item.text).trim()) text = string(item.text)
@@ -227,6 +252,9 @@ export async function codexOneShot(
         ...(req.model ? { model: req.model } : {}),
         ...(req.requireEphemeral ? { modelProvider: 'openai' } : {}),
       }
+      const sideConfig = fork?.look
+        ? codexSideConfig((await proc.request('config/read', { includeLayers: false, cwd: fork.cwd })).config)
+        : null
       // 临时分叉必须 excludeTurns（0.166 起），不然报错；分叉做不到就不问，不留一份记录在用户的 Codex 历史里
       // 不留记录（ephemeral）：旧版 Codex 不认这个字段时不带它再开一次
       const thread = fork
@@ -235,6 +263,7 @@ export async function codexOneShot(
             threadId: fork.threadId,
             ...(fork.lastTurnId ? { lastTurnId: fork.lastTurnId } : {}),
             ...(fork.modelProvider ? { modelProvider: fork.modelProvider } : {}),
+            ...(sideConfig ? { config: sideConfig } : {}),
             ephemeral: true,
             excludeTurns: true,
           })
@@ -275,7 +304,13 @@ export async function codexOneShot(
           : {}
       await proc.request('turn/start', {
         threadId,
-        input: [{ type: 'text', text: req.prompt }],
+        input: [
+          { type: 'text', text: req.prompt },
+          ...(fork?.look?.images ?? []).map(image => ({
+            type: 'image',
+            url: `data:${image.mediaType};base64,${image.dataBase64}`,
+          })),
+        ],
         ...(req.requireEphemeral
           ? {
               model: req.model,

@@ -123,6 +123,8 @@ export type {
   ForkOptions,
   SessionBranch,
   PendingMerge,
+  SideExtra,
+  SideStep,
   SideTurn,
   SendReceipt,
   SessionDefaults,

@@ -8,6 +8,7 @@ import type {
   RewindOptions,
   SessionRecord,
   SessionSettings,
+  SideExtra,
   SideTurn,
 } from '@pixelsky/protocol'
 import type { SessionPatch } from '../../../shared/types/engine'
@@ -98,6 +99,13 @@ function sideHistory(raw: unknown): SideTurn[] {
       ? [{ question: o.question.slice(0, 20_000), answer: o.answer.slice(0, 20_000) }]
       : []
   })
+}
+
+/** 旁聊附带的图片、文件（内容由宿主校验）；没带这个参数就不放开工具（手机） */
+function sideExtra(raw: unknown): SideExtra | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const { attachments, files } = raw as SideExtra
+  return { attachments, files }
 }
 
 /** 导入引擎自己的会话时新对话用的设置：逐个挑字段，别的一律丢掉（本机和远端共用） */
@@ -327,8 +335,8 @@ export const ENGINE_OPS = {
   'engine:branchSummary': (c, id, language) =>
     branchSummary({ host: c.host, tools: c.projectTools?.() }, str(id, 'id'), language),
   'engine:dropPendingMerge': (c, id) => c.host.dropPendingMerge(str(id, 'id')),
-  'engine:sideQuestion': (c, id, question, history) =>
-    c.host.sideQuestion(str(id, 'id'), str(question, 'question'), sideHistory(history)),
+  'engine:sideQuestion': (c, id, question, history, extra) =>
+    c.host.sideQuestion(str(id, 'id'), str(question, 'question'), sideHistory(history), sideExtra(extra)),
   'engine:cancelSideQuestion': (c, id) => c.host.cancelSideQuestion(str(id, 'id')),
   'engine:interrupt': (c, id, opts) => c.host.interrupt(str(id, 'id'), interruptOptions(opts)),
   'engine:interruptTurn': (c, id, turnId) => c.host.interruptTurn(str(id, 'id'), str(turnId, 'turnId')),

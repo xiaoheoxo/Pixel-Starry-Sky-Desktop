@@ -33,6 +33,8 @@ export interface EngineCaps {
   rewindVia?: 'handoff'
   /** 旁聊：带着上下文单独问一次，不进主对话 */
   sideChat?: boolean
+  /** 旁聊能看图、读文件、查网页（只读，docs/ui/rewind-fork-sidechat.md §3） */
+  sideLook?: boolean
   /** 改模型 / 强度当轮生效（否则下一轮生效） */
   liveModelSwitch: boolean
   livePermissionSwitch: boolean
