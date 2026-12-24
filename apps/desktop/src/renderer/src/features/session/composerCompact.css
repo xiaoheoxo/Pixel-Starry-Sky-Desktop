@@ -77,8 +77,11 @@
 .composer-shell[data-composer-lean] .composer-toolbar [data-composer-auto-height] {
   color: var(--text-muted);
 }
-.composer-shell[data-composer-lean] .composer-send-controls button[data-voice='recording'] {
-  width: auto;
+.composer-send-controls button[data-voice='recording'] {
+  background-color: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.composer-send-controls button[data-voice='recording']:hover {
+  background-color: color-mix(in srgb, var(--danger) 21%, transparent);
 }
 .composer-shell[data-composer-lean] [data-composer-attachments-folded] {
   height: 22px;
@@ -142,17 +145,32 @@
   gap: 4px;
   margin-inline: 1px 2px;
 }
-/* ChatGPT 风格收着：工具行并进输入那一行，只留「＋」、模型、麦克风、发送 */
-.composer-shell[data-composer-style='chatgpt'][data-composer-collapsed] {
+/* ChatGPT 风格：输入区占整行。工具行和操作按钮按实际宽度并排，放不下时按钮整组靠右换行。 */
+.composer-shell[data-composer-style='chatgpt'] {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+.composer-shell[data-composer-style='chatgpt'] > .composer-core {
+  width: 100%;
+  min-width: 0;
+}
+.composer-shell[data-composer-style='chatgpt'] > .composer-toolbar {
+  /* 让模型名能截短，同时给权限、强度和上下文等按钮留位。 */
+  flex: 1 1 312px;
+  min-width: 0;
+}
+/* 收着时三部分同行，只留「＋」、模型和操作按钮 */
+.composer-shell[data-composer-style='chatgpt'][data-composer-collapsed] {
+  flex-wrap: nowrap;
   align-items: center;
 }
 .composer-shell[data-composer-style='chatgpt'][data-composer-collapsed] > .composer-core {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 96px;
 }
 .composer-shell[data-composer-style='chatgpt'][data-composer-collapsed] > .composer-toolbar {
-  flex: none;
+  flex: 0 1 auto;
   flex-wrap: nowrap;
   padding-top: 0;
   padding-bottom: 0;
@@ -161,8 +179,7 @@
   display: none;
 }
 .composer-shell[data-composer-style='chatgpt'][data-composer-collapsed] > .composer-send-controls {
-  bottom: 50%;
-  transform: translateY(50%);
+  padding-bottom: 0;
 }
 /* 运行胶囊（docs/ui/panel-pill.md §6）：宽时写全，窄时短名字，再窄合并成一个 */
 .composer-area [data-run-pill-short],
@@ -206,6 +223,16 @@
   display: none;
 }
 @container composer (width < 560px) {
+  /* 只有附件时仍有插队 / 发送按钮。收起的 ChatGPT 输入框把附件和输入区放在第一行，避免加号压到附件。 */
+  .composer-shell[data-composer-style='chatgpt'][data-composer-collapsed]:has([data-composer-attachments-folded]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-bottom: 6px;
+
+    & > .composer-core {
+      grid-column: 1 / -1;
+    }
+  }
   /* 机器只留图标，项目、分支截断 */
   /* 切分支失败的提示是 absolute 往上弹的，有它时不裁 */
   .composer-area [data-composer-workspace]:not(:has([data-header-branch-failure])) {

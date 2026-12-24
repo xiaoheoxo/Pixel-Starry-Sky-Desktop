@@ -13,6 +13,9 @@
   --ci-pb: 9px;
 }
 /* 收着时只有一行：提示文字放不下就截断，不折成两行把输入框撑高 */
+.composer-input.composer-input-compact .cm-content {
+  max-width: 100%;
+}
 .composer-input.composer-input-compact .cm-placeholder {
   max-width: 100%;
   overflow: hidden;

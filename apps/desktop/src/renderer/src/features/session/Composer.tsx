@@ -204,7 +204,7 @@ export function Composer({
   const chatgpt = style === 'chatgpt'
   // 极简模式：上面那一排浮在输入框上、不占位置，工具按钮要用时才出现（docs/ui/minimal-mode.md §13）
   const minimal = useMinimal()
-  // 极简模式照 Claude 桌面版（docs/ui/voice-input.md §4）：「＋」在输入行最左、麦克风在最右，发送按钮有内容才出现
+  // 极简模式照 Claude 桌面版（docs/ui/voice-input.md §4）：「＋」在输入行最左，发送按钮有内容才出现
   // 普通模式的 Claude 风格（docs/ui/composer-compact.md 方案 D）：输入一直一行起、「＋」也在输入行最左、附件收成「N 项」，
   // 下面一排是不加框的等宽小按钮；尺寸在 composerCompact.css 的 [data-composer-lean]
   const lean = !minimal && !chatgpt
@@ -252,12 +252,10 @@ export function Composer({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ref = useRef<ComposerInputHandle>(null)
-  const cardRef = useRef<HTMLDivElement>(null)
-  const toolbarRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!live) return
     const onKey = (e: KeyboardEvent): void => {
-      const main = cardRef.current?.closest('main')
+      const main = shellRef.current?.closest('main')
       if (!main || !CYCLE_PERMISSION.match(e) || !keyForConversation(main, e)) return
       e.preventDefault()
       live.setPermissionMode(nextPermissionMode(live.permissionMode, live.permissionModes))
@@ -499,7 +497,7 @@ export function Composer({
   voiceToggle.current = voice.toggle
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const main = cardRef.current?.closest('main')
+      const main = shellRef.current?.closest('main')
       if (!main || !TOGGLE_VOICE.match(e) || !keyForConversation(main, e)) return
       e.preventDefault()
       voiceToggle.current()
@@ -607,22 +605,20 @@ export function Composer({
   }, [sessionId])
 
   useLayoutEffect(() => {
-    const card = cardRef.current
-    const pane = card?.closest('main')
-    if (!card || !pane) return
+    const shell = shellRef.current
+    const pane = shell?.closest('main')
+    if (!shell || !pane) return
     const measure = (): void => {
-      if (!card.clientWidth || !pane.clientHeight) return
-      const overhead = card.offsetHeight - (ref.current?.dom?.offsetHeight ?? 56)
-      setMaxHeight(
-        Math.max(56, Math.floor(pane.clientHeight / 2) - overhead - (toolbarRef.current?.offsetHeight ?? 40)),
-      )
+      if (!shell.clientWidth || !pane.clientHeight) return
+      // 工具行可能和输入区同行，操作按钮也可能另起一行，按整块的实际高度扣除。
+      const overhead = shell.offsetHeight - (ref.current?.dom?.offsetHeight ?? 56)
+      setMaxHeight(Math.max(56, Math.floor(pane.clientHeight / 2) - overhead))
     }
     measure()
     // 窗格过渡期间不量，结束后补一次（不然每帧重渲染输入框）
     const observer = settledResizeObserver(measure)
-    observer.observe(card)
+    observer.observe(shell)
     observer.observe(pane)
-    if (toolbarRef.current) observer.observe(toolbarRef.current)
     return () => observer.disconnect()
   }, [style])
 
@@ -1120,34 +1116,10 @@ export function Composer({
   }
   const mod = isMac ? '⌘' : 'Ctrl'
 
-  // 停止 / 发送：Claude 风格在输入行右边；ChatGPT 风格放在整张卡片（composer-shell）的右下角，和工具行对齐，
-  // 不能放进 composer-core（它也是 relative，按钮会落到输入区底边，比工具行高一截）。
+  // 方案一（docs/ui/composer-style.md）：两种风格共用按钮顺序。停止始终在最右，和前面的输入操作隔开。
   const sendControls = (
-    <div
-      className={cn(
-        'composer-send-controls flex shrink-0 items-center gap-1',
-        chatgpt ? 'absolute right-3 bottom-2.5' : collapsed || lean ? 'pr-2 pb-1.5' : 'pr-3 pb-3',
-      )}
-    >
-      {/* 独立 key 保留停止与发送的点击目标语义。 */}
-      {running && (
-        <button
-          key="stop"
-          type="button"
-          aria-label={translate('停止')}
-          title={
-            live?.backgroundAgents && stopWithMain
-              ? tr('subagentStop.stopTooltip', { n: live.backgroundAgents })
-              : translate('停止当前任务并暂停队列（Esc）')
-          }
-          onClick={stop}
-          // 实心圆底，和没底色的发送、麦克风区分开
-          className="press no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-fg-muted hover:text-fg"
-        >
-          <Square size={12} strokeWidth={0} fill="currentColor" />
-        </button>
-      )}
-      {/* 照 Claude 桌面版（docs/ui/voice-input.md §8）：发送和停止都不带底色，和麦克风一样是图标按钮；发送有内容才出现，两种模式都这样 */}
+    <div className={cn('composer-send-controls flex shrink-0 items-center gap-1', chatgpt ? 'pr-3 pb-2.5' : 'pr-2')}>
+      <VoiceButton voice={voice} size={lean || minimal ? 24 : 32} stopOnly />
       {hasContent && running && live && (
         <button
           key="jump"
@@ -1176,14 +1148,31 @@ export function Composer({
           onClick={() => void submit()}
           className={cn(
             'no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-md',
-            canSend ? 'press text-fg-muted hover:bg-hover hover:text-fg' : 'text-fg-muted opacity-40',
+            canSend ? 'press text-accent-fg hover:bg-hover' : 'text-fg-muted opacity-40',
           )}
         >
           <CornerDownLeft size={16} strokeWidth={1.5} />
         </button>
       )}
-      {/* 麦克风在输入框里、发送按钮右边：正常模式和极简模式都是（极简小一号）。ChatGPT 风格的在下面一排 */}
-      {!chatgpt && <VoiceButton voice={voice} size={inRow ? 24 : 32} stopOnly />}
+      {running && (
+        <>
+          <span aria-hidden className="mx-[3px] h-3.5 w-px shrink-0 bg-line-composer" />
+          <button
+            key="stop"
+            type="button"
+            aria-label={translate('停止')}
+            title={
+              live?.backgroundAgents && stopWithMain
+                ? tr('subagentStop.stopTooltip', { n: live.backgroundAgents })
+                : translate('停止当前任务并暂停队列（Esc）')
+            }
+            onClick={stop}
+            className="press no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-selected text-fg-secondary hover:text-fg"
+          >
+            <Square size={12} strokeWidth={0} fill="currentColor" />
+          </button>
+        </>
+      )}
     </div>
   )
 
@@ -1347,7 +1336,6 @@ export function Composer({
           />
         )}
         <div
-          ref={cardRef}
           onDragEnter={e => {
             if (e.dataTransfer.types.includes('Files')) {
               e.preventDefault()
@@ -1619,17 +1607,9 @@ export function Composer({
         </div>
 
         <div
-          ref={toolbarRef}
           className={cn(
             'composer-toolbar flex flex-wrap items-center gap-1',
-            // 右边给停止 / 插队 / 发送按钮留位置（每个 32 + 间距 4 + 右边 12）：在跑又有内容时三个都在 120，只有一个 48；
-            // 一个都没有时不留
-            chatgpt
-              ? cn(
-                  'pl-2.5 pb-2.5',
-                  running && hasContent ? 'pr-[120px]' : running || hasContent ? 'pr-[48px]' : 'pr-2.5',
-                )
-              : 'px-1 pt-1.5',
+            chatgpt ? 'pr-1 pb-2.5 pl-2.5' : 'px-1 pt-1.5',
           )}
         >
           {!inRow && addControl}
@@ -1696,7 +1676,6 @@ export function Composer({
               </span>
             </>
           )}
-          {chatgpt && <VoiceButton voice={voice} stopOnly />}
           {/* 窄宽时 composerCompact.css 靠 data-composer-quota 把额度按钮收成只剩图标 */}
           <span data-composer-quota data-composer-fold className="contents">
             <QuotaButton

@@ -162,17 +162,13 @@
   --ci-px: 12px;
 }
 /* 底边留白和输入框的 --ci-pb 一样（16px）：24px 的按钮正好和最后一行字（24px 行高）上下对齐 */
-:root[data-minimal='on'] .composer-send-controls {
+:root[data-minimal='on'] .composer-input-row .composer-send-controls {
   padding: 0 8px 16px 0;
 }
 :root[data-minimal='on'] .composer-send-controls button {
   width: 24px;
   height: 24px;
   border-radius: 4px;
-}
-/* 录音中的麦克风要放下红点和时长 */
-:root[data-minimal='on'] .composer-send-controls button[data-voice='recording'] {
-  width: auto;
 }
 /* 照 Claude 桌面版（docs/ui/voice-input.md §4）：「＋」在输入行最左，和最后一行字上下对齐（同发送按钮的 16px） */
 :root[data-minimal='on'] .composer-add-controls {
