@@ -1,3 +1,4 @@
+import { requestSettingsRow } from '@/features/settings/settingsJump'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -311,7 +312,10 @@ export function Sidebar({ selectedSessionId, onSelectSession }: SidebarProps) {
                 {
                   label: tr('projectImport.menuFromTools'),
                   icon: Import,
-                  run: () => settings.openSettings('projects'),
+                  run: () => {
+                    requestSettingsRow(tr('projectImport.fromTools'))
+                    settings.openSettings('projects')
+                  },
                 },
               ]}
             />
