@@ -1,5 +1,5 @@
 import { ENGINES } from '@pixelsky/protocol'
-import { Button, IconButton, Segmented, cn } from '@/ui'
+import { Button, IconButton, cn } from '@/ui'
 import { tr } from '../../i18n/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -14,11 +14,11 @@ import {
   HardDrive,
   Info,
   Keyboard,
+  Menu,
   MessageCircle,
   MessageSquareText,
   MessagesSquare,
   Monitor,
-  Moon,
   Network,
   Palette,
   Puzzle,
@@ -29,28 +29,19 @@ import {
   Smartphone,
   Sparkles,
   SquareArrowOutUpRight,
-  Sun,
   TerminalSquare,
   UserRound,
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { useTheme, type MotionPreference, type ThemePreference } from '@/features/appearance/ThemeProvider'
 import { useEngineState } from '@/features/engine'
 import { openAccountsPage, useAccountsPage } from '@/features/model-channels/accountsStore'
 import { AboutSection } from './AboutSection'
 import { AccountSection } from '../account/settings/AccountSection'
-import { FontSettings } from './FontSettings'
-import { takeSettingsRow } from './settingsJump'
+import { AppearanceSection } from './AppearanceSection'
+import { findSettingRow, takeSettingsRow } from './settingsJump'
 import { scrollInPane } from '@/ui/scrollInPane'
 import { runMainAction } from './windowBridge'
-import { AccentSettings } from './AccentSettings'
-import { PaletteSettings } from './PaletteSettings'
-import { MinimalModeSettings, WorkbenchFrameSettings } from './MinimalModeSettings'
-import { ModeTransitionSettings } from './ModeTransitionSettings'
-import { WallpaperSettings } from './WallpaperSettings'
-import { GlassSettings } from './GlassSettings'
-import type { PaneFocusMotion } from '@/features/appearance/paneFocusMotion'
 import { UsageSection } from '../usage/settings/UsageSection'
 import { ModelsSection } from './models/ModelsSection'
 import { EnginesSection } from './engines/EnginesSection'
@@ -58,13 +49,10 @@ import { openEngineDetail, useEngineDetail } from './engines/nav'
 import { openExtTab } from '@/features/extstore/nav'
 import { EditorSection } from '../editor/settings/EditorSection'
 import { ExtensionsSection } from './extensions/ExtensionsSection'
-import { FileIconThemeSettings } from './FileIconThemeSettings'
-import { EditorThemeSettings } from './EditorThemeSettings'
 import { searchSettings, type SearchEntry } from './searchIndex'
-import { SectionTitle, SettingGroup, SettingRow, SettingsPaneProvider } from './SettingRow'
+import { SectionTitle, SettingGroup, SettingsPaneProvider } from './SettingRow'
 import { useI18n } from '@/i18n/I18nProvider'
 import { TerminalSection } from './TerminalSection'
-import { SidebarSettings } from './SidebarSettings'
 import { NotificationsSection } from './NotificationsSection'
 import { ShortcutsSettings } from './ShortcutsSettings'
 import { LogsSection } from '../logs/LogsSection'
@@ -304,15 +292,7 @@ const MAIN_NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
 const FOOTER_NAV_IDS: readonly SectionId[] = ['logs', 'feedback', 'about']
 
 /** 需要宽容器展示图表、多列表格、商店网格或双栏预览的页面；其余表单页限制在 920px × 字号的阅读宽度内 */
-const WIDE_SECTIONS = new Set<SectionId>(['usage', 'projects', 'subagents', 'extensions', 'plugins', 'logs'])
-
-const APPEARANCE_ANCHORS = [
-  { id: 'theme', key: 'settingsLayout.anchor.theme' },
-  { id: 'wallpaper', key: 'settingsLayout.anchor.wallpaper' },
-  { id: 'fonts', key: 'settingsLayout.anchor.fonts' },
-  { id: 'motion', key: 'settingsLayout.anchor.motion' },
-  { id: 'sidebar', key: 'settingsLayout.anchor.sidebar' },
-] as const
+const WIDE_SECTIONS = new Set<SectionId>(['usage', 'projects', 'models', 'subagents', 'extensions', 'plugins', 'logs'])
 
 const sectionInfo = (id: SectionId) => SECTIONS.find(s => s.id === id)!
 const sectionLabel = (id: SectionId): string => sectionInfo(id)?.label ?? id
@@ -369,12 +349,27 @@ export function SettingsContent({
   const engineDetailId = useEngineDetail()
   const liveEngines = useEngineState(s => s.engines)
   const accountsPage = useAccountsPage()
-  const [activeAnchor, setActiveAnchor] = useState<string>('theme')
   const [selectedHitIdx, setSelectedHitIdx] = useState(0)
   const [scrolled, setScrolled] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLButtonElement>(null)
+  const [narrow, setNarrow] = useState(false)
+  const [navOpen, setNavOpen] = useState(false)
+
+  // 浮层可单独拖窄，按设置容器的实际宽度决定是否收起导航。
+  useLayoutEffect(() => {
+    const node = containerRef.current
+    if (!node) return
+    const measure = () => setNarrow(node.clientWidth <= 860)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   const setSection = (id: SectionId): void => {
     setQuery('')
+    setNavOpen(false)
     if (id === section) {
       if (id === 'engines' && engineDetailId) openEngineDetail(null)
       if (id === 'models' && accountsPage) openAccountsPage(null)
@@ -386,6 +381,12 @@ export function SettingsContent({
 
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
+  const searching = query.trim().length > 0
+  const drawer = narrow && navOpen && !searching
+  useLayoutEffect(() => {
+    if (drawer) searchRef.current?.focus()
+  }, [drawer])
+  useEffect(() => setNavOpen(false), [section, jumpToken, narrow])
   const contentRef = useRef<HTMLDivElement>(null)
   const [jump, setJump] = useState<{ title: string; n: number } | null>(null)
   const hits = searchSettings(query, id => text(sectionLabel(id)))
@@ -394,9 +395,11 @@ export function SettingsContent({
   const openHit = (hit: SearchEntry): void => {
     const go = (): void => {
       if (hit.section === 'engines') openEngineDetail(hit.engine ?? null)
+      if (hit.section === 'models') openAccountsPage(null)
       if (hit.extTab) openExtTab(hit.extTab)
       if (hit.subagentsPlace) requestSubagentsPlace(hit.subagentsPlace)
       setQuery('')
+      setNavOpen(false)
       onSectionChange(hit.section)
       setJump(j => ({ title: hit.title, n: (j?.n ?? 0) + 1 }))
     }
@@ -409,20 +412,17 @@ export function SettingsContent({
     if (title) setJump(j => ({ title, n: (j?.n ?? 0) + 1 }))
   }, [section, jumpToken])
 
-  // 切换分区或进出二级页时回到顶部，并复位吸顶阴影与外观锚点
+  // 切换分区或进出二级页时回到顶部，并复位吸顶阴影
   useEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0
     setScrolled(false)
-    if (section === 'appearance') setActiveAnchor('theme')
   }, [section, engineDetailId, accountsPage])
 
   useEffect(() => {
     if (!jump) return
     const timer = setTimeout(() => {
       const root = contentRef.current
-      const el = [...(root?.querySelectorAll<HTMLElement>('[data-setting-title]') ?? [])].find(
-        e => text(e.dataset.settingTitle ?? '') === text(jump.title),
-      )
+      const el = root && findSettingRow(root, jump.title)
       const target = el ?? root?.querySelector<HTMLElement>('section')
       if (target) scrollInPane(target, 'center', { behavior: 'smooth' })
       el?.animate([{ boxShadow: '0 0 0 2px var(--color-accent)' }, { boxShadow: '0 0 0 2px transparent' }], {
@@ -433,12 +433,13 @@ export function SettingsContent({
       setJump(null)
     }, 60)
     return () => clearTimeout(timer)
-  }, [jump, section, text])
+  }, [jump, section])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
+        if (narrow) setNavOpen(true)
         searchRef.current?.focus()
         searchRef.current?.select()
         return
@@ -450,11 +451,16 @@ export function SettingsContent({
         setQuery('')
         return
       }
+      if (drawer) {
+        setNavOpen(false)
+        menuRef.current?.focus()
+        return
+      }
       if (onEscape) leaveSettings(onEscape)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onEscape, query])
+  }, [onEscape, query, narrow, drawer])
 
   const dragBlank = (e: React.MouseEvent) => {
     if (!onStartMove) return
@@ -476,7 +482,6 @@ export function SettingsContent({
     section === 'models' && accountsPage
       ? tr('accounts.pageTitle', { channel: tr(`modelChannels.tab.${accountsPage}`) })
       : null
-  const searching = query.trim().length > 0
   // 搜索结果和分区页共用一个滚动区：开始搜索时回到顶部，清空后回到原来的位置
   const pageScroll = useRef(0)
   useLayoutEffect(() => {
@@ -498,34 +503,19 @@ export function SettingsContent({
       ? 'max-w-[calc(1160px*var(--font-scale,1))]'
       : 'max-w-[calc(920px*var(--font-scale,1))]'
 
-  const scrollToAppearanceAnchor = (id: string): void => {
-    setActiveAnchor(id)
-    const el = contentRef.current?.querySelector<HTMLElement>(`[data-appearance-group="${id}"]`)
-    if (el) scrollInPane(el, 'start', { behavior: 'smooth' })
-  }
-
-  const onContentScroll = (e: React.UIEvent<HTMLDivElement>): void => {
-    const el = e.currentTarget
-    setScrolled(el.scrollTop > 4)
-    if (section !== 'appearance' || searching) return
-    const top = el.getBoundingClientRect().top + 40
-    let current = APPEARANCE_ANCHORS[0].id as string
-    for (const a of APPEARANCE_ANCHORS) {
-      const node = el.querySelector<HTMLElement>(`[data-appearance-group="${a.id}"]`)
-      if (node && node.getBoundingClientRect().top <= top) current = a.id
-    }
-    setActiveAnchor(prev => (prev === current ? prev : current))
-  }
-
   return (
-    <div className="flex min-h-0 flex-1">
+    <div ref={containerRef} className={cn('relative flex min-h-0 flex-1', narrow && 'flex-col')}>
       <UnsavedLeaveDialog />
+      {drawer && <div aria-hidden className="absolute inset-0 z-20 bg-scrim" onClick={() => setNavOpen(false)} />}
       <nav
         aria-label={t('sidebar.SidebarFooter.settings')}
         onMouseDown={dragBlank}
         className={cn(
           // 尺寸跟着字号（docs/ui/settings-nav-scale.md）：100% 时宽 228px、行高 29px 和原来一样，字变大时只加字变高的部分
-          'flex w-[calc(196px+32px*var(--font-scale,1))] shrink-0 flex-col bg-sidebar p-2.5 select-none',
+          'shrink-0 flex-col bg-sidebar p-2.5 select-none',
+          narrow && !navOpen && !searching ? 'hidden' : 'flex',
+          narrow && searching ? 'w-full [&>div]:hidden [&>label]:mb-0' : 'w-[calc(196px+32px*var(--font-scale,1))]',
+          drawer && 'absolute inset-y-0 left-0 z-30 shadow-popover',
           onStartMove && 'cursor-grab active:cursor-grabbing',
         )}
       >
@@ -653,7 +643,7 @@ export function SettingsContent({
       </nav>
 
       {/* @container/pane：页头和滚动区的窄窗内边距查它（滚动区自己的 @container 查不到自己的类） */}
-      <div className="@container/pane flex min-w-0 flex-1 flex-col bg-app">
+      <div inert={drawer} className="@container/pane flex min-h-0 min-w-0 flex-1 flex-col bg-app">
         {/* 右侧吸顶页头：静止无边框融于底色，滚动后才浮现细线柔影；双击空白还原默认尺寸 */}
         <header
           onMouseDown={dragBlank}
@@ -669,8 +659,17 @@ export function SettingsContent({
           <div
             className={cn('mx-auto flex w-full min-w-0 items-center gap-3', contentWidthClass, !standalone && 'pr-16')}
           >
+            {narrow && !searching && (
+              <IconButton
+                ref={menuRef}
+                icon={Menu}
+                label={t('settings.SettingsDialog.toggleSidebar')}
+                aria-expanded={drawer}
+                onClick={() => setNavOpen(true)}
+              />
+            )}
             {searching ? (
-              <h2 className="truncate text-section font-semibold text-fg">
+              <h2 className={cn('truncate text-section font-semibold text-fg', !narrow && 'mr-28')}>
                 {tr('settingsLayout.searchResults', { n: hits.length })}
               </h2>
             ) : engineSubTitle ? (
@@ -700,33 +699,12 @@ export function SettingsContent({
                 <h2 className="truncate text-section font-semibold text-fg">{modelsSubTitle}</h2>
               </div>
             ) : (
-              <>
-                <h2 className="shrink-0 text-section font-semibold text-fg">{text(sectionLabel(section))}</h2>
-                {section === 'appearance' && (
-                  <div className="hidden min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-subtle p-0.5 [scrollbar-width:none] sm:inline-flex [&::-webkit-scrollbar]:hidden">
-                    {APPEARANCE_ANCHORS.map(a => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => scrollToAppearanceAnchor(a.id)}
-                        className={cn(
-                          'cursor-pointer rounded-full px-2.5 py-0.5 text-meta whitespace-nowrap transition-colors',
-                          activeAnchor === a.id
-                            ? 'bg-surface font-medium text-fg shadow-xs'
-                            : 'text-fg-muted hover:text-fg',
-                        )}
-                      >
-                        {tr(a.key)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
+              <h2 className="truncate text-section font-semibold text-fg">{text(sectionLabel(section))}</h2>
             )}
           </div>
 
           <div className="absolute right-2.5 flex shrink-0 items-center gap-1">
-            {searching && (
+            {searching && !narrow && (
               <Button className="h-7 px-2.5 text-meta" onClick={() => setQuery('')}>
                 {tr('settingsLayout.clearSearch')}
               </Button>
@@ -738,12 +716,15 @@ export function SettingsContent({
           </div>
         </header>
 
-        <SettingsPaneProvider>
+        <SettingsPaneProvider jump={jump}>
           <div
             ref={contentRef}
             data-settings-pane=""
-            onScroll={onContentScroll}
-            className="@container min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-8 py-6 [scrollbar-gutter:stable] @max-[640px]/pane:px-5"
+            onScroll={event => setScrolled(event.currentTarget.scrollTop > 4)}
+            className={cn(
+              '@container min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-8 py-6 [scrollbar-gutter:stable] @max-[640px]/pane:px-5',
+              !searching && 'has-[[data-settings-tabs]]:pt-1',
+            )}
           >
             <div className={cn('mx-auto w-full [&_[data-section-title]+p]:mt-0', contentWidthClass)}>
               {searching && (
@@ -778,17 +759,12 @@ export function SettingsContent({
                           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-subtle text-fg-muted">
                             <Icon size={15} strokeWidth={1.6} />
                           </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-ui font-medium text-fg">
-                              <HighlightMatch value={itemTitle} query={query} />
-                            </span>
-                            <span className="mt-0.5 block truncate text-meta text-fg-muted">
-                              <HighlightMatch value={catLabel} query={query} />
-                              {h.engine && ` › ${ENGINES[h.engine]?.name ?? h.engine}`}
-                            </span>
+                          <span className="min-w-0 flex-1 text-ui font-medium text-fg">
+                            <HighlightMatch value={itemTitle} query={query} />
                           </span>
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-subtle px-2 py-0.5 text-label text-fg-secondary">
-                            {catLabel}
+                          <span className="inline-flex max-w-[45%] items-center gap-1 rounded-md bg-subtle px-2 py-0.5 text-label text-fg-secondary">
+                            <HighlightMatch value={catLabel} query={query} />
+                            {h.engine && ' › ' + (ENGINES[h.engine]?.name ?? h.engine)}
                             <ArrowRight size={11} />
                           </span>
                         </button>
@@ -804,7 +780,7 @@ export function SettingsContent({
                 ) : section === 'editor' ? (
                   <EditorSection />
                 ) : section === 'projects' ? (
-                  <ProjectsSection />
+                  <ProjectsSection jump={jump} />
                 ) : section === 'storage' ? (
                   <>
                     <StorageSection
@@ -824,7 +800,7 @@ export function SettingsContent({
                 ) : section === 'assist' ? (
                   <AssistSection />
                 ) : section === 'models' ? (
-                  <ModelsSection />
+                  <ModelsSection jump={jump} />
                 ) : section === 'agents' ? (
                   <AgentsSection />
                 ) : section === 'subagents' ? (
@@ -882,159 +858,3 @@ export function SettingsContent({
 }
 
 export { isSectionId } from './sectionId'
-
-const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: LucideIcon }> = [
-  {
-    value: 'light',
-    get label() {
-      return tr('settings.SettingsDialog.light')
-    },
-    icon: Sun,
-  },
-  {
-    value: 'dark',
-    get label() {
-      return tr('settings.SettingsDialog.dark')
-    },
-    icon: Moon,
-  },
-  {
-    value: 'system',
-    get label() {
-      return tr('settings.SettingsDialog.system')
-    },
-    icon: Monitor,
-  },
-]
-
-const MOTION_OPTIONS: Array<{ value: MotionPreference; label: string }> = [
-  {
-    value: 'on',
-    get label() {
-      return tr('settings.SettingsDialog.alwaysOn')
-    },
-  },
-  {
-    value: 'system',
-    get label() {
-      return tr('settings.SettingsDialog.system')
-    },
-  },
-  {
-    value: 'off',
-    get label() {
-      return tr('settings.motion.off')
-    },
-  },
-]
-
-const PANE_FOCUS_OPTIONS: Array<{ value: PaneFocusMotion; label: string }> = [
-  {
-    value: 'flash',
-    get label() {
-      return tr('settings.SettingsDialog.highlight')
-    },
-  },
-  {
-    value: 'slide',
-    get label() {
-      return tr('settings.SettingsDialog.slide')
-    },
-  },
-  {
-    value: 'none',
-    get label() {
-      return tr('settings.SettingsDialog.none')
-    },
-  },
-]
-
-function AppearanceSection() {
-  useI18n()
-  const { preference, setPreference, motion, setMotion, systemReducedMotion, paneFocusMotion, setPaneFocusMotion } =
-    useTheme()
-  const { text } = useI18n()
-  const motionDisabled = motion === 'off' || (motion === 'system' && systemReducedMotion)
-  return (
-    <section>
-      <SectionTitle>{tr('settings.SettingsDialog.appearance')}</SectionTitle>
-
-      <SettingGroup title={tr('settingsAppearance.theme')} anchorId="theme">
-        <SettingRow
-          title={tr('settings.searchIndex.theme')}
-          description={tr('settings.SettingsDialog.whenFollowingSystemTheme')}
-          control={
-            <Segmented
-              label={text('主题')}
-              options={THEME_OPTIONS.map(option => ({ ...option, label: text(option.label) }))}
-              value={preference}
-              onChange={setPreference}
-            />
-          }
-        />
-        <PaletteSettings />
-        <AccentSettings />
-        <FileIconThemeSettings />
-        <EditorThemeSettings />
-        <MinimalModeSettings />
-        <WorkbenchFrameSettings />
-      </SettingGroup>
-
-      {/* 壁纸在毛玻璃前面：毛玻璃的提示写着「在上面选壁纸」 */}
-      <SettingGroup title={tr('settingsAppearance.wallpaper')} anchorId="wallpaper">
-        <WallpaperSettings />
-        <GlassSettings />
-      </SettingGroup>
-
-      <SettingGroup title={tr('settings.SettingsDialog.fonts')} anchorId="fonts">
-        <FontSettings />
-      </SettingGroup>
-
-      <SettingGroup title={tr('settingsAppearance.motion')} anchorId="motion">
-        <SettingRow
-          title={tr('settings.searchIndex.motion')}
-          description={tr('settings.SettingsDialog.animationsForSidebarAnd')}
-          hint={
-            systemReducedMotion
-              ? motion === 'on'
-                ? tr('settings.SettingsDialog.systemAnimationsAreDisabled')
-                : motion === 'system'
-                  ? tr('settings.SettingsDialog.systemAnimationsAreDisabled2')
-                  : undefined
-              : undefined
-          }
-          control={
-            <Segmented
-              label={text('动画')}
-              options={MOTION_OPTIONS.map(option => ({ ...option, label: text(option.label) }))}
-              value={motion}
-              onChange={setMotion}
-            />
-          }
-        />
-
-        <SettingRow
-          title={tr('settings.searchIndex.paneSwitching')}
-          description={tr('settings.SettingsDialog.highlightBrieflyLightsUp')}
-          hint={
-            motionDisabled
-              ? tr('settings.SettingsDialog.motionIsDisabledPane')
-              : tr('settings.SettingsDialog.onlyAffectsFocusChanges')
-          }
-          control={
-            <Segmented
-              label={text('切换窗格时')}
-              options={PANE_FOCUS_OPTIONS.map(option => ({ ...option, label: text(option.label) }))}
-              value={paneFocusMotion}
-              onChange={setPaneFocusMotion}
-              disabled={motionDisabled}
-            />
-          }
-        />
-        <ModeTransitionSettings />
-      </SettingGroup>
-
-      <SidebarSettings />
-    </section>
-  )
-}

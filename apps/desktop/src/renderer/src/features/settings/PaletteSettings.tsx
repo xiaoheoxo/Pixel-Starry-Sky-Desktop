@@ -2,18 +2,18 @@ import { useState } from 'react'
 import { extText, type ExtLocale, type ExtPackInfo } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
-import { Check, X } from 'lucide-react'
-import { cn, useToast } from '@/ui'
+import { Check, Plus, X } from 'lucide-react'
+import { Button, cn, useToast } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { usePackState } from '@/features/extpacks/store'
 import { packTitle } from './extensions/model'
 import { SettingRow } from './SettingRow'
 import { packOfTheme, uninstalledPresets } from './themePacks'
-import { setActiveTheme, useCustomThemes } from '@/features/appearance/customTheme'
-import { themeVars } from '@/features/appearance/customThemeCore'
+import { forkTheme, setActiveTheme, useCustomThemes } from '@/features/appearance/customTheme'
+import { MAX_THEMES, themeVars } from '@/features/appearance/customThemeCore'
 import { DEFAULT_PALETTE } from '@/features/appearance/palettes'
 import { useTheme } from '@/features/appearance/ThemeProvider'
-import { CustomThemeEditor, MyThemes } from './CustomThemeSettings'
+import { CustomThemeEditor, MyThemes, ThemeImportPanel } from './CustomThemeSettings'
 import { PalettePreview, paletteName } from './PalettePreview'
 
 const CARD = 'rounded-lg border p-1.5 text-left transition-colors'
@@ -35,7 +35,7 @@ export function PaletteSettings() {
   const { resolved } = useTheme()
   const { themes, extThemes, activeId } = useCustomThemes()
   // id 指向已经没有的主题（扩展停用了、被另一台电脑删了）时界面是暖灰，也要有选中项
-  const chosen = themes.some(t => t.id === activeId) || extThemes.some(t => t.id === activeId)
+  const chosen = themes.find(t => t.id === activeId) ?? extThemes.find(t => t.id === activeId)
   const defaultName = paletteName(DEFAULT_PALETTE)
   const packs = usePackState()
   const toast = useToast()
@@ -54,16 +54,47 @@ export function PaletteSettings() {
       })
     }, failed)
   }
+  const [importing, setImporting] = useState(false)
+  const full = themes.length >= MAX_THEMES
+  const create = (): void => {
+    forkTheme(
+      chosen ?? null,
+      DEFAULT_PALETTE,
+      chosen ? tr('customTheme.forkMine', { name: chosen.name }) : tr('customTheme.forkBuiltin', { name: defaultName }),
+    )
+  }
   const removed = uninstalledPresets(packs)
   return (
-    <SettingRow title={tr('settings.PaletteSettings.palette')} description={tr('settings.PaletteSettings.description')}>
+    <SettingRow
+      title={tr('settings.PaletteSettings.palette')}
+      description={tr('settings.PaletteSettings.description')}
+      control={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            data-new-theme
+            icon={Plus}
+            disabled={full}
+            title={full ? tr('customTheme.limit', { n: MAX_THEMES }) : tr('customTheme.newHint')}
+            onClick={create}
+          >
+            {tr('customTheme.new')}
+          </Button>
+          <Button disabled={full} onClick={() => setImporting(v => !v)}>
+            {tr('customTheme.import')}
+          </Button>
+        </div>
+      }
+    >
+      {importing && <ThemeImportPanel onClose={() => setImporting(false)} />}
       <MyThemes />
       <CustomThemeEditor />
-      <div className="mt-4 mb-2 text-meta text-fg-muted">{tr('customTheme.themes')}</div>
+      {(themes.length > 0 || importing) && (
+        <div className="mt-4 mb-2 text-meta text-fg-muted">{tr('customTheme.themes')}</div>
+      )}
       <div
         role="radiogroup"
         aria-label={tr('settings.PaletteSettings.palette')}
-        className="grid grid-cols-4 gap-3 @max-[720px]:grid-cols-3 @max-[520px]:grid-cols-2"
+        className="grid grid-cols-4 gap-3 @min-[860px]:grid-cols-5 @max-[720px]:grid-cols-3 @max-[520px]:grid-cols-2"
       >
         <button
           type="button"

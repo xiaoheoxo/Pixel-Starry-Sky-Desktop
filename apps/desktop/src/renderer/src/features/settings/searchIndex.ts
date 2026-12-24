@@ -4,6 +4,8 @@
 import { ENGINES, type EngineId } from '@pixelsky/protocol'
 import type { SectionId } from './SettingsDialog'
 import { allMessages, tr, translateText } from '../../i18n/core'
+import { PRIVACY_KINDS } from '../../../../shared/privacy'
+import { getWallpaper } from '@/features/appearance/wallpaper'
 import { getActiveExtTheme } from '@/features/appearance/customTheme'
 import { getPackState } from '@/features/extpacks/store'
 import { iconThemesAvailable } from '@/features/files/icons/store'
@@ -26,7 +28,11 @@ export interface SearchEntry {
 }
 
 export const SETTINGS_INDEX: SearchEntry[] = [
-  { section: 'notifications', title: '通知', keywords: '通知 提醒 系统通知 notification notify alert' },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.title'].zh,
+    keywords: '通知 提醒 系统通知 notification notify alert',
+  },
   {
     section: 'im',
     title: allMessages['im.title'].zh,
@@ -41,14 +47,66 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     },
     keywords: '手机 睡眠 休眠 待机 唤醒 sleep awake keep',
   },
-  { section: 'notifications', title: '回复完成', keywords: '通知 完成 回复 done finished notification' },
-  { section: 'notifications', title: '回复出错', keywords: '通知 出错 失败 错误 error failed notification' },
-  { section: 'notifications', title: '等你处理', keywords: '通知 审批 批准 提问 等待 approval waiting notification' },
-  { section: 'notifications', title: '仅在窗口不在前台时通知', keywords: '通知 前台 后台 窗口 焦点 focus background' },
-  { section: 'notifications', title: '提示音', keywords: '通知 声音 提示音 静音 sound mute' },
-  { section: 'notifications', title: '勿扰', keywords: '勿扰 免打扰 静音 安静 do not disturb dnd quiet' },
-  { section: 'notifications', title: '定时勿扰', keywords: '勿扰 定时 每天 夜间 schedule quiet hours dnd' },
-  { section: 'notifications', title: '发送测试通知', keywords: '通知 测试 test notification' },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.completed.title'].zh,
+    keywords: '通知 完成 回复 done finished notification',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.failed.title'].zh,
+    keywords: '通知 出错 失败 错误 error failed notification',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.waiting.title'].zh,
+    keywords: '通知 审批 批准 提问 等待 approval waiting notification',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.unfocused.title'].zh,
+    keywords: '通知 前台 后台 窗口 焦点 focus background',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.quotaReminder.title'].zh,
+    keywords: '周额度 重置 提醒 quota reset',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.sound.title'].zh,
+    keywords: '通知 声音 音量 提示音 静音 sound mute volume',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.dnd.title'].zh,
+    keywords: '勿扰 免打扰 静音 安静 do not disturb dnd quiet',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.schedule.title'].zh,
+    keywords: '勿扰 定时 每天 夜间 schedule quiet hours dnd',
+  },
+  {
+    section: 'notifications',
+    title: allMessages['notifications.test.title'].zh,
+    keywords: '通知 测试 test notification',
+  },
+  {
+    section: 'projects',
+    title: allMessages['projects.manage'].zh,
+    keywords: '批量 移出 分区 无会话 未分区 排序 项目管理 manage projects move remove',
+  },
+  {
+    section: 'projects',
+    title: allMessages['checks.settings.title'].zh,
+    keywords: '自动检查 检查命令 文本检查 页面地址 checks',
+  },
+  {
+    section: 'projects',
+    title: allMessages['projectImport.migration'].zh,
+    keywords: '导入与迁移 旧会话 选择记录 迁移旧会话 Codex import legacy sessions',
+  },
   {
     section: 'projects',
     get title() {
@@ -69,12 +127,16 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'appearance',
-    title: '图标位置',
+    title: allMessages['sidebar.layout.title'].zh,
     keywords:
       '浏览器 MCP 连接器 手机 远程 browser mobile 侧边栏 图标 拖动 位置 排序 上下 底部 顶栏 右上角 工具栏 不显示 隐藏 Git git sidebar icons drag position reorder bottom toolbar top bar header hidden hide 自定义 替换 恢复 样式 右键 新建任务 添加项目 设置 插件 用量 customize replace reset new task add project settings plugins usage',
   },
   { section: 'terminal', title: '终端', keywords: '终端 shell powershell cmd git bash 交互 terminal' },
-  { section: 'terminal', title: '默认 Shell', keywords: '默认 shell powershell cmd git bash' },
+  {
+    section: 'terminal',
+    title: allMessages['terminal.defaultShell'].zh,
+    keywords: '默认 shell powershell cmd git bash',
+  },
   {
     section: 'plugins',
     title: '插件配置',
@@ -156,7 +218,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'chat',
-    title: '长对话先显示最近',
+    title: allMessages['longConversation.setting'].zh,
     keywords: '长对话 最近 轮 折叠 隐藏 更早 显示全部 conversation long recent turns fold hide',
   },
   // 用 tr() 取标题和关键词（getter，随界面语言），不新增写死的中文
@@ -196,7 +258,11 @@ export const SETTINGS_INDEX: SearchEntry[] = [
       return tr('onboarding.guide.searchKeywords')
     },
   },
-  { section: 'chat', title: '对话框风格', keywords: '输入框 风格 样式 布局 chatgpt claude 工具框内 框外' },
+  {
+    section: 'chat',
+    title: allMessages['settings.ComposerStyleSettings.composerStyle'].zh,
+    keywords: '输入框 风格 样式 布局 chatgpt claude 工具框内 框外',
+  },
   {
     section: 'editor',
     title: '默认外部编辑器',
@@ -235,7 +301,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     get title() {
       return tr('modelChannels.title')
     },
-    keywords: '通道 像素星空账号 额度来源 默认引擎 平台 自有 自定义 channels credit source engine',
+    keywords: '账号与接口 通道 像素星空账号 额度来源 默认引擎 平台 自有 自定义 channels credit source engine',
   },
   {
     section: 'models',
@@ -253,12 +319,17 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'models',
+    title: allMessages['modelChannels.channel.google'].zh,
+    keywords: 'Google 账号 备注账号 Antigravity 登录 授权',
+  },
+  {
+    section: 'models',
     get title() {
       return tr('modelChannels.newTask.title')
     },
     keywords: '默认模型 默认线路 接着上次 固定 新任务 新对话 default model new task',
   },
-  { section: 'models', title: '平台', keywords: '线路 分组 倍率 余额计费 订阅额度 刷新' },
+  { section: 'models', title: '平台', keywords: '平台线路 线路 分组 倍率 余额计费 订阅额度 刷新' },
   {
     section: 'subagents',
     subagentsPlace: 'pixel',
@@ -289,7 +360,11 @@ export const SETTINGS_INDEX: SearchEntry[] = [
       return tr('subagentRoute.searchKeywords')
     },
   },
-  { section: 'models', title: '菜单里显示的模型', keywords: '隐藏模型 管理模型 模型列表 显示' },
+  {
+    section: 'models',
+    title: '菜单里显示的模型',
+    keywords: '隐藏模型 管理模型 模型列表 显示 隐藏旧版 旧版本 模型菜单',
+  },
   { section: 'engines', title: '请求重试', keywords: '重试 失败 临时错误 自动重试 retry' },
   {
     section: 'engines',
@@ -303,7 +378,18 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     title: allMessages['voice.settings.title'].zh,
     keywords: '语音 麦克风 录音 听写 转写 识别 whisper voice mic microphone dictation speech transcribe',
   },
-  { section: 'models', title: '自定义 API', keywords: 'byok key 地址 openai anthropic 兼容' },
+  {
+    section: 'models',
+    title: allMessages['settings.models.ModelsSection.customApi'].zh,
+    keywords: '自定义 API byok key 地址 openai anthropic 兼容 批量删除 管理接口',
+  },
+  {
+    section: 'models',
+    title: allMessages['modelDetails.title'].zh,
+    keywords: '明细与价格 参考价格 模型用途 公开目录 Agnes price',
+  },
+  { section: 'models', title: allMessages['modelSwap.setting.title'].zh, keywords: '替换 换模型 提醒' },
+  { section: 'models', title: allMessages['contextWindow.customTitle'].zh, keywords: '上下文 窗口 context window' },
 
   {
     section: 'engines',
@@ -410,7 +496,11 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     keywords: '图表 折线 节点 柱状 堆叠 趋势 图例 隐藏系列 chart line bar trend legend',
   },
 
-  { section: 'appearance', title: '主题', keywords: '浅色 深色 跟随系统 暗色 dark light' },
+  {
+    section: 'appearance',
+    title: allMessages['settings.searchIndex.theme'].zh,
+    keywords: allMessages['settings.searchIndex.lightDarkSystemTheme'].zh,
+  },
   {
     section: 'appearance',
     title: '配色主题',
@@ -432,8 +522,16 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     title: '工作区边框',
     keywords: '边框 两块独立 一条线 分割线 缝 圆角 面板 外框 frame border panel divider',
   },
-  { section: 'appearance', title: '动画', keywords: '动效 过渡 减少动画' },
-  { section: 'appearance', title: '切换窗格时', keywords: '窗格 分屏 高亮 滑动 焦点 动画' },
+  {
+    section: 'appearance',
+    title: allMessages['settings.searchIndex.motion'].zh,
+    keywords: allMessages['settings.searchIndex.motionTransitionReducedAnimation'].zh,
+  },
+  {
+    section: 'appearance',
+    title: allMessages['settings.searchIndex.paneSwitching'].zh,
+    keywords: allMessages['settings.searchIndex.paneSplitHighlightSlide'].zh,
+  },
   {
     section: 'appearance',
     get title() {
@@ -457,10 +555,14 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     title: '关闭主窗口时',
     keywords: '托盘 通知区域 后台 最小化 隐藏 退出 关闭 tray background minimize close quit',
   },
-  { section: 'appearance', title: '侧边栏', keywords: '侧栏 历史 最近任务 图标 sidebar history recent icons toolbar' },
   {
     section: 'appearance',
-    title: '显示最近任务',
+    title: allMessages['sidebar.settings.title'].zh,
+    keywords: '侧栏 历史 最近任务 图标 sidebar history recent icons toolbar',
+  },
+  {
+    section: 'appearance',
+    title: allMessages['sidebar.settings.showRecent'].zh,
     keywords: '侧栏 历史 隐藏 展开 折叠 sidebar history recent tasks hide collapse expand',
   },
   {
@@ -481,10 +583,14 @@ export const SETTINGS_INDEX: SearchEntry[] = [
       return tr('composer.autoHeightSetting.keywords')
     },
   },
-  { section: 'chat', title: '回复下方的统计', keywords: '统计行 耗时 token 费用 回复' },
   {
     section: 'chat',
-    title: '消息操作按钮',
+    title: allMessages['settings.ReplyStatsSettings.statisticsBelowReplies'].zh,
+    keywords: allMessages['settings.searchIndex.statisticsDurationTokensCost'].zh,
+  },
+  {
+    section: 'chat',
+    title: allMessages['messageActions.setting'].zh,
     keywords: '复制 分叉 分支 回退 撤回 按钮 位置 左侧 下方 message actions copy fork rewind position below left',
   },
   {
@@ -524,13 +630,55 @@ export const SETTINGS_INDEX: SearchEntry[] = [
       return tr('session.fold.setting.keywords')
     },
   },
-  { section: 'appearance', title: '界面字体', keywords: '字体 font' },
-  { section: 'appearance', title: '代码字体', keywords: '等宽 字体 mono' },
-  { section: 'appearance', title: '字号', keywords: '文字大小 放大 缩小 字体大小' },
-  { section: 'appearance', title: '对话正文用衬线体', keywords: '衬线 宋体 阅读' },
-  { section: 'appearance', title: '壁纸', keywords: '背景 图片 视频 wallpaper' },
-  { section: 'appearance', title: '透出程度', keywords: '壁纸 透明 不透明度' },
-  { section: 'appearance', title: '模糊', keywords: '壁纸 虚化 blur' },
+  {
+    section: 'appearance',
+    title: allMessages['settings.FontSettings.interfaceFont'].zh,
+    keywords: allMessages['settings.searchIndex.font'].zh,
+  },
+  {
+    section: 'appearance',
+    title: allMessages['settings.FontSettings.codeFont'].zh,
+    keywords: allMessages['settings.searchIndex.monospaceFont'].zh,
+  },
+  {
+    section: 'appearance',
+    title: allMessages['settings.FontSettings.fontSize'].zh,
+    keywords: allMessages['settings.searchIndex.textSizeScaleFont'].zh,
+  },
+  {
+    section: 'appearance',
+    title: allMessages['settings.FontSettings.serifConversationText'].zh,
+    keywords: allMessages['settings.searchIndex.serifSongtiReading'].zh,
+  },
+  {
+    section: 'appearance',
+    title: allMessages['sidebar.settings.showModel'].zh,
+    keywords: '会话 侧栏 模型 sidebar model',
+  },
+  {
+    section: 'appearance',
+    title: allMessages['settings.searchIndex.wallpaper'].zh,
+    keywords: [
+      allMessages['settings.searchIndex.backgroundImageVideoWallpaper'].zh,
+      allMessages['settings.searchIndex.wallpaperTransparencyOpacity'].zh,
+      allMessages['settings.searchIndex.wallpaperBlur'].zh,
+      allMessages['settings.searchIndex.opacity'].zh,
+      allMessages['settings.searchIndex.blur'].zh,
+      'opacity',
+    ].join(' '),
+  },
+  {
+    section: 'appearance',
+    title: allMessages['settings.searchIndex.opacity'].zh,
+    keywords: allMessages['settings.searchIndex.wallpaperTransparencyOpacity'].zh,
+    available: () => !!getWallpaper().name,
+  },
+  {
+    section: 'appearance',
+    title: allMessages['settings.searchIndex.blur'].zh,
+    keywords: allMessages['settings.searchIndex.wallpaperBlur'].zh,
+    available: () => !!getWallpaper().name,
+  },
 
   { section: 'shortcuts', title: '快捷键', keywords: '键盘 ctrl 分屏 侧边栏 面板 搜索' },
   {
@@ -558,9 +706,21 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     title: allMessages[key].zh,
     keywords: `${allMessages[key].zh} ${allMessages[key].en} ${allMessages['privacy.searchWords'].zh}`,
   })),
+  ...(['secret', 'code', ...PRIVACY_KINDS] as const).map(kind => {
+    const key = `privacy.kind.${kind}` as const
+    return {
+      section: 'general' as const,
+      get title() {
+        return tr(key)
+      },
+      keywords: `${allMessages['privacy.group'].zh} ${allMessages['privacy.items'].zh} ${allMessages[key].zh} ${allMessages[key].en}`,
+    }
+  }),
   { section: 'general', title: allMessages['whatsNew.setting'].zh, keywords: allMessages['settingsSearch.k2'].zh },
   { section: 'general', title: allMessages['update.beta'].zh, keywords: allMessages['settingsSearch.k3'].zh },
   { section: 'chat', title: allMessages['settingsNav.chat'].zh, keywords: allMessages['settingsSearch.k4'].zh },
+  { section: 'chat', title: allMessages['messageTime.setting'].zh, keywords: '日期 时间戳 time timestamp' },
+  { section: 'chat', title: allMessages['path.openSetting'].zh, keywords: '文件 打开 程序 侧栏 file open' },
   { section: 'chat', title: allMessages['turnRail.setting'].zh, keywords: allMessages['settingsSearch.k5'].zh },
   { section: 'assist', title: allMessages['settingsNav.assist'].zh, keywords: allMessages['settingsSearch.k6'].zh },
   {
@@ -595,6 +755,13 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     subagentsPlace: 'pixel',
     title: allMessages['subagentRoute.templates'].zh,
     keywords: allMessages['settingsSearch.k13'].zh,
+  },
+  { section: 'terminal', title: allMessages['terminal.cursor'].zh, keywords: '光标 样式 cursor' },
+  { section: 'terminal', title: allMessages['terminal.fontSize'].zh, keywords: '字体 终端 terminal font size' },
+  {
+    section: 'terminal',
+    title: allMessages['settingsLayout.terminal.profiles'].zh,
+    keywords: '自定义 Shell 配置 profiles',
   },
   { section: 'terminal', title: allMessages['terminal.scrollback'].zh, keywords: allMessages['settingsSearch.k14'].zh },
   {

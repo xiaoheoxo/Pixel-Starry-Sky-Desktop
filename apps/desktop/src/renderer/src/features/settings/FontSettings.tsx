@@ -67,6 +67,7 @@ export function FontSettings() {
         control={
           <Segmented
             label={tr('settings.FontSettings.fontSize')}
+            className="max-w-full flex-wrap justify-end @max-[640px]:grid @max-[640px]:grid-cols-4 @max-[640px]:[&>button]:justify-center @max-[640px]:[&>button]:px-1.5"
             options={SCALE_OPTIONS}
             value={String(f.scale)}
             onChange={v => setFontPrefs({ scale: Number(v) })}

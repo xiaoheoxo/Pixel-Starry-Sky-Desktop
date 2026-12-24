@@ -36,7 +36,7 @@ export function WallpaperSettings() {
         hint={error ?? undefined}
         hintTone={error ? 'danger' : 'muted'}
       >
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex h-[72px] w-[128px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-subtle">
             {wp.url ? (
               wp.kind === 'video' ? (
@@ -55,7 +55,7 @@ export function WallpaperSettings() {
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button icon={ImagePlus} disabled={busy} onClick={() => inputRef.current?.click()}>
                 {wp.name
                   ? tr('settings.WallpaperSettings.change')
