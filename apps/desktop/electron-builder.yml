@@ -30,6 +30,8 @@ extraResources:
   # 预装扩展（预装主题、毛玻璃）
   - from: ../../extensions/builtin
     to: builtin-extensions
+  - from: ../../extensions/official/glass
+    to: builtin-extensions/pixelsky.glass
   # 像素星空命令行（packages/cli/scripts/bundle.mjs 生成）：Electron 自带 node 直接跑磁盘上的文件，wasm / worker 按路径读，不能进 asar
   - from: ../../packages/cli/dist/pixel-cli
     to: pixel-cli
@@ -120,6 +122,8 @@ linux:
       filter: ['**/*']
     - from: ../../extensions/builtin
       to: builtin-extensions
+    - from: ../../extensions/official/glass
+      to: builtin-extensions/pixelsky.glass
 deb:
   packageName: pixelsky
   # 用到的系统库（Electron 的常规依赖，Ubuntu / Debian 桌面版都有）
