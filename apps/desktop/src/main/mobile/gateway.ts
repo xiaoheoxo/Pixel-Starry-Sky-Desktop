@@ -650,7 +650,8 @@ export function phonePost(raw: unknown): PostInput {
 export function phoneNeed(n: ChannelNeed): Record<string, unknown> {
   return {
     key: n.key,
-    sig: n.sig,
+    // 合成一件的 sig 每多停一项就变，手机按它判断要不要再提醒：给固定值
+    sig: n.count ? 'hour' : n.sig,
     kind: n.kind,
     pause: n.pause ?? null,
     channelId: n.channelId,

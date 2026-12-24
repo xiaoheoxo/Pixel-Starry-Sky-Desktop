@@ -14,7 +14,7 @@ import {
   type RefObject,
 } from 'react'
 import { ArrowUp, CornerUpLeft, ImageIcon, Paperclip, TriangleAlert, X } from 'lucide-react'
-import { cn, IconButton, useToast } from '@/ui'
+import { Button, cn, IconButton, useToast } from '@/ui'
 import { useTheme } from '@/features/appearance/ThemeProvider'
 import { useThemeArtStyle } from '@/features/appearance/customTheme'
 import { CARD_STYLE } from '@/features/session/Composer'
@@ -61,9 +61,14 @@ import { attachBlock, canDispatch, mentionNote } from './teamModel'
 import { RouteLine } from './RouteLine'
 import { PlanToggle } from './PlanToggle'
 import { routePlan } from './routeModel'
+import { NO_AIM, settleAim, type AnswerAim, type Waiting } from './answerAim'
+import { decisionPlain } from './decisionText'
 
 export { channelDraftKey } from './draftKey'
 
+const NO_WAITING: readonly Waiting[] = []
+/** 各输入框对着谁：切走再回来，草稿还在，选过的「当普通消息发」也要在 */
+const savedAims = new Map<string, AnswerAim>()
 const LINE_HEIGHT = 24
 const MAX_ROWS = 8
 
@@ -111,6 +116,7 @@ export function ChannelComposer({
   threadId = null,
   placeholder,
   answering = null,
+  waiting = NO_WAITING,
   slash,
 }: {
   channel: Channel
@@ -128,7 +134,7 @@ export function ChannelComposer({
   /** 发出去了才清空输入框；失败时抛出原因。route：这一条改了交给谁（docs/ui/channels-simplify.md §5.1） */
   onSend: (
     text: string,
-    extra: ChannelAttachments & { route?: ChannelRoutePick | null; plan?: boolean | null },
+    extra: ChannelAttachments & { route?: ChannelRoutePick | null; plan?: boolean | null; answerTo?: string | null },
   ) => Promise<void>
   onCancelReply: () => void
   inputRef: RefObject<HTMLTextAreaElement | null>
@@ -137,6 +143,8 @@ export function ChannelComposer({
   placeholder?: string
   /** 串里的任务卡在等你决定（docs/ui/channels-collab-v2.md §3.1）：输入框上方挂「回答 {成员}」和问题原文，发出就是回答 */
   answering?: { assigneeId: string; name: string; question: string } | null
+  /** 主输入框：这个频道里在等你决定的，从新到旧；发出去就是回答对着的那一件 */
+  waiting?: readonly Waiting[]
   /** 斜杠命令（只给本机频道的主输入框）：可用的命令和执行；不认识的 /xxx 照常发出 */
   slash?: { available: readonly SlashId[]; run: (id: SlashId, arg: string) => Promise<void> }
 }) {
@@ -228,6 +236,15 @@ export function ChannelComposer({
   )
   // 等你决定时 @ 了别的 AI 成员：那是给别人派活，不是回答，回答条不挂（同上面的引用条）
   const answeringNow = answering && continuesTask(value, members, answering.assigneeId) ? answering : null
+  const waitingIds = waiting.map(w => w.id)
+  // 第一次进来就有草稿：也先对准最新的（回答条看得见），之后打着字就不再换
+  const [aimState, setAim] = useState(() => {
+    const saved = savedAims.get(draftKey)
+    return settleAim(saved ?? NO_AIM, waitingIds, !!saved && !empty)
+  })
+  const aim = settleAim(aimState, waitingIds, !empty)
+  if (aim !== aimState) setAim(aim)
+  useEffect(() => void savedAims.set(draftKey, aim), [draftKey, aim])
   const [sending, setSending] = useState(false)
   // 云端生图（docs/ui/channel-image-gen.md §3.1）：打开时发送 = 生图，生成的图作为你的消息进频道；@ 菜单、斜杠命令关掉
   const platformCatalog = usePlatformCatalog()
@@ -236,6 +253,17 @@ export function ChannelComposer({
   const cloudGroups = useMemo(() => imageGroups(platformCatalog.groups), [platformCatalog.groups])
   const canCloudImage = !isDemo && !team && !!platformCatalog.email && cloudGroups.length > 0
   const imageMode = !!cloudImage && canCloudImage && cloudGroups.some(g => g.id === cloudImage.groupId)
+  // 引用了别的、改了交给谁、在生图：不算回答
+  const canAim = waiting.length > 0 && !replyTo && !pick && !imageMode
+  const aimed = canAim ? waiting.find(w => w.id === aim.id) : undefined
+  // 斜杠命令照旧原样处理，不当回答
+  const target =
+    aimed && !value.trimStart().startsWith('/') && continuesTask(value, members, aimed.assigneeId) ? aimed : null
+  const swapAim = () => {
+    const next = waitingIds[(waitingIds.indexOf(aim.id ?? '') + 1) % waitingIds.length]
+    setAim({ id: next, picked: true, skipped: [] })
+    inputRef.current?.focus()
+  }
   // 退出登录、分组没了：关掉生图（不然 @ 菜单一直关着、选项栏却不显示）
   useEffect(() => {
     if (cloudImage && !imageMode) setCloudImage(null)
@@ -249,7 +277,9 @@ export function ChannelComposer({
   const hasAgents = members.some(m => m.kind === 'agent')
   /** 带了路径引用，这条又会派给 SSH 成员：对方读不到，先说一声 */
   const unreachable =
-    hasAttachments && attach.files.some(f => f.pathOnly) ? remoteAgents(value, members, continuing?.assigneeId) : []
+    hasAttachments && attach.files.some(f => f.pathOnly)
+      ? remoteAgents(value, members, continuing?.assigneeId ?? target?.assigneeId)
+      : []
 
   // 自动增高，最多 8 行
   useLayoutEffect(() => {
@@ -341,6 +371,7 @@ export function ChannelComposer({
       ...(pick ? { route: pick } : {}),
       // 开关点过才传：主进程按发出时的默认算（预演可能还没回来）
       ...(plan && planPick !== null ? { plan: planPick } : {}),
+      ...(target ? { answerTo: target.taskId } : {}),
     })
       .then(() => {
         setPick(null)
@@ -441,12 +472,13 @@ export function ChannelComposer({
 
   return (
     <div className={threadId ? 'shrink-0 px-3 pb-3' : 'conversation-inset conversation-reading shrink-0 pb-4'}>
-      {!team && !imageMode && (
+      {/* 对着等你的成员、还没打字：不写「不 @ 时交给」，免得和回答条说的不一样 */}
+      {!team && !imageMode && !(target && empty) && (
         <RouteLine
           channel={channel}
           members={members}
           text={value}
-          replyToId={replyTo?.id ?? null}
+          replyToId={replyTo?.id ?? target?.taskId ?? null}
           threadId={threadId}
           pick={pick}
           onPick={setPick}
@@ -522,7 +554,51 @@ export function ChannelComposer({
               <span className="shrink-0 font-medium text-accent-fg">
                 {tr('channels.thread.answering', { name: answeringNow.name })}
               </span>
-              <span className="min-w-0 flex-1 truncate text-fg-faint">{excerpt(answeringNow.question)}</span>
+              <span className="min-w-0 flex-1 truncate text-fg-faint">
+                {excerpt(decisionPlain(answeringNow.question))}
+              </span>
+            </div>
+          )}
+          {(target || (canAim && !aimed)) && (
+            <div
+              data-answer-aim={target?.taskId ?? ''}
+              className="flex min-w-0 items-center gap-2 border-b border-line-subtle py-1 pr-1.5 pl-3 text-meta text-fg-muted"
+            >
+              <CornerUpLeft size={13} strokeWidth={1.5} className="shrink-0" />
+              {target ? (
+                <>
+                  <span className="max-w-[40%] shrink-0 truncate font-medium text-accent-fg">
+                    {tr('channels.thread.answering', { name: target.name })}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-fg-faint">
+                    {excerpt(decisionPlain(target.question))}
+                  </span>
+                  {waiting.length > 1 && (
+                    <Button variant="ghost" className="h-6 px-2 text-meta" onClick={swapAim}>
+                      {tr('channels.answer.swap')}
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    className="h-6 px-2 text-meta"
+                    onClick={() => {
+                      setAim({ id: null, picked: false, skipped: waitingIds })
+                      inputRef.current?.focus()
+                    }}
+                  >
+                    {tr('channels.answer.plain')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 truncate">
+                    {tr('channels.answer.notAnswering', { name: waiting[0].name })}
+                  </span>
+                  <Button variant="ghost" className="h-6 px-2 text-meta" onClick={swapAim}>
+                    {tr('channels.answer.switch')}
+                  </Button>
+                </>
+              )}
             </div>
           )}
           {sharedDir.length > 0 && (
@@ -649,7 +725,7 @@ export function ChannelComposer({
                   ? tr('team.composer.offline')
                   : imageMode
                     ? tr('channels.image.placeholder')
-                    : (placeholder ??
+                    : ((target ? tr('channels.thread.answerPlaceholder') : placeholder) ??
                       tr(
                         channelsLive && !hasAgents
                           ? 'channels.composer.placeholderNoAgents'

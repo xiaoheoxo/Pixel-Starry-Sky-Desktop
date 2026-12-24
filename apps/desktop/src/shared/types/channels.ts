@@ -869,8 +869,9 @@ export interface ChannelProposal {
   assigneeId: string
   request: string
   state: 'open' | 'sent' | 'dismissed'
-  /** 牵头的提议没自动派出、转回等你的原因（docs/ui/channels-lead-auto-approve.md）：完全放行的成员、一次超了、这小时用量到了、连续轮数到了 */
-  held?: 'full' | 'batch' | 'hour' | 'rounds' | null
+  /** 牵头的提议没自动派出、转回等你的原因（docs/ui/channels-lead-auto-approve.md）：完全放行的成员、一次超了、这小时用量到了、连续轮数到了、
+   * 聊天里派来的活要交给聊天不能派的成员 */
+  held?: 'full' | 'batch' | 'hour' | 'rounds' | 'chat' | null
   /** 自动放行直接派出的：时间线上不单独显示（任务卡上写了） */
   auto?: boolean
   taskId?: string | null
@@ -1168,6 +1169,11 @@ export interface LeadAutoRules {
   hourTokens: number
   rounds: number
   guardFull: boolean
+  /**
+   * 派活不用我确认（docs/ui/channel-no-confirm-mockup.html）：一次的项数、连续轮数、完全放行的成员都不拦，
+   * 只留每小时用量上限；开着就等于 on 也开着（on 原样留着，关掉后回到原来的设置）
+   */
+  free?: boolean
 }
 
 /** 全局策略：新频道默认开 / 默认关 / 一律人工复核（所有频道都关，频道设置里改不了） */
@@ -1195,9 +1201,19 @@ export const LEAD_AUTO_LIMITS = {
 
 /** 频道生效的规则：没设过的（升级前的频道）按关；全局「一律人工复核」时关 */
 export function leadAutoOf(channel: { leadAuto?: LeadAutoRules | null }, policy: LeadAutoPolicy): LeadAutoRules {
-  const rules = channel.leadAuto ?? { ...DEFAULT_LEAD_AUTO, on: false }
-  return policy === 'locked' ? { ...rules, on: false } : rules
+  const rules = leadAutoSaved(channel, policy)
+  return rules.free ? { ...rules, on: true } : rules
 }
+
+/** 给设置界面看的：on 和 free 分开写，存回来不会把原来关着的 on 带成开 */
+export function leadAutoSaved(channel: { leadAuto?: LeadAutoRules | null }, policy: LeadAutoPolicy): LeadAutoRules {
+  const rules = channel.leadAuto ?? { ...DEFAULT_LEAD_AUTO, on: false }
+  return policy === 'locked' ? { ...rules, on: false, free: false } : rules
+}
+
+/** 牵头一轮最多能派几项（写在提示词里，也是工具的次数上限） */
+export const leadAutoBatch = (rules: LeadAutoRules): number =>
+  rules.free ? LEAD_AUTO_LIMITS.perBatch[1] : rules.perBatch
 
 /** 检查并整理界面 / IPC 传来的规则；不对时抛中文错误 */
 export function cleanLeadAuto(raw: unknown): LeadAutoRules {
@@ -1223,6 +1239,8 @@ export function cleanLeadAuto(raw: unknown): LeadAutoRules {
     hourTokens: num('hourTokens', '每小时的 token 上限'),
     rounds: num('rounds', '连续派活的轮数'),
     guardFull: flag('guardFull'),
+    // 旧数据、旧预设没有这一项
+    ...(r.free === true ? { free: true } : {}),
   }
 }
 
@@ -1392,6 +1410,8 @@ export interface ChannelNeed {
   at: number
   /** 哪个 AI 成员（提议是提议给谁） */
   memberId: string | null
+  /** kind 是 proposal 时：谁提的 */
+  fromId?: string
   taskId?: string | null
   messageId?: string | null
   sessionId?: string | null
@@ -1401,6 +1421,8 @@ export interface ChannelNeed {
   detail?: string | null
   /** 等你确认的请求（能就地允许 / 拒绝的直接处理） */
   request?: ApprovalRequest | null
+  /** kind 是 proposal 时：这小时用量到上限、一起等着的有几项（「派活不用我确认」开着时合成一件） */
+  count?: number
   /** kind 是 checks 时：文本检查发现了几处 */
   findings?: number
   /** 找不到目标（§2.1）：会话不在了、成员删了、提醒对应的任务卡不在了；这类折叠成一组，不算侧栏数字 */

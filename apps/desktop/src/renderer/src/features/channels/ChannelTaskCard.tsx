@@ -24,7 +24,10 @@ import type { ChannelMember, ChannelTask, ChannelTaskStatus } from '@/data/types
 import { RELAY_PRESETS, relayRulesOf, type ChannelTaskAction } from '../../../../shared/types/channels'
 import { ChannelDialog } from './ChannelDialogs'
 import { relayDuration } from './RelayRules'
-import { useChannels } from './store'
+import { channelsLive, selfIdIn, useChannels } from './store'
+import { decisionMarkdown } from './decisionText'
+import { awaitsDecision, noDecision } from '../../../../shared/channels/needs'
+import { Markdown } from '@/ui/markdown/Markdown'
 import { formatClock } from './format'
 import { agentPlace, MemberAvatar } from './ChannelMessage'
 import { canApprove, canControlTask, canWithdraw, isMyTask, myRole } from './teamModel'
@@ -209,13 +212,21 @@ export function ChannelTaskCard({
       )}
     </>
   )
+  // 还在等你决定：回过、标为已处理的不再标橙；写「无」的不显示（docs/ui/channel-no-confirm-mockup.html）
+  const decision = task.decision && !noDecision(task.decision) ? task.decision : null
+  const deciding = useChannels(s => {
+    if (!decision || !awaitsDecision(s.messages[task.channelId] ?? [], task, selfIdIn(s, channel?.memberIds) ?? ''))
+      return false
+    const key = `decision:${task.id}`
+    return channelsLive ? !s.needsDone.some(n => n.key === key) : !s.demoMarks[task.channelId]?.[key]
+  })
   // 要你处理的：等你确认、等主人同意、接力停下等放行
   const attention = !!held || task.status === 'waiting' || task.status === 'approval'
   const expanded = expandedByUser ?? attention
   // 牵头直接分派的活停下了：它的流程卡不显示，这张状态条是唯一的痕迹，标出来并写明
   const routedEnded = !!task.routedBy && task.status === 'stopped'
   // 失败、要你决定的事：状态条上标出来
-  const flagged = attention || task.status === 'failed' || !!task.decision || routedEnded
+  const flagged = attention || task.status === 'failed' || deciding || routedEnded
   // AI 交给 AI、派活那句不在主时间线上（task_handover 发在串里）：淡化成居中的一行
   const relayLine = compact && !attached && !!task.relay && !attention
   // 状态条下面的动态；点开时放进卡片；流程里的活写在流程卡上，不重复
@@ -228,7 +239,7 @@ export function ChannelTaskCard({
       className={cn(
         'rounded-lg border border-line-card bg-surface p-3 shadow-sm',
         header ? 'max-w-[560px]' : 'w-[480px] max-w-full',
-        (task.status === 'waiting' || task.decision || held) && 'border-warn/40',
+        (task.status === 'waiting' || deciding || held) && 'border-warn/40',
         highlight && header && 'search-hit',
       )}
     >
@@ -409,10 +420,13 @@ export function ChannelTaskCard({
                   })}
         </p>
       )}
-      {task.decision && (
-        <p className="mt-1.5 text-list break-words text-warn">
-          {tr('channels.task.decision', { text: task.decision })}
-        </p>
+      {decision && (
+        <div data-task-decision="" className="mt-1.5 text-list break-words">
+          <p className={deciding ? 'text-warn' : 'text-fg-muted'}>
+            {tr(deciding ? 'channels.task.decisionLabel' : 'channels.task.decisionDone')}
+          </p>
+          <Markdown text={decisionMarkdown(decision)} className="text-list" />
+        </div>
       )}
       {task.status === 'queued' && task.ownerOffline && !mine && (
         <p className="mt-1 text-meta text-fg-muted">{tr('team.task.ownerOffline', { owner: ownerName })}</p>

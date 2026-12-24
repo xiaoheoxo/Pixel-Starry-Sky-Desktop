@@ -202,6 +202,8 @@ export interface Tracked {
 
 export const clientMessageId = (taskId: string, round: number): string => `ch-${taskId}-${round}`
 /** 这条用户消息是频道发进会话的（包括它的 -retry-、-reconnect-），不是用户在会话里说的 */
+/** 程序自己发进会话的消息（PR 检查没过自动修、定时任务）的 id 开头：不当成你说的话 */
+export const AUTO_SENT = 'auto-'
 export const isChannelSent = (itemId: string): boolean => itemId.startsWith('ch-')
 
 const STARTED = new Set<Item['kind']>(['todo', 'command', 'file_change', 'tool', 'reasoning'])

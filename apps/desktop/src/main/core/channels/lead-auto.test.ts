@@ -250,6 +250,93 @@ describe('牵头派活自动放行', () => {
     expect(texts(c, ch).at(-1)?.proposal).toMatchObject({ held: 'hour' })
   })
 
+  it('派活不用我确认：完全放行、轮数、项数都不拦；关掉回到原来的设置；一律人工复核时打不开', async () => {
+    const c = await open()
+    const { ch, s } = await withLead(c, { settings: { permissionMode: 'full' } })
+    const base = { ...DEFAULT_LEAD_AUTO, on: false, perBatch: 1, rounds: 1 }
+    await c.update(ch, { leadAuto: { ...base, free: true } })
+    for (const [who, what] of [
+      ['文档', '写说明'],
+      ['前端', '改登录页'],
+      ['后端', '加接口'],
+      ['前端', '改注册页'],
+      ['后端', '加日志'],
+      ['文档', '写更新说明'],
+    ])
+      expect(await c.toolPropose(s.sessionId, who, what)).toContain('已派给')
+    // 界面看到的 on 还是原来的
+    expect(c.state().channels.find(x => x.id === ch)?.leadAuto).toMatchObject({ on: false, free: true })
+    await c.update(ch, { leadAuto: { ...base, free: false } })
+    await c.update(ch, { leadAuto: base })
+    expect(leadAutoOf({ leadAuto: base }, 'on').on).toBe(false)
+    await c.setLeadAutoPolicy('locked')
+    expect(leadAutoOf({ leadAuto: { ...base, free: true } }, 'locked').on).toBe(false)
+    await expect(c.update(ch, { leadAuto: { ...base, free: true } })).rejects.toThrow('一律人工复核')
+  })
+
+  it('停在那里的提议一起派出：按自动派出算；连点两下不派重；这小时用量到上限只问一次，继续后不再问', async () => {
+    let records: UsageRecord[] = []
+    const c = await open({ usageRecords: async () => records })
+    const { ch, lead, doc, s } = await withLead(c, { settings: { permissionMode: 'full' } })
+    await c.toolPropose(s.sessionId, '文档', '写说明')
+    await c.toolPropose(s.sessionId, '文档', '写更新说明')
+    await c.toolPropose(s.sessionId, '文档', '早就不要的')
+    const [stale] = texts(c, ch).filter(m => m.proposal?.request === '早就不要的')
+    // 标过已处理的不跟着一起派出
+    await c.markNeeds([{ channelId: ch, key: `proposal:${stale.id}`, sig: 'open' }], true)
+    const old = texts(c, ch).filter(m => m.proposal?.held === 'full' && m.id !== stale.id)
+    expect(old).toHaveLength(2)
+    await c.update(ch, { leadAuto: { ...DEFAULT_LEAD_AUTO, free: true } })
+    expect(await Promise.all([c.proposalAll(ch, old[0].id, true), c.proposalAll(ch, old[0].id, true)])).toEqual([2, 0])
+    const docTasks = tasks(c, ch).filter(t => t.assigneeId === doc)
+    expect(docTasks).toHaveLength(2)
+    expect(docTasks[0]).toMatchObject({ authorId: lead, routedBy: { memberId: lead, auto: true } })
+    expect(docTasks[0].batch).toBe(docTasks[1].batch)
+
+    // 用满这小时的用量
+    await settle()
+    const first = sends().find(x => x.sessionId !== s.sessionId)!
+    finish(c, first, '写好了')
+    await settle()
+    const key = tasks(c, ch).find(t => t.assigneeId === doc && t.turns?.length)!.turns![0]
+    records = [
+      {
+        sessionId: key.slice(0, key.lastIndexOf(':')),
+        turnId: key.slice(key.lastIndexOf(':') + 1),
+        endedAt: now,
+        input: 600_000,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+      } as UsageRecord,
+    ]
+    await c.toolPropose(s.sessionId, '前端', '改登录页')
+    await c.toolPropose(s.sessionId, '后端', '加接口')
+    const hour = texts(c, ch).filter(m => m.proposal?.held === 'hour')
+    expect(hour.map(m => m.mentions?.length)).toEqual([1, 0])
+    const asked = c.state().needs!.filter(n => n.kind === 'proposal')
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatchObject({ messageId: hour[0].id, count: 2 })
+    // 标为已处理后又停下新的：重新出现、重新 @你
+    await c.markNeeds(asked, true)
+    expect(c.state().needs!.filter(n => n.kind === 'proposal')).toEqual([])
+    await c.toolPropose(s.sessionId, '前端', '改空状态')
+    expect(texts(c, ch).at(-1)!.mentions).toHaveLength(1)
+    expect(c.state().needs!.find(n => n.kind === 'proposal')).toMatchObject({ messageId: hour[0].id, count: 3 })
+    // 「一律人工复核」：不合成一件，逐条显示
+    await c.setLeadAutoPolicy('locked')
+    expect(
+      c
+        .state()
+        .needs!.filter(n => n.kind === 'proposal')
+        .map(n => n.count),
+    ).toEqual([undefined, undefined, undefined])
+    await c.setLeadAutoPolicy('on')
+    expect(await c.proposalAll(ch, hour[0].id, true)).toBe(3)
+    expect(c.state().needs!.filter(n => n.kind === 'proposal')).toEqual([])
+    expect(await c.toolPropose(s.sessionId, '前端', '改注册页')).toContain('已派给')
+  })
+
   it('成员交回的结果超过 4000 字：牵头收到的写明怎么读全文，牵头读得到', async () => {
     const c = await open()
     const { ch, fe, s } = await withLead(c)
@@ -271,6 +358,41 @@ describe('牵头派活自动放行', () => {
     expect(offset).toBeGreaterThan(0)
     expect(first).toContain(report.text.slice(0, offset))
     expect(c.toolThread(wake.sessionId, report.id, offset)).toContain(report.text.slice(offset))
+  })
+
+  it('聊天派来的活：聊天不能派的成员照旧等你，「一起派出」也不带上它', async () => {
+    const c = await open()
+    const { ch, doc } = await withLead(c, { settings: { permissionMode: 'full' } })
+    await c.update(ch, { leadAuto: { ...DEFAULT_LEAD_AUTO, free: true } })
+    // 牵头手上这件事是从聊天里来的
+    const store = (c as unknown as { store: ChannelStore }).store
+    const [leadTask] = tasks(c, ch)
+    store.task(leadTask.id)!.chat = { via: 'qq', root: 'm1' } as ChannelTask['chat']
+    const s = sends()[0]
+    expect(await c.toolPropose(s.sessionId, '文档', '写说明')).toContain('从聊天里派来')
+    const held = texts(c, ch).at(-1)!
+    expect(held.proposal).toMatchObject({ state: 'open', held: 'chat' })
+    await expect(c.proposalAll(ch, held.id, true)).rejects.toThrow('单独处理')
+    // 电脑上开的提案、在聊天里补充的：来源只在流程消息上，也算聊天来的
+    delete store.task(leadTask.id)!.chat
+    const card = store.task(leadTask.id)!
+    card.flow = { messageId: 'f1', stepId: null } as unknown as ChannelTask['flow']
+    store.messages.get(ch)!.push({
+      kind: 'message',
+      id: 'f1',
+      channelId: ch,
+      at: now,
+      authorId: 'you',
+      text: '',
+      flow: { title: '', steps: [], status: 'done' },
+      chat: { via: 'qq', root: 'm1' },
+    } as unknown as ChannelTextMessage)
+    expect(await c.toolPropose(s.sessionId, '文档', '写更新说明')).toContain('从聊天里派来')
+    delete card.flow
+    expect(tasks(c, ch).some(t => t.assigneeId === doc)).toBe(false)
+    // 询问模式的成员聊天能派：照样直接派出
+    await c.saveMember(ch, agent('审查', { settings: { permissionMode: 'ask' } }))
+    expect(await c.toolPropose(s.sessionId, '审查', '看一下登录页')).toContain('已派给')
   })
 
   it('同时开工数满了排着等空位；同一个成员接着用最近的对话（缓存还在、上下文不大），太久、太大的新开', async () => {

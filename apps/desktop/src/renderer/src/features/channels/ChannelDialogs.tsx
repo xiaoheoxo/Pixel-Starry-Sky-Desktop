@@ -398,7 +398,7 @@ export function ChannelDialog({
     const policyDone = channel && policy !== savedPolicy ? channelActions.setLeadAutoPolicy(policy) : Promise.resolve()
     const autoPatch =
       leadAuto && JSON.stringify(leadAuto) !== JSON.stringify(base.leadAuto)
-        ? { leadAuto: policy === 'locked' ? { ...leadAuto, on: false } : leadAuto }
+        ? { leadAuto: policy === 'locked' ? { ...leadAuto, on: false, free: false } : leadAuto }
         : {}
     const done = channel
       ? policyDone.then(() =>

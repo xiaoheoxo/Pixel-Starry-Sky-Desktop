@@ -25,16 +25,20 @@ import { SEGMENT_TRACK, segmentItem } from '@/ui/Segmented'
 import { OPEN_SESSION_EVENT, bridge as engineBridge } from '@/features/engine'
 import { relativeTime } from '@/features/engine/labels'
 import { canAnswerInline } from '@/features/panel/inbox/inboxModel'
-import type { ChannelFollow, ChannelNeed, NeedGone, NeedMark } from '../../../../shared/types/channels'
+import type { ChannelFollow, ChannelNeed, ChannelProposal, NeedGone, NeedMark } from '../../../../shared/types/channels'
 import type { ChannelAlertAction } from '../../../../shared/channels/alerts'
 import { alertActions } from '../../../../shared/channels/alerts'
-import { canMarkNeed } from '../../../../shared/channels/needs'
+import { canMarkNeed, isGlance } from '../../../../shared/channels/needs'
 import { channelActions, useChannels } from './store'
 import { GateActions } from './GateActions'
 import { snooze, snoozeTimes, useNeeds } from './needs'
 import { STATUS_LABEL, waitingText } from './ChannelTaskCard'
 import { TeamInboxList } from './TeamInbox'
 import { visibleInbox } from './teamInboxModel'
+import { useComposerDraft } from '@/features/engine/drafts'
+import { Markdown } from '@/ui/markdown/Markdown'
+import { channelDraftKey } from './draftKey'
+import { decisionMarkdown } from './decisionText'
 
 /** 看哪些（docs/ui/channels-unify.md §1）：全部、只有我的频道、团队的 */
 type Scope = 'all' | 'me' | 'team'
@@ -176,6 +180,74 @@ function Row({
 }
 
 /**
+ * 要你决定的一件（docs/ui/needs-answer-anywhere-mockup.html）：问题分条写，当场回答，不跳走。
+ * 回答发在这张卡的讨论串里，草稿也和串里的输入框是同一份
+ */
+function DecisionRow({
+  need,
+  where,
+  name,
+  actions,
+  onError,
+}: {
+  need: ChannelNeed
+  where: string
+  name: string
+  actions: ReactNode
+  onError: (e: unknown) => void
+}) {
+  useI18n()
+  const toast = useToast()
+  const [text, setText] = useComposerDraft(channelDraftKey(need.channelId, need.taskId))
+  const [sending, setSending] = useState(false)
+  const label = tr('needs.answerLabel', { name })
+  const send = () => {
+    if (!text.trim() || sending) return
+    setSending(true)
+    channelActions
+      .postText(need.channelId, text, need.taskId)
+      .then(m => {
+        setText('')
+        toast(m && !m.handed ? tr('needs.replied') : tr('needs.handed', { name }))
+      }, onError)
+      .finally(() => setSending(false))
+  }
+  return (
+    <li data-need="decision" className="flex min-w-0 items-start gap-3 rounded-lg px-3 py-2.5">
+      <HelpCircle size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-fg-muted" />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-baseline gap-2 text-meta text-fg-faint">
+          <span className="min-w-0 truncate">{where}</span>
+          <span className="shrink-0 tabular-nums">{relativeTime(need.at)}</span>
+        </div>
+        <Markdown text={decisionMarkdown(need.detail ?? need.text)} className="mt-1 text-list" />
+        <div className="mt-2 flex min-w-0 flex-wrap items-end gap-1.5">
+          <textarea
+            rows={1}
+            value={text}
+            aria-label={label}
+            placeholder={label}
+            disabled={sending}
+            onChange={e => setText(e.target.value)}
+            onKeyDown={e => {
+              // 输入法组合中（候选字还没上屏）不处理 Enter
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+              e.preventDefault()
+              send()
+            }}
+            className="field-sizing-content max-h-40 min-h-8 min-w-48 flex-1 resize-none rounded-md border border-line bg-surface px-2.5 py-1.5 text-list text-fg outline-none placeholder:text-fg-faint focus:border-accent-line"
+          />
+          <Button variant="primary" className="h-8 px-3 text-meta" disabled={!text.trim() || sending} onClick={send}>
+            {tr('needs.send')}
+          </Button>
+          {actions}
+        </div>
+      </div>
+    </li>
+  )
+}
+
+/**
  * 「需要你」（docs/ui/channels-collab-v2.md §2）：所有本机频道里等你处理的事，能就地处理的直接处理；
  * 下面是跟进中的活。代替频道页的时间线显示。
  * 团队的收件箱也列在这里（docs/ui/channels-unify.md §1），能按「全部 / 只有我 / 团队」筛
@@ -183,13 +255,14 @@ function Row({
 export function NeedsView() {
   useI18n()
   const toast = useToast()
-  const { needs, gone, done, snoozed, following } = useNeeds()
+  const { needs, glance, gone, done, snoozed, following } = useNeeds()
   const channels = useChannels(s => s.channels)
   const members = useChannels(s => s.members)
   const readOnlyMember = (id: string | null) =>
     members.some(m => m.id === id && m.kind === 'agent' && m.config?.settings.permissionMode === 'plan')
   const [busy, setBusy] = useState<string | null>(null)
   const [goneOpen, setGoneOpen] = useState(false)
+  const [glanceOpen, setGlanceOpen] = useState(true)
   const [confirmAll, setConfirmAll] = useState(false)
   const [showDone, setShowDone] = useState(false)
   const [scope, setScope] = useState<Scope>('all')
@@ -282,6 +355,26 @@ export function NeedsView() {
           </Button>
         )
       case 'proposal':
+        if (n.count)
+          return (
+            <>
+              <Button
+                variant="primary"
+                className={small}
+                disabled={off}
+                onClick={() => run(n.key, () => channelActions.proposalAll(n.channelId, n.messageId!, true))}
+              >
+                {tr('channels.proposal.hourGo')}
+              </Button>
+              <Button
+                className={small}
+                disabled={off}
+                onClick={() => run(n.key, () => channelActions.proposalAll(n.channelId, n.messageId!, false))}
+              >
+                {tr('channels.proposal.hourStop')}
+              </Button>
+            </>
+          )
         return (
           <>
             <Button
@@ -339,7 +432,7 @@ export function NeedsView() {
       case 'decision':
         return (
           <Button
-            variant="primary"
+            variant="ghost"
             className={small}
             onClick={() => {
               channelActions.openNeeds(false)
@@ -347,7 +440,7 @@ export function NeedsView() {
               channelActions.openThread(n.channelId, n.taskId!)
             }}
           >
-            {tr('needs.answer')}
+            {tr('needs.view')}
           </Button>
         )
       case 'checks':
@@ -356,7 +449,6 @@ export function NeedsView() {
         return (
           <>
             <Button
-              variant="primary"
               className={small}
               disabled={off}
               onClick={() => run(n.key, () => channelActions.task(n.taskId!, 'fix'))}
@@ -418,7 +510,7 @@ export function NeedsView() {
             {alertActions(n.rule ?? 'digest').map(action => (
               <Button
                 key={action}
-                variant={action === alertActions(n.rule ?? 'digest')[0] ? 'primary' : 'outline'}
+                variant={!isGlance(n) && action === alertActions(n.rule ?? 'digest')[0] ? 'primary' : 'outline'}
                 className={small}
                 disabled={off}
                 onClick={() => run(n.key, () => channelActions.alert(n.channelId, n.messageId!, action))}
@@ -435,6 +527,8 @@ export function NeedsView() {
   const detailOf = (n: ChannelNeed): string | null => {
     if (n.kind === 'approval' && n.request) return waitingText(n.request)
     if (n.kind === 'held') return tr('needs.heldDetail')
+    if (n.kind === 'proposal' && n.detail && !n.count)
+      return tr(`channels.proposal.held.${n.detail as NonNullable<ChannelProposal['held']>}`)
     if (n.kind === 'checks')
       return tr('needs.checksDetail', {
         items: [n.detail, n.findings ? tr('checks.findings', { count: n.findings }) : null].filter(Boolean).join(' · '),
@@ -452,6 +546,34 @@ export function NeedsView() {
     if (n.kind === 'failed' || n.kind === 'decision') return n.detail ? translateMessage(n.detail) : null
     return null
   }
+
+  /** 「派活不用我确认」开着、这小时用量到上限：几件合成一句 */
+  const hourText = (n: ChannelNeed) =>
+    tr('channels.proposal.hour', {
+      n: Math.round((channels.find(c => c.id === n.channelId)?.leadAuto?.hourTokens ?? 0) / 10_000),
+      count: n.count ?? 1,
+    })
+  const rowOf = (n: ChannelNeed) => (
+    <Row
+      key={n.key}
+      data={n.kind}
+      icon={ICON[n.kind]}
+      where={`${tr(n.count ? 'needs.kind.hour' : KIND_LABEL[n.kind])} · ${where(n)}`}
+      text={n.count ? hourText(n) : n.text}
+      detail={detailOf(n)}
+      at={n.at}
+      actions={
+        <>
+          {busy === n.key && <Spinner size={12} />}
+          {actionsOf(n)}
+          {canMarkNeed(n) && (
+            <IconButton icon={Check} label={tr('needs.markDone')} size={26} iconSize={14} onClick={() => mark([n])} />
+          )}
+          <Later need={n} />
+        </>
+      }
+    />
+  )
 
   return (
     <section
@@ -593,34 +715,52 @@ export function NeedsView() {
                 <p className="px-3 py-4 text-list text-fg-faint">{tr('needs.empty')}</p>
               ) : (
                 <ul className="flex flex-col">
-                  {needs.map(n => (
-                    <Row
-                      key={n.key}
-                      data={n.kind}
-                      icon={ICON[n.kind]}
-                      where={`${tr(KIND_LABEL[n.kind])} · ${where(n)}`}
-                      text={n.text}
-                      detail={detailOf(n)}
-                      at={n.at}
-                      actions={
-                        <>
-                          {busy === n.key && <Spinner size={12} />}
-                          {actionsOf(n)}
-                          {canMarkNeed(n) && (
-                            <IconButton
-                              icon={Check}
-                              label={tr('needs.markDone')}
-                              size={26}
-                              iconSize={14}
-                              onClick={() => mark([n])}
-                            />
-                          )}
-                          <Later need={n} />
-                        </>
-                      }
-                    />
-                  ))}
+                  {needs.map(n =>
+                    n.kind === 'decision' ? (
+                      <DecisionRow
+                        key={n.key}
+                        need={n}
+                        where={`${tr(KIND_LABEL[n.kind])} · ${where(n)} · ${n.text}`}
+                        name={memberName(n.memberId) ?? '?'}
+                        onError={fail}
+                        actions={
+                          <>
+                            {actionsOf(n)}
+                            <Button variant="ghost" className={small} onClick={() => mark([n])}>
+                              {tr('needs.noReply')}
+                            </Button>
+                            <Later need={n} />
+                          </>
+                        }
+                      />
+                    ) : (
+                      rowOf(n)
+                    ),
+                  )}
                 </ul>
+              )}
+              {glance.length > 0 && (
+                <div data-needs-glance="" className="mt-1 border-t border-line-subtle pt-1.5">
+                  <div className="flex items-center gap-2 rounded-lg px-3 py-1 text-meta text-fg-muted hover:bg-hover">
+                    <button
+                      type="button"
+                      aria-expanded={glanceOpen}
+                      className="flex min-w-0 flex-1 items-center gap-2 py-0.5 text-left"
+                      onClick={() => setGlanceOpen(v => !v)}
+                    >
+                      <ChevronRight
+                        size={12}
+                        className={`shrink-0 transition-transform ${glanceOpen ? 'rotate-90' : ''}`}
+                      />
+                      <span className="shrink-0">{tr('needs.glance', { count: glance.length })}</span>
+                      <span className="min-w-0 truncate text-fg-faint">{tr('needs.glanceHint')}</span>
+                    </button>
+                    <Button variant="ghost" className={small} onClick={() => mark(glance)}>
+                      {tr('needs.glanceDone')}
+                    </Button>
+                  </div>
+                  {glanceOpen && <ul className="flex flex-col">{glance.map(rowOf)}</ul>}
+                </div>
               )}
               {gone.length > 0 && (
                 <div data-needs-gone="" className="mt-1 border-t border-line-subtle pt-1.5">

@@ -5,7 +5,7 @@ import { AtSign, BellRing, Check, CornerUpLeft, Forward, MessageSquareText, Pin,
 import { Avatar, Button, cn, CopyButton, EngineIcon, IconButton, useToast } from '@/ui'
 import { appendComposerDraft } from '@/features/engine/drafts'
 import { channelDraftKey } from './draftKey'
-import { SYSTEM_AUTHOR } from '../../../../shared/types/channels'
+import { DEFAULT_LEAD_AUTO, SYSTEM_AUTHOR } from '../../../../shared/types/channels'
 import { alertActions } from '../../../../shared/channels/alerts'
 import { Markdown } from '@/ui/markdown/Markdown'
 import { PathLinksProvider } from '@/features/files/PathLinksProvider'
@@ -444,6 +444,64 @@ function ProposalCard({
         .catch(e => toast(tr('channels.proposal.failed', { error: translateMessage((e as Error).message) })))
     setBusy(false)
   }
+  const channel = useChannels(s => s.channels.find(c => c.id === message.channelId))
+  const rules = channel?.leadAuto
+  const locked = useChannels(s => s.leadAutoPolicy) === 'locked'
+  // 一起处理牵头停在那里的提议（docs/ui/channel-no-confirm-mockup.html）
+  const decideAll = async (accept: boolean, before?: () => Promise<unknown>) => {
+    setBusy(true)
+    try {
+      await before?.()
+      await channelActions.proposalAll(message.channelId, message.id, accept)
+    } catch (e) {
+      toast(tr('channels.proposal.failed', { error: translateMessage((e as Error).message) }))
+    } finally {
+      setBusy(false)
+    }
+  }
+  // 「派活不用我确认」开着、这小时用量到上限：只在第一件上问一次，后面的写一行
+  if (p.state === 'open' && p.held === 'hour' && rules?.free) {
+    const waiting = open.filter(m => m.proposal?.held === 'hour')
+    if (waiting[0]?.id !== message.id)
+      return (
+        <p data-proposal-hour-more className="mt-1 truncate text-meta text-fg-muted" title={p.request}>
+          {tr('channels.proposal.hourMore', { name: target })}
+        </p>
+      )
+    return (
+      <div
+        data-proposal-hour
+        className="mt-1 flex flex-col gap-1.5 rounded-lg border border-line-card bg-surface px-3 py-2"
+      >
+        <p className="text-prose text-fg-body">
+          {tr('channels.proposal.hour', { n: Math.round(rules.hourTokens / 10_000), count: waiting.length })}
+        </p>
+        <p className="text-meta break-words whitespace-pre-wrap text-fg-muted">
+          {tr('channels.proposal.title', { name: target })}：{p.request}
+        </p>
+        {!readOnly && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="primary"
+              className="h-7 px-2.5 text-meta"
+              disabled={busy}
+              onClick={() => void decideAll(true)}
+            >
+              {tr('channels.proposal.hourGo')}
+            </Button>
+            <Button
+              variant="ghost"
+              className="h-7 px-2.5 text-meta"
+              disabled={busy}
+              onClick={() => void decideAll(false)}
+            >
+              {tr('channels.proposal.hourStop')}
+            </Button>
+          </div>
+        )}
+      </div>
+    )
+  }
   // 牵头的提议、频道开着自动放行直接派出的：一行说明，内容看下面的任务卡
   if (p.auto)
     return (
@@ -476,6 +534,22 @@ function ProposalCard({
           <Button variant="primary" className="h-7 px-2.5 text-meta" disabled={busy} onClick={() => decide(true)}>
             {tr('channels.proposal.send')}
           </Button>
+          {(p.held === 'full' || p.held === 'batch' || p.held === 'rounds') && !rules?.free && !locked && (
+            <Button
+              className="h-7 px-2.5 text-meta"
+              data-proposal-never
+              disabled={busy}
+              onClick={() =>
+                void decideAll(true, () =>
+                  channelActions.updateChannel(message.channelId, {
+                    leadAuto: { ...(rules ?? DEFAULT_LEAD_AUTO), free: true },
+                  }),
+                )
+              }
+            >
+              {tr('channels.proposal.never')}
+            </Button>
+          )}
           {open.length > 1 && (
             <Button
               className="h-7 px-2.5 text-meta"

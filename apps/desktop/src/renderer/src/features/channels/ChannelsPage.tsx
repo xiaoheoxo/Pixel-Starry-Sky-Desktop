@@ -18,6 +18,9 @@ import { ChannelDetails, DETAILS_WIDTH } from './ChannelDetails'
 import { ChannelsEmpty } from './ChannelsEmpty'
 import { ThreadPanel } from './ThreadPanel'
 import { NeedsView } from './NeedsView'
+import { useNeeds } from './needs'
+import type { Waiting } from './answerAim'
+import { awaitsDecision } from '../../../../shared/channels/needs'
 import { DoingView } from './DoingView'
 import { MemberPage } from './MemberPage'
 import { ChannelBar, type ChannelTab } from './ChannelBar'
@@ -162,6 +165,31 @@ export function ChannelsPage({
         }
       : null
   }, [replyTo, messages, members])
+
+  // 这个频道里在等你决定的（docs/ui/needs-answer-anywhere-mockup.html）：主输入框对着它回答；合并回去的卡不能再追加
+  const { needs } = useNeeds()
+  const waiting = useMemo<Waiting[]>(
+    () =>
+      needs.flatMap(n => {
+        if (n.kind !== 'decision' || n.channelId !== channel?.id || !n.taskId) return []
+        const member = channelMembers.find(m => m.id === n.memberId)
+        const task = messages.find(m => m.id === n.taskId)
+        // 刚回答过：主进程的新清单还没推过来，按消息先去掉
+        const closed =
+          task?.kind === 'task' && (task.land?.kind === 'merged' || !awaitsDecision(messages, task, selfId ?? ''))
+        if (!member || closed) return []
+        return [
+          {
+            id: `${n.key}|${n.sig}`,
+            taskId: n.taskId,
+            assigneeId: member.id,
+            name: member.name,
+            question: n.detail ?? '',
+          },
+        ]
+      }),
+    [needs, channel?.id, channelMembers, messages, selfId],
+  )
 
   // 进入页面、切换频道、从「需要你」回到时间线：标为已读，记下「新消息」位置（开着「需要你」时时间线没显示，不算看过）
   useEffect(() => {
@@ -393,7 +421,10 @@ export function ChannelsPage({
                     followUp={followUp}
                     role={role}
                     offline={channel.scope === 'team' && connection === 'offline'}
-                    onSend={(text, extra) => channelActions.send(channel.id, text, extra)}
+                    waiting={waiting}
+                    onSend={(text, { answerTo, ...extra }) =>
+                      channelActions.send(channel.id, text, extra, null, answerTo)
+                    }
                     onCancelReply={() => channelActions.setReplyTo(channel.id, null)}
                     inputRef={composer}
                     slash={channel.scope === 'local' ? { available: slashAvailable, run: runSlash } : undefined}

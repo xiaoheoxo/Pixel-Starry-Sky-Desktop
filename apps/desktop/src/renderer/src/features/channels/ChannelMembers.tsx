@@ -902,10 +902,12 @@ export function ChannelMembers({
                   <span className="min-w-0 flex-1 text-list text-fg-secondary">{tr('channels.leadAuto.title')}</span>
                   <Switch
                     size="sm"
-                    checked={!locked && channel.leadAuto?.on === true}
+                    checked={!locked && (channel.leadAuto?.on === true || channel.leadAuto?.free === true)}
                     disabled={locked}
                     label={tr('channels.leadAuto.title')}
-                    onChange={on => update({ leadAuto: { ...(channel.leadAuto ?? DEFAULT_LEAD_AUTO), on } })}
+                    onChange={on =>
+                      update({ leadAuto: { ...(channel.leadAuto ?? DEFAULT_LEAD_AUTO), on, free: false } })
+                    }
                   />
                 </div>
               )}

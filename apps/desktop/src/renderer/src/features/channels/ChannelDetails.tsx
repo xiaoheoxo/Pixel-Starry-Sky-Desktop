@@ -22,7 +22,7 @@ import {
 import { isChatProject } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-import { cn, EngineIcon, IconButton, Popover, Select, Switch, useToast } from '@/ui'
+import { Button, cn, EngineIcon, IconButton, Popover, Select, Switch, useToast } from '@/ui'
 import { ActionMenu } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { useEngineState } from '@/features/engine'
@@ -46,6 +46,7 @@ import { AlertRulesEditor } from './AlertRules'
 import { LeadAutoEditor } from './LeadAutoEditor'
 import { SavePresetDialog } from './ChannelPresets'
 import { addableAgents } from './model'
+import { useNeeds } from './needs'
 import { channelActions, useChannels, type DetailsSection } from './store'
 
 export const DETAILS_WIDTH = 340
@@ -316,6 +317,20 @@ export function ChannelDetails({
   const addRef = useRef<HTMLButtonElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const policy = useChannels(s => s.leadAutoPolicy)
+  // 打开「派活不用我确认」时问一次：以前停在那里的提议一起派出还是留着（用量到上限、聊天派来的另外处理）
+  const [askOld, setAskOld] = useState(false)
+  const { all: waiting } = useNeeds()
+  const oldProposals = askOld
+    ? waiting.filter(
+        n =>
+          n.kind === 'proposal' &&
+          n.channelId === channel.id &&
+          n.fromId === channel.lead &&
+          !n.gone &&
+          n.detail !== 'hour' &&
+          n.detail !== 'chat',
+      )
+    : []
   const others = addableAgents(channel, allMembers)
 
   const failed = (e: unknown) =>
@@ -766,6 +781,42 @@ export function ChannelDetails({
         {/* 协作 */}
         <Block section="flow" title={tr('channels.detail.flow')}>
           <Toggle
+            title={tr('channels.leadAuto.free')}
+            hint={tr(
+              !leader
+                ? 'channels.leadAuto.freeNoLead'
+                : policy === 'locked'
+                  ? 'channels.leadAuto.locked'
+                  : 'channels.leadAuto.freeHint',
+            )}
+            checked={!!leader && policy !== 'locked' && channel.leadAuto?.free === true}
+            disabled={archived || !leader || policy === 'locked'}
+            onChange={free => {
+              setAskOld(free)
+              update({ leadAuto: { ...(channel.leadAuto ?? { ...DEFAULT_LEAD_AUTO, on: false }), free } })
+            }}
+          />
+          {askOld && channel.leadAuto?.free && oldProposals.length > 0 && (
+            <div data-lead-free-old="" className="mb-2 rounded-md bg-subtle px-2.5 py-2">
+              <p className="text-meta text-fg">{tr('channels.leadAuto.freeOld', { n: oldProposals.length })}</p>
+              <div className="mt-1.5 flex gap-1.5">
+                <Button
+                  variant="primary"
+                  className="h-7 px-2.5 text-meta"
+                  onClick={() => {
+                    setAskOld(false)
+                    void channelActions.proposalAll(channel.id, oldProposals[0].messageId!, true).catch(failed)
+                  }}
+                >
+                  {tr('channels.leadAuto.freeOldSend')}
+                </Button>
+                <Button variant="ghost" className="h-7 px-2.5 text-meta" onClick={() => setAskOld(false)}>
+                  {tr('channels.leadAuto.freeOldKeep')}
+                </Button>
+              </div>
+            </div>
+          )}
+          <Toggle
             title={tr('channels.detail.relay')}
             hint={tr('channels.detail.relayHint')}
             checked={channel.relay === true}
@@ -953,7 +1004,7 @@ export function ChannelDetails({
                 <LeadAutoEditor
                   value={channel.leadAuto ?? { ...DEFAULT_LEAD_AUTO, on: false }}
                   onChange={leadAuto =>
-                    update({ leadAuto: policy === 'locked' ? { ...leadAuto, on: false } : leadAuto })
+                    update({ leadAuto: policy === 'locked' ? { ...leadAuto, on: false, free: false } : leadAuto })
                   }
                   policy={policy}
                   onPolicy={p => void channelActions.setLeadAutoPolicy(p).catch(failed)}

@@ -504,6 +504,27 @@ export const channelActions = {
       },
     })
   },
+  /** 牵头停在那里的提议一起派出 / 不要（docs/ui/channel-no-confirm-mockup.html） */
+  async proposalAll(channelId: string, messageId: string, accept: boolean): Promise<void> {
+    if (channelsBridge) {
+      await channelsBridge.proposalAll(channelId, messageId, accept)
+      return
+    }
+    const list = state.messages[channelId] ?? []
+    const hourOf = (m: (typeof list)[number]) => m.kind === 'message' && m.proposal?.held === 'hour'
+    const clicked = list.find(m => m.id === messageId)
+    if (!clicked) return
+    set({
+      messages: {
+        ...state.messages,
+        [channelId]: list.map(m =>
+          m.kind === 'message' && m.proposal?.state === 'open' && hourOf(m) === hourOf(clicked)
+            ? { ...m, proposal: { ...m.proposal, state: accept ? 'sent' : 'dismissed', auto: accept } }
+            : m,
+        ),
+      },
+    })
+  },
   /** 成员卡（docs/ui/channels-member-tools.md）：改 / 移出、不要、改回去 / 加回来；演示模式只改内存里的状态 */
   async memberChange(channelId: string, messageId: string, action: MemberChangeAction): Promise<void> {
     if (channelsBridge) {
@@ -551,9 +572,11 @@ export const channelActions = {
     text: string,
     extra: ChannelAttachments & { route?: ChannelRoutePick | null; plan?: boolean | null } = { images: [], files: [] },
     threadId: string | null = null,
+    /** 回答等你决定的这张卡：等于引用它，不动输入框的引用 */
+    answerTo: string | null = null,
   ): Promise<void> {
     const body = text.trim()
-    const replyToId = threadId ? null : (state.replyTo[channelId] ?? null)
+    const replyToId = threadId ? null : (answerTo ?? state.replyTo[channelId] ?? null)
     const keepReply = threadId ? { replyTo: state.replyTo } : { replyTo: { ...state.replyTo, [channelId]: null } }
     const attached = extra.images.length > 0 || extra.files.length > 0
     if (!body && !attached) return

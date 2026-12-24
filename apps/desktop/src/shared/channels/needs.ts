@@ -1,7 +1,26 @@
 // 「需要你」（docs/ui/channels-collab-v2.md §2）：从本机频道的消息里找出等你处理的事和还在跟进的活。纯函数，不碰磁盘和引擎
-import type { ChannelFollow, ChannelMessage, ChannelNeed, ChannelRun, ChannelTask, NeedGone } from '../types/channels'
+import type {
+  ChannelAlertRule,
+  ChannelFollow,
+  ChannelMessage,
+  ChannelNeed,
+  ChannelRun,
+  ChannelTask,
+  LeadAutoRules,
+  NeedGone,
+} from '../types/channels'
 import { checkProblems } from '../types/checks'
 import { threadMessages } from './threads'
+
+/** 「需要你决定：无」这类整句说没有的：不算要你决定（成员照提示词的格式写了一行，但没有问题） */
+export function noDecision(text: string): boolean {
+  return /^(?:暂时没有|暂?无|没有?|不需要|无需决定|none|no|nothing|n\/a)[\s。.!！]*$/i.test(text.trim())
+}
+
+/** 只是告诉你、不处理也不会卡住什么的（docs/ui/channel-no-confirm-mockup.html）：单独一组，不算数字 */
+const GLANCE_ALERTS: ReadonlySet<ChannelAlertRule> = new Set(['waiting', 'stalled', 'unclaimed', 'digest', 'costWarn'])
+export const isGlance = (n: Pick<ChannelNeed, 'kind' | 'rule'>): boolean =>
+  n.kind === 'checks' || (n.kind === 'alert' && !!n.rule && GLANCE_ALERTS.has(n.rule))
 
 const ACTIVE = new Set<ChannelTask['status']>(['queued', 'approval', 'running', 'waiting'])
 
@@ -30,7 +49,8 @@ export function pendingDecision(
   task: ChannelTask,
   selfId: string,
 ): { since: number; from: ChannelRun | undefined } | null {
-  if (task.status !== 'done' || !task.decision) return null
+  // 以前存下的「无」也不算
+  if (task.status !== 'done' || !task.decision || noDecision(task.decision)) return null
   // 事项唤醒回 [silent]、没做完的几轮不改要你决定的事：按提出它的那一轮算回过没有、标没标过，不然每静默一轮都重新冒出来
   const from = task.runs?.at(-1)?.wakeup ? decisionRun(task.runs) : undefined
   const since = from?.endedAt ?? task.endedAt ?? task.at
@@ -55,7 +75,12 @@ export function canMarkNeed(need: Pick<ChannelNeed, 'kind' | 'gone'>): boolean {
  * c.needsDone：标为已处理时记下的 key → sig；gone：判断找不到目标（主进程才知道会话和成员在不在）
  */
 export function channelNeeds(
-  channels: Iterable<{ id: string; archivedAt?: number | null; needsDone?: Record<string, string> }>,
+  channels: Iterable<{
+    id: string
+    archivedAt?: number | null
+    needsDone?: Record<string, string>
+    leadAuto?: LeadAutoRules | null
+  }>,
   messages: ReadonlyMap<string, readonly ChannelMessage[]>,
   selfId: string,
   gone?: (need: ChannelNeed) => NeedGone | null,
@@ -67,19 +92,34 @@ export function channelNeeds(
     if (c.archivedAt) continue
     const list = messages.get(c.id) ?? []
     const found: ChannelNeed[] = []
+    // 「派活不用我确认」开着、这小时用量到上限：后面的几项合成一件，只问一次
+    let hour: ChannelNeed | null = null
     for (const m of list) {
       const base = { channelId: c.id, at: m.at }
       if (m.kind === 'message') {
-        if (m.proposal?.state === 'open')
-          found.push({
-            ...base,
-            key: `proposal:${m.id}`,
-            kind: 'proposal',
-            sig: 'open',
-            memberId: m.proposal.assigneeId,
-            messageId: m.id,
-            text: m.proposal.request,
-          })
+        if (m.proposal?.state === 'open') {
+          const grouped = m.proposal.held === 'hour' && !!c.leadAuto?.free
+          if (grouped && hour) {
+            hour.count!++
+            // 又停下新的：标过已处理、稍后处理的重新出现
+            hour.sig = m.id
+          } else {
+            const need: ChannelNeed = {
+              ...base,
+              key: `proposal:${m.id}`,
+              kind: 'proposal',
+              sig: grouped ? m.id : 'open',
+              fromId: m.authorId,
+              memberId: m.proposal.assigneeId,
+              messageId: m.id,
+              text: m.proposal.request,
+              detail: m.proposal.held ?? null,
+              ...(grouped ? { count: 1 } : {}),
+            }
+            if (grouped) hour = need
+            found.push(need)
+          }
+        }
         if (m.memberChange?.state === 'open')
           found.push({
             ...base,
@@ -220,7 +260,8 @@ export function channelNeeds(
         })
     }
     for (const n of found) {
-      const why = gone?.(n) ?? null
+      // 合成一件的不按第一项的成员判断：别的几项可能还能派
+      const why = n.count ? null : (gone?.(n) ?? null)
       const need = why ? { ...n, gone: why } : n
       if (canMarkNeed(need) && c.needsDone?.[n.key] === n.sig) done.push(need)
       else needs.push(need)

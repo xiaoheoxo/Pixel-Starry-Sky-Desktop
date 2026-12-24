@@ -4,6 +4,7 @@ import { codexPlainText } from '@pixelsky/protocol'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { Locale } from '../../../shared/i18n/messages'
 import type { ChannelFlow, ChannelMessage, ChannelTaskStatus } from '../../../shared/types/channels'
+import { noDecision } from '../../../shared/channels/needs'
 import { splitMentions, type Mentionable } from '../../../shared/channels/mentions'
 import { changeState } from './member-tools'
 
@@ -67,10 +68,11 @@ export function titleWithoutAll(title: string, members: readonly Mentionable[]):
 
 const DECISION = /^\s*(?:[-*>]\s*)?(?:\*\*)?(?:需要你决定|Needs your decision)\s*[:：]\s*(?:\*\*)?\s*(.+?)\s*$/im
 
-/** 回复里「需要你决定：」那一行的内容；没有时 null */
+/** 回复里「需要你决定：」那一行的内容；没有、写的是「无」时 null */
 export function decisionOf(text: string): string | null {
   const m = DECISION.exec(text)
-  return m ? m[1].replace(/\*\*$/, '').trim() || null : null
+  const found = m ? m[1].replace(/\*\*$/, '').trim() : ''
+  return found && !noDecision(found) ? found : null
 }
 
 /** 回复的第一段（不含「需要你决定」那一行），压成一行，最多 140 字 */
@@ -436,7 +438,7 @@ export function dispatchPrompt(input: DispatchInput): string {
     if (input.peers?.length) parts.push(peersText(input.peers, locale))
     if (input.tools) parts.push(toolsText(input.tools, locale))
     parts.push(
-      'When you are done, end with one or two paragraphs summarizing what you did, which files you changed and anything left unfinished.\nIf something needs a person to decide, put it on its own line starting with "Needs your decision:".',
+      'When you are done, end with one or two paragraphs summarizing what you did, which files you changed and anything left unfinished.\nIf you cannot go on until a person makes a choice, put the question on its own line starting with "Needs your decision:". If there is nothing to decide, leave that line out. Things to review, accept or note belong in the summary.',
     )
   } else {
     parts.push(
@@ -459,7 +461,7 @@ export function dispatchPrompt(input: DispatchInput): string {
     if (input.peers?.length) parts.push(peersText(input.peers, locale))
     if (input.tools) parts.push(toolsText(input.tools, locale))
     parts.push(
-      '做完后，最后用一两段话总结：做了什么、改了哪些文件、有没有没做完的。\n如果有需要人来决定的事，单独写一行，以「需要你决定：」开头。',
+      '做完后，最后用一两段话总结：做了什么、改了哪些文件、有没有没做完的。\n如果有人不选就没法继续的事，单独写一行，以「需要你决定：」开头；没有就不要写这一行。请对方过目、验收、知道一下的，写在总结里。',
     )
   }
   return parts.join('\n\n')
@@ -479,7 +481,7 @@ export function leadWakeRequest(locale: Locale, dispatchOnly: boolean, propose =
       propose
         ? '- More work is needed: give it to the right member with task_propose (it is sent right away) and say clearly what they should do;'
         : '- More work is needed: @ the right member and say clearly what they should do;',
-      '- A person needs to decide: put it on its own line starting with "Needs your decision:";',
+      '- You cannot go on until a person makes a choice: put the question on its own line starting with "Needs your decision:" (not for things to review or note);',
       '- The work is finished: sum up the outcome in a sentence or two;',
       '- Nothing to add: reply with just [silent] (nothing is posted to the channel).',
       ...(dispatchOnly
@@ -491,7 +493,7 @@ export function leadWakeRequest(locale: Locale, dispatchOnly: boolean, propose =
     propose
       ? '- 还要接着做：用 task_propose 派给对应的成员（会直接派出），写清楚要他做什么；'
       : '- 还要接着做：@ 对应的成员，写清楚要他做什么；',
-    '- 需要人来决定：单独写一行，以「需要你决定：」开头；',
+    '- 人不选就没法继续：单独写一行，以「需要你决定：」开头（请人过目、知道一下的不算）；',
     '- 这件事做完了：用一两句话总结结果；',
     '- 没什么要说的：只回复 [silent]（不会发到频道里）。',
     ...(dispatchOnly ? ['你只负责分派和协调：不要自己改代码或文件，要做的活交给对应的成员。'] : []),

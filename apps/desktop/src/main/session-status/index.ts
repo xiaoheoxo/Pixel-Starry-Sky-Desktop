@@ -12,6 +12,7 @@ import { runGit } from '../core/project-tools/git'
 import * as ipc from '../ipc/guard'
 import { machineOf } from '../machines/identity'
 import { AutofixRunner, AutofixStore } from './autofix'
+import { AUTO_SENT } from '../core/channels/tracker'
 import { createGhRunner } from './gh'
 import { mergeOptions, mergePr } from './merge'
 import { createsPr } from './github'
@@ -65,7 +66,7 @@ export async function initSessionStatus(ctx: AppContext): Promise<() => void> {
     },
     changed: () => service.publish(),
     now: () => Date.now(),
-    newId: randomUUID,
+    newId: () => AUTO_SENT + randomUUID(),
   })
   const service = new SessionStatusService({
     sessions: () =>

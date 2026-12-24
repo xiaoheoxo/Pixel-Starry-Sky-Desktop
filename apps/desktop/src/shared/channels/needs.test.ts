@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChannelMessage } from '../types/channels'
-import { awaitsDecision, channelNeeds } from './needs'
+import { awaitsDecision, channelNeeds, isGlance, noDecision } from './needs'
 import { alertRulesOf, cleanAlertRules, cleanDigestHour, dangerousCommand } from './alerts'
 
 const task = (id: string, patch: Record<string, unknown>): ChannelMessage =>
@@ -46,6 +46,33 @@ describe('「需要你」（docs/ui/channels-collab-v2.md §2）', () => {
     msg('p2', 61, { authorId: 'a', proposal: { assigneeId: 'b', request: '写文档', state: 'sent' } }),
     msg('al', 70, { authorId: 'system', text: '等太久了', alert: { rule: 'waiting', state: 'open', taskId: 'wait' } }),
   ]
+
+  it('写「无」的不算要你决定（以前存下的也不算）；有实际内容的照算', () => {
+    for (const t of ['无', '没有。', '暂无', 'None', 'N/A.', ' 无需决定 ']) expect(noDecision(t), t).toBe(true)
+    for (const t of [
+      '无法登录，要不要换方案？',
+      '没有权限，怎么办',
+      '先发哪一版',
+      'Not sure: A or B',
+      'No tests yet, add some?',
+    ])
+      expect(noDecision(t), t).toBe(false)
+    const none = task('n', { status: 'done', decision: '无', endedAt: 30 })
+    expect(channelNeeds([{ id: 'c' }], new Map([['c', [none]]]), 'you').needs).toEqual([])
+  })
+
+  it('检查没过、通知类提醒是看一眼就行；真卡住的不是', () => {
+    expect(isGlance({ kind: 'checks' })).toBe(true)
+    expect(isGlance({ kind: 'alert', rule: 'digest' })).toBe(true)
+    for (const n of [
+      { kind: 'alert', rule: 'conflict' },
+      { kind: 'alert', rule: 'costCap' },
+      { kind: 'failed' },
+      { kind: 'decision' },
+      { kind: 'approval' },
+    ] as const)
+      expect(isGlance(n)).toBe(false)
+  })
 
   it('等你确认、接力停下、失败、要你决定（回过的不算）、检查没过、提议、提醒；新的在前', () => {
     const { needs } = channelNeeds([{ id: 'c' }], new Map([['c', list]]), 'you')

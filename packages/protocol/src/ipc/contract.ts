@@ -120,6 +120,7 @@ export const IPC_CONTRACT = {
   'channels:messages': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:pin': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:proposal': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'channels:proposalAll': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:memberChange': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:alert': { kind: 'invoke', route: 'local', trust: 'sender' },
   'channels:dispatchIssue': { kind: 'invoke', route: 'local', trust: 'sender' },

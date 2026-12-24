@@ -103,7 +103,9 @@ import {
   cleanLeadAuto,
   cleanLeadAutoPolicy,
   DEFAULT_LEAD_AUTO,
+  leadAutoBatch,
   leadAutoOf,
+  leadAutoSaved,
   relayRulesOf,
   type RelayRules,
   type TeamInboxPatch,
@@ -152,7 +154,7 @@ import {
 } from './unify'
 import { fitForChannel, type FitImage } from './images'
 import { addUsage, emptyUsage, knownCost, rangeUsage, sumUsage, turnKey } from './flowUsage'
-import { awaitsDecision, channelNeeds } from '../../../shared/channels/needs'
+import { awaitsDecision, channelNeeds, isGlance } from '../../../shared/channels/needs'
 import { runReasonOf, TEAMMATE_PROJECT_ERROR } from '../../../shared/channels/runReason'
 import { jsonObjects } from '../json-reply'
 import {
@@ -256,6 +258,7 @@ import {
   changedFiles,
   clientMessageId,
   CHANNEL_TOOLS,
+  AUTO_SENT,
   isChannelSent,
   diffTotal,
   reconcileRun,
@@ -343,6 +346,7 @@ const HELD_NOTE: Record<NonNullable<ChannelProposal['held']>, string> = {
   batch: '这一轮自动派出的已经到频道设的上限',
   hour: '这一小时自动派出的活用的 token 到了频道设的上限',
   rounds: '你连续派活的轮数到了频道设的上限，用户看过结果后才会接着自动派',
+  chat: '这件事是从聊天里派来的，聊天不能派给这个成员',
 }
 /** 两项要求算不算同一件事：去掉空白、标点、大小写后相同 */
 const sameRequest = (text: string): string => text.replace(/[\s\p{P}\p{S}]+/gu, '').toLowerCase()
@@ -898,7 +902,7 @@ export class Channels {
         leadRoute: c.leadRoute !== false,
         leadWake: c.leadWake !== false,
         leadDispatchOnly: c.leadDispatchOnly === true,
-        leadAuto: leadAutoOf(c, this.store.leadAutoPolicy),
+        leadAuto: leadAutoSaved(c, this.store.leadAutoPolicy),
         leadAutoSet: !!c.leadAuto,
         planFirst: c.planFirst ?? this.deps.planFirst ?? true,
         schedules: c.schedules ?? [],
@@ -1003,7 +1007,12 @@ export class Channels {
       ids: new Set(sessions.map(s => s.record.id)),
       machines: new Set(sessions.map(s => this.deps.machineOf(s.record.projectId))),
     }
-    const { needs, done, following } = channelNeeds(this.store.channels.values(), this.store.messages, SELF_ID, n =>
+    // 「一律人工复核」时按生效的规则算，不合成一件
+    const channels = [...this.store.channels.values()].map(c => ({
+      ...c,
+      leadAuto: leadAutoSaved(c, this.store.leadAutoPolicy),
+    }))
+    const { needs, done, following } = channelNeeds(channels, this.store.messages, SELF_ID, n =>
       this.needGone(n, known),
     )
     return { needs, needsDone: done, following }
@@ -1348,7 +1357,7 @@ export class Channels {
     if (patch.leadDispatchOnly !== undefined) c.leadDispatchOnly = patch.leadDispatchOnly === true
     if (patch.leadAuto !== undefined) {
       const next = cleanLeadAuto(patch.leadAuto)
-      if (next.on && this.store.leadAutoPolicy === 'locked')
+      if ((next.on || next.free) && this.store.leadAutoPolicy === 'locked')
         throw new Error('设置里选了「一律人工复核」，频道里不能打开自动放行')
       c.leadAuto = next
     }
@@ -2185,7 +2194,7 @@ export class Channels {
             relay: !!c.relay,
             auto: (() => {
               const rules = leadAutoOf(c, this.store.leadAutoPolicy)
-              return rules.on && c.lead === member.id ? { perBatch: rules.perBatch } : null
+              return rules.on && c.lead === member.id ? { perBatch: leadAutoBatch(rules) } : null
             })(),
           }
         : null,
@@ -3868,7 +3877,7 @@ export class Channels {
 
   /**
    * 牵头的提议能不能直接派出（docs/ui/channels-lead-auto-approve.md §2.3）：不是牵头本人、频道没开时 null（照旧提议）；
-   * 同一成员手上有同样的活时 dup；到上限、派给完全放行的成员时 held（转回提议卡）。和开卡在同一段同步代码里判断
+   * 同一成员手上有同样的活时 dup；到上限、派给完全放行的成员、聊天派来的活要交给聊天不能派的成员时 held（转回提议卡）。和开卡在同一段同步代码里判断
    */
   private autoVerdict(
     c: StoredChannel,
@@ -3893,16 +3902,28 @@ export class Channels {
       const text = src?.kind === 'message' ? (src.proposal?.request ?? src.text) : t.title
       if (want && sameRequest(text) === want) return { kind: 'dup', title: t.title }
     }
+    if (this.chatBlocked(task, peer.id)) return { kind: 'held', why: 'chat' }
+    const batch = `${task?.id ?? 'session'}:${run?.round ?? 0}`
+    const overHour = hourUsed >= rules.hourTokens && this.now() >= (c.autoHourUntil ?? 0)
+    if (rules.free) return overHour ? { kind: 'held', why: 'hour' } : { kind: 'auto', batch }
     const mode = peer.settings.permissionMode ?? this.deps.defaultMode?.(peer.engine)
     if (rules.guardFull && mode === 'full') return { kind: 'held', why: 'full' }
-    const batch = `${task?.id ?? 'session'}:${run?.round ?? 0}`
     const since = c.relayResetAt ?? c.createdAt
     const autos = list.filter((t): t is ChannelTask => t.kind === 'task' && !!t.routedBy?.auto)
     if (autos.filter(t => t.batch === batch).length >= rules.perBatch) return { kind: 'held', why: 'batch' }
     const rounds = new Set(autos.filter(t => t.at > since && t.batch).map(t => t.batch))
     if (!rounds.has(batch) && rounds.size >= rules.rounds) return { kind: 'held', why: 'rounds' }
-    if (hourUsed >= rules.hourTokens) return { kind: 'held', why: 'hour' }
+    if (overHour) return { kind: 'held', why: 'hour' }
     return { kind: 'auto', batch }
+  }
+
+  /** 这件事最早是从聊天派来的、这个成员又不能接聊天派的活（同 relayHeld 的判断） */
+  private chatBlocked(task: ChannelTask | null, peerId: string): boolean {
+    // 电脑上开的提案、在聊天里补充的：来源只记在流程消息上
+    const fromChat = (t: ChannelTask | null | undefined) =>
+      !!t && !!(t.chat || (t.flow && this.flowMessage(t.channelId, t.flow.messageId)?.chat))
+    const first = task?.relay?.chain ? this.store.task(task.relay.chain) : null
+    return (fromChat(task) || fromChat(first)) && !this.chatAccess(peerId).allowed
   }
 
   /** 自动派出的活最近 60 分钟用了多少 token（输入 + 输出 + 缓存写入，缓存读取不算）；没有自动派出的活时不读用量记录 */
@@ -3940,7 +3961,7 @@ export class Channels {
       return `${peer.name} 手上已经有同样的活（「${verdict.title}」），没有再派。等它做完再看要不要补充。`
     // 牵头开着自动放行：一张卡能提的次数跟着「一次最多派几项」走（提示词里也是这么告诉牵头的）
     const most = verdict
-      ? Math.max(TOOL_PROPOSALS_MAX, leadAutoOf(c, this.store.leadAutoPolicy).perBatch)
+      ? Math.max(TOOL_PROPOSALS_MAX, leadAutoBatch(leadAutoOf(c, this.store.leadAutoPolicy)))
       : TOOL_PROPOSALS_MAX
     this.countTool(run, 'proposals', most)
     // 绑定的会话早做完的那张卡（toolCaller 的兜底）带的图和现在这件事无关
@@ -3956,7 +3977,8 @@ export class Channels {
       format: 'plain',
       replyToId: task?.id ?? null,
       // 等你决定：算 @你；自动派出的不用
-      mentions: auto ? [] : [SELF_ID],
+      // 「派活不用我确认」开着、已经有一项在问你要不要继续：后面的不再 @
+      mentions: auto || (verdict?.kind === 'held' && verdict.why === 'hour' && this.askingHour(c)) ? [] : [SELF_ID],
       proposal: {
         assigneeId: peer.id,
         request,
@@ -3975,12 +3997,33 @@ export class Channels {
         ? `已提议把这项活交给 ${peer.name}。${HELD_NOTE[verdict.why]}，这一项等用户决定派不派。不用等结果，接着做你自己的活。`
         : `已提议把这项活交给 ${peer.name}，等用户决定派不派。不用等结果，接着做你自己的活。`
     }
-    // 自动派出：挂在牵头这张卡的接力链上（一批交回时并成一次唤醒）。提议消息先进内存（拼提示词按它找前面的消息），
-    // 开卡后带上卡 id 再写一次；都不等写盘：同一批并发的另一次提议看得到这张卡
+    this.sendProposal(c, message, task, run, verdict.batch)
+    this.changed()
+    return `已派给 ${peer.name}（频道开着牵头派活自动放行），它会在自己的会话里做。不用等结果，接着做你自己的活。`
+  }
+
+  /** 这个频道已经有一项因为这小时用量到上限在等你（「派活不用我确认」开着时只问一次）；标为已处理的不算在问 */
+  private askingHour(c: StoredChannel): boolean {
+    return channelNeeds([c], this.store.messages, SELF_ID).needs.some(n => !!n.count)
+  }
+
+  /**
+   * 自动派出牵头的一条提议：挂在牵头那张卡的接力链上（一批交回时并成一次唤醒）。提议消息先进内存（拼提示词按它找
+   * 前面的消息），开卡后带上卡 id 再写一次；都不等写盘：同一批并发的另一次提议看得到这张卡
+   */
+  private sendProposal(
+    c: StoredChannel,
+    message: ChannelTextMessage,
+    task: ChannelTask | null,
+    run: TaskRun | null,
+    batch: string,
+  ): string {
+    const { assigneeId, request, attach } = message.proposal!
+    const from = this.nameOf(message.authorId)
     void this.store.append(message).catch(e => this.deps.log?.('保存频道消息失败', e))
-    const chain = task ? (task.relay?.chain ?? task.id) : id
+    const chain = task ? (task.relay?.chain ?? task.id) : message.id
     const handoff: Handoff = {
-      from: member.name,
+      from,
       title: task?.title ?? '',
       reply: '',
       files: run ? changedFiles(run) : [],
@@ -3988,23 +4031,66 @@ export class Channels {
     const taskId = this.newTask(
       c,
       message,
-      peer.id,
+      assigneeId,
       null,
       {
-        from: member.id,
-        author: member.name,
+        from: message.authorId,
+        author: from,
         request,
         handoff,
         relay: { chain, hop: (task?.relay?.hop ?? 0) + 1, held: null },
       },
-      inherit,
-      { routedBy: { memberId: member.id, note: '', auto: true }, batch: verdict.batch },
+      attach ?? [],
+      { routedBy: { memberId: message.authorId, note: '', auto: true }, batch },
     )
     const sent: ChannelTextMessage = { ...message, proposal: { ...message.proposal!, taskId } }
     void this.store.append(sent).catch(e => this.deps.log?.('保存频道消息失败', e))
     this.pushMessage(sent)
+    return taskId
+  }
+
+  /**
+   * 牵头停在那里的提议一起处理（docs/ui/channel-no-confirm-mockup.html）：点的那条是用量到上限的，管所有这类的
+   * （派出时这一小时不再问）；别的，管其余的。按自动派出的算，做完会叫回牵头。聊天派来的不能跟着一起放，留着单独点；
+   * 成员已经不在频道里的、你标过已处理的也留着。返回派出 / 不要了几条
+   */
+  async proposalAll(channelId: string, messageId: string, accept: boolean): Promise<number> {
+    const c = this.writable(channelId)
+    const list = this.store.messages.get(channelId) ?? []
+    const clicked = list.find(m => m.id === messageId)
+    if (clicked?.kind !== 'message' || clicked.proposal?.state !== 'open') return 0
+    // 牵头换过人的，按停下时的牵头算；普通成员的提议（没有 held）只能单独点
+    if (!clicked.proposal.held && clicked.authorId !== c.lead) throw new Error('这条提议要单独处理')
+    const isOpen = (m: ChannelMessage): m is ChannelTextMessage & { proposal: ChannelProposal } =>
+      m.kind === 'message' && m.proposal?.state === 'open' && m.authorId === clicked.authorId
+    const hour = clicked.proposal.held === 'hour'
+    const taskOf = (m: ChannelTextMessage) => (m.replyToId ? (this.store.task(m.replyToId) ?? null) : null)
+    const picked = list.filter(isOpen).filter(m => {
+      if ((m.proposal.held === 'hour') !== hour) return false
+      if (!accept) return true
+      if (!hour && m.id !== messageId && c.needsDone?.[`proposal:${m.id}`]) return false
+      const { assigneeId } = m.proposal
+      return !!this.member(assigneeId) && c.memberIds.includes(assigneeId) && !this.chatBlocked(taskOf(m), assigneeId)
+    })
+    if (accept && !picked.length) throw new Error('这些活不能一起派出，请单独处理')
+    // 到派完为止是同一段同步代码：连点两下、同时又提一条都不会派重
+    const writes: Promise<void>[] = []
+    if (hour && accept) writes.push(this.store.saveChannel({ ...c, autoHourUntil: this.now() + HOUR }))
+    for (const m of picked) {
+      if (accept) {
+        const task = taskOf(m)
+        const { held: _, ...proposal } = m.proposal
+        const next = { ...m, mentions: [], proposal: { ...proposal, state: 'sent' as const, auto: true } }
+        this.sendProposal(c, next, task, task ? (this.store.runs.get(task.id) ?? null) : null, `release:${messageId}`)
+      } else {
+        const next: ChannelTextMessage = { ...m, proposal: { ...m.proposal, state: 'dismissed', taskId: null } }
+        writes.push(this.store.append(next))
+        this.pushMessage(next)
+      }
+    }
     this.changed()
-    return `已派给 ${peer.name}（频道开着牵头派活自动放行），它会在自己的会话里做。不用等结果，接着做你自己的活。`
+    await Promise.all(writes)
+    return picked.length
   }
 
   // -------------------------------------------------------------------------
@@ -6127,10 +6213,9 @@ export class Channels {
       mentions: toPicked ? [picked] : parsed,
     }
     const agents = (m.mentions ?? []).filter(id => this.member(id))
-    // 和 post 一样：串里 @ 同一个成员 = 追加，不 @ 只是留言，等你决定时不 @ 也是回答；引用卡片不 @ 也算追加
+    // 和 post 一样：串里 @ 同一个成员 = 追加，不 @ 只是留言，等你决定时不 @ 也是回答；引用卡片不 @ 也算追加（等你决定时写成回答）
     const replied = this.replyTask(channelId, threadId ?? replyToId)
-    const answer =
-      !!replied && !!threadId && !agents.length && !this.landLocked(replied) && awaitsDecision(list, replied, SELF_ID)
+    const answer = !!replied && !agents.length && !this.landLocked(replied) && awaitsDecision(list, replied, SELF_ID)
     const follow =
       !!replied && (!threadId || agents.length > 0 || answer) && agents.every(id => id === replied.assigneeId)
     if (replied && follow)
@@ -6881,7 +6966,8 @@ export class Channels {
     )
     const done = ended.filter(t => t.status === 'done')
     const failed = ended.filter(t => t.status === 'failed')
-    const waiting = channelNeeds([c], this.store.messages, SELF_ID).needs
+    const ruled = { ...c, leadAuto: leadAutoSaved(c, this.store.leadAutoPolicy) }
+    const waiting = channelNeeds([ruled], this.store.messages, SELF_ID).needs.filter(n => !isGlance(n))
     if (!done.length && !failed.length && !waiting.length) return
     const en = this.deps.locale() === 'en-US'
     const line = (t: { title?: string; text?: string; assigneeId?: string; memberId?: string | null }) =>
@@ -7617,6 +7703,7 @@ export class Channels {
   hostEvent(event: HostEvent): void {
     if (event.kind === 'session') {
       if (this.adoptManualTurn(event.sessionId, event.event)) return
+      this.answeredInSession(event.sessionId, event.event)
       for (const run of [...this.store.runs.values()])
         if (run.phase === 'sent' && run.sessionId === event.sessionId) {
           this.seen.set(run.taskId, this.now())
@@ -7663,6 +7750,39 @@ export class Channels {
     } else if (event.kind === 'sessions') this.sessionsChanged(event.sessions)
     else if (event.kind === 'projects') this.changed()
     else if (event.kind === 'usage_recorded') this.usageChanged()
+  }
+
+  /** 各会话正在发的那条消息是什么时候写下的（answeredInSession 用） */
+  private readonly wroteAt = new Map<string, { id: string; at: number }>()
+
+  /**
+   * 成员在等你决定，你直接在它的会话里回了：「需要你」里最近那一件标为已处理（docs/ui/needs-answer-anywhere-mockup.html）。
+   * 频道和程序自己发进去的、自动重连的「继续」、斜杠命令、那一轮结束之前写的（包括排着队后来才发出去的）不算；会话里还有频道的活在做时是插话，也不算
+   */
+  private answeredInSession(sessionId: string, ev: EngineEvent): void {
+    if (ev.type === 'queue') {
+      const q = ev.items.find(x => x.status === 'running' && x.messageUuid)
+      if (q) this.wroteAt.set(sessionId, { id: q.messageUuid!, at: q.createdAt })
+      return
+    }
+    if (ev.type !== 'item_completed' || ev.item.kind !== 'user') return
+    const item = ev.item
+    // 条目上的时间是发出去的时间，排过队的要看写下的时间
+    const wrote = this.wroteAt.get(sessionId)
+    const at = wrote?.id === item.id ? wrote.at : item.createdAt
+    if (
+      isChannelSent(item.id) ||
+      item.id.startsWith(AUTO_SENT) ||
+      item.reconnect ||
+      item.limit ||
+      item.text.trimStart().startsWith('/')
+    )
+      return
+    if ([...this.store.runs.values()].some(r => r.sessionId === sessionId && r.phase !== 'ended')) return
+    const need = channelNeeds(this.store.channels.values(), this.store.messages, SELF_ID).needs.find(
+      n => n.kind === 'decision' && n.sessionId === sessionId && n.at <= at,
+    )
+    if (need) void this.markNeeds([need], true).catch(e => this.deps.log?.('标为已处理失败', e))
   }
 
   /**

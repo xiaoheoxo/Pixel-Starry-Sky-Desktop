@@ -2,7 +2,7 @@
 // 「稍后处理」记在本机（localStorage），到点或这件事的状态变了就重新出现
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { ChannelFollow, ChannelNeed } from '../../../../shared/types/channels'
-import { channelNeeds } from '../../../../shared/channels/needs'
+import { channelNeeds, isGlance } from '../../../../shared/channels/needs'
 import { channelsLive, selfIdIn, useChannels } from './store'
 
 const KEY = 'pixelsky.channels.snooze'
@@ -53,13 +53,15 @@ const NO_NEEDS: ChannelNeed[] = []
 const NO_FOLLOWING: ChannelFollow[] = []
 
 /**
- * needs：等你处理的（去掉稍后处理的和找不到目标的，侧栏数字按它算）；gone：找不到目标的（折叠成一组，§2.1）；
- * done：标为已处理的；snoozed：稍后处理了几件；following：跟进中的
+ * needs：等你处理的（去掉稍后处理的和找不到目标的，侧栏数字按它算）；glance：看一眼就行的，不算数字；gone：找不到目标的（折叠成一组，§2.1）；
+ * done：标为已处理的；all：等你处理的全部（稍后处理的也在内）；snoozed：稍后处理了几件；following：跟进中的
  */
 export function useNeeds(): {
   needs: ChannelNeed[]
+  glance: ChannelNeed[]
   gone: ChannelNeed[]
   done: ChannelNeed[]
+  all: ChannelNeed[]
   snoozed: number
   following: ChannelFollow[]
 } {
@@ -103,9 +105,11 @@ export function useNeeds(): {
   return useMemo(() => {
     const visible = source.filter(n => visibleNeed(n, all, now))
     return {
-      needs: visible.filter(n => !n.gone),
+      needs: visible.filter(n => !n.gone && !isGlance(n)),
+      glance: visible.filter(n => !n.gone && isGlance(n)),
       gone: visible.filter(n => !!n.gone),
       done: demo?.done ?? liveDone,
+      all: source,
       snoozed: source.length - visible.length,
       following: demo?.following ?? liveFollowing,
     }

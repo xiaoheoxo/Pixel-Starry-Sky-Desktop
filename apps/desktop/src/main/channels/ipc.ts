@@ -412,6 +412,9 @@ export async function initChannels(ctx: AppContext): Promise<void> {
   ipc.handle('channels:proposal', (_e, id, messageId, accept) =>
     channels.proposal(str(id, '频道'), str(messageId, '消息'), accept === true),
   )
+  ipc.handle('channels:proposalAll', (_e, id, messageId, accept) =>
+    channels.proposalAll(str(id, '频道'), str(messageId, '消息'), accept === true),
+  )
   ipc.handle('channels:memberChange', (_e, id, messageId, action) => {
     if (action !== 'accept' && action !== 'dismiss' && action !== 'undo' && action !== 'adjusted')
       throw new Error('参数不正确')

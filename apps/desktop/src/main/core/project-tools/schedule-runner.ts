@@ -5,6 +5,7 @@ import type { SessionRecord, SessionSummary } from '@pixelsky/protocol'
 import { SCHEDULE_GRACE_MS, latestSlot } from '../../../shared/schedule'
 import type { ManualTask, ScheduleRun, TaskSchedule } from '../../../shared/types/project-tools'
 import { pushRun } from './schedule'
+import { AUTO_SENT } from '../channels/tracker'
 
 export interface ScheduleDeps {
   tasks: {
@@ -152,7 +153,7 @@ export class ScheduleRunner {
       id = record.id
       await this.deps.call('engine:renameSession', [id, task.title])
     }
-    await this.deps.call('engine:send', [id, { text: prompt, clientMessageId: randomUUID() }])
+    await this.deps.call('engine:send', [id, { text: prompt, clientMessageId: AUTO_SENT + randomUUID() }])
     return { run: { sessionId: id }, sessionId: id }
   }
 

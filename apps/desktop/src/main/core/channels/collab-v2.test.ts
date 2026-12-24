@@ -205,6 +205,87 @@ describe('讨论串（§3）', () => {
   })
 })
 
+describe('等你决定的，在哪回答都算（docs/ui/needs-answer-anywhere-mockup.html）', () => {
+  async function waiting() {
+    const c = await open()
+    const a = await c.saveMember(null, agent('前端'))
+    const ch = await c.create({ name: 'web', memberIds: [a] })
+    await c.post(ch, { text: '@前端 改登录页', clientId: '1' })
+    await settle()
+    finishLast(c, '改好了。\n\n需要你决定：「记住我」默认勾上吗？')
+    await settle()
+    const card = tasks(c, ch)[0]
+    expect(c.state().needs?.map(n => n.key)).toEqual([`decision:${card.id}`])
+    return { c, a, ch, card }
+  }
+  const say = (c: Channels, sessionId: string, patch: Record<string, unknown> = {}) =>
+    c.hostEvent(
+      ev(sessionId, {
+        type: 'item_completed',
+        item: { kind: 'user', id: 'mine', text: '默认不勾', createdAt: now + 1_000_000, ...patch },
+      }),
+    )
+
+  it('主输入框引用这张卡、不 @：预演写成回答，发出去开下一轮，「需要你」清掉', async () => {
+    const { c, a, ch, card } = await waiting()
+    expect(c.route(ch, { text: '默认不勾', replyToId: card.id })).toMatchObject({
+      kind: 'follow',
+      memberId: a,
+      answer: true,
+    })
+    const answer = await c.post(ch, { text: '默认不勾', replyToId: card.id, clientId: '2' })
+    await settle()
+    expect(answer.message.handed).toEqual({ memberId: a, round: 2 })
+    expect(c.state().needs).toEqual([])
+  })
+
+  it('直接在成员的会话里回：标为已处理，能恢复', async () => {
+    const { c, ch, card } = await waiting()
+    say(c, card.sessionId!)
+    await settle()
+    expect(c.state().needs).toEqual([])
+    const done = c.state().needsDone!
+    expect(done.map(n => n.key)).toEqual([`decision:${card.id}`])
+    await c.markNeeds([{ channelId: ch, key: done[0].key, sig: done[0].sig }], false)
+    expect(c.state().needs).toHaveLength(1)
+  })
+
+  it('成员还在做时写的、排队到提问之后才发出去：不算回答', async () => {
+    const { c, card } = await waiting()
+    const s = card.sessionId!
+    const queue = (createdAt: number) =>
+      c.hostEvent(
+        ev(s, {
+          type: 'queue',
+          paused: false,
+          items: [{ id: 'mine', messageUuid: 'mine', status: 'running', createdAt }] as never,
+        }),
+      )
+    queue(0)
+    say(c, s)
+    await settle()
+    expect(c.state().needs).toHaveLength(1)
+    queue(now + 1_000_000)
+    say(c, s)
+    await settle()
+    expect(c.state().needs).toEqual([])
+  })
+
+  it('不算回答：频道发进去的、程序自己发的、自动重连、限流后自动继续、斜杠命令、问之前写的、别的会话', async () => {
+    const { c, card } = await waiting()
+    const s = card.sessionId!
+    say(c, s, { id: 'ch-x' })
+    say(c, s, { id: 'auto-x' })
+    say(c, s, { reconnect: 1 })
+    say(c, s, { limit: { since: 1, at: 2 } })
+    say(c, s, { text: '/compact' })
+    say(c, s, { createdAt: 0 })
+    say(c, 'other')
+    await settle()
+    expect(c.state().needs).toHaveLength(1)
+  })
+})
+
 describe('频道工具（§1）', () => {
   it('本机成员：提示词只带最近 5 条并说明工具；SSH 机器上的成员和没开工具时照旧带 20 条', async () => {
     const c = await open()

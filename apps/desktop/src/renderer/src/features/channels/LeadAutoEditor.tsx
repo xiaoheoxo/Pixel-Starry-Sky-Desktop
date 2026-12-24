@@ -19,10 +19,10 @@ function clamp(text: string, [min, max]: readonly [number, number]): number {
 /** 会在什么情况转回等你：一句话 */
 export function leadAutoSummary(rules: LeadAutoRules): string {
   const parts = [
-    tr('channels.leadAuto.sumBatch', { n: rules.perBatch }),
+    rules.free ? '' : tr('channels.leadAuto.sumBatch', { n: rules.perBatch }),
     tr('channels.leadAuto.sumHour', { n: Math.round(rules.hourTokens / TOKEN_UNIT) }),
-    tr('channels.leadAuto.sumRounds', { n: rules.rounds + 1 }),
-    rules.guardFull ? tr('channels.leadAuto.sumFull') : '',
+    rules.free ? '' : tr('channels.leadAuto.sumRounds', { n: rules.rounds + 1 }),
+    rules.guardFull && !rules.free ? tr('channels.leadAuto.sumFull') : '',
   ].filter(Boolean)
   return tr('channels.leadAuto.summary', { list: parts.join(tr('channels.relay.summarySep')) })
 }
@@ -40,7 +40,8 @@ export function LeadAutoEditor({
 }) {
   useI18n()
   const locked = policy === 'locked'
-  const on = value.on && !locked
+  const free = value.free === true && !locked
+  const on = (value.on || free) && !locked
   const set = (patch: Partial<LeadAutoRules>) => onChange({ ...value, ...patch })
   const row = 'flex flex-wrap items-center gap-2 text-meta text-fg-secondary'
   const number = (key: keyof typeof LEAD_AUTO_LIMITS, shown: number, apply: (n: number) => void, scale = 1) => (
@@ -87,7 +88,7 @@ export function LeadAutoEditor({
           className="mt-0.5"
           checked={on}
           disabled={locked}
-          onChange={e => set({ on: e.target.checked })}
+          onChange={e => set({ on: e.target.checked, free: false })}
         />
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-list text-fg">{tr('channels.leadAuto.title')}</span>
@@ -132,22 +133,28 @@ export function LeadAutoEditor({
           )}
           <p className="text-meta text-fg-faint">{tr('channels.leadAuto.always')}</p>
           {group(tr('channels.leadAuto.groupLimits'))}
-          <div className={row}>
-            {tr('channels.leadAuto.perBatch')}
-            {number('perBatch', value.perBatch, n => set({ perBatch: n }))}
-            {tr('channels.leadAuto.perBatchUnit')}
-          </div>
+          {check(free, tr('channels.leadAuto.free'), tr('channels.leadAuto.freeHint'), v => set({ free: v }), 'free')}
+          {!free && (
+            <div className={row}>
+              {tr('channels.leadAuto.perBatch')}
+              {number('perBatch', value.perBatch, n => set({ perBatch: n }))}
+              {tr('channels.leadAuto.perBatchUnit')}
+            </div>
+          )}
           <div className={row}>
             {tr('channels.leadAuto.hour')}
             {number('hourTokens', Math.round(value.hourTokens / TOKEN_UNIT), n => set({ hourTokens: n }), TOKEN_UNIT)}
             {tr('channels.leadAuto.hourUnit')}
           </div>
-          <div className={row}>
-            {tr('channels.leadAuto.rounds')}
-            {number('rounds', value.rounds, n => set({ rounds: n }))}
-            {tr('channels.leadAuto.roundsUnit')}
-          </div>
-          {check(value.guardFull, tr('channels.leadAuto.guardFull'), null, v => set({ guardFull: v }), 'guardFull')}
+          {!free && (
+            <div className={row}>
+              {tr('channels.leadAuto.rounds')}
+              {number('rounds', value.rounds, n => set({ rounds: n }))}
+              {tr('channels.leadAuto.roundsUnit')}
+            </div>
+          )}
+          {!free &&
+            check(value.guardFull, tr('channels.leadAuto.guardFull'), null, v => set({ guardFull: v }), 'guardFull')}
           <p data-lead-auto-summary className="rounded-md bg-subtle px-2.5 py-1.5 text-meta text-fg-muted">
             {leadAutoSummary(value)}
           </p>
