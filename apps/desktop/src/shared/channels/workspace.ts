@@ -26,6 +26,12 @@ export const folderName = (path: string): string =>
     .split(/[\\/]/)
     .pop() || path
 
+/** 把一个文件夹设为主目录：已经在列表里的挪到最前、改成可改，用途留着；原来的主目录留在列表里 */
+export const withMainFolder = (folders: readonly ChannelFolder[], path: string): ChannelFolder[] => [
+  { ...(folders.find(f => samePath(f.path, path)) ?? { path }), readOnly: false },
+  ...folders.filter(f => !samePath(f.path, path)),
+]
+
 /** 存之前清一遍：去掉空路径和重复的，用途截断，最多 FOLDERS_MAX 个 */
 export function cleanFolders(raw: unknown): ChannelFolder[] {
   if (!Array.isArray(raw)) return []

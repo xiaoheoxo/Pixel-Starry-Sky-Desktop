@@ -31,7 +31,7 @@ import { pickFolders } from '@/features/engine/store'
 import type { AgentMember, Channel, ChannelMember } from '@/data/types'
 import type { AgentConfig, ChannelFolder, ChannelNotify, ChannelRole } from '../../../../shared/types/channels'
 import { DEFAULT_LEAD_AUTO, followsChannel } from '../../../../shared/types/channels'
-import { folderName, FOLDERS_MAX, samePath, workspaceText } from '../../../../shared/channels/workspace'
+import { folderName, FOLDERS_MAX, samePath, withMainFolder, workspaceText } from '../../../../shared/channels/workspace'
 import {
   DEFAULT_MAX_REJECTS,
   DIGEST_HOUR,
@@ -489,7 +489,7 @@ export function ChannelDetails({
                         <button
                           type="button"
                           className="text-accent-fg hover:underline"
-                          onClick={() => saveFolders([{ ...f, readOnly: false }, ...folders.filter(x => x !== f)])}
+                          onClick={() => saveFolders(withMainFolder(folders, f.path))}
                         >
                           {tr('channels.ws.makeMain')}
                         </button>

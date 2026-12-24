@@ -65,7 +65,6 @@ export interface ChannelsBridge {
       topic?: string | null
       notes?: string | null
       notify?: ChannelNotify
-      projectId?: string | null
       /** 工作区文件夹，第一个是主目录（docs/ui/channel-workspace.md） */
       folders?: ChannelFolder[]
       /** 成员在这个频道里负责什么：整份一起存 */
@@ -127,7 +126,7 @@ export interface ChannelsBridge {
   runnerRemove(machineId: string): Promise<void>
   /** 成员的团队活由它所在机器上的执行机接（on），或这台电脑接 */
   bindRunner(memberId: string, on: boolean): Promise<void>
-  /** 搜频道消息（§3.1 #8）：新的在前；projectId 只搜默认项目是它的频道 */
+  /** 搜频道消息（§3.1 #8）：新的在前；projectId 只搜主目录是它的频道 */
   search(text: string, opts?: { limit?: number; projectId?: string | null }): Promise<ChannelSearchResult>
   delete(id: string): Promise<void>
   /**

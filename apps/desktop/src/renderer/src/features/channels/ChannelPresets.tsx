@@ -307,7 +307,9 @@ export function SavePresetDialog({ channel, onClose }: { channel: Channel; onClo
     {
       part: 'project',
       title: tr('channels.dialog.project'),
-      detail: tr('channels.preset.partProjectHint', { name: channel.project ?? tr('channels.dialog.noProject') }),
+      detail: tr('channels.preset.partProjectHint', {
+        name: (channel.projectId && channel.project) || tr('channels.dialog.noProject'),
+      }),
     },
   ]
   const submit = () => {

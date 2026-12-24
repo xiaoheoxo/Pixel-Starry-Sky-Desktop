@@ -44,6 +44,7 @@ import type {
   WakeupOp,
   PostSnapshotInput,
 } from '../../../../shared/types/channels'
+import { folderName } from '../../../../shared/channels/workspace'
 import { SNAPSHOT_FILE_NAME } from '../../../../shared/channels/snapshot'
 import { normalizeDecisions } from '../../../../shared/channels/decisions'
 import { DEFAULT_TEAMMATE, type LeadAutoPolicy, type LeadAutoRules } from '../../../../shared/types/channels'
@@ -738,7 +739,6 @@ export const channelActions = {
       topic?: string | null
       notes?: string | null
       notify?: ChannelNotify
-      projectId?: string | null
       /** 工作区文件夹，第一个是主目录（docs/ui/channel-workspace.md） */
       folders?: ChannelFolder[]
       /** 成员在这个频道里负责什么：整份一起存 */
@@ -786,7 +786,8 @@ export const channelActions = {
     set({
       channels: state.channels.map(c => {
         if (c.id !== id) return c
-        const next = { ...c, ...rest, projectId: c.projectId, ...(nextSchedules ? { schedules: nextSchedules } : {}) }
+        const next = { ...c, ...rest, ...(nextSchedules ? { schedules: nextSchedules } : {}) }
+        if (rest.folders) next.project = rest.folders[0] ? folderName(rest.folders[0].path) : null
         if (archived !== undefined) next.archivedAt = archived ? Date.now() : null
         return archived ? { ...next, unread: 0, mentioned: false } : next
       }),

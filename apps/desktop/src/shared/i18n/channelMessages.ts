@@ -502,6 +502,10 @@ export const channelMessages = {
   'channels.leadAuto.offerOpen': { zh: '打开', en: 'Turn on' },
   'channels.leadAuto.offerNo': { zh: '不用', en: 'No thanks' },
   'channels.dialog.project': { zh: '默认项目', en: 'Default project' },
+  'channels.dialog.foldersFull': {
+    zh: '工作区最多 {n} 个文件夹，先在频道详情里移除一个再换主目录',
+    en: 'A workspace can have up to {n} folders. Remove one in Channel details before changing the main folder',
+  },
   'channels.dialog.noProject': { zh: '不设置', en: 'None' },
   'channels.dialog.members': { zh: 'AI 成员（可选）', en: 'AI members (optional)' },
   'channels.dialog.membersPicked': { zh: '· 已选 {n}', en: '· {n} selected' },

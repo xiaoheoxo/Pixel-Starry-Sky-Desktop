@@ -120,7 +120,7 @@ import {
 import { countsUnread, threadMessages, threadRootOf } from '../../../shared/channels/threads'
 import { cleanAvatar } from '../../../shared/channels/avatar'
 import { cleanMemberLimits, dailyState, dayKey } from '../../../shared/channels/memberLimits'
-import { cleanFolders, cleanRoles, samePath, workspaceText } from '../../../shared/channels/workspace'
+import { cleanFolders, cleanRoles, folderName, samePath, workspaceText } from '../../../shared/channels/workspace'
 import { addFlowReviewer, removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
 import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
@@ -667,6 +667,16 @@ export class Channels {
     return path ? [{ path }] : []
   }
 
+  /** 频道的项目：跟着工作区主目录走，主目录没登记成项目时只有文件夹名（docs/ui/channel-top-folder-mockup.html） */
+  private channelProject(c: StoredChannel): { id: string | null; name: string } | null {
+    const main = this.foldersOf(c)[0]
+    if (!main) return null
+    // 本机和远程可能有同样的路径：先认建频道时选的，再认本机的
+    const same = this.deps.projects().filter(p => samePath(p.path, main.path))
+    const p = same.find(x => x.id === c.projectId) ?? same.find(x => this.deps.machineOf(x.id) === 'local') ?? same[0]
+    return p ? { id: p.id, name: p.name } : { id: null, name: folderName(main.path) }
+  }
+
   /** 派活提示词里的工作区一段和成员在这个频道的职责 */
   private workspaceOf(c: StoredChannel, member: AgentConfig): { workspace: string; duty: string } {
     return {
@@ -891,8 +901,8 @@ export class Channels {
         maxRejects: c.maxRejects ?? DEFAULT_MAX_REJECTS,
         stalledMinutes: c.stalledMinutes ?? STALLED_MINUTES,
         usage: this.channelUsage.get(c.id) ?? null,
-        project: c.projectId ? (projects.get(c.projectId)?.name ?? null) : null,
-        projectId: c.projectId,
+        project: this.channelProject(c)?.name ?? null,
+        projectId: this.channelProject(c)?.id ?? null,
         folders: this.foldersOf(c),
         roles: c.roles ?? {},
         scope: 'local' as const,
@@ -1061,7 +1071,7 @@ export class Channels {
 
   /**
    * 搜频道消息（docs/ui/channels-local-ai.md §3.1 #8）：本机频道（含归档的）的文字消息和任务卡标题，
-   * 每个词都要出现，新的在前，最多 limit 条。projectId：只搜默认项目是它的频道
+   * 每个词都要出现，新的在前，最多 limit 条。projectId：只搜主目录是它的频道
    */
   search(text: string, opts: { limit?: number; projectId?: string | null } = {}): ChannelSearchResult {
     const terms = searchTerms(text.slice(0, SEARCH_TEXT_MAX))
@@ -1069,7 +1079,7 @@ export class Channels {
     const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? SEARCH_LIMIT)), SEARCH_LIMIT)
     const found: { m: Extract<ChannelMessage, { kind: 'message' | 'task' }>; body: string }[] = []
     for (const c of this.store.channels.values()) {
-      if (opts.projectId && c.projectId !== opts.projectId) continue
+      if (opts.projectId && this.channelProject(c)?.id !== opts.projectId) continue
       for (const m of this.store.messages.get(c.id) ?? []) {
         const body = m.kind === 'message' ? m.text : m.kind === 'task' ? m.title : ''
         if (m.kind !== 'event' && body && containsTerms(body, terms)) found.push({ m, body })
@@ -1224,7 +1234,6 @@ export class Channels {
       topic?: string | null
       notes?: string | null
       notify?: ChannelNotify
-      projectId?: string | null
       /** 工作区文件夹，第一个是主目录（只有本机频道，docs/ui/channel-workspace.md） */
       folders?: unknown[]
       /** 成员在这个频道里负责什么（只有本机频道）：整份一起存 */
@@ -1302,8 +1311,6 @@ export class Channels {
         this.event(id, 'topic', { value: topic ?? '' })
       }
     }
-    if (patch.projectId !== undefined)
-      c.projectId = typeof patch.projectId === 'string' && patch.projectId ? patch.projectId : null
     if (patch.folders !== undefined) c.folders = cleanFolders(patch.folders)
     if (patch.roles !== undefined) c.roles = cleanRoles(patch.roles, c.memberIds)
     if (patch.notify !== undefined) {

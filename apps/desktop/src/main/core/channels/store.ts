@@ -33,6 +33,7 @@ export interface StoredChannel {
   id: string
   name: string
   topic: string | null
+  /** 建频道时的项目：没设过工作区时用它的文件夹；现在的项目看 service 的 channelProject */
   projectId: string | null
   /** 'you' 和 AI 成员的 id */
   memberIds: string[]

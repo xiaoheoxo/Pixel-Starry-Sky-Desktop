@@ -30,7 +30,7 @@ import {
 } from '../../../../shared/types/channels'
 import type { WorkspaceChoice } from '../../../../shared/types/machines'
 import { defaultAvatar } from '../../../../shared/channels/avatar'
-import { channelActions, useChannels } from './store'
+import { channelActions, getChannels, useChannels } from './store'
 import { duplicateName, engineResetFields, matchAgents, scheduleToInput } from './model'
 import { RelayRulesEditor } from './RelayRules'
 import { LeadAutoEditor } from './LeadAutoEditor'
@@ -60,6 +60,7 @@ import {
   alertRulesOf,
   type ChannelAlertRules,
 } from '../../../../shared/channels/alerts'
+import { FOLDERS_MAX, folderName, withMainFolder } from '../../../../shared/channels/workspace'
 import { MemberTools } from './MemberTools'
 import { useRunners } from '@/features/machines/RunnerRow'
 import { AiFilled, QuickFillButton, useQuickFill } from './MemberQuickFill'
@@ -206,7 +207,7 @@ const COPY_PARTS = ['members', 'dispatch', 'notes', 'alerts'] as const
 /** 新建频道时 AI 成员超过这么多个，列表上面多一个搜索框 */
 const MEMBER_SEARCH_MIN = 8
 
-/** 新建频道（channel 为空）或编辑频道的名字、主题、默认项目 */
+/** 新建频道（channel 为空）或编辑频道的名字、主题、主目录 */
 export function ChannelDialog({
   channel,
   agents,
@@ -222,6 +223,7 @@ export function ChannelDialog({
 }) {
   useI18n()
   const projectOptions = useProjectOptions()
+  const engineProjects = useEngineState(s => s.projects)
   const currentProject = useEngineState(s => s.currentProjectId)
   // 谁能看到（docs/ui/channels-unify.md §1）：新建时在对话框里选，teamId 只是预选；也可以顺手新建一个团队
   const [aud, setAud] = useState<string>(teamId ?? AUD_ME)
@@ -365,16 +367,29 @@ export function ChannelDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const toast = useToast()
+  // 编辑时选的是工作区主目录：换了才写回工作区；空值是没登记成项目的主目录或没设，保持不动
+  // 和打开时的比：弹窗开着时主目录可能被登记成项目，或在别处换掉
+  const [opened] = useState({ projectId, main: channel?.folders?.[0]?.path })
+  const mainChanged = !!channel && projectId !== opened.projectId
   // 名称、主题、说明是自己打的字：改过就先问再关（取消 / Esc / 点背景）
   const dirty =
     name !== (channel?.name ?? '') ||
     topic !== (channel?.topic ?? '') ||
     changed ||
+    mainChanged ||
     wakeChanged ||
     policy !== savedPolicy ||
     !!newTeam.trim()
   const submit = () => {
     if (!name.trim() || teamMissing || busy) return
+    const mainPath = mainChanged ? engineProjects.find(p => p.id === projectId)?.path : undefined
+    // 文件夹读最新的：channel 可能是打开弹窗那一刻的
+    const latest = getChannels().channels.find(c => c.id === channel?.id)?.folders ?? channel?.folders ?? []
+    const nextFolders = mainPath ? withMainFolder(latest, mainPath) : null
+    if (nextFolders && nextFolders.length > FOLDERS_MAX) {
+      setError(tr('channels.dialog.foldersFull', { n: FOLDERS_MAX }))
+      return
+    }
     setBusy(true)
     setError(null)
     const input = { name, topic: topic.trim() || null, projectId: inTeam ? null : projectId || null }
@@ -392,7 +407,9 @@ export function ChannelDialog({
             inTeam
               ? { name, topic: input.topic }
               : {
-                  ...input,
+                  name,
+                  topic: input.topic,
+                  ...(nextFolders ? { folders: nextFolders } : {}),
                   notes: notes.trim() || null,
                   ...(relay !== base.relay ? { relay } : {}),
                   relayRules: rules,
@@ -666,11 +683,23 @@ export function ChannelDialog({
             </p>
           ) : (
             <div className="flex flex-col gap-1.5">
-              <span className="text-meta font-medium text-fg-muted">{tr('channels.dialog.project')}</span>
+              <span className="text-meta font-medium text-fg-muted">
+                {tr(channel ? 'channels.ws.main' : 'channels.dialog.project')}
+              </span>
               <Select
-                label={tr('channels.dialog.project')}
+                label={tr(channel ? 'channels.ws.main' : 'channels.dialog.project')}
                 value={projectId}
-                options={[{ value: '', label: tr('channels.dialog.noProject') }, ...projectOptions]}
+                options={[
+                  ...(channel && opened.projectId
+                    ? []
+                    : [
+                        {
+                          value: '',
+                          label: opened.main ? folderName(opened.main) : tr('channels.dialog.noProject'),
+                        },
+                      ]),
+                  ...projectOptions,
+                ]}
                 onChange={setProjectId}
                 className="w-full"
               />

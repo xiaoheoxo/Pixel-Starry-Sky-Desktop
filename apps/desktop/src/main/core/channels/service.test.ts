@@ -191,6 +191,29 @@ describe('协作频道：说明和置顶（docs/ui/channels-local-ai.md §3.1 #9
     expect(send.text).toContain('- D:/web（主目录；你在这里干活）：桌面端')
     expect(send.text).toContain('- D:/design（只读，不要改这里的任何文件）：切图')
   })
+  it('频道的项目跟着工作区主目录走：换主目录、没登记的、清空、按项目搜索', async () => {
+    const c = await open()
+    const id = await c.create({ name: '跟着走', projectId: 'p1', folders: [{ path: 'D:/web' }] })
+    const now = () => c.state().channels.find(x => x.id === id)
+    await c.post(id, { text: '改首页 banner', clientId: 'm1' })
+    expect(now()).toMatchObject({ projectId: 'p1' })
+    // 只添加不换主目录：不变
+    await c.update(id, { folders: [{ path: 'D:/web' }, { path: 'E:/api' }] })
+    expect(now()).toMatchObject({ projectId: 'p1' })
+    // 没登记成项目：显示文件夹名
+    await c.update(id, { folders: [{ path: 'E:/api' }, { path: 'D:/web' }] })
+    expect(now()).toMatchObject({ project: 'api', projectId: null })
+    expect(c.search('banner', { projectId: 'p1' }).hits).toEqual([])
+    projects.push({ id: 'p-api', name: '接口', path: 'E:\\api\\' } as ProjectRecord)
+    try {
+      expect(now()).toMatchObject({ project: '接口', projectId: 'p-api' })
+      expect(c.search('banner', { projectId: 'p-api' }).hits).toHaveLength(1)
+    } finally {
+      projects.splice(2)
+    }
+    await c.update(id, { folders: [] })
+    expect(now()).toMatchObject({ project: null, projectId: null })
+  })
   it('没设过工作区的老频道：工作区是默认项目的文件夹', async () => {
     const c = await open()
     await c.create({ name: '老频道', projectId: 'p1' })

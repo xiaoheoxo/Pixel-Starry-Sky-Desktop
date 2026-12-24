@@ -300,9 +300,9 @@ export interface Channel {
   id: string
   name: string
   topic: string | null
-  /** 默认项目的显示名 */
+  /** 工作区主目录的显示名：项目名，没登记成项目时是文件夹名 */
   project?: string | null
-  /** 默认项目：添加 AI 成员时预选（只有真实数据有） */
+  /** 工作区主目录对应的项目，没登记时 null：添加 AI 成员时预选（只有真实数据有） */
   projectId?: string | null
   /** 工作区文件夹，第一个是主目录（只有本机频道有）；没设过时是默认项目的文件夹 */
   folders?: ChannelFolder[]

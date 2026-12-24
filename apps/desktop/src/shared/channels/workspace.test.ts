@@ -1,6 +1,6 @@
 // 频道工作区：清理文件夹和职责、派活提示词里的工作区一段
 import { describe, expect, it } from 'vitest'
-import { cleanFolders, cleanRoles, folderName, FOLDERS_MAX, samePath, workspaceText } from './workspace'
+import { cleanFolders, cleanRoles, folderName, FOLDERS_MAX, samePath, withMainFolder, workspaceText } from './workspace'
 
 describe('cleanFolders', () => {
   it('去掉空路径和重复的（不分大小写、斜杠方向、结尾斜杠），用途去空白，只读只认 true', () => {
@@ -47,6 +47,15 @@ describe('workspaceText', () => {
     expect(workspaceText(folders, 'F:\\app', true)).toContain('- F:\\app (main folder; you work here): 桌面端')
     expect(workspaceText([], null, false)).toBe('')
   })
+})
+
+it('withMainFolder：已有的挪到最前并改成可改，没有的加进来，原来的主目录留着', () => {
+  const list = [{ path: 'F:/app' }, { path: 'F:/api', note: '接口', readOnly: true }]
+  expect(cleanFolders(withMainFolder(list, 'f:\\api\\'))).toEqual([
+    { path: 'F:/api', note: '接口' },
+    { path: 'F:/app' },
+  ])
+  expect(cleanFolders(withMainFolder(list, 'F:/new')).map(f => f.path)).toEqual(['F:/new', 'F:/app', 'F:/api'])
 })
 
 it('folderName 取最后一段，samePath 忽略结尾斜杠', () => {
