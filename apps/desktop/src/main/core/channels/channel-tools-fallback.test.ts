@@ -370,50 +370,87 @@ describe('主对话带图', () => {
     return { c, ch }
   }
 
-  it('提议带上最近一条带图的用户消息，派出去后对方收到', async () => {
+  const latestMessage = (c: Channels, ch: string) =>
+    c.messages(ch).messages.findLast((m): m is ChannelTextMessage => m.kind === 'message')!
+
+  it('绑定会话给两人派纯文字任务，不读取、不转发上一条消息的图片', async () => {
     const { c, ch } = await bound()
-    tail = [userItem('old', [image('old')]), userItem('u1', [image('shot')]), userItem('u2')]
+    await c.saveMember(ch, agent('设计二'))
+    tail = [userItem('old', [image('old')]), userItem('u2')]
+    for (const member of ['审查员', '设计二']) {
+      await c.toolPropose('mine', member, '只读评估')
+      const m = latestMessage(c, ch)
+      expect(m.attached).toBeUndefined()
+      expect((await c.toolAttachments('mine', m.id)).images).toEqual([])
+      await c.proposal(ch, m.id, true)
+      await settle()
+      const peer = tasks(c, ch).at(-1)!.sessionId!
+      expect(lastTo(peer).attachments ?? []).toEqual([])
+      expect((await c.toolAttachments(peer)).images).toEqual([])
+    }
+    expect(sends()).toHaveLength(2)
+    expect(calls.some(x => x.channel === 'engine:image')).toBe(false)
+  })
+
+  it.each(['shot', 'old'])('只转发本次明确附上的图片（%s），包括重发旧图', async id => {
+    const { c, ch } = await bound()
+    tail = [userItem('old', [image('old')]), userItem('u1', [image(id)])]
     await c.toolPropose('mine', '审查员', '看这张图')
-    const m = c
-      .messages(ch)
-      .messages.filter((x): x is ChannelTextMessage => x.kind === 'message')
-      .at(-1)!
-    expect(m.attached?.images.map(i => i.id)).toEqual(['shot'])
+    const m = latestMessage(c, ch)
+    expect(m.attached?.images.map(i => i.id)).toEqual([id])
     expect(m.attached?.images[0]).not.toHaveProperty('dataBase64')
+    expect(calls.filter(x => x.channel === 'engine:image').map(x => x.args)).toEqual([['mine', 'u1', id]])
     await c.proposal(ch, m.id, true)
     await settle()
     expect(
       sends()
         .at(-1)!
         .attachments?.map(i => i.id),
-    ).toEqual(['shot'])
+    ).toEqual([id])
   })
 
-  it('太早的图不带；读图失败不挡提议', async () => {
+  it('找不到本轮输入或读图失败都不挡提议', async () => {
     const { c, ch } = await bound()
-    tail = [userItem('old', [image('old')]), ...['a', 'b', 'c', 'd', 'e'].map(id => userItem(id))]
+    tail = []
     await c.toolPropose('mine', '审查员', '看看')
-    const last = () =>
-      c
-        .messages(ch)
-        .messages.filter((x): x is ChannelTextMessage => x.kind === 'message')
-        .at(-1)!
-    expect(last().attached).toBeUndefined()
+    expect(latestMessage(c, ch).attached).toBeUndefined()
 
     tail = [{ kind: 'user' } as Item, null as unknown as Item]
     await expect(c.toolPropose('mine', '审查员', '再看看')).resolves.toContain('已提议')
-    expect(last().attached).toBeUndefined()
+    expect(latestMessage(c, ch).attached).toBeUndefined()
   })
 
-  it('频道发进来的消息带的图不算主对话的，不存第二份', async () => {
+  it.each(['ch-task-1', 'auto-job'])('频道或自动消息 %s 不取主对话的图片，也不回找旧图', async id => {
     const { c, ch } = await bound()
-    tail = [userItem('ch-task-1', [image('from-channel')])]
+    tail = [userItem('old', [image('old')]), userItem(id, [image('from-channel')])]
     await c.toolPropose('mine', '审查员', '看看')
-    const m = c
-      .messages(ch)
-      .messages.filter((x): x is ChannelTextMessage => x.kind === 'message')
-      .at(-1)!
-    expect(m.attached).toBeUndefined()
+    expect(latestMessage(c, ch).attached).toBeUndefined()
+    expect(calls.some(x => x.channel === 'engine:image')).toBe(false)
+  })
+
+  it('直接交接只继承本次频道任务的图，主对话上一条的图不会混进来', async () => {
+    const { c, ch } = await bound()
+    await c.update(ch, { relay: true })
+    await c.post(ch, { text: '@主对话 看图', clientId: 'go', attachments: [image('current')] })
+    await settle()
+    tail = [userItem('old', [image('old')]), userItem(lastTo('mine').clientMessageId, [image('current')])]
+    await c.toolHandover('mine', '审查员', '帮忙评估')
+    await settle()
+    const peer = tasks(c, ch).at(-1)!.sessionId!
+    expect(lastTo(peer).attachments?.map(i => i.id)).toEqual(['current'])
+    expect((await c.toolAttachments(peer)).images.map(i => i.id)).toEqual(['current'])
+    expect(calls.some(x => x.channel === 'engine:image')).toBe(false)
+  })
+
+  it('重连延续本轮，能保留这次附上的多张图片', async () => {
+    const { c, ch } = await bound()
+    tail = [
+      userItem('old', [image('old')]),
+      userItem('now', [image('a'), image('b')]),
+      { kind: 'user', id: 'now-reconnect-1', text: '继续', reconnect: 1, createdAt: 1 },
+    ]
+    await c.toolPropose('mine', '审查员', '评估')
+    expect(latestMessage(c, ch).attached?.images.map(i => i.id)).toEqual(['a', 'b'])
   })
 
   it('同一张图既在频道原消息上又在主对话里：只发一张，不会被引擎拒收', async () => {
@@ -436,7 +473,7 @@ describe('主对话带图', () => {
       { length: 80 },
       (_, n) => ({ kind: 'assistant', id: 'n' + n, text: 'x'.repeat(4000), status: 'completed' }) as Item,
     )
-    tail = [userItem('u1', [image('shot')]), ...noise]
+    tail = [userItem('old', [image('old')]), userItem('u1', [image('shot')]), ...noise]
     await c.toolPropose('mine', '审查员', '看这张图')
     const m = c
       .messages(ch)
@@ -444,6 +481,9 @@ describe('主对话带图', () => {
       .at(-1)!
     expect(m.attached?.images.map(i => i.id)).toEqual(['shot'])
     expect(calls.filter(x => x.channel === 'engine:openSessionTail').length).toBeGreaterThan(1)
+    tail = [userItem('old', [image('old')]), userItem('u2'), ...noise]
+    await c.toolPropose('mine', '审查员', '换一件事')
+    expect(latestMessage(c, ch).attached).toBeUndefined()
   })
 
   it('早就做完的频道任务带的图，不跟着新的活走', async () => {

@@ -302,8 +302,6 @@ export const LINKED_SESSIONS_MAX = 50
  * 这里是一条回复最多交给几个成员、记几条「不再限制」的接力
  */
 const RELAY_TARGETS = 3
-/** 主对话交活时往回找带图的用户消息，最多看这么多条：再早的多半和这次交的活无关 */
-const SESSION_IMAGE_MESSAGES = 5
 /** 一页只回看 128 KB，模型跑了很多命令时用户那条在更前面；翻这么多页还没找到就不带 */
 const SESSION_IMAGE_PAGES = 10
 const RELAY_FREE_MAX = 50
@@ -4321,21 +4319,19 @@ export class Channels {
     )
   }
 
-  /** 主对话里最近几条用户消息中最新那条带图的；频道发进来的不算（attachIds 已经按原消息带了，再算就成两份） */
+  /** 只看本轮输入。即使是纯文字或频道派活，也不能跳过去找上轮的图。重连「继续」仍属原轮。 */
   private async sessionImageMessage(sessionId: string): Promise<Extract<Item, { kind: 'user' }> | null> {
     let before: string | null = null
-    let seen = 0
     for (let page = 0; page < SESSION_IMAGE_PAGES; page++) {
       const tail = (await this.deps.call('engine:openSessionTail', [sessionId, { limit: 200, before }])) as {
         snapshot?: { items?: Item[] }
         before?: string | null
       } | null
-      const users = (tail?.snapshot?.items ?? [])
-        .filter((i): i is Extract<Item, { kind: 'user' }> => i.kind === 'user' && !i.reconnect && !isChannelSent(i.id))
-        .reverse()
-      for (const item of users) {
-        if (++seen > SESSION_IMAGE_MESSAGES) return null
-        if (item.attachments?.length) return item
+      const item = tail?.snapshot?.items?.findLast(i => i.kind === 'user' && !i.reconnect && !i.limit)
+      if (item?.kind === 'user') {
+        // 频道任务自己的附件走 attachIds，不从绑定会话重复带出。
+        if (isChannelSent(item.id) || item.id.startsWith(AUTO_SENT) || item.dismissed) return null
+        return item.attachments?.length ? item : null
       }
       before = tail?.before ?? null
       if (!before) return null
@@ -4344,7 +4340,7 @@ export class Channels {
   }
 
   /**
-   * 主对话（绑定进频道的会话）交活时带上用户发的图：最近几条用户消息里最新那条带图的。
+   * 主对话（绑定进频道的会话）提议或交接时只带用户本次附上的图。
    * 存在新消息 id 名下，别的成员不用读整段主对话。读不到就不带，不挡交接
    */
   private async carrySessionImages(sessionId: string, messageId: string): Promise<ChannelAttachedMeta | undefined> {
