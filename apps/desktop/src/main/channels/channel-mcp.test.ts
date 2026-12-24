@@ -85,6 +85,8 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     })
     const text = (r: unknown) => (r as { content: { text: string }[] }).content[0].text
     expect(text(await client.callTool({ name: 'channel_read', arguments: { before: 'm9', limit: 5 } }))).toBe('读到了')
+    await client.callTool({ name: 'thread_read', arguments: { id: 'm1', offset: 3066 } })
+    await client.callTool({ name: 'thread_read', arguments: { id: 'm1', replyOffset: 0 } })
     expect(text(await client.callTool({ name: 'session_read', arguments: { id: 's2', turn: 1, count: 2 } }))).toBe(
       '对话原文',
     )
@@ -106,6 +108,8 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     ).toBe('已挂上')
     expect(calls).toEqual([
       ['read', 's1', { before: 'm9', limit: 5 }],
+      ['thread', 's1', 'm1', 3066, undefined],
+      ['thread', 's1', 'm1', undefined, 0],
       ['sessionRead', 's1', 's2', { turn: 1, count: 2 }],
       ['reply', 's1', '进展'],
       ['propose', 's1', '文档', '写'],

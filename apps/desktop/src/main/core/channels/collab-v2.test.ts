@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary } from '@pixelsky/protocol'
 import type { AgentInput, ChannelTask, ChannelTextMessage } from '../../../shared/types/channels'
 import { ChannelStore } from './store'
+import { clipResult, resultLength } from './prompt'
 import { Channels, SELF_ID, type ChannelsDeps } from './service'
 import type { CheckRun } from '../../../shared/types/checks'
 
@@ -166,6 +167,11 @@ describe('讨论串（§3）', () => {
     const result = texts(c, ch).find(m => m.taskId === card.id && !m.threadId)!
     const onResult = await c.post(ch, { text: '结果收到', threadId: result.id, clientId: '6' })
     expect(onResult.message.threadId).toBe(card.id)
+    const byResult = c.toolThread(sends()[0].sessionId, result.id)
+    expect(byResult).toContain('结果收到')
+    expect(byResult).toContain('颜色再深一点也行')
+    expect(byResult.match(/改好了/g)).toHaveLength(1)
+    expect(c.toolThread(sends()[0].sessionId, note.message.id)).toContain('结果收到')
     // 别处来的串 id 不认
     const stray = await c.post(ch, { text: '随便说一句', threadId: 'nope', clientId: '5' })
     expect(stray.message.threadId).toBeUndefined()
@@ -219,6 +225,120 @@ describe('频道工具（§1）', () => {
     expect(c.sessionMember('other')).toBeNull()
   })
 
+  it('AI 的长回复：channel_read、串里只给开头并写明怎么读，thread_read 按 id 给全文，太长分段', async () => {
+    const c = await open()
+    const a = await c.saveMember(null, agent('设计一'))
+    const ch = await c.create({ name: 'web', memberIds: [a] })
+    await c.post(ch, { text: '@设计一 写评估', clientId: 'go' })
+    await settle()
+    const s = sends()[0].sessionId
+    const report = `# 综合评估\n\n${'正文段落。'.repeat(600)}\n\n最后的结论`
+    finishLast(c, report)
+    await settle()
+    const card = tasks(c, ch)[0]
+    const msg = texts(c, ch).at(-1)!
+    const note = `（全文 ${report.length} 字，用 thread_read(id="${msg.id}") 读）`
+    for (const out of [c.toolRead(s, {}), c.toolThread(s, card.id)]) {
+      expect(out).toContain(`设计一：# 综合评估 ${note}`)
+      expect(out).not.toContain('最后的结论')
+    }
+    const full = c.toolThread(s, msg.id)
+    expect(full).toContain(report)
+    expect(full).not.toContain('全文')
+
+    // 串里的回复也能按自己的 id 读
+    await c.toolReply(s, '进展\n\n第二段')
+    expect(c.toolThread(s)).not.toContain('第二段')
+    expect(c.toolThread(s, texts(c, ch).at(-1)!.id)).toContain('第二段')
+
+    // 短消息不带提示
+    expect(c.toolRead(s, {})).toContain('林夏：@设计一 写评估\n')
+  })
+
+  it('中文长报告按字节分页，跨页表情和空白不丢，串里的长回复能另翻页', async () => {
+    const c = await open()
+    const a = await c.saveMember(null, agent('设计'))
+    const ch = await c.create({ name: 'web', memberIds: [a] })
+    const report = '啊'.repeat(3066) + '😀' + 'b'.repeat(9195) + '\n  结尾'
+    const { message } = await c.post(ch, { text: report, clientId: 'doc' })
+    const id = message.id
+    for (let i = 0; i < 5; i++)
+      await c.post(ch, { text: `回复${i}${'字'.repeat(990)}`, threadId: id, clientId: `r${i}` })
+    await c.post(ch, { text: '@设计 读报告', clientId: 'go' })
+    await settle()
+    const s = sends()[0].sessionId
+    const first = c.toolThread(s, id)
+    expect(first).toContain('啊'.repeat(3066))
+    expect(first).toContain('offset=3066')
+    expect(first).toContain('replyOffset=0')
+    expect(() => c.toolThread(s, id, 3067)).toThrow('offset=3066')
+    const second = c.toolThread(s, id, 3066)
+    expect(second).toContain('😀' + 'b'.repeat(9195) + '\n\n…')
+    expect(second).toContain('offset=12264')
+    expect(c.toolThread(s, id, 12264)).toContain('：  结尾')
+    expect(() => c.toolThread(s, id, report.length)).toThrow('只有')
+    const replies = c.toolThread(s, id, 0, 0)
+    const next = Number(replies.match(/replyOffset=(\d+)/)?.[1])
+    expect(next).toBeGreaterThan(0)
+    const rest = c.toolThread(s, id, 0, next)
+    expect((replies + rest).match(/回复\d/g)).toEqual(['回复0', '回复1', '回复2', '回复3', '回复4'])
+    for (const page of [first, second, replies, rest]) expect(Buffer.byteLength(page)).toBeLessThan(10_000)
+  })
+
+  it('成员交付超过两万字后重开频道，列表摘要不会劈开表情，按提示读取能拼回原文', async () => {
+    const c = await open()
+    const a = await c.saveMember(null, agent('设计'))
+    const ch = await c.create({ name: 'web', memberIds: [a] })
+    await c.post(ch, { text: '@设计 写报告', clientId: 'go' })
+    await settle()
+    const s = sends()[0].sessionId
+    const report = '字'.repeat(999) + '😀' + '评'.repeat(18_998) + '🚀' + '分析'.repeat(500) + '最终结论'
+    finishLast(c, report)
+    await settle()
+    const reopened = await open()
+    const msg = texts(reopened, ch).at(-1)!
+    expect(msg.text).toBe(report)
+    const list = reopened.toolRead(s, {})
+    expect(list).toContain('字'.repeat(999) + `… （全文 ${report.length} 字`)
+    let offset = 0
+    while (offset < report.length) {
+      const page = reopened.toolThread(s, msg.id, offset)
+      const next = Number(page.match(/offset=(\d+)/)?.[1] ?? report.length)
+      expect(next).toBeGreaterThan(offset)
+      expect(Buffer.byteLength(page)).toBeLessThan(10_000)
+      expect(page).toContain(report.slice(offset, next))
+      offset = next
+    }
+    expect(offset).toBe(report.length)
+  })
+
+  it('旧版交付截掉了一半表情：说明只存了部分，末页也能发给 Codex', async () => {
+    const c = await open()
+    const a = await c.saveMember(null, agent('设计'))
+    const ch = await c.create({ name: 'web', memberIds: [a] })
+    await c.post(ch, { text: '@设计 写报告', clientId: 'go' })
+    await settle()
+    const s = sends()[0].sessionId
+    finishLast(c, '字'.repeat(19_999) + '\uD83D\n\n…完整内容见会话')
+    await settle()
+    const id = texts(c, ch).at(-1)!.id
+    for (const out of [c.toolRead(s, {}), c.toolThread(s), c.toolThread(s, id)]) {
+      expect(out).toContain('频道只保存了部分回复')
+      expect(out).not.toContain('全文 20010 字')
+    }
+    expect(c.toolThread(s, id, 19_998)).toContain('字\uFFFD\n\n…完整内容见会话')
+  })
+
+  it('只认旧版截断位置处的中英文标记，团队副本也不截断表情', () => {
+    const text = 'x'.repeat(19_999) + '🎵后文'
+    expect(resultLength(text)).toBe(text.length)
+    expect(resultLength('提到旧标记\n\n…完整内容见会话')).not.toBeNull()
+    expect(resultLength('x'.repeat(20_000) + '\n\n…full reply in the session')).toBeNull()
+    const copy = clipResult(text, 'en-US')
+    expect(copy).toBe('x'.repeat(19_999) + '\n\n…full reply in the session')
+    expect(resultLength(copy)).toBeNull()
+  })
+
   it('channel_read 翻页、channel_reply 发在这项活的串里、thread_read 读串；不是频道会话时报错', async () => {
     const c = await open()
     const a = await c.saveMember(null, agent('前端'))
@@ -249,6 +369,14 @@ describe('频道工具（§1）', () => {
     expect(c.toolRead(s, {})).not.toContain('先改「账号」页')
     expect(c.toolThread(s)).toContain('前端：先改「账号」页')
     expect(c.toolRead(s, {})).toContain('串里 1 条')
+
+    for (let i = 0; i < 5; i++) await c.post(ch, { text: `长文${i}${'字'.repeat(990)}`, clientId: `long${i}` })
+    const newer = c.toolRead(s, {})
+    expect(Buffer.byteLength(newer)).toBeLessThan(10_000)
+    const cursor = newer.match(/channel_read\(before="([^"]+)"\)/)?.[1]
+    expect(cursor).toBeTruthy()
+    const older = c.toolRead(s, { before: cursor })
+    expect((older + newer).match(/长文\d/g)).toEqual(['长文0', '长文1', '长文2', '长文3', '长文4'])
 
     expect(() => c.toolRead('other', {})).toThrow('不是频道派活的会话')
     await expect(c.toolReply(s, '  ')).rejects.toThrow('不能为空')

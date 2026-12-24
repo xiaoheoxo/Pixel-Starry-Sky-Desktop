@@ -27,7 +27,7 @@ const TOOLS = [
   {
     name: 'channel_read',
     description:
-      '读你所在协作频道主时间线的消息（从旧到新）：真人和 AI 成员的消息、任务卡（谁交给谁、标题、状态）、提议。默认最近 20 条；给 before（某条消息的 id）往前翻。派活时只带了最近几条，要更早的背景时用。',
+      '读你所在协作频道主时间线的消息（从旧到新）：真人和 AI 成员的消息、任务卡（谁交给谁、标题、状态）、提议。AI 的长回复只给开头，全文用 thread_read 按 id 读。默认最近 20 条；给 before（某条消息的 id）往前翻。派活时只带了最近几条，要更早的背景时用。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -40,10 +40,14 @@ const TOOLS = [
   {
     name: 'thread_read',
     description:
-      '读某张任务卡或某条消息的讨论串：用户的追加要求和留言、别的成员的回复、结果。不给 id 时读你现在这项活的串。',
+      '读某条消息的全文，或某张任务卡、某条消息的讨论串：用户的追加要求和留言、别的成员的回复、结果。串里的长回复只给开头，用它自己的 id 再读一次就是全文；太长的分段给，用 offset 接着读。不给 id 时读你现在这项活的串。',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string', description: '任务卡或消息的 id（channel_read 给出的），可不填' } },
+      properties: {
+        id: { type: 'string', description: '任务卡或消息的 id（channel_read 给出的），可不填' },
+        offset: { type: 'integer', minimum: 0, description: '续读长消息正文，照上一段提示填，不和 replyOffset 一起用' },
+        replyOffset: { type: 'integer', minimum: 0, description: '只续读串内回复，照上一页提示填，包括 0' },
+      },
     },
     annotations: READ_ONLY,
   },
@@ -349,7 +353,7 @@ const TOOLS = [
 }))
 
 const INSTRUCTIONS =
-  '你是像素星空协作频道里的 AI 成员。channel_read / thread_read 查频道记录；session_read 按 id 读频道关联对话的原文；channel_reply 在你这项活的串里写进展；' +
+  '你是像素星空协作频道里的 AI 成员。channel_read 查频道记录（长回复只有开头），thread_read 按 id 读讨论串或一条消息的全文；session_read 按 id 读频道关联对话的原文；channel_reply 在你这项活的串里写进展；' +
   'task_propose 提议给别的成员派活（用户决定）；频道允许时 task_handover 直接交接。' +
   'member_list 看频道里有谁；member_update / member_remove 提议改成员的模型、强度、职责或移出频道（用户点了才生效）。' +
   '流程里的一步：做完调用 task_done 交付，需要别的成员提供东西用 member_ask，要用户拍板的用 user_ask。' +
@@ -389,7 +393,7 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
         case 'channel_read':
           return text(c.toolRead(sessionId, { before: str(args, 'before'), limit: integer(args, 'limit') }))
         case 'thread_read':
-          return text(c.toolThread(sessionId, str(args, 'id')))
+          return text(c.toolThread(sessionId, str(args, 'id'), integer(args, 'offset'), integer(args, 'replyOffset')))
         case 'session_read':
           return text(
             await c.toolSessionRead(sessionId, str(args, 'id', true)!, {

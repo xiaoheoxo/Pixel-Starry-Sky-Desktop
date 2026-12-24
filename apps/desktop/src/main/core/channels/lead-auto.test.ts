@@ -250,6 +250,29 @@ describe('牵头派活自动放行', () => {
     expect(texts(c, ch).at(-1)?.proposal).toMatchObject({ held: 'hour' })
   })
 
+  it('成员交回的结果超过 4000 字：牵头收到的写明怎么读全文，牵头读得到', async () => {
+    const c = await open()
+    const { ch, fe, s } = await withLead(c)
+    await c.toolPropose(s.sessionId, '前端', '写评估')
+    await settle()
+    const member = sends().at(-1)!
+    finish(c, s, '派好了')
+    await settle()
+    finish(c, member, `# 评估\n\n${'字'.repeat(5000)}结尾`)
+    await settle()
+    const report = texts(c, ch).find(m => m.authorId === fe && m.text.includes('结尾'))!
+    const wake = sends().at(-1)!
+    expect(wake.text).toContain('你是这个频道的牵头')
+    expect(wake.text).not.toContain('结尾')
+    expect(wake.text).toContain(`（全文 ${report.text.length} 字，用 thread_read(id="${report.id}") 读）`)
+    const first = c.toolThread(wake.sessionId, report.id)
+    expect(Buffer.byteLength(first)).toBeLessThan(10_000)
+    const offset = Number(first.match(/offset=(\d+)/)?.[1])
+    expect(offset).toBeGreaterThan(0)
+    expect(first).toContain(report.text.slice(0, offset))
+    expect(c.toolThread(wake.sessionId, report.id, offset)).toContain(report.text.slice(offset))
+  })
+
   it('同时开工数满了排着等空位；同一个成员接着用最近的对话（缓存还在、上下文不大），太久、太大的新开', async () => {
     const c = await open()
     const { ch, fe, be, s } = await withLead(c)

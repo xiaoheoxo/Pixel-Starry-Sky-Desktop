@@ -1,9 +1,10 @@
 // 协作频道派活的提示词和结果摘取（docs/ui/channels-phase-b.md §4.2、§5.2）。纯函数，不碰磁盘和引擎。
+import { cut } from '@pixelsky/engine'
 import { codexPlainText } from '@pixelsky/protocol'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { Locale } from '../../../shared/i18n/messages'
 import type { ChannelFlow, ChannelMessage, ChannelTaskStatus } from '../../../shared/types/channels'
-import { excerpt, splitMentions, type Mentionable } from '../../../shared/channels/mentions'
+import { splitMentions, type Mentionable } from '../../../shared/channels/mentions'
 import { changeState } from './member-tools'
 
 /** 最近的讨论最多带这么多条 / 这么多字，先到哪个停在哪个 */
@@ -14,7 +15,7 @@ export const HISTORY_CHARS = 8000
 /** 任务卡标题、摘要的长度上限 */
 export const TITLE_MAX = 60
 export const SUMMARY_MAX = 140
-/** 发回频道的回复最多存这么多字 */
+/** 团队频道的交付上限，旧版本机频道也按这个长度截过 */
 export const RESULT_MAX = 20_000
 /** 历史里一条真人消息最多带这么多字 */
 const LINE_MAX = 1000
@@ -47,7 +48,7 @@ export function taskTitle(text: string, members: readonly Mentionable[]): string
           .trim(),
       )
       .find(Boolean) ?? ''
-  return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX)}…` : line
+  return line.length > TITLE_MAX ? `${cut(line, 0, TITLE_MAX)}…` : line
 }
 
 /** 云端生成的团队任务卡标题只去掉了被派活的成员名，@全体 还在：去掉它，其余照旧 */
@@ -86,13 +87,26 @@ export function summaryOf(text: string): string {
         .trim(),
     )
     .filter(Boolean)
-  return excerpt(paragraphs[0] ?? '', SUMMARY_MAX)
+  const summary = paragraphs[0] ?? ''
+  return summary.length > SUMMARY_MAX ? `${cut(summary, 0, SUMMARY_MAX)}…` : summary
 }
 
-/** 回复太长时截断，末尾注明去会话里看 */
+const clippedZh = '\n\n…完整内容见会话'
+const clippedEn = '\n\n…full reply in the session'
+
+/** 发往团队频道的副本、没有工具时引用的长结果仍受长度限制 */
 export function clipResult(text: string, locale: Locale): string {
   if (text.length <= RESULT_MAX) return text
-  return `${text.slice(0, RESULT_MAX)}\n\n${en(locale) ? '…full reply in the session' : '…完整内容见会话'}`
+  return cut(text, 0, RESULT_MAX) + (en(locale) ? clippedEn : clippedZh)
+}
+
+/** 旧记录没有单独的截断字段。只认上限处的原版提示（避开表情时会少一位）。 */
+export function resultLength(text: string): number | null {
+  for (const tail of [clippedZh, clippedEn]) {
+    const n = text.length - tail.length
+    if ((n === RESULT_MAX || n === RESULT_MAX - 1) && text.endsWith(tail)) return null
+  }
+  return text.length
 }
 
 /** 消息带了附件：「（附 2 张图片、1 个文件）」；都没有时空串 */
@@ -139,8 +153,23 @@ export function missingNote(count: number, locale: Locale): string {
     : `（频道里还有 ${count} 个附件从云端取不到：可能已经过期，或者连不上云端，这次没带上）`
 }
 
-/** 历史里的一行；事件和只在讨论串里的消息不带（null） */
-export function historyLine(m: ChannelMessage, nameOf: (id: string) => string, locale: Locale): string | null {
+/** 截短的内容后面写明怎么读剩下的（docs/ui/channel-read-full-mockup.html）；收的人没有频道工具时不要加 */
+export function fullNote(locale: Locale, id: string, total: number | null, offset = 0): string {
+  const call = `thread_read(id="${id}"${offset ? `, offset=${offset}` : ''})`
+  if (total === null)
+    return en(locale)
+      ? `(Only part of the reply was saved. Read the saved portion with ${call}.)`
+      : `（频道只保存了部分回复，用 ${call} 读已保存的内容）`
+  return en(locale) ? `(${total} characters in total, read on with ${call})` : `（全文 ${total} 字，用 ${call} 读）`
+}
+
+/** 历史里的一行；事件和只在讨论串里的消息不带（null）。full：正文不截（thread_read 点名读的那一条） */
+export function historyLine(
+  m: ChannelMessage,
+  nameOf: (id: string) => string,
+  locale: Locale,
+  full = false,
+): string | null {
   const colon = en(locale) ? ': ' : '：'
   if (m.kind === 'event' || (m.kind === 'message' && m.threadId)) return null
   if (m.kind === 'task') {
@@ -152,8 +181,9 @@ export function historyLine(m: ChannelMessage, nameOf: (id: string) => string, l
   // 成员卡（docs/ui/channels-member-tools.md §2）：一句话加上现在的状态，AI 读频道就知道用户点了什么
   if (m.memberChange) return `${nameOf(m.authorId)}${colon}${m.text}（${changeState(m.memberChange)}）`
   // AI 的长回复只带第一段
-  const body = m.format === 'markdown' ? (m.text.split(/\n\s*\n/)[0] ?? '') : m.text
-  const clipped = body.trim().length > LINE_MAX ? `${body.trim().slice(0, LINE_MAX)}…` : body.trim()
+  const body = full ? m.text : m.text.trim()
+  const preview = !full && m.format === 'markdown' ? (body.split(/\n\s*\n/, 1)[0] ?? '').trim() : body
+  const clipped = !full && preview.length > LINE_MAX ? `${cut(preview, 0, LINE_MAX)}…` : preview
   const note = m.attached ? attachedNote(m.attached.images.length, m.attached.files.length, locale) : ''
   const text = [clipped, note].filter(Boolean).join(' ')
   return text ? `${nameOf(m.authorId)}${colon}${text}` : null
@@ -217,6 +247,8 @@ export interface Handoff {
   title: string
   reply: string
   files: string[]
+  /** 回复截短了：频道里那条消息的 id 和全文字数 */
+  cut?: { id: string; total: number }
 }
 
 /** 交接时最多列出这么多个改动的文件 */
@@ -297,7 +329,7 @@ function deliveryFallback(locale: Locale): string {
 function toolsText(tools: { relay: boolean; auto?: { perBatch: number } | null }, locale: Locale): string {
   if (en(locale))
     return [
-      "You have the channel tools (MCP server pixelsky_channel): channel_read reads earlier messages in this channel (only the last few are above), thread_read reads the discussion thread of a task card, session_read reads turns of a conversation linked to this channel, channel_reply posts a short note in this task's thread (progress, questions; it does not interrupt anyone), and task_propose suggests giving a task to another AI member (the user decides whether to send it).",
+      "You have the channel tools (MCP server pixelsky_channel): channel_read reads earlier messages in this channel (only the last few are above), thread_read reads the discussion thread of a task card, or one message in full (long AI replies above and in channel_read show only the beginning), session_read reads turns of a conversation linked to this channel, channel_reply posts a short note in this task's thread (progress, questions; it does not interrupt anyone), and task_propose suggests giving a task to another AI member (the user decides whether to send it).",
       "member_list shows who is in this channel. If a member's model, effort or role does not fit the work, propose a change with member_update, or propose removing it from the channel with member_remove; both wait for the user to approve.",
       toolLookup(locale),
       attachmentHint(locale),
@@ -311,7 +343,7 @@ function toolsText(tools: { relay: boolean; auto?: { perBatch: number } | null }
       .filter(Boolean)
       .join('\n')
   return [
-    '你有频道工具（MCP 服务 pixelsky_channel）：channel_read 读这个频道更早的消息（上面只带了最近几条），thread_read 读某张任务卡的讨论串，session_read 读频道关联对话的原文，channel_reply 在这项活的串里写一句（进展、问题，不会打断别人），task_propose 提议把一项活交给别的 AI 成员（由用户决定派不派）。',
+    '你有频道工具（MCP 服务 pixelsky_channel）：channel_read 读这个频道更早的消息（上面只带了最近几条），thread_read 读某张任务卡的讨论串或某条消息的全文（上面和 channel_read 里，AI 的长回复只有开头），session_read 读频道关联对话的原文，channel_reply 在这项活的串里写一句（进展、问题，不会打断别人），task_propose 提议把一项活交给别的 AI 成员（由用户决定派不派）。',
     'member_list 看频道里有谁；觉得某个成员的模型、强度、职责不合适，用 member_update 提议改，用 member_remove 提议移出频道，都要用户点头。',
     toolLookup(locale),
     attachmentHint(locale),
@@ -326,11 +358,13 @@ function toolsText(tools: { relay: boolean; auto?: { perBatch: number } | null }
     .join('\n')
 }
 
-function handoffText(h: Handoff, locale: Locale): string {
+function handoffText(h: Handoff, locale: Locale, tools: boolean): string {
   const files = h.files.slice(0, HANDOFF_FILES)
   const more = h.files.length - files.length
   // 用频道工具 task_handover 做到一半交过来的：没有回复，要求里写了要做什么
-  const quote = h.reply.trim() ? `> ${h.reply.trim().replace(/\n/g, '\n> ')}` : ''
+  const quote = h.reply.trim()
+    ? `> ${h.reply.trim().replace(/\n/g, '\n> ')}${h.cut && tools ? `\n${fullNote(locale, h.cut.id, h.cut.total)}` : ''}`
+    : ''
   if (en(locale))
     return [
       quote
@@ -367,7 +401,7 @@ function pinnedRefs(lines: string[]): string[] {
   let total = 0
   for (const line of lines) {
     const flat = line.replace(/\s*\n\s*/g, ' ').trim()
-    const item = flat.length > PINNED_ITEM_CHARS ? `${flat.slice(0, PINNED_ITEM_CHARS)}…` : flat
+    const item = flat.length > PINNED_ITEM_CHARS ? `${cut(flat, 0, PINNED_ITEM_CHARS)}…` : flat
     if (!item || total + item.length > PINNED_CHARS) break
     out.push(item)
     total += item.length
@@ -395,7 +429,7 @@ export function dispatchPrompt(input: DispatchInput): string {
     if (linked) parts.push(linked)
     if (input.history.length) parts.push(`Recent discussion (oldest first):\n${input.history.join('\n')}`)
     if (input.quoted) parts.push(`Quoted message:\n> ${input.quoted.replace(/\n/g, '\n> ')}`)
-    if (input.handoff) parts.push(handoffText(input.handoff, locale))
+    if (input.handoff) parts.push(handoffText(input.handoff, locale, !!input.tools))
     parts.push(
       `The request:\n${[input.request.trim(), attachedNote(input.attached?.images ?? 0, input.attached?.files ?? 0, locale)].filter(Boolean).join('\n')}`,
     )
@@ -418,7 +452,7 @@ export function dispatchPrompt(input: DispatchInput): string {
     if (linked) parts.push(linked)
     if (input.history.length) parts.push(`最近的讨论（从旧到新）：\n${input.history.join('\n')}`)
     if (input.quoted) parts.push(`引用的消息：\n> ${input.quoted.replace(/\n/g, '\n> ')}`)
-    if (input.handoff) parts.push(handoffText(input.handoff, locale))
+    if (input.handoff) parts.push(handoffText(input.handoff, locale, !!input.tools))
     parts.push(
       `这次的要求：\n${[input.request.trim(), attachedNote(input.attached?.images ?? 0, input.attached?.files ?? 0, locale)].filter(Boolean).join('\n')}`,
     )
@@ -465,8 +499,8 @@ export function leadWakeRequest(locale: Locale, dispatchOnly: boolean, propose =
 }
 
 /** 同一条接力上又有成员交回结果：拼进牵头还没做完的那张唤醒卡 */
-export function leadWakeMore(locale: Locale, h: Handoff): string {
-  return `${handoffText(h, locale)}\n${en(locale) ? 'Take this into account when you decide the next step.' : '决定下一步时一起考虑。'}`
+export function leadWakeMore(locale: Locale, h: Handoff, tools: boolean): string {
+  return `${handoffText(h, locale, tools)}\n${en(locale) ? 'Take this into account when you decide the next step.' : '决定下一步时一起考虑。'}`
 }
 
 /** 事项唤醒（docs/multica-learn.md §11.6）盯着的卡现在的样子：提示词里带上，被叫的成员不用自己去翻 */
@@ -478,6 +512,8 @@ export type WakeupTarget = {
   decision?: string | null
   /** 最后一次发回的结果（截断过） */
   result?: string | null
+  /** 结果那条消息的 id：截断时写明怎么读全文；被叫的成员没有频道工具时不给 */
+  resultId?: string | null
 } & ({ kind: 'task'; status: ChannelTaskStatus } | { kind: 'flow'; status: ChannelFlow['status']; steps: string[] })
 
 const FLOW_STATUS: Record<ChannelFlow['status'], [string, string]> = {
@@ -517,12 +553,11 @@ export function wakeupRequest(input: {
         ended: 'What you were waiting for has ended',
       }
     : { at: '到了约定回来看的时间', every: '定期检查的时间到了', ended: '等着的那件事结束了' }
-  const result = t?.result?.trim()
-    ? t.result.trim().length > WAKEUP_RESULT_CHARS
-      ? `${t.result.trim().slice(0, WAKEUP_RESULT_CHARS)}…`
-      : t.result.trim()
-    : ''
-  const quote = result ? `> ${result.replace(/\n/g, '\n> ')}` : ''
+  const original = t?.result?.trim() ?? ''
+  const clipped = original.length > WAKEUP_RESULT_CHARS
+  const result = clipped ? `${cut(original, 0, WAKEUP_RESULT_CHARS)}…` : original
+  const more = t?.resultId && clipped ? `\n${fullNote(input.locale, t.resultId, resultLength(original))}` : ''
+  const quote = result ? `> ${result.replace(/\n/g, '\n> ')}${more}` : ''
   const steps = t?.kind === 'flow' ? t.steps : []
   if (e)
     return [
