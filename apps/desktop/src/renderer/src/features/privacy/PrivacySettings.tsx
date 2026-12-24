@@ -9,48 +9,52 @@ export function PrivacySettings() {
   const { t } = useI18n()
   const state = usePrivacy()
   return (
-    <>
-      <SettingGroup title={t('privacy.group')}>
-        <SettingRow
-          title={t('privacy.title')}
-          description={t('privacy.desc')}
-          control={<Toggle label={t('privacy.title')} checked={state.on} onChange={on => setPrivacy({ on })} />}
-        />
-        <SettingRow
-          title={t('privacy.auto')}
-          description={t('privacy.autoDesc')}
-          control={<Toggle label={t('privacy.auto')} checked={state.auto} onChange={auto => setPrivacy({ auto })} />}
-        />
-        <SettingRow
-          title={t('privacy.level')}
-          description={t(levelOf(state.hide) ? 'privacy.levelDesc' : 'privacy.levelCustom')}
-          control={<PrivacyLevelPicker />}
-        />
-      </SettingGroup>
-      <SettingGroup title={t('privacy.items')}>
-        {(['secret', 'code'] as const).map(k => (
+    <div className="grid items-start gap-6 @min-[760px]:grid-cols-2">
+      <div>
+        <SettingGroup title={t('privacy.group')}>
           <SettingRow
-            key={k}
-            title={t(`privacy.kind.${k}`)}
-            description={t(`privacy.kind.${k}Desc`)}
-            control={<span className="text-meta text-fg-muted">{t('privacy.always')}</span>}
+            title={t('privacy.title')}
+            description={t('privacy.desc')}
+            control={<Toggle label={t('privacy.title')} checked={state.on} onChange={on => setPrivacy({ on })} />}
           />
-        ))}
-        {PRIVACY_KINDS.map(k => (
           <SettingRow
-            key={k}
-            title={t(`privacy.kind.${k}`)}
-            description={t(`privacy.kind.${k}Desc`)}
-            control={
-              <Toggle
-                label={t(`privacy.kind.${k}`)}
-                checked={state.hide[k]}
-                onChange={on => setPrivacy({ hide: { [k]: on } })}
-              />
-            }
+            title={t('privacy.auto')}
+            description={t('privacy.autoDesc')}
+            control={<Toggle label={t('privacy.auto')} checked={state.auto} onChange={auto => setPrivacy({ auto })} />}
           />
-        ))}
-      </SettingGroup>
-    </>
+          <SettingRow
+            title={t('privacy.level')}
+            description={t(levelOf(state.hide) ? 'privacy.levelDesc' : 'privacy.levelCustom')}
+            control={<PrivacyLevelPicker />}
+          />
+          {(['secret', 'code'] as const).map(k => (
+            <SettingRow
+              key={k}
+              title={t(`privacy.kind.${k}`)}
+              description={t(`privacy.kind.${k}Desc`)}
+              control={<span className="text-meta text-fg-muted">{t('privacy.always')}</span>}
+            />
+          ))}
+        </SettingGroup>
+      </div>
+      <div>
+        <SettingGroup title={t('privacy.items')}>
+          {PRIVACY_KINDS.map(k => (
+            <SettingRow
+              key={k}
+              title={t(`privacy.kind.${k}`)}
+              description={t(`privacy.kind.${k}Desc`)}
+              control={
+                <Toggle
+                  label={t(`privacy.kind.${k}`)}
+                  checked={state.hide[k]}
+                  onChange={on => setPrivacy({ hide: { [k]: on } })}
+                />
+              }
+            />
+          ))}
+        </SettingGroup>
+      </div>
+    </div>
   )
 }

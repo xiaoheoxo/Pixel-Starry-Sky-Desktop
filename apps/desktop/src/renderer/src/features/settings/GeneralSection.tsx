@@ -1,4 +1,5 @@
-// 设置 › 通用（docs/ui/settings-reorg.md §4）：语言、关窗口、睡眠、更新的两个开关。打开设置默认停在这一页
+import { SlidersHorizontal, ShieldCheck } from 'lucide-react'
+import { SettingsPanels } from './SettingsTabs'
 import { Segmented, Switch } from '@/ui'
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -11,12 +12,26 @@ import { KeepAwakeSettings } from './KeepAwakeSettings'
 import { SectionTitle, SettingGroup, SettingRow, Toggle } from './SettingRow'
 
 export function GeneralSection() {
+  useI18n()
+  return (
+    <section>
+      <SectionTitle>{tr('settingsNav.general')}</SectionTitle>
+      <SettingsPanels
+        items={[
+          { id: 'settingsLayout.preferences', icon: SlidersHorizontal, content: <GeneralPreferences /> },
+          { id: 'privacy.group', icon: ShieldCheck, content: <PrivacySettings /> },
+        ]}
+      />
+    </section>
+  )
+}
+
+function GeneralPreferences() {
   const { locale, setLocale, t } = useI18n()
   const update = useUpdateState()
   const { muted } = useWhatsNew()
   return (
-    <section>
-      <SectionTitle>{tr('settingsNav.general')}</SectionTitle>
+    <>
       <SettingGroup title={tr('settingsLayout.general.basic')}>
         <SettingRow
           title={tr('settings.SettingsDialog.interfaceLanguage')}
@@ -33,8 +48,6 @@ export function GeneralSection() {
         <CloseActionSettings />
         <KeepAwakeSettings />
       </SettingGroup>
-
-      <PrivacySettings />
 
       <SettingGroup title={tr('update.group')}>
         <SettingRow
@@ -59,6 +72,6 @@ export function GeneralSection() {
           />
         )}
       </SettingGroup>
-    </section>
+    </>
   )
 }
