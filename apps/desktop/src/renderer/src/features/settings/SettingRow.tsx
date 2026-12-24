@@ -2,12 +2,20 @@ import { createContext, useContext, type ReactNode } from 'react'
 import { cn, Switch } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 
-const SettingsPaneContext = createContext(false)
+interface SettingsPane {
+  jump?: { title: string } | null
+}
+
+const SettingsPaneContext = createContext<SettingsPane | null>(null)
 const SettingGroupContext = createContext(false)
 
 /** 包裹在 SettingsContent 右栏外，使吸顶页头已经展示过标题的页面不重复渲染大标题，单测独立挂载各 Section 时仍可见 */
-export function SettingsPaneProvider({ children }: { children: ReactNode }) {
-  return <SettingsPaneContext.Provider value={true}>{children}</SettingsPaneContext.Provider>
+export function SettingsPaneProvider({ children, jump }: SettingsPane & { children: ReactNode }) {
+  return <SettingsPaneContext.Provider value={{ jump }}>{children}</SettingsPaneContext.Provider>
+}
+
+export function useSettingsJump() {
+  return useContext(SettingsPaneContext)?.jump
 }
 
 export function SectionTitle({ children }: { children: ReactNode }) {
