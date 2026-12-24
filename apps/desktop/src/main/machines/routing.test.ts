@@ -145,6 +145,7 @@ const routeChannels: Record<string, string> = {
   'engine:pickFolders': 'picker',
   'engine:projects': 'projects',
   'engine:removeProject': 'resource',
+  'engine:removeProjects': 'resource',
   'engine:renameProject': 'resource',
   'engine:renameSession': 'resource',
   'engine:pauseReconnect': 'resource',
@@ -393,6 +394,7 @@ const decodeChannels: Record<string, string> = {
   'engine:pickFolders': 'first',
   'engine:projects': 'first',
   'engine:removeProject': 'first',
+  'engine:removeProjects': 'first',
   'engine:renameProject': 'first',
   'engine:renameSession': 'first',
   'engine:pauseReconnect': 'first',
@@ -581,6 +583,15 @@ describe('resolveRoute golden table', () => {
       expect(actual.map(row => row.join(' '))).toEqual(routeProfiles[profile])
     })
   }
+  it('批量移除按确认时的项目路由，拒绝混入其他机器的项目', () => {
+    const channel = 'engine:removeProjects'
+    const args = [[{ id: R1 }, { id: M1 + '~' + L }]]
+    expect(resolveRoute(channel, args, M2)).toEqual({ kind: 'remote', machine: M1 })
+    expect(remoteArguments(channel, args, M1)).toEqual([[{ id: U }, { id: L }]])
+    expect(resolveRoute(channel, [[{ id: L }]], M1)).toEqual({ kind: 'local' })
+    expect(() => resolveRoute(channel, [[{ id: R1 }, { id: L }]], M1)).toThrow('同一台机器')
+    expect(() => resolveRoute(channel, [[{ id: R1 }, { id: R2 }]], M1)).toThrow('同一台机器')
+  })
   it('routes wsl machine resources to that machine', () => {
     const wsl = 'wsl-33333333-3333-4333-8333-333333333333'
     expect(resolveRoute('engine:send', [wsl + '~' + U], L)).toEqual({ kind: 'remote', machine: wsl })

@@ -28,7 +28,7 @@ export function ModelSwapSetting() {
     void bridge?.setModelSwap?.(mode).catch((e: unknown) => setError((e as Error).message))
   }
   return (
-    <SettingGroup className="mt-6">
+    <SettingGroup className="mt-0">
       <SettingRow
         title={tr('modelSwap.setting.title')}
         description={error ? translateMessage(error) : tr('modelSwap.setting.hint')}

@@ -338,6 +338,13 @@ export const IPC_CONTRACT = {
     remote: 'engine:removeProject',
     trust: 'sender',
   },
+  'engine:removeProjects': {
+    kind: 'invoke',
+    route: 'resource',
+    ids: [0],
+    remote: 'engine:removeProjects',
+    trust: 'sender',
+  },
   'engine:renameProject': {
     kind: 'invoke',
     route: 'resource',

@@ -8,6 +8,8 @@ import {
   type AddProjectsResult,
   type ProjectFolder,
   type ProjectRecord,
+  type ProjectRemoval,
+  type RemoveProjectsResult,
 } from '@pixelsky/protocol'
 import type { HostContext } from './context'
 
@@ -117,10 +119,42 @@ export class HostProjects {
     return updated
   }
 
-  removeProject(id: string): void {
-    this.list = this.list.filter(p => p.id !== id)
-    this.ctx.store.saveProjects(this.list)
-    this.ctx.m.approvalRules.dropProject(id)
+  removeProjects(items: readonly string[] | readonly ProjectRemoval[]): RemoveProjectsResult {
+    const targets = new Map(items.map(item => [typeof item === 'string' ? item : item.id, item] as const))
+    const counts = new Map<string, number>()
+    // 管理页有撤销期，直接用宿主的最新记录复核，归档会话也计入。
+    if (typeof items[0] === 'object') {
+      for (const { projectId } of this.ctx.records.values()) {
+        if (targets.has(projectId)) counts.set(projectId, (counts.get(projectId) ?? 0) + 1)
+      }
+    }
+    const removed = new Set<string>()
+    const changed: string[] = []
+    const next = this.list.filter(project => {
+      const item = targets.get(project.id)
+      if (!item) return true
+      if (
+        typeof item !== 'string' &&
+        (project.path !== item.path || project.name !== item.name || (counts.get(project.id) ?? 0) > item.count)
+      ) {
+        changed.push(item.name)
+        return true
+      }
+      removed.add(project.id)
+      return false
+    })
+    if (!removed.size) return { ids: [], changed }
+
+    this.ctx.store.saveProjects(next)
+    try {
+      this.ctx.m.approvalRules.dropProjects(removed)
+    } catch (error) {
+      // 规则写入失败时恢复原列表，仍可用原来的项目 ID 重试。
+      this.ctx.store.saveProjects(this.list)
+      throw error
+    }
+    this.list = next
     this.ctx.opts.emit({ kind: 'projects', projects: this.projects() })
+    return { ids: [...removed], changed }
   }
 }

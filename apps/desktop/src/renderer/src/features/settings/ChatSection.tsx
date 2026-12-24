@@ -1,4 +1,5 @@
-// 设置 › 对话（docs/ui/settings-reorg.md §4）：原来外观页「对话」一组的 13 项，分成五个分组卡片
+import { History, Keyboard, MessagesSquare, Bell } from 'lucide-react'
+import { SettingsPanels } from './SettingsTabs'
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { CacheMissSettings } from './CacheMissSettings'
@@ -26,38 +27,68 @@ export function ChatSection() {
     <section>
       <SectionTitle>{tr('settingsNav.chat')}</SectionTitle>
 
-      <SettingGroup title={tr('settingsChat.composer')}>
-        <NewTaskViewSettings />
-        <ComposerStyleSettings />
-        <ComposerAutoHeightSettings />
-        <QuotaDisplaySettings />
-        <FullAccessStripSettings />
-      </SettingGroup>
-
-      <SettingGroup title={tr('settingsChat.messages')}>
-        <ReplyStatsSettings />
-        <MessageTimeSettings />
-        <MessageActionsSettings />
-        <TurnRailSettings />
-        <SubagentViewSettings />
-        <ChatFileOpenSettings />
-      </SettingGroup>
-
-      <SettingGroup title={tr('settingsChat.long')}>
-        <LongConversationSettings />
-        <OlderFoldSettings />
-      </SettingGroup>
-
-      <SettingGroup title={tr('settingsChat.running')}>
-        <StopBackgroundAgentsSettings />
-      </SettingGroup>
-
-      <SettingGroup title={tr('settingsChat.tips')}>
-        <CacheMissSettings />
-        <PortTipSettings />
-        <FeatureTipsSettings />
-        <OnboardingGuideSettings />
-      </SettingGroup>
+      <SettingsPanels
+        items={[
+          {
+            id: 'settingsChat.composer',
+            icon: Keyboard,
+            content: (
+              <>
+                <SettingGroup>
+                  <NewTaskViewSettings />
+                  <ComposerStyleSettings />
+                  <ComposerAutoHeightSettings />
+                </SettingGroup>
+                <SettingGroup title={tr('settingsChat.inputTools')}>
+                  <QuotaDisplaySettings />
+                  <FullAccessStripSettings />
+                </SettingGroup>
+              </>
+            ),
+          },
+          {
+            id: 'settingsChat.messages',
+            icon: MessagesSquare,
+            content: (
+              <SettingGroup>
+                <ReplyStatsSettings />
+                <MessageTimeSettings />
+                <MessageActionsSettings />
+                <ChatFileOpenSettings />
+              </SettingGroup>
+            ),
+          },
+          {
+            id: 'settingsChat.long',
+            icon: History,
+            content: (
+              <SettingGroup>
+                <LongConversationSettings />
+                <OlderFoldSettings />
+                <TurnRailSettings />
+              </SettingGroup>
+            ),
+          },
+          {
+            id: 'settingsChat.activity',
+            icon: Bell,
+            content: (
+              <>
+                <SettingGroup title={tr('settingsChat.running')}>
+                  <SubagentViewSettings />
+                  <StopBackgroundAgentsSettings />
+                </SettingGroup>
+                <SettingGroup title={tr('settingsChat.tips')}>
+                  <CacheMissSettings />
+                  <PortTipSettings />
+                  <FeatureTipsSettings />
+                  <OnboardingGuideSettings />
+                </SettingGroup>
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }

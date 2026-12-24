@@ -5,6 +5,12 @@ import { setCurrentLocale } from '@/i18n/core'
 import { modelDetailKey } from '@pixelsky/protocol'
 
 let cloudCatalogState = true
+let hiddenModels: string[] = []
+let customPrice = true
+
+vi.mock('@/features/model-channels/loginStore', () => ({
+  useChannelEngines: () => [{ id: 'codex', status: 'ready' }],
+}))
 
 vi.mock('@/features/engine', () => ({
   bridge: {
@@ -17,7 +23,7 @@ vi.mock('@/features/engine', () => ({
       modelDetails: {
         [modelDetailKey({ channel: 'custom', sourceId: 'relay-1', model: 'gpt-6.2-sol' })]: {
           main: '公司中转主力',
-          price: { currency: 'CNY', input: 8, output: 24 },
+          price: customPrice ? { currency: 'CNY', input: 8, output: 24 } : undefined,
         },
       },
       cloudModelCatalog: cloudCatalogState,
@@ -62,16 +68,19 @@ vi.mock('@/features/account/providers', () => ({
 }))
 
 vi.mock('@/features/account/platform', () => ({
-  usePlatform: () => ({ groups: [], email: null, loading: false, hiddenModels: [] }),
+  usePlatformCatalog: () => ({ groups: [], email: null, loading: false, hiddenModels }),
   platformModels: () => [],
 }))
 
 import { ModelDetailsSection } from './ModelDetailsSection'
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   setCurrentLocale('zh-CN')
   cloudCatalogState = true
+  hiddenModels = []
+  customPrice = true
 })
 
 function renderSection(): string {
@@ -84,7 +93,8 @@ function renderSection(): string {
 }
 
 describe('ModelDetailsSection', () => {
-  it('renders Scheme 1 borderless cards with cloud toggle, custom count badge, and channel model list', () => {
+  it('merges the same model across channels and prioritizes the custom price', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-25T00:00:00Z'))
     const html = renderSection()
     expect(html).toContain('rounded-xl bg-surface shadow-sm')
     expect(html).toContain('自动拉取公开模型说明与参考价')
@@ -93,7 +103,34 @@ describe('ModelDetailsSection', () => {
     expect(html).toContain('MyRelay')
     expect(html).toContain('ChatGPT')
     expect(html).toContain('gpt-6.2-sol')
-    expect(html).toContain('填入原厂参考价')
+    expect(html.match(/data-model-id=/g)).toHaveLength(1)
+    expect(html).toContain('公司中转主力')
+    expect(html).toContain('¥8')
+    expect(html).toContain('¥24')
+  })
+
+  it('hides matching subscription and custom models, including the custom count and filter options', () => {
+    hiddenModels = ['gpt-6.2-sol']
+    const html = renderSection()
+    expect(html).not.toContain('data-model-id=')
+    expect(html).not.toContain('MyRelay')
+    expect(html).not.toContain('ChatGPT')
+    expect(html).not.toContain('已自定义')
+    expect(html).toContain('均已隐藏')
+  })
+
+  it('shows an unexpired offline reference for the selected custom API', () => {
+    customPrice = false
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-25T00:00:00Z'))
+    const html = renderSection()
+    expect(html).toContain('$2')
+    expect(html).toContain('$10')
+  })
+
+  it('does not offer an expired fallback price for the selected custom API', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-24T00:00:00Z'))
+    customPrice = false
+    expect(renderSection()).toContain('暂无参考价')
   })
 
   it('shows offline notice when cloudModelCatalog is disabled', () => {

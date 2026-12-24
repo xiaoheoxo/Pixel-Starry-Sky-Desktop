@@ -30,7 +30,7 @@ export function CustomModelWindows() {
     }).catch((e: unknown) => setError((e as Error).message))
   }
   return (
-    <div data-custom-model-windows className="mt-5">
+    <div data-setting-title={tr('contextWindow.customTitle')} data-custom-model-windows className="mt-5">
       <div className="mb-2">
         <div className="text-ui font-medium text-fg">{tr('contextWindow.customTitle')}</div>
         <p className="mt-1 text-meta text-fg-muted">{tr('contextWindow.customHint')}</p>

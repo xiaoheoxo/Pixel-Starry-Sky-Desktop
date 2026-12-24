@@ -46,11 +46,12 @@ export function QuotaDisplayRow({
       }
     >
       {display.enabled && (
-        <>
-          <div className="mt-1 mb-3 grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5 text-meta text-fg-muted">
+        <div className="grid items-center gap-3 @min-[760px]:grid-cols-2">
+          <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5 text-meta text-fg-muted @max-[480px]:grid-cols-1">
             <span>{tr('quota.settings.when')}</span>
             <div>
               <Segmented
+                className="max-w-full flex-wrap"
                 label={tr('quota.settings.when')}
                 options={[
                   { value: 'always', label: tr('quota.settings.whenAlways') },
@@ -63,6 +64,7 @@ export function QuotaDisplayRow({
             <span>{tr('quota.settings.style')}</span>
             <div>
               <Segmented
+                className="max-w-full flex-wrap"
                 label={tr('quota.settings.style')}
                 options={[
                   { value: 'full', label: tr('quota.settings.styleFull') },
@@ -91,7 +93,7 @@ export function QuotaDisplayRow({
             </div>
             {near && <p className="mt-2 text-meta text-fg-muted">{tr('quota.settings.previewNear')}</p>}
           </div>
-        </>
+        </div>
       )}
     </SettingRow>
   )

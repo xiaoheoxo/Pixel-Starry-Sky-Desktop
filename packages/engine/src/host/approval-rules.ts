@@ -92,8 +92,8 @@ export class HostApprovalRules {
   }
 
   /** 项目删了：它名下的规则一起删 */
-  dropProject(projectId: string): void {
-    const next = this.rules.filter(r => r.projectId !== projectId)
+  dropProjects(ids: ReadonlySet<string>): void {
+    const next = this.rules.filter(r => r.projectId === null || !ids.has(r.projectId))
     if (next.length !== this.rules.length) this.save(next)
   }
 
@@ -197,8 +197,8 @@ export class HostApprovalRules {
   }
 
   private save(next: ApprovalRule[]): void {
-    this.rules = next
     this.ctx.store.saveApprovalRules(next)
+    this.rules = next
     this.ctx.opts.emit({ kind: 'approval_rules', rules: this.list() })
   }
 }

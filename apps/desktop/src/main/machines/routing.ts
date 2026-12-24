@@ -1,5 +1,5 @@
 import { IPC_CONTRACT, type IpcChannelSpec } from '@pixelsky/protocol'
-import { argumentMachine } from './identity'
+import { argumentMachine, machineOf } from './identity'
 
 /** What `Machines.invoke` should do with one IPC call. Pure data: no electron, no I/O. */
 export type Route =
@@ -22,6 +22,12 @@ export function resolveRoute(channel: string, args: unknown[], currentId: string
   const spec: Partial<IpcChannelSpec> = Object.hasOwn(contract, channel) ? contract[channel] : {}
   if (spec.route === 'aggregate')
     return { kind: 'aggregate', what: channel === 'engine:projects' ? 'projects' : 'sessions' }
+  // 撤销期间可能切换机器；按项目本身路由，去掉远端前缀前先确认整批属于同一台机器。
+  if (channel === 'engine:removeProjects' && Array.isArray(args[0])) {
+    const machine = machineOf(args[0][0]?.id)
+    if (args[0].some(item => machineOf(item?.id) !== machine)) throw new Error('项目必须属于同一台机器')
+    return machine === 'local' ? { kind: 'local' } : { kind: 'remote', machine }
+  }
   const explicit = argumentMachine(args)
   const localRef = !!args[0] && typeof args[0] === 'object' && ('projectId' in args[0] || 'sessionId' in args[0])
   const id = explicit ?? (localRef || spec.route === 'resource' ? 'local' : currentId)

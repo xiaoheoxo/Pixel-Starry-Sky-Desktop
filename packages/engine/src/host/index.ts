@@ -39,6 +39,8 @@ import type {
   NativeSessionSummary,
   OpenedSession,
   ProjectRecord,
+  ProjectRemoval,
+  RemoveProjectsResult,
   QueueMove,
   QuotaRefreshOptions,
   ResetCreditOutcome,
@@ -549,7 +551,11 @@ export class EngineHost {
 
   /** 从列表里移除项目（不删除磁盘上的任何文件，会话记录保留） */
   removeProject(id: string): void {
-    this.m.projects.removeProject(id)
+    this.removeProjects([id])
+  }
+
+  removeProjects(items: readonly string[] | readonly ProjectRemoval[]): RemoveProjectsResult {
+    return this.m.projects.removeProjects(items)
   }
 
   // -------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
-import { Minus, Plus, RefreshCw } from 'lucide-react'
+import { SettingsPanels } from './SettingsTabs'
+import { requestSettingsRow } from './settingsJump'
+import { Minus, Plus, RefreshCw, Terminal, TextCursor } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { Select, Button, Segmented, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
@@ -188,14 +190,8 @@ export function TerminalSection() {
         </SettingGroup>
       </section>
     )
-  return (
-    <section>
-      <SectionTitle>{t('settingsNav.terminal')}</SectionTitle>
-      {error && !editing && !confirm && (
-        <p role="alert" className="mb-4 text-meta text-danger">
-          {error}
-        </p>
-      )}
+  const shell = (
+    <>
       <SettingGroup
         title={tr('settingsLayout.terminal.behavior')}
         action={
@@ -251,7 +247,6 @@ export function TerminalSection() {
             }
           />
         )}
-        <TerminalViewPrefs />
       </SettingGroup>
 
       <SettingGroup
@@ -263,9 +258,6 @@ export function TerminalSection() {
             </Button>
             <Button className="h-7 px-2.5 text-meta" disabled={busy} onClick={() => setConfirm('reset')}>
               {t('terminal.reset')}
-            </Button>
-            <Button className="h-7 px-2.5 text-meta" onClick={() => settings.openSettings('appearance')}>
-              {t('terminal.fonts')}
             </Button>
           </div>
         }
@@ -317,7 +309,40 @@ export function TerminalSection() {
           </div>
         ))}
       </SettingGroup>
-
+    </>
+  )
+  const view = (
+    <SettingGroup
+      title={t('terminal.settings')}
+      action={
+        <Button
+          className="h-7 px-2.5 text-meta"
+          onClick={() => {
+            requestSettingsRow(t('settings.FontSettings.codeFont'))
+            settings.openSettings('appearance')
+          }}
+        >
+          {t('terminal.fonts')}
+        </Button>
+      }
+    >
+      <TerminalViewPrefs />
+    </SettingGroup>
+  )
+  return (
+    <section>
+      <SectionTitle>{t('settingsNav.terminal')}</SectionTitle>
+      {error && !editing && !confirm && (
+        <p role="alert" className="mb-6 text-meta text-danger">
+          {error}
+        </p>
+      )}
+      <SettingsPanels
+        items={[
+          { id: 'settingsLayout.shell', icon: Terminal, content: shell },
+          { id: 'settingsLayout.terminal.view', icon: TextCursor, content: view },
+        ]}
+      />
       {editing && (
         <ConfirmDialog
           title={t('terminal.custom')}

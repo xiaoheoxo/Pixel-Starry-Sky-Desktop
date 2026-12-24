@@ -54,7 +54,7 @@ export function ImportSessionsDialog({
   /** 菜单打开时已经读好的（还在读为 null，这里接着读） */
   sessions: Sessions
   /** 读到 / 导入之后把新的结果交回去，菜单下次打开计数就是新的 */
-  onSessions: (sessions: Sessions) => void
+  onSessions?: (sessions: Sessions) => void
   onClose: () => void
 }) {
   useI18n()
@@ -81,7 +81,7 @@ export function ImportSessionsDialog({
     void readProjectSessions(project.id).then(next => {
       if (dead) return
       setSessions(next)
-      onSessions(next)
+      onSessions?.(next)
     })
     return () => {
       dead = true
@@ -128,7 +128,7 @@ export function ImportSessionsDialog({
         },
       }
       setSessions(next)
-      onSessions(next)
+      onSessions?.(next)
       setPicked(new Set(outcome.failed.map(f => f.id)))
       const name = SESSION_TOOLS.find(t => t.id === tool)!.name
       if (outcome.failed.length) {

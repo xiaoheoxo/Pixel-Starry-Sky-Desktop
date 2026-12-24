@@ -111,7 +111,9 @@ export function GlassSettings(): JSX.Element | null {
   return (
     <div data-glass-settings className="my-3 rounded-lg border border-line-card px-4">
       <div className="pt-3 pb-1">
-        <div className="text-body font-medium text-fg">{tr('glass.title')}</div>
+        <div data-setting-title={tr('glass.title')} className="text-body font-medium text-fg">
+          {tr('glass.title')}
+        </div>
         {resolved && (
           <div className="mt-0.5 flex flex-col gap-0.5 text-meta text-fg-muted">
             {resolved.solid ? (

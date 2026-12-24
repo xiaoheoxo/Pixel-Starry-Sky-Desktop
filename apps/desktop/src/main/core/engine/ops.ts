@@ -236,6 +236,14 @@ export const ENGINE_OPS = {
   'engine:setRetrySettings': (c, maxRetries) => c.host.setRetrySettings(maxRetries as number),
   'engine:projects': c => c.host.projects(),
   'engine:removeProject': (c, id) => c.host.removeProject(str(id, 'id')),
+  'engine:removeProjects': (c, items) => {
+    if (!Array.isArray(items)) throw new Error('项目列表不对')
+    const projects = items.map(item => {
+      if (!Number.isSafeInteger(item?.count) || item.count < 0) throw new Error('项目会话数不对')
+      return { id: str(item.id, 'id'), name: str(item.name, 'name'), path: str(item.path, 'path'), count: item.count }
+    })
+    return c.host.removeProjects(projects)
+  },
   'engine:renameProject': (c, id, name) => c.host.renameProject(str(id, 'id'), name as string),
   'engine:setProjectFolders': (c, id, folders) => c.host.setProjectFolders(str(id, 'id'), folders),
   'engine:sessions': c => c.host.sessions(),

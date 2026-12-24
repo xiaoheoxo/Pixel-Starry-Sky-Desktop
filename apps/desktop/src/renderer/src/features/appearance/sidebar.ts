@@ -252,7 +252,8 @@ export function parseSidebarPrefs(value: unknown): SidebarPrefs {
 }
 
 export const GROUP_NAME_LIMIT = 40
-const GROUP_LIMIT = 50
+export const GROUP_LIMIT = 50
+export const GROUP_MEMBER_LIMIT = COLLAPSED_LIMIT
 
 /** 分区：名字去掉首尾空白、最长 40 字；同一个项目只算在第一个分区里；没有项目的分区丢掉 */
 function parseProjectGroups(value: unknown): ProjectGroup[] {
@@ -271,7 +272,7 @@ function parseProjectGroups(value: unknown): ProjectGroup[] {
     )
     if (!members.length) continue
     ids.add(id)
-    result.push({ id, name: label, projects: members.slice(0, COLLAPSED_LIMIT) })
+    result.push({ id, name: label, projects: members.slice(0, GROUP_MEMBER_LIMIT) })
   }
   return result
 }

@@ -1,3 +1,5 @@
+import { Bell, Moon, Volume2 } from 'lucide-react'
+import { SettingsPanels } from './SettingsTabs'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { useEffect, useState } from 'react'
@@ -60,15 +62,9 @@ export function NotificationsSection() {
     setSent(true)
   }
 
-  return (
-    <section>
-      <SectionTitle>{t('notifications.title')}</SectionTitle>
-      <p className="mb-4 text-meta text-fg-muted">{t('notifications.intro')}</p>
-      {supported === false && (
-        <p className="mb-4 rounded-md bg-subtle px-3 py-2 text-meta text-danger">{t('notifications.unsupported')}</p>
-      )}
-
-      <SettingGroup title={tr('notifications.events')}>
+  const events = (
+    <>
+      <SettingGroup title={tr('notifications.events')} description={t('notifications.intro')}>
         {row('completed')}
         {row('failed')}
         {row('waiting')}
@@ -88,66 +84,85 @@ export function NotificationsSection() {
           }
         />
         <SettingRow
-          title={tr('notifications.sound.title')}
-          description={tr('notifications.sound.desc')}
+          title={tr('notifications.test.title')}
+          description={tr('notifications.test.desc')}
+          hint={sent ? tr('notifications.test.sent') : tr('notifications.focusAssist')}
           control={
-            <Toggle
-              label={tr('notifications.sound.title')}
-              checked={prefs.sound}
-              onChange={value => {
-                setNotificationPrefs({ sound: value })
-                // 打开时响一声：当场听得出有没有声音
-                if (value) playSound(prefs.sounds.completed, prefs.volume)
-              }}
-            />
-          }
-        >
-          {prefs.sound && <NotificationSounds prefs={prefs} />}
-        </SettingRow>
-        <SettingRow
-          title={tr('notifications.dnd.title')}
-          description={tr('notifications.dnd.desc')}
-          control={
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={cn('mr-1 text-meta', dndActive ? 'font-medium text-warn' : 'text-fg-faint')}
-                aria-live="polite"
-              >
-                {dndActive ? t('notifications.dnd.until', { time: time(prefs.dndUntil!) }) : t('notifications.dnd.off')}
-              </span>
-              <Button onClick={() => setNotificationPrefs({ dndUntil: Date.now() + 3600_000 })}>
-                {t('notifications.dnd.hour')}
-              </Button>
-              <Button onClick={() => setNotificationPrefs({ dndUntil: nextMorning(new Date()) })}>
-                {t('notifications.dnd.morning')}
-              </Button>
-              {dndActive && (
-                <Button variant="ghost" onClick={() => setNotificationPrefs({ dndUntil: null })}>
-                  {t('notifications.dnd.end')}
-                </Button>
-              )}
-            </div>
+            <Button disabled={supported === false || !window.pixelsky} onClick={() => void test()}>
+              {t('notifications.test.button')}
+            </Button>
           }
         />
-        <SettingRow
-          title={tr('notifications.schedule.title')}
-          description={tr('notifications.schedule.desc')}
-          hint={inSchedule(prefs.schedule, new Date(now)) ? tr('notifications.schedule.active') : undefined}
-          control={
-            <Toggle
-              label={tr('notifications.schedule.title')}
-              checked={prefs.schedule.enabled}
-              onChange={value => setNotificationPrefs({ schedule: { ...prefs.schedule, enabled: value } })}
-            />
-          }
-        >
-          <div className={cn('flex flex-wrap items-center gap-3', !prefs.schedule.enabled && 'opacity-55')}>
+      </SettingGroup>
+    </>
+  )
+  const sounds = (
+    <SettingGroup>
+      <SettingRow
+        title={tr('notifications.sound.title')}
+        description={tr('notifications.sound.desc')}
+        control={
+          <Toggle
+            label={tr('notifications.sound.title')}
+            checked={prefs.sound}
+            onChange={value => {
+              setNotificationPrefs({ sound: value })
+              // 打开时响一声：当场听得出有没有声音
+              if (value) playSound(prefs.sounds.completed, prefs.volume)
+            }}
+          />
+        }
+      >
+        {prefs.sound && <NotificationSounds prefs={prefs} />}
+      </SettingRow>
+    </SettingGroup>
+  )
+  const quietHours = (
+    <SettingGroup>
+      <SettingRow
+        title={tr('notifications.dnd.title')}
+        description={tr('notifications.dnd.desc')}
+        control={
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={cn('mr-1 text-meta', dndActive ? 'font-medium text-warn' : 'text-fg-faint')}
+              aria-live="polite"
+            >
+              {dndActive ? t('notifications.dnd.until', { time: time(prefs.dndUntil!) }) : t('notifications.dnd.off')}
+            </span>
+            <Button onClick={() => setNotificationPrefs({ dndUntil: Date.now() + 3600_000 })}>
+              {t('notifications.dnd.hour')}
+            </Button>
+            <Button onClick={() => setNotificationPrefs({ dndUntil: nextMorning(new Date()) })}>
+              {t('notifications.dnd.morning')}
+            </Button>
+            {dndActive && (
+              <Button variant="ghost" onClick={() => setNotificationPrefs({ dndUntil: null })}>
+                {t('notifications.dnd.end')}
+              </Button>
+            )}
+          </div>
+        }
+      />
+      <SettingRow
+        title={tr('notifications.schedule.title')}
+        description={tr('notifications.schedule.desc')}
+        hint={inSchedule(prefs.schedule, new Date(now)) ? tr('notifications.schedule.active') : undefined}
+        control={
+          <Toggle
+            label={tr('notifications.schedule.title')}
+            checked={prefs.schedule.enabled}
+            onChange={value => setNotificationPrefs({ schedule: { ...prefs.schedule, enabled: value } })}
+          />
+        }
+      >
+        {prefs.schedule.enabled && (
+          <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-meta text-fg-muted">
               {t('notifications.schedule.from')}
               <input
                 type="time"
                 value={prefs.schedule.from}
-                disabled={!prefs.schedule.enabled}
                 className={TIME}
                 onChange={e =>
                   e.target.value && setNotificationPrefs({ schedule: { ...prefs.schedule, from: e.target.value } })
@@ -159,7 +174,6 @@ export function NotificationsSection() {
               <input
                 type="time"
                 value={prefs.schedule.to}
-                disabled={!prefs.schedule.enabled}
                 className={TIME}
                 onChange={e =>
                   e.target.value && setNotificationPrefs({ schedule: { ...prefs.schedule, to: e.target.value } })
@@ -167,18 +181,24 @@ export function NotificationsSection() {
               />
             </label>
           </div>
-        </SettingRow>
-        <SettingRow
-          title={tr('notifications.test.title')}
-          description={tr('notifications.test.desc')}
-          hint={sent ? tr('notifications.test.sent') : tr('notifications.focusAssist')}
-          control={
-            <Button disabled={supported === false || !window.pixelsky} onClick={() => void test()}>
-              {t('notifications.test.button')}
-            </Button>
-          }
-        />
-      </SettingGroup>
+        )}
+      </SettingRow>
+    </SettingGroup>
+  )
+
+  return (
+    <section>
+      <SectionTitle>{t('notifications.title')}</SectionTitle>
+      {supported === false && (
+        <p className="mb-6 rounded-md bg-subtle px-3 py-2 text-meta text-danger">{t('notifications.unsupported')}</p>
+      )}
+      <SettingsPanels
+        items={[
+          { id: 'settingsLayout.events', icon: Bell, content: events },
+          { id: 'notifications.sound.title', icon: Volume2, content: sounds },
+          { id: 'notifications.dnd.title', icon: Moon, content: quietHours },
+        ]}
+      />
     </section>
   )
 }

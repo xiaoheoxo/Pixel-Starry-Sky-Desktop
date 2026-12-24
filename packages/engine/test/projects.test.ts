@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CHAT_PROJECT_ID, type HostEvent } from '@pixelsky/protocol'
 import { EngineHost } from '../src'
+import { Store } from '../src/store'
 
 let root: string
 let events: HostEvent[]
@@ -15,7 +16,10 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'pixelsky-projects-'))
   events = []
 })
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+afterEach(() => {
+  vi.restoreAllMocks()
+  rmSync(root, { recursive: true, force: true })
+})
 
 it('重命名只改显示名，去掉首尾空白，保存并广播，重启后保留', () => {
   const dir = mkdtempSync(join(root, 'proj-'))
@@ -49,6 +53,60 @@ it('移除项目保留磁盘文件夹，重新添加同一目录得到新项目'
   expect(host.projects()).toEqual([])
   expect(existsSync(dir)).toBe(true)
   expect(host.addProject(dir).id).not.toBe(project.id)
+})
+
+it('批量移出只保存和广播一次，跳过改名、路径变化和新增会话的项目，重试不重复提交', () => {
+  const seed = makeHost()
+  const projects = seed.addProjects(Array.from({ length: 5 }, () => mkdtempSync(join(root, 'proj-')))).added
+  const [a, b, renamed, moved, busy] = projects
+  const session = seed.createSession({ projectId: a.id })
+  const rule = { engine: 'codex', kind: 'command', value: 'git status', scope: 'project' }
+  new Store(join(root, 'data')).saveApprovalRules([
+    ...projects.map(p => ({ ...rule, id: p.id, projectId: p.id })),
+    { ...rule, id: 'global', scope: 'user', projectId: null },
+  ])
+  const host = makeHost()
+  const items = projects.map(p => ({ ...p, count: p === a ? 1 : 0 }))
+  host.renameProject(renamed.id, '新名称')
+  items[3].path = join(root, 'old')
+  host.createSession({ projectId: busy.id })
+  const saveProjects = vi.spyOn(Store.prototype, 'saveProjects')
+  const saveRules = vi.spyOn(Store.prototype, 'saveApprovalRules')
+  events = []
+  expect(host.removeProjects([...items, items[0]])).toEqual({
+    ids: [a.id, b.id],
+    changed: [renamed.name, moved.name, busy.name],
+  })
+  expect(host.removeProjects([a.id, b.id, 'missing'])).toEqual({ ids: [], changed: [] })
+  expect(saveProjects).toHaveBeenCalledTimes(1)
+  expect(saveRules).toHaveBeenCalledTimes(1)
+  expect(events.map(e => e.kind)).toEqual(['approval_rules', 'projects'])
+  const restarted = makeHost()
+  const kept = [renamed.id, moved.id, busy.id]
+  expect(restarted.projects().map(p => p.id)).toEqual(kept)
+  expect(restarted.approvalRules().map(r => r.id)).toEqual([...kept, 'global'])
+  expect(restarted.record(session.id)?.projectId).toBe(a.id)
+  expect(existsSync(b.path)).toBe(true)
+})
+
+it('批量移出时规则写入失败，内存和磁盘都保留原项目及规则，允许重试', () => {
+  const project = makeHost().addProject(mkdtempSync(join(root, 'proj-')))
+  new Store(join(root, 'data')).saveApprovalRules([
+    { id: 'r', projectId: project.id, scope: 'project', engine: 'codex', kind: 'command', value: 'git status' },
+  ])
+  const host = makeHost()
+  events = []
+  vi.spyOn(Store.prototype, 'saveApprovalRules').mockImplementationOnce(() => {
+    throw new Error('ENOSPC')
+  })
+  expect(() => host.removeProjects([project.id])).toThrow('ENOSPC')
+  expect(events).toEqual([])
+  for (const current of [host, makeHost()]) {
+    expect(current.projects()).toEqual([project])
+    expect(current.approvalRules().map(r => r.id)).toEqual(['r'])
+  }
+  expect(host.removeProjects([project.id]).ids).toEqual([project.id])
+  expect(makeHost().approvalRules()).toEqual([])
 })
 
 it('一次加多个：按顺序加到最后，已在列表里的和重复的只算一次，不存在的记原因；只保存、广播一次', () => {

@@ -1,7 +1,7 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { ArrowUp, Check, Plus, ShieldCheck, ChevronDown, Circle } from 'lucide-react'
-import { Segmented, cn } from '@/ui'
+import { cn } from '@/ui'
 import { SettingRow } from './SettingRow'
 import { setComposerStyle, useComposerStyle, type ComposerStyle } from './composerStyle'
 
@@ -13,18 +13,7 @@ export function ComposerStyleSettings() {
   useI18n()
   const selected = useComposerStyle()
   return (
-    <SettingRow
-      title={tr('settings.ComposerStyleSettings.composerStyle')}
-      description={tr('settings.ComposerStyleSettings.chatgptPlacesToolsInside')}
-      control={
-        <Segmented
-          label={tr('settings.ComposerStyleSettings.composerStyle')}
-          options={OPTIONS}
-          value={selected}
-          onChange={setComposerStyle}
-        />
-      }
-    >
+    <SettingRow title={tr('settings.ComposerStyleSettings.composerStyle')} description="">
       <div className="grid grid-cols-2 gap-3 @max-[640px]:grid-cols-1">
         {OPTIONS.map(option => (
           <button

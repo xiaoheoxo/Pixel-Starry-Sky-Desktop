@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Plus } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { Button, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { useAccent } from '@/features/appearance/accent'
-import { DEFAULT_PALETTE } from '@/features/appearance/palettes'
 import { useTheme } from '@/features/appearance/ThemeProvider'
 import {
   ART_ACCEPT,
   addTheme,
-  forkTheme,
   removeTheme,
   renameTheme,
   resetTheme,
@@ -76,35 +74,19 @@ const GROUPS = [
   },
 ] as const satisfies readonly { title: string; colors: readonly { key: ThemeColorKey; label: string }[] }[]
 
-/** 「我的主题」：自建主题的卡片、新建、导入 */
+/** 自建主题卡片，按当前明暗模式预览 */
 export function MyThemes() {
   useI18n()
-  const { themes, extThemes, activeId } = useCustomThemes()
+  const { themes, activeId } = useCustomThemes()
   const { resolved } = useTheme()
-  const [importing, setImporting] = useState(false)
-  const full = themes.length >= MAX_THEMES
-  const create = (): void => {
-    const from = themes.find(t => t.id === activeId) ?? extThemes.find(t => t.id === activeId) ?? null
-    forkTheme(
-      from,
-      DEFAULT_PALETTE,
-      from
-        ? tr('customTheme.forkMine', { name: from.name })
-        : tr('customTheme.forkBuiltin', { name: paletteName(DEFAULT_PALETTE) }),
-    )
-  }
+  if (!themes.length) return null
   return (
     <div data-my-themes>
-      <div className="mb-2 flex items-center gap-3">
-        <span className="text-meta text-fg-muted">{tr('customTheme.mine')}</span>
-        <Button disabled={full} onClick={() => setImporting(v => !v)}>
-          {tr('customTheme.import')}
-        </Button>
-      </div>
+      <div className="mb-2 text-meta text-fg-muted">{tr('customTheme.mine')}</div>
       <div
         role="radiogroup"
         aria-label={tr('customTheme.mine')}
-        className="grid grid-cols-4 gap-3 @max-[720px]:grid-cols-3 @max-[520px]:grid-cols-2"
+        className="grid grid-cols-4 gap-3 @min-[860px]:grid-cols-5 @max-[720px]:grid-cols-3 @max-[520px]:grid-cols-2"
       >
         {themes.map(theme => {
           const active = theme.id === activeId
@@ -131,24 +113,12 @@ export function MyThemes() {
             </button>
           )
         })}
-        <button
-          type="button"
-          data-new-theme
-          disabled={full}
-          title={full ? tr('customTheme.limit', { n: MAX_THEMES }) : tr('customTheme.newHint')}
-          onClick={create}
-          className="flex min-h-[92px] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line-card text-meta text-fg-muted hover:border-line-strong disabled:opacity-50"
-        >
-          <Plus size={14} />
-          {tr('customTheme.new')}
-        </button>
       </div>
-      {importing && <ImportPanel onClose={() => setImporting(false)} />}
     </div>
   )
 }
 
-function ImportPanel({ onClose }: { onClose(): void }) {
+export function ThemeImportPanel({ onClose }: { onClose(): void }) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const submit = (): void => {
@@ -364,14 +334,15 @@ export function CustomThemeEditor() {
   const presetAccent = useAccent() !== 'theme'
   const theme = themes.find(t => t.id === activeId)
   // 换主题时名字输入框跟着换；打字打到一半是空的也不写进去（renameTheme 不收空名字），离开时恢复
-  const [name, setName] = useState(theme?.name ?? '')
+  const themeName = theme?.name
+  const [name, setName] = useState(themeName ?? '')
   // 输入框里的就是这个名字（只差存盘时的去空格、截断）就不改写，不吃掉正在打的空格、不打断输入法
   useEffect(
     () =>
       setName(current =>
-        theme && current.trim().slice(0, THEME_NAME_MAX) === theme.name ? current : (theme?.name ?? ''),
+        themeName && current.trim().slice(0, THEME_NAME_MAX) === themeName ? current : (themeName ?? ''),
       ),
-    [theme?.id, theme?.name],
+    [theme?.id, themeName],
   )
   useEffect(() => {
     setExporting(false)

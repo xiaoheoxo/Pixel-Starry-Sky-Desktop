@@ -80,6 +80,12 @@ export function prettyModelName(model: string): string {
   return out.join(' ')
 }
 
+export const normalizeModelSearch = (value: string): string => value.toLowerCase().replace(/[\s-]+/g, '')
+
+export function matchesModel(id: string, query: string, name = prettyModelName(id)): boolean {
+  return !query || normalizeModelSearch(id).includes(query) || normalizeModelSearch(name).includes(query)
+}
+
 /** 官方价格表标的窗口（留空时灰字显示，仅供参考：引擎实际用自己知道的大小）；表里没有为 null */
 export function defaultWindow(model: string): number | null {
   return officialPrice(model)?.contextWindow ?? null

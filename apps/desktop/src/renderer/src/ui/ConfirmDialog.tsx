@@ -20,7 +20,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: {
-  title: string
+  title: ReactNode
   description: ReactNode
   confirmLabel: string
   cancelLabel: string

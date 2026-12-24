@@ -1,7 +1,8 @@
 import { translateMessage, tr } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { useEffect, useState } from 'react'
-import { CodeXml, Plus, RefreshCw } from 'lucide-react'
+import { SettingsPanels } from '../../settings/SettingsTabs'
+import { CodeXml, Plus, RefreshCw, ExternalLink } from 'lucide-react'
 import { Button, Segmented, Switch, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { SectionTitle, SettingGroup, SettingRow } from '../../settings/SettingRow'
@@ -66,26 +67,19 @@ export function EditorSection() {
   // JetBrains 一直列着：它可以装好几个（IDEA、PyCharm……），再选一个是添加，不是换路径
   const missingKnown = KNOWN_EXTERNAL_EDITORS.filter(k => k.kind === 'jetbrains' || !items.some(i => i.kind === k.kind))
 
-  return (
-    <section>
-      <SectionTitle>{tr('settings.editor.EditorSection.editor')}</SectionTitle>
-      <p className="mb-4 text-meta text-fg-muted">{tr('settings.editor.EditorSection.viewAndEditFiles')}</p>
-      {error && (
-        <p role="status" className="mb-3 text-meta text-danger">
-          {translateMessage(error)}
-        </p>
-      )}
-
-      <SettingGroup title={tr('settingsLayout.editor.builtIn')}>
-        <AutoSaveSetting />
-        <SettingRow
-          title={tr('editor.complete.title')}
-          description={tr('editor.complete.description')}
-          control={<Switch checked={wordComplete} label={tr('editor.complete.title')} onChange={setWordComplete} />}
-        />
-        <GitOpenStyleSettings />
-      </SettingGroup>
-
+  const builtIn = (
+    <SettingGroup>
+      <AutoSaveSetting />
+      <SettingRow
+        title={tr('editor.complete.title')}
+        description={tr('editor.complete.description')}
+        control={<Switch checked={wordComplete} label={tr('editor.complete.title')} onChange={setWordComplete} />}
+      />
+      <GitOpenStyleSettings />
+    </SettingGroup>
+  )
+  const external = (
+    <>
       <SettingGroup title={tr('settingsLayout.editor.externalPrefs')}>
         <SettingRow
           title={tr('settings.editor.EditorSection.windowMode')}
@@ -273,7 +267,23 @@ export function EditorSection() {
           {tr('settings.editor.EditorSection.detectedAt')} {new Date(state.checkedAt).toLocaleTimeString('zh-CN')}
         </p>
       ) : null}
+    </>
+  )
+  return (
+    <section>
+      <SectionTitle>{tr('settings.editor.EditorSection.editor')}</SectionTitle>
+      {error && (
+        <p role="status" className="mb-6 text-meta text-danger">
+          {translateMessage(error)}
+        </p>
+      )}
 
+      <SettingsPanels
+        items={[
+          { id: 'settingsLayout.editor.builtIn', icon: CodeXml, content: builtIn },
+          { id: 'settingsLayout.external', icon: ExternalLink, content: external },
+        ]}
+      />
       {customOpen && (
         <ConfirmDialog
           title={tr('settings.editor.EditorSection.customEditor')}

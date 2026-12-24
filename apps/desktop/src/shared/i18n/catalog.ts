@@ -3700,8 +3700,8 @@ export const catalog = {
     en: 'Color theme',
   },
   'settings.PaletteSettings.description': {
-    zh: '整套界面颜色：底色、边框、文字和主色。每套都有浅色和深色，跟上面的主题一起切换；代码高亮和终端的 16 色不变。',
-    en: "A full set of interface colors: backgrounds, borders, text and accent. Each has a light and a dark version that follows the theme above; code highlighting and the terminal's 16 colors stay the same.",
+    zh: '每套配色都包含浅色和深色两版，随主题切换。',
+    en: 'Each palette includes light and dark versions that follow the selected mode.',
   },
   'settings.PaletteSettings.choosePalette': {
     zh: '选择配色主题：{p0}',
@@ -3716,8 +3716,8 @@ export const catalog = {
     en: 'Accent color',
   },
   'settings.AccentSettings.description': {
-    zh: '按钮、选中项、链接和进度条用的主色。「跟随配色」用配色主题自带的主色（默认配色是墨绿）。',
-    en: "The main color for buttons, selections, links and progress bars. Match palette uses the color theme's own accent (green for the default palette).",
+    zh: '用于按钮、选中项、链接和进度条。',
+    en: 'Applies to buttons, selections, links and progress bars.',
   },
   'settings.AccentSettings.chooseAccent': {
     zh: '选择强调色：{p0}',
@@ -4849,8 +4849,8 @@ export const catalog = {
     en: 'None',
   },
   'settings.SettingsDialog.whenFollowingSystemTheme': {
-    zh: '跟随系统时，会随 Windows 的浅色 / 深色模式自动切换。',
-    en: 'When following the system, the theme changes with Windows light / dark mode.',
+    zh: '选择「跟随系统」可自动切换明暗模式。',
+    en: 'Choose System to switch between light and dark automatically.',
   },
   'settings.SettingsDialog.interfaceLanguage': {
     zh: '界面语言',

@@ -153,6 +153,7 @@ const engine: EngineBridge = {
   pickProjectImports: kind => call('projectImport:choose', kind),
   previewProjectPaths: text => call('projectImport:paths', text),
   removeProject: id => call('engine:removeProject', id),
+  removeProjects: items => call('engine:removeProjects', items),
   renameProject: (id, name) => call('engine:renameProject', id, name),
   setProjectFolders: (id, folders) => call('engine:setProjectFolders', id, folders),
   pickFolders: () => call('engine:pickFolders'),

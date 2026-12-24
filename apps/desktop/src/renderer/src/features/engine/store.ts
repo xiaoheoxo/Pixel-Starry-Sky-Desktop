@@ -19,6 +19,8 @@ import {
   type NativeSessionDetail,
   type NativeSessionSummary,
   type ProjectRecord,
+  type ProjectRemoval,
+  type RemoveProjectsResult,
   type AddProjectsResult,
   type ProjectFolder,
   type SessionSettings,
@@ -633,4 +635,9 @@ export async function renameProject(id: string, name: string): Promise<void> {
 export async function removeProject(id: string): Promise<void> {
   if (!bridge) return
   await bridge.removeProject(id)
+}
+
+export async function removeProjects(items: ProjectRemoval[]): Promise<RemoveProjectsResult> {
+  if (!bridge || !items.length) return { ids: [], changed: [] }
+  return bridge.removeProjects(items)
 }
