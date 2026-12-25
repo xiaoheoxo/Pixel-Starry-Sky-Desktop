@@ -22,6 +22,7 @@ interface Running {
 
 /** 登录到某个订阅账号（docs/ui/engine-accounts.md）：用哪个命令登录、成功后怎么核对（返回错误文字，null 是成功） */
 export interface LoginTarget {
+  addedId?: string
   target: 'add' | string
   login(method: 'browser' | 'device', onLine: (line: string) => void): Promise<LoginProcess>
   verify(): Promise<string | null>
@@ -57,7 +58,7 @@ export class HostLogin {
         awaitingCode: false,
         line: null,
         error: null,
-        ...(account ? { target: account.target } : {}),
+        ...(account ? { target: account.target, addedId: account.addedId } : {}),
       },
       proc: null,
       sentAt: 0,

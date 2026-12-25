@@ -183,6 +183,7 @@ export class HostEvents {
     const rt = ctx.runtimes.get(id)
     if (
       patch.model !== undefined ||
+      patch.subscription !== undefined ||
       patch.platform !== undefined ||
       patch.provider !== undefined ||
       patch.engine !== undefined

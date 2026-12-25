@@ -131,6 +131,7 @@ function nativeImportOptions(raw: unknown): {
   if (typeof s.ultracode === 'boolean') settings.ultracode = s.ultracode
   if (typeof s.fast === 'boolean') settings.fast = s.fast
   if (typeof s.thinkingSummaries === 'boolean') settings.thinkingSummaries = s.thinkingSummaries
+  if (s.subscription) settings.subscription = s.subscription as SessionSettings['subscription']
   if (typeof s.longCache === 'boolean') settings.longCache = s.longCache
   return {
     mode: o.mode === 'copy' ? 'copy' : 'inplace',
@@ -207,7 +208,8 @@ export const ENGINE_OPS = {
   'engine:config': c => c.host.engineConfig(),
   'engine:setConfig': (c, engine, patch) => c.host.setEngineConfig(engineId(engine), engineConfigPatch(patch)),
   'engine:setDefaultEngine': (c, engine) => c.host.setDefaultEngine(engineId(engine)),
-  'engine:catalog': (c, engine, force) => c.host.engineCatalog(engineId(engine), force === true),
+  'engine:catalog': (c, engine, force, account) =>
+    c.host.engineCatalog(engineId(engine), force === true, account === undefined ? undefined : accountId(account)),
   'engine:update': (c, engine) => c.host.updateEngine(engineId(engine)),
   'engine:install': (c, engine) => c.host.installEngine(engineId(engine)),
   'engine:running': c => c.host.running(),

@@ -77,7 +77,7 @@ import { DotAdapter } from '../dot'
 import { supportsChatGptDot } from '@pixelsky/protocol'
 import { Store, type IdleReleaseMinutes } from '../store'
 import { UsageStore, type UsageQuery } from '../usage'
-import { HostAccounts } from './accounts'
+import { HostAccounts, accountEngine } from './accounts'
 import { HostApprovalRules } from './approval-rules'
 import { HostBranch } from './branch'
 import { HostCheckpoints } from './checkpoints'
@@ -161,7 +161,7 @@ export class EngineHost {
         launchOptions: () => settings.launchOptions('claude'),
         sessionEnv: opts.sessionEnv,
         // 当前订阅账号的目录（docs/ui/engine-accounts-claude.md）；模块装好之前（构造时不会启动进程）用原来的
-        account: () => ctx.m?.accounts.currentDir('claude') ?? null,
+        account: id => ctx.m?.accounts.currentDir('claude', id) ?? null,
         dataDir: opts.dataDir,
       }),
       codex: new CodexAdapter({
@@ -171,7 +171,7 @@ export class EngineHost {
         nodeRuntime: opts.nodeRuntime,
         sessionEnv: opts.sessionEnv,
         // 当前订阅账号的目录（docs/ui/engine-accounts.md）；模块装好之前（构造时不会启动进程）用原来的
-        account: () => ctx.m?.accounts.currentDir('codex') ?? null,
+        account: id => ctx.m?.accounts.currentDir('codex', id) ?? null,
         agnesDispatchBundle: opts.agnesDispatchBundle,
         launchOptions: () => {
           const o = settings.launchOptions('codex')
@@ -345,8 +345,9 @@ export class EngineHost {
   }
 
   /** 引擎实际报上来的可选项（输出风格）；不发消息、不花钱 */
-  async engineCatalog(engine: EngineId, force = false): Promise<EngineCatalog> {
-    return this.m.settings.engineCatalog(engine, force)
+  async engineCatalog(engine: EngineId, force = false, account?: string): Promise<EngineCatalog> {
+    if (account !== undefined) this.m.accounts.selection({ engine: accountEngine(engine), id: account })
+    return this.m.settings.engineCatalog(engine, force, account)
   }
 
   /** 跨通道模型说明、自填价与联网公开目录开关 */

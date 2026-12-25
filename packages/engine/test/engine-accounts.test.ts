@@ -32,6 +32,7 @@ describe('账号目录接回原目录', () => {
     mkdirSync(join(real, 'sessions', '2026'), { recursive: true })
     writeFileSync(join(real, 'sessions', '2026', 'rollout.jsonl'), 'x')
     writeFileSync(join(real, 'config.toml'), 'model = "a"\n')
+    writeFileSync(join(real, 'magpie-models.json'), 'first')
     writeFileSync(join(real, 'auth.json'), '{"secret":1}')
     prepareAccountHome(real, dir)
     expect(readFileSync(join(dir, 'sessions', '2026', 'rollout.jsonl'), 'utf8')).toBe('x')
@@ -39,6 +40,12 @@ describe('账号目录接回原目录', () => {
     writeFileSync(join(dir, 'config.toml'), 'model = "b"\n')
     expect(readFileSync(join(real, 'config.toml'), 'utf8')).toBe('model = "b"\n')
     expect(existsSync(join(dir, 'auth.json'))).toBe(false)
+    // Magpie 原子替换模型目录后，账号目录要接到新文件。
+    expect(readFileSync(join(dir, 'magpie-models.json'), 'utf8')).toBe('first')
+    rmSync(join(real, 'magpie-models.json'))
+    writeFileSync(join(real, 'magpie-models.json'), 'updated')
+    prepareAccountHome(real, dir)
+    expect(readFileSync(join(dir, 'magpie-models.json'), 'utf8')).toBe('updated')
     // 账号里新建的会话写进原目录
     writeFileSync(join(dir, 'sessions', 'new.jsonl'), 'y')
     expect(readFileSync(join(real, 'sessions', 'new.jsonl'), 'utf8')).toBe('y')
@@ -362,6 +369,49 @@ function latch() {
 }
 
 describe('宿主的账号列表', () => {
+  it('绑定的两个会话并行，换号只影响这个会话以后发送的消息', async () => {
+    const gate = latch()
+    const { host, root, addAccount, sends } = setup({ gate: n => (n === 1 ? gate.wait() : Promise.resolve()) })
+    const list = await addAccount('work@example.com')
+    const projectId = host.addProject(root).id
+    const engine = 'codex'
+    const a = { engine, id: 'default' } as const
+    const b = { engine, id: list.accounts[1].id } as const
+    const first = host.createSession({ projectId, engine, subscription: a }).id
+    const second = host.createSession({ projectId, engine, subscription: b }).id
+    await host.send(first, '第一轮')
+    await vi.waitFor(() => expect(host.open(first).execution?.subscription).toEqual(a))
+    await host.send(first, '原账号排队')
+    await host.update(first, { subscription: b })
+    expect(host.open(first).execution?.subscription).toEqual(a)
+    expect(host.open(first).queue.find(q => q.text === '原账号排队')?.settings.subscription).toEqual(a)
+    await host.send(second, '其它对话')
+    await vi.waitFor(() => expect(sends).toHaveLength(2))
+    expect(host.open(first).state).toBe('running')
+    expect((await host.accounts(engine)).current).toBe('default')
+    gate.open()
+    await vi.waitFor(() => expect(sends).toHaveLength(3))
+    await host.send(first, '新账号追问')
+    await vi.waitFor(() => expect(sends).toHaveLength(4))
+    expect(sends.map(s => s.session)).toEqual([1, 2, 1, 3])
+    await host.removeAccount(engine, b.id)
+    await host.send(second, '账号已删除')
+    await vi.waitFor(() => expect(host.open(second).queue.at(-1)?.status).toBe('failed'))
+    expect(sends).toHaveLength(4)
+  })
+
+  it('指定账号的额度耗尽只重派这段对话，保留全局默认值', async () => {
+    const { host, root, addAccount, sends } = setup({ limited: n => n === 1 })
+    const list = await addAccount('work@example.com')
+    const projectId = host.addProject(root).id
+    host.setAccountAuto('codex', { enabled: true, switchBack: false })
+    const id = host.createSession({ projectId, engine: 'codex', subscription: { engine: 'codex', id: 'default' } }).id
+    await host.send(id, '切换')
+    await vi.waitFor(() => expect(sends).toHaveLength(2))
+    expect(host.open(id).record.subscription?.id).toBe(list.accounts[1].id)
+    expect((await host.accounts('codex')).current).toBe('default')
+  })
+
   it('只有原来的登录时列一项；添加账号后原来的排第一，不换当前账号；同一邮箱不重复添加', async () => {
     const { host, addAccount, events, loggedOut, forgotten } = setup()
     expect((await host.accounts('codex')).accounts.map(a => a.email)).toEqual(['me@example.com'])
@@ -499,6 +549,11 @@ describe('重新登录', () => {
     const env = setup()
     const list = await env.addAccount('work@example.com')
     const work = list.accounts[1]
+    const session = env.host.createSession({
+      projectId: env.host.addProject(env.root).id,
+      engine: 'codex',
+      subscription: { engine: 'codex', id: work.id },
+    })
     await env.host.switchAccount('codex', work.id)
     const workDir = [...env.emails].find(([, email]) => email === 'work@example.com')![0]
     env.loginAs('work@example.com')
@@ -507,6 +562,7 @@ describe('重新登录', () => {
     const after = await env.host.accounts('codex')
     expect(after.accounts).toHaveLength(2)
     const row = after.accounts[1]
+    expect(env.host.open(session.id).record.subscription?.id).toBe(row.id)
     expect(row.email).toBe('work@example.com')
     expect(row.id).not.toBe(work.id)
     expect(after.current).toBe(row.id)

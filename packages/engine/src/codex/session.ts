@@ -906,7 +906,10 @@ export class CodexSession implements EngineSession {
       })
       this.startup = 'done'
       if (ext?.skillRoots?.length) await proc.request('skills/extraRoots/set', { extraRoots: ext.skillRoots })
-      this.catalog = await codexCatalog(proc)
+      const bound = record.subscription?.engine === 'codex' && !viaGateway(record)
+      this.catalog = (await codexCatalog(proc, bound)).catalog
+      if (bound && (this.catalog.authType !== 'chatgpt' || this.catalog.currentProvider !== 'openai'))
+        throw new Error('此对话绑定的 ChatGPT 账号不可用，请重新登录或切换账号')
       // 用户自己的 config.toml 也开了同一个功能：警告是他们的，不替他们去掉
       if (this.ownAskFlag && (await this.userEnabledAsk(proc))) this.ownAskFlag = false
       const requirements = await proc.request('configRequirements/read').catch(() => ({}))

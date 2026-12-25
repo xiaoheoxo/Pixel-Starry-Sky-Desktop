@@ -111,7 +111,8 @@ const engine: EngineBridge = {
   config: () => call('engine:config'),
   setConfig: (engine, patch) => call('engine:setConfig', engine, patch),
   setDefaultEngine: engine => call('engine:setDefaultEngine', engine),
-  catalog: (engine, force) => call('engine:catalog', engine, force),
+  catalog: (engine, force, account) =>
+    account === undefined ? call('engine:catalog', engine, force) : call('engine:catalog', engine, force, account),
   modelMetadata: () => call('modelMetadata:get'),
   setModelDetail: patch => call('modelMetadata:setDetail', patch),
   setCloudModelCatalog: enabled => call('modelMetadata:setCloudCatalog', enabled),

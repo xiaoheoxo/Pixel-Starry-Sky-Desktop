@@ -230,7 +230,7 @@ export interface EngineAdapter {
   /** 智能体追踪：每个子智能体花掉的量（键是子智能体 id）；读不出的引擎不实现。agents 是追踪里现有的子智能体（按 id 找文件的引擎用） */
   subagentUsage?(record: SessionRecord, agents: readonly AgentRun[]): Record<string, SubagentUsage>
   /** 引擎实际报上来的可选项（输出风格等）；不发消息、不花钱，force 时不用缓存 */
-  catalog?(force?: boolean): Promise<EngineCatalog>
+  catalog?(force?: boolean, account?: string): Promise<EngineCatalog>
   /** 检查更新并安装（Claude Code：claude update；Codex：npm install -g）；宿主随后重新检测。onLine 收每一行输出 */
   update?(onLine?: (line: string) => void): Promise<EngineUpdateResult>
   /**

@@ -278,6 +278,8 @@ export interface EngineJob {
 
 /** 引擎授权登录的进度（设置 › 模型通道的授权弹窗，docs/ui/model-channels.md §3） */
 export interface EngineLogin {
+  /** 添加账号时分配的 id，仅在登录成功后用于选择该账号 */
+  addedId?: string
   engine: EngineId
   /** browser 浏览器登录（默认）；device 设备码（只有 Codex 支持） */
   method: 'browser' | 'device'

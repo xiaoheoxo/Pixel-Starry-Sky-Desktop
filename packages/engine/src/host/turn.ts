@@ -81,12 +81,17 @@ export class HostTurn {
     let merge: PendingMerge | null = null
     try {
       // 自动重连的项（不管等了多久、中间换没换过模型 / 额度来源）一律用会话现在的设置，不用入队时存的那份
-      const settings = item.reconnect ? queueSettings(rt.snapshot.record) : item.settings
+      const queued = item.reconnect ? queueSettings(rt.snapshot.record) : item.settings
+      const settings = { ...queued, subscription: queued.subscription ?? null }
       // 派发前校验自动重连发什么（queue.ts reconnectPlan）：只发「继续」/ 原样重发 / 原消息没了就不发
       const plan = m.queue.reconnectPlan(id, item)
       if (plan.kind === 'fail') throw new Error(plan.error)
       const resume = plan.kind === 'resume'
       let record = { ...rt.snapshot.record, ...settings }
+      const binding =
+        !viaGateway(record) && record.subscription?.engine === record.engine
+          ? m.accounts.selection(record.subscription)
+          : null
       const adapter = ctx.adapters[record.engine]
       if (!adapter) throw new Error('这个引擎暂不支持')
       const info = await (adapter.infoForSession?.(record) ?? adapter.info())
@@ -111,7 +116,8 @@ export class HostTurn {
       // 在换引擎之后准备：新引擎的第一条消息就带上按新记录（engineSessions 等）决定的扩展
       const extensions = (preparedExtensions = await ctx.opts.extensions?.(record))
       const launch =
-        m.settings.launchKey(record.engine, record.engine === 'dot' ? record.dot?.account : undefined) +
+        m.settings.launchKey(record.engine, record.engine === 'dot' ? record.dot?.account : binding?.id) +
+        (binding ? '|bound' : '') +
         m.settings.modelLaunchKey(record) +
         // 缓存时长是起进程时的环境变量（platform.ts），改了要换进程
         (record.engine === 'claude' && (record.platform || record.provider) ? `|lc${longCacheOn(record)}` : '') +
@@ -139,7 +145,7 @@ export class HostTurn {
         rt.sessionLaunch = launch
         rt.sessionModelKey = m.settings.modelLaunchKey(record)
         // launchKey 里带着当前账号，和这里取的是同一个：这个进程就用它
-        rt.sessionAccount = source === null ? m.accounts.currentId(record.engine) : null
+        rt.sessionAccount = source === null ? (binding?.id ?? m.accounts.currentId(record.engine)) : null
         // 用量记录要写账号名：原来的账号还没检测过邮箱时先在后台读（docs/ui/feature-gaps-batch3.md §2）
         if (rt.sessionAccount !== null) m.accounts.usageName(record.engine, rt.sessionAccount)
         rt.session = this.createEngineSession(id, adapter, { extensions, maxRetries, engineId: info.id })

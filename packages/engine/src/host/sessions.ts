@@ -98,6 +98,7 @@ export class HostSessions {
     if (opts.platform && opts.provider) throw new Error('额度来源无效')
     if (opts.provider && (typeof opts.provider.id !== 'string' || !PROVIDER_ID.test(opts.provider.id)))
       throw new Error('无效的自定义接口')
+    const subscription = m.accounts.selection(opts.subscription)
     const d = m.settings.engineDefaults(engine)
     if (ownFolder) mkdirSync(workspacePath!, { recursive: true })
     const now = Date.now()
@@ -110,6 +111,7 @@ export class HostSessions {
       ...(engine === 'dot' && opts.dot ? { dot: { ...opts.dot } } : {}),
       engineSessionId: null,
       title: NEW_TITLE,
+      ...(subscription ? { subscription } : {}),
       model: opts.model !== undefined ? opts.model : d.model,
       platform: opts.platform ?? null,
       provider: opts.provider ? { id: opts.provider.id } : null,
@@ -343,6 +345,10 @@ export class HostSessions {
     if (rt.inspectingContext) throw new Error('上下文诊断正在刷新，完成后再修改会话设置')
     let current = rt.snapshot.record
     const next: Partial<SessionRecord> = {}
+    if (patch.subscription !== undefined) {
+      next.subscription = m.accounts.selection(patch.subscription)
+      next.subscriptionReturn = null
+    }
     let restart = false
     const running = rt.snapshot.state !== 'idle' || rt.pumping
     // 换引擎（跨引擎接力）：没开始过的会话直接改；开始过且空闲的现在就换；忙的记下来，从下一条派发的消息起生效
@@ -432,9 +438,20 @@ export class HostSessions {
     // 不动执行设置，也不发给还在用旧来源的进程
     const inUse = rt.execution ? sourceKey(rt.execution) : rt.session ? rt.sessionSource : undefined
     const nextEngine = next.nextEngine !== undefined ? next.nextEngine : current.nextEngine
+    const selected = next.subscription === undefined ? current.subscription : next.subscription
+    const targetAccount = selected?.engine === current.engine ? selected.id : null
+    const previous = (rt.execution ?? current).subscription
+    const accountChanged =
+      !platform &&
+      !provider &&
+      !!rt.session &&
+      ((targetAccount ?? m.accounts.currentId(current.engine)) !== rt.sessionAccount ||
+        (previous?.engine === current.engine ? previous.id : null) !== targetAccount)
+    if (accountChanged && !running) restart = true
     const deferred =
       running &&
-      ((inUse !== undefined && inUse !== sourceKey({ platform, provider })) ||
+      (accountChanged ||
+        (inUse !== undefined && inUse !== sourceKey({ platform, provider })) ||
         (nextEngine ?? current.engine) !== (rt.execution?.engine ?? current.engine))
     // 运行中换到这个进程换不过去的模型（像素星空经网关时只注册了启动时的模型）：当前这一轮照旧用原模型，
     // 执行设置不改、也不发给进程；下一条消息派发时换进程（turn.ts pump）
@@ -448,6 +465,8 @@ export class HostSessions {
       const applied = { ...next }
       // 还没生效的引擎选择不进执行设置（正在执行的还是原来的引擎）
       delete applied.nextEngine
+      delete applied.subscription
+      delete applied.subscriptionReturn
       if (deferred) {
         delete applied.platform
         delete applied.provider

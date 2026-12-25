@@ -656,11 +656,11 @@ export class HostSettings {
     }
   }
 
-  async engineCatalog(engine: EngineId, force = false): Promise<EngineCatalog> {
+  async engineCatalog(engine: EngineId, force = false, account?: string): Promise<EngineCatalog> {
     const adapter = this.ctx.adapters[engine]
     if (!adapter?.catalog) return { outputStyles: [], currentOutputStyle: null }
     const prevPlan = (await adapter.info().catch(() => null))?.account?.plan
-    const catalog = await adapter.catalog(force)
+    const catalog = await adapter.catalog(force, account)
     const nextPlan = (await adapter.info().catch(() => null))?.account?.plan
     if (nextPlan !== prevPlan) this.ctx.opts.emit({ kind: 'engines', engines: await this.engines() })
     if (!this.cloudModelCatalog()) return catalog

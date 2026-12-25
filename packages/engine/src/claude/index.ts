@@ -127,7 +127,7 @@ export interface ClaudeAdapterOptions {
   /** 明确通过真实追加输入验证后由宿主开放；桌面正式配置当前不设置。 */
   steeringValidated?: boolean
   /** 当前订阅账号的目录（docs/ui/engine-accounts-claude.md）；null 是原来的配置目录 */
-  account?: () => string | null
+  account?: (id?: string) => string | null
   /** 引擎数据目录：「始终允许（所有项目）」在添加的账号下记在这里（claude-user-rules.json） */
   dataDir?: string
 }
@@ -425,6 +425,13 @@ export class ClaudeAdapter implements EngineAdapter {
   async infoForSession(record: SessionRecord): Promise<EngineInfo> {
     const d = await this.discover(false)
     // 网关会话有独立的身份和线路，本机订阅账号的探测失败不阻止网关。
+    if (
+      record.subscription?.engine === 'claude' &&
+      !viaGateway(record) &&
+      d.info.status === 'unauthenticated' &&
+      !d.guardBlocked
+    )
+      return { ...d.info, status: 'ready' }
     return d.guardBlocked && viaGateway(record) ? { ...d.info, status: 'unauthenticated' } : d.info
   }
 
@@ -552,13 +559,19 @@ export class ClaudeAdapter implements EngineAdapter {
   }
 
   /** 会话进程和辅助进程共用的环境：平台网关变量、重试次数、自动压缩点、文件检查点、插件 PATH */
+  private sessionAccount(record: SessionRecord): string | null {
+    if (viaGateway(record)) return null
+    const id = record.subscription?.engine === 'claude' ? record.subscription.id : undefined
+    return this.opts.account?.(id) ?? null
+  }
+
   private launchEnv(
     record: SessionRecord,
     maxRetries: number | null,
     pathDirs: readonly string[] = [],
   ): NodeJS.ProcessEnv {
     // 走网关的会话（像素星空平台、自定义接口）不用订阅账号，配置目录是原来的
-    const env = viaGateway(record) ? this.baseEnv() : this.env()
+    const env = viaGateway(record) ? this.baseEnv() : this.env(this.sessionAccount(record))
     const platformEnv = this.opts.sessionEnv?.(record)
     if (viaGateway(record)) {
       if (!platformEnv?.PIXELSKY_GATEWAY_SETTINGS) throw new Error('本机网关不可用，请重启应用')
@@ -607,7 +620,9 @@ export class ClaudeAdapter implements EngineAdapter {
     const d = this.cached
     if (
       !d?.launcher ||
-      (d.info.status !== 'ready' && !(viaGateway(record) && (d.guardBlocked || d.info.status === 'unauthenticated')))
+      (d.info.status !== 'ready' &&
+        !(viaGateway(record) && (d.guardBlocked || d.info.status === 'unauthenticated')) &&
+        !(record.subscription?.engine === 'claude' && !d.guardBlocked && d.info.status === 'unauthenticated'))
     )
       throw new Error(d?.info.message ?? 'Claude Code 不可用')
     return d.launcher
@@ -633,7 +648,7 @@ export class ClaudeAdapter implements EngineAdapter {
       if (subagent.effort) env.CLAUDE_CODE_SUBAGENT_EFFORT = subagent.effort
     }
     // 添加的订阅账号（走网关的会话不用账号目录）：原文件里的 MCP 服务器每次启动现读，「所有项目」的规则像素星空自己记
-    const accountDir = viaGateway(ctx.record()) ? null : (this.opts.account?.() ?? null)
+    const accountDir = this.sessionAccount(ctx.record())
     const base = this.baseEnv()
     const options = this.opts
     const gateway = viaGateway(ctx.record())
@@ -738,7 +753,7 @@ export class ClaudeAdapter implements EngineAdapter {
     for (const path of extensions?.pluginDirs ?? []) args.push('--plugin-dir', path)
     // --mcp-config：扩展的 + 添加的订阅账号原文件里的（与 ClaudeSession.mcpConfigFile 同思路）
     let mcpFile: string | null | undefined = extensions?.mcpFile
-    const accountDir = viaGateway(record) ? null : (this.opts.account?.() ?? null)
+    const accountDir = this.sessionAccount(record)
     if (accountDir) {
       try {
         mcpFile =
@@ -797,7 +812,14 @@ export class ClaudeAdapter implements EngineAdapter {
    * 输出风格列表：启动一个 Claude Code 进程，只做初始化握手（initialize 控制请求）就结束，
    * 不发消息、不调用模型。握手回包里有 available_output_styles 和 output_style（docs/ui/engine-settings-redesign.md §5）。
    */
-  async catalog(force = false): Promise<EngineCatalog> {
+  async catalog(force = false, account?: string): Promise<EngineCatalog> {
+    if (account !== undefined) {
+      const { launcher } = await this.discover(false)
+      if (!launcher) throw new Error('Claude Code unavailable')
+      const r = await this.handshake(launcher, this.opts.account?.(account))
+      if (!r || 'error' in r) throw new Error(r?.error || '读取 Claude 模型失败')
+      return r.catalog
+    }
     const hit = this.catalogCache
     if (!force && hit) {
       // 过期了也先给旧值，后台刷新一次（同一时间只刷一个，失败就留着旧值）
@@ -939,8 +961,11 @@ export class ClaudeAdapter implements EngineAdapter {
    * 以会话的方式启动一个 Claude Code 进程（带上追加的参数），只做初始化握手就结束。
    * 回应前进程就退出了给出原因；超时或别的失败返回 null。
    */
-  private async handshake(launcher: Launcher): Promise<{ catalog: EngineCatalog } | { error: string } | null> {
-    const env = this.env()
+  private async handshake(
+    launcher: Launcher,
+    dir?: string | null,
+  ): Promise<{ catalog: EngineCatalog } | { error: string } | null> {
+    const env = this.env(dir)
     await this.freshLogin(launcher, env)
     if (this.opts.networkGuard) await this.opts.networkGuard(env)
     if (this.closedForQuota) throw new Error('应用正在退出')
