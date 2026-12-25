@@ -71,6 +71,7 @@ function rig(): Rig {
       id,
       status: account.status,
       version: account.version,
+      auth: { kind: 'login' },
       ...(account[id] ? { account: { email: account[id] } } : {}),
     }),
     accountQuota: () => {
@@ -300,6 +301,87 @@ describe('HostQuota.refresh', () => {
     expect((await r.quota.get('claude'))?.windows[0].usedPercent).toBe(4)
     expect(await r.quota.get('chatgpt')).toMatchObject({ provider: 'chatgpt', plan: 'plus', account: 'c@example.com' })
     expect(r.adapterCalls).toEqual({ claude: 1, codex: 1 })
+  })
+})
+
+describe('ChatGPT 额度窗口与 Codex 明细', () => {
+  const summary = () => ({
+    windows: [window('five_hour', 23), window('seven_day', 39)],
+    plan: 'team',
+    observedAt: T0 - 500,
+  })
+
+  it('只读进程超时仍显示对应账号的读数，沿用实际读取时间', async () => {
+    const r = rig()
+    const lookup = vi.fn(async () => summary())
+    r.ctx.opts.codexQuotaSummary = lookup
+    r.next.codex = async () => {
+      throw new Error('The operation was aborted due to timeout')
+    }
+    const q = await r.quota.refresh('chatgpt')
+    expect(lookup).toHaveBeenCalledWith('c@example.com', null)
+    expect(q).toMatchObject({
+      account: 'c@example.com',
+      status: 'ok',
+      observedAt: T0 - 500,
+      windows: [{ usedPercent: 23 }, { usedPercent: 39 }],
+      error: null,
+    })
+    expect(r.sent).toEqual([q])
+  })
+
+  it('会话进程还在等时先返回窗口，稍后的原生回应能补上点数', async () => {
+    const r = rig()
+    r.ctx.opts.codexQuotaSummary = async () => summary()
+    let complete!: (reading: QuotaReading) => void
+    r.addSession('s1', 'codex', () => new Promise(resolve => (complete = resolve)))
+    const q = await r.quota.refresh('chatgpt')
+    expect(q.windows[0].usedPercent).toBe(23)
+    complete(okReading(24, { windows: [], extras: { credits: { hasCredits: true, unlimited: false, balance: 12 } } }))
+    await flush()
+    expect(r.sent.at(-1)?.extras.credits?.balance).toBe(12)
+    expect(r.sent.at(-1)?.windows).toEqual(q.windows)
+    expect(r.sent.at(-1)?.observedAt).toBe(T0 - 500)
+    expect(r.adapterCalls.codex).toBe(0)
+  })
+
+  it('读取途中切换账号，两个来源的旧账号回包都不广播', async () => {
+    const r = rig()
+    let finish!: (value: ReturnType<typeof summary>) => void
+    let complete!: (reading: QuotaReading) => void
+    r.ctx.opts.codexQuotaSummary = () => new Promise(resolve => (finish = resolve))
+    r.next.codex = () => new Promise(resolve => (complete = resolve))
+    const pending = r.quota.refresh('chatgpt')
+    await flush()
+    r.account.codex = 'new@example.com'
+    finish(summary())
+    await pending
+    complete(okReading(55, { account: 'c@example.com' }))
+    await flush()
+    expect(r.sent).toEqual([])
+    expect(await r.quota.get('chatgpt')).toBeNull()
+  })
+
+  it('晚到的结果不能盖掉更新的会话用量，刷新失败也不把旧窗口当新数据', async () => {
+    const r = rig()
+    r.ctx.opts.codexQuotaSummary = async () => summary()
+    let complete!: (reading: QuotaReading) => void
+    r.next.codex = () => new Promise(resolve => (complete = resolve))
+    await r.quota.refresh('chatgpt')
+    r.addSession('s1', 'codex', null)
+    advance(1_000)
+    r.quota.observe('s1', patch(47))
+    await flush()
+    complete(okReading(24))
+    await flush()
+    expect((await r.quota.get('chatgpt'))?.windows[0].usedPercent).toBe(47)
+    advance(6_000)
+    r.ctx.opts.codexQuotaSummary = async () => null
+    r.next.codex = async () => {
+      throw new Error('Codex did not respond: account/rateLimits/read')
+    }
+    const q = await r.quota.refresh('chatgpt', { force: true })
+    expect(q).toMatchObject({ status: 'error', observedAt: T0 + 1_000, error: { code: 'timeout' } })
   })
 })
 

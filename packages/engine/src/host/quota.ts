@@ -12,7 +12,7 @@ import type {
 } from '@pixelsky/protocol'
 import { describeError, logger } from '../log'
 import { classifyQuotaError, mergeQuota, type AccountQuotaPatch, type QuotaHost, type QuotaReading } from '../quota'
-import type { HostContext } from './context'
+import type { CodexQuotaSummary, HostContext } from './context'
 
 const log = logger('engine.quota')
 
@@ -69,6 +69,8 @@ export function resetAutoPeriod(
 interface Identity {
   key: string
   email: string | null
+  plan: string | null
+  signedIn: boolean
   ready: boolean
   infoKey: string
   version: string | null
@@ -301,6 +303,8 @@ export class HostQuota {
     return {
       key: this.alias.get(infoKey) ?? infoKey,
       email,
+      plan: info.account?.plan?.trim() || null,
+      signedIn: info.auth?.kind === 'login',
       ready: info.status === 'ready',
       infoKey,
       version: info.version ?? null,
@@ -322,7 +326,7 @@ export class HostQuota {
     return entry
   }
 
-  private publish(provider: EngineQuotaProvider, quota: AccountQuota): void {
+  private publish(provider: EngineQuotaProvider, quota: AccountQuota, checkReset = true): void {
     // Timestamp-only observations matter for forecast freshness, but don't broadcast every identical reply.
     const timeBuckets =
       quota.windowObservedAt &&
@@ -331,7 +335,7 @@ export class HostQuota {
     if (this.sent.get(provider) === json) return
     this.sent.set(provider, json)
     if (!this.ctx.closing) this.ctx.opts.onQuota?.(quota)
-    this.checkAutoReset(quota)
+    if (checkReset) this.checkAutoReset(quota)
   }
 
   private async merge(provider: EngineQuotaProvider, patch: AccountQuotaPatch): Promise<void> {
@@ -416,9 +420,15 @@ export class HostQuota {
         reading => (reading.kind === 'no-request' ? viaAdapter() : reading),
         error => (interrupted(error) ? viaAdapter() : Promise.reject(error)),
       )
-    entry.inflight = asked
+    const summary = this.ctx.opts.codexQuotaSummary
+    const first =
+      provider === 'chatgpt' && summary && id.signedIn && id.email && id.key === id.infoKey && !this.consuming
+        ? this.firstCodexReading(asked, summary(id.email, id.plan))
+        : asked
+    entry.inflight = first
       .then(
         reading => {
+          if (reading && !('kind' in reading)) return this.settleSummary(id, entry, reading, asked)
           if (reading) return this.settle(provider, id, entry, reading)
           entry.lastAttempt = lastAttemptBefore
           return entry.quota
@@ -429,6 +439,53 @@ export class HostQuota {
         entry.inflight = null
       })
     return entry.inflight
+  }
+
+  /** 任一路没有结果时等另一边。两边都失败时沿用 Codex 的错误和退避。 */
+  private async firstCodexReading(
+    native: Promise<QuotaReading | null>,
+    local: Promise<CodexQuotaSummary | null>,
+  ): Promise<QuotaReading | CodexQuotaSummary | null> {
+    const summary = local.catch(() => null)
+    const first = await Promise.race([native.catch(() => null), summary])
+    return first ?? (await summary) ?? native
+  }
+
+  private async settleSummary(
+    id: Identity,
+    entry: Entry,
+    summary: CodexQuotaSummary,
+    native: Promise<QuotaReading | null>,
+  ): Promise<AccountQuota> {
+    const previous = entry.quota.status === 'unsupported' ? emptyQuota('chatgpt', id.email) : entry.quota
+    const quota: AccountQuota = {
+      ...mergeQuota(previous, { ...summary, plan: summary.plan ?? undefined, blocked: null }),
+      source: 'usage',
+      fetchedAt: summary.observedAt,
+      refreshable: true,
+    }
+    entry.quota = quota
+    entry.failures = 0
+    // Magpie 只给窗口，不能根据上一次的重置卡数量触发自动扣卡。
+    if ((await this.isCurrent('chatgpt', id.key)) && this.entries.get(id.key) === entry && entry.quota === quota)
+      this.publish('chatgpt', quota, false)
+    // 完整明细晚到时，换号、重读或会话事件已经更新的快照都不能被覆盖。
+    const attempt = entry.lastAttempt
+    void native
+      .then(async reading => {
+        if (reading?.kind !== 'ok' || this.ctx.closing) return
+        if (reading.account && reading.account.toLowerCase() !== id.email?.toLowerCase()) return
+        if (!(await this.isCurrent('chatgpt', id.key)) || this.entries.get(id.key) !== entry) return
+        if (entry.lastAttempt !== attempt || entry.quota !== quota || this.consuming) return
+        // 一些套餐的明细只带点数。已读到的窗口使用原来的观测时间。
+        const details = { ...quota, extras: reading.extras, blocked: reading.blocked, plan: reading.plan ?? quota.plan }
+        entry.quota = reading.windows.length
+          ? { ...mergeQuota(details, { windows: reading.windows, observedAt: reading.observedAt }), source: 'usage' }
+          : details
+        this.publish('chatgpt', entry.quota)
+      })
+      .catch(() => undefined)
+    return quota
   }
 
   /** 这个键现在还是不是当前账号的键：读取花了好几十秒，期间用户可能退出 / 换了账号 */

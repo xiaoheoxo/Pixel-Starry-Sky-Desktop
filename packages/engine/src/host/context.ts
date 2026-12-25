@@ -37,6 +37,8 @@ import type { HostTurn } from './turn'
 import type { HostUsage } from './usage'
 import type { NodeRuntime } from '../npm'
 
+export type CodexQuotaSummary = Pick<AccountQuota, 'plan' | 'windows'> & { observedAt: number }
+
 export interface EngineHostOptions {
   claudeGuard?: (env: NodeJS.ProcessEnv) => Promise<void>
   /** 本机的系统代理（http://主机:端口）：补给引擎进程（env.ts systemProxyEnv）；远程机器上不传 */
@@ -74,6 +76,8 @@ export interface EngineHostOptions {
   emit(event: HostEvent): void
   /** 当前账号的额度快照变了（docs/ui/account-quota.md §4.4）：主进程广播给所有窗口；远程机器上不传，只静默合并 */
   onQuota?: (quota: AccountQuota) => void
+  /** 本机已登录的 ChatGPT 订阅可从 Magpie 先取主窗口，点数、重置卡等以 Codex 为准。 */
+  codexQuotaSummary?: (email: string, plan: string | null) => Promise<CodexQuotaSummary | null>
   /** 测试用：空闲多久关闭引擎进程，盖过设置里的闲置时长（不给按设置，默认 30 分钟，docs/engine-idle-release.md） */
   idleMs?: number
   /** 测试用：替换适配器 */

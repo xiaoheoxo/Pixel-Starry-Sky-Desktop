@@ -732,13 +732,17 @@ export class CodexAdapter implements EngineAdapter {
   async accountQuota(): Promise<QuotaReading> {
     await this.info()
     if (this.cached?.info.status !== 'ready') return { kind: 'unsupported' }
-    const signal = AbortSignal.timeout(10_000)
-    const auth = await this.reader.request('account/read', { refreshToken: false }, signal)
+    // 账号发现本身可能耗时数秒，不能占掉额度请求的响应时间。
+    const auth = await this.reader.request('account/read', { refreshToken: false }, AbortSignal.timeout(10_000))
     const account = object(auth.account)
     if (account.type !== 'chatgpt') return { kind: 'unsupported' }
     try {
       // 不排除重置卡明细：额度弹层要显示每张的到期时间（docs/ui/codex-reset-card.md）
-      const res = await this.reader.request('account/rateLimits/read', { excludeResetCreditDetails: false }, signal)
+      const res = await this.reader.request(
+        'account/rateLimits/read',
+        { excludeResetCreditDetails: false },
+        AbortSignal.timeout(10_000),
+      )
       const reading = parseCodexRateLimits(res, Date.now())
       return reading.kind === 'ok' ? { ...reading, account: string(account.email) || null } : reading
     } catch (error) {
