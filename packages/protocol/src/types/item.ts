@@ -59,6 +59,7 @@ export interface NoticeTask {
  * text 里仍有一句完整的中文，给旧版本、手机端、搜索和引擎接力用
  */
 export interface NoticeAccountSwitch {
+  sessionOnly?: boolean
   engine: 'codex' | 'claude'
   /** 原账号 id */
   from: string

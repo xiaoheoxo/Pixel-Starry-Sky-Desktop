@@ -93,7 +93,7 @@ export interface CodexAdapterOptions {
   /** 桌面端的私有 Node.js：没装 Node.js 时一键安装先装它；它和装在里面的 Codex 补在 PATH 最后（docs/ui/engine-update.md §7） */
   nodeRuntime?: NodeRuntime
   /** 当前订阅账号的目录（docs/ui/engine-accounts.md）；null 是原来的 CODEX_HOME */
-  account?: () => string | null
+  account?: (id?: string) => string | null
 }
 
 /** 读不了 Codex 会话的原因（整句） */
@@ -240,7 +240,12 @@ export class CodexAdapter implements EngineAdapter {
     const launcher = await this.loginLauncher()
     const args = method === 'device' ? ['login', '--device-auth'] : ['login']
     await this.closeReaders()
-    const proc = runInteractive(launcher, args, toolEnvironment(launcher, this.env(dir)), onLine)
+    const proc = runInteractive(
+      launcher,
+      [...args, ...this.subscriptionArgs(false)],
+      toolEnvironment(launcher, this.subscriptionEnv(dir)),
+      onLine,
+    )
     void proc.done.finally(() => this.closeReaders()).catch(() => undefined)
     return proc
   }
@@ -264,22 +269,35 @@ export class CodexAdapter implements EngineAdapter {
     forgetCodexAccount(dir)
   }
 
-  /**
-   * 临时起一个 app-server 读某个账号：登录了没有、邮箱、套餐、额度（docs/ui/engine-accounts.md §3）。
-   * 不复用读取进程：它跟着当前账号走
-   */
-  async accountProbe(dir: string | null): Promise<AccountProbe> {
+  private subscriptionEnv(dir: string | null): NodeJS.ProcessEnv {
+    const env = this.env(dir)
+    for (const key of Object.keys(env))
+      if (/^(OPENAI_API_KEY|OPENAI_BASE_URL|CODEX_ACCESS_TOKEN|CHATGPT_ACCESS_TOKEN|CODEX_API_KEY)$/i.test(key))
+        delete env[key]
+    return env
+  }
+
+  /** 账号探测和模型目录共用启动方式，每次只读指定目录，不复用全局读取进程。 */
+  private async withAccount<T>(dir: string | null, read: (proc: CodexProcess) => Promise<T>): Promise<T> {
     const launcher = await this.loginLauncher()
     const proc = new CodexProcess(
       launcher,
-      ['app-server', '--listen', 'stdio://', ...this.launchArgs()],
+      ['app-server', '--listen', 'stdio://', ...this.subscriptionArgs()],
       homedir(),
-      toolEnvironment(launcher, this.env(dir)),
+      toolEnvironment(launcher, this.subscriptionEnv(dir)),
       { notification() {}, request: id => proc.respondError(id, 'No interactive session'), exit() {} },
       { purpose: 'probe' },
     )
     try {
       await proc.initialize()
+      return await read(proc)
+    } finally {
+      await proc.close()
+    }
+  }
+
+  async accountProbe(dir: string | null): Promise<AccountProbe> {
+    return this.withAccount(dir, async proc => {
       const auth = await proc.request('account/read', { refreshToken: false })
       const account = object(auth.account)
       const email = string(account.email).trim() || null
@@ -295,9 +313,7 @@ export class CodexAdapter implements EngineAdapter {
           return { signedIn: false, email, plan, quota: null }
         throw error
       }
-    } finally {
-      await proc.close()
-    }
+    })
   }
   private async loginLauncher(): Promise<Launcher> {
     await this.info()
@@ -313,7 +329,8 @@ export class CodexAdapter implements EngineAdapter {
     return result
   }
   async info(force = false): Promise<EngineInfo> {
-    if (this.cached && !force) return this.cached.info
+    // detect 找到程序就会写入缓存，账号和套餐要等握手完成。并发的额度读取要等同一次检测。
+    if (this.cached && !force && !this.detection.pending()) return this.cached.info
     // 强制检测碰上在跑的那次：那次的环境可能是换号前的，跑完再检测一次
     return this.detection.run(force)
   }
@@ -355,10 +372,8 @@ export class CodexAdapter implements EngineAdapter {
     )
     try {
       await proc.initialize()
-      this.catalogCache = await codexCatalog(proc)
-      // 目录那边已经读账号失败（连 ChatGPT 超时）：不再等第二次；引擎照常算可用，不然消息发不出去
-      const auth =
-        this.catalogCache.authType === undefined ? null : await proc.request('account/read', { refreshToken: false })
+      const { catalog, auth } = await codexCatalog(proc)
+      this.catalogCache = catalog
       // 已授权的账号（ChatGPT 登录有邮箱和套餐；API Key 登录没有）
       const account = object(auth?.account)
       const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
@@ -384,8 +399,37 @@ export class CodexAdapter implements EngineAdapter {
     }
     return result.info
   }
-  async catalog(force = false): Promise<EngineCatalog> {
+  // 选择 ChatGPT 订阅时，不能让共享配置里的 Magpie 路由再次改选账号。
+  private subscriptionArgs(includeLaunch = true): string[] {
+    const args = [
+      ...(includeLaunch ? this.launchArgs() : []),
+      '-c',
+      'model_provider="openai"',
+      '-c',
+      'openai_base_url="https://chatgpt.com/backend-api/codex"',
+    ]
+    const model = this.catalogCache?.currentModel
+    if (model?.startsWith('codex/')) args.push('-c', 'model=' + JSON.stringify(model.slice(6)))
+    return args
+  }
+
+  private subscriptionId(record: SessionRecord): string | undefined {
+    return !viaGateway(record) && record.subscription?.engine === 'codex' ? record.subscription.id : undefined
+  }
+
+  async infoForSession(record: SessionRecord): Promise<EngineInfo> {
+    const info = await this.info()
+    return this.subscriptionId(record) && info.status === 'unauthenticated' ? { ...info, status: 'ready' } : info
+  }
+
+  async catalog(force = false, account?: string): Promise<EngineCatalog> {
     await this.info(force)
+    if (account !== undefined) {
+      return this.withAccount(
+        this.opts.account?.(account) ?? null,
+        async proc => (await codexCatalog(proc, true)).catalog,
+      )
+    }
     return this.catalogCache ?? { outputStyles: [], currentOutputStyle: null }
   }
   /**
@@ -418,14 +462,15 @@ export class CodexAdapter implements EngineAdapter {
     const result = this.cached
     if (
       !result?.launcher ||
-      (result.info.status !== 'ready' && !(viaGateway(record) && result.info.status === 'unauthenticated'))
+      (result.info.status !== 'ready' &&
+        !((viaGateway(record) || this.subscriptionId(record)) && result.info.status === 'unauthenticated'))
     )
       throw new Error(result?.info.message ?? 'Codex is unavailable')
     const launched = await codexLaunchConfig(
       record,
       this.sessionEnvironment(result.launcher, record),
       { maxRetries: null },
-      this.sessionOptions(result.launcher, result.info.version ?? null),
+      this.sessionOptions(result.launcher, result.info.version ?? null, record),
       false,
     )
     const reply = await codexOneShot(
@@ -493,13 +538,16 @@ export class CodexAdapter implements EngineAdapter {
     }
   }
   /** 界面进程和终端模式共用的启动选项（用户追加参数、上下文窗口、模型目录等） */
-  private sessionOptions(launcher: Launcher, version: string | null): CodexLaunchOptions {
+  private sessionOptions(launcher: Launcher, version: string | null, record: SessionRecord): CodexLaunchOptions {
+    const subscription = this.subscriptionId(record)
+    const defaultModel = this.catalogCache?.currentModel ?? null
     return {
       version,
       askRejected: () => this.askRejected,
       rejectAsk: () => (this.askRejected = true),
       ...(this.opts.launchOptions?.() ?? { askQuestions: true }),
-      defaultModel: () => this.catalogCache?.currentModel ?? null,
+      ...(subscription ? { args: this.subscriptionArgs() } : {}),
+      defaultModel: () => (subscription ? (defaultModel?.replace(/^codex\//, '') ?? null) : defaultModel),
       ownModels: () => this.catalogCache?.models?.map(m => m.id) ?? null,
       knownWindows: this.knownWindows,
       modelCatalog: (model, window, auto, extras) =>
@@ -512,7 +560,7 @@ export class CodexAdapter implements EngineAdapter {
           auto,
           extras,
           // 自己登录时读刷新后的目录：跟会话一样用当前订阅账号的 CODEX_HOME（远程表按登录给）
-          extras.live ? toolEnvironment(launcher, this.env()) : undefined,
+          extras.live ? this.sessionEnvironment(launcher, record) : undefined,
         ),
     }
   }
@@ -530,7 +578,8 @@ export class CodexAdapter implements EngineAdapter {
     const result = this.cached
     if (
       !result?.launcher ||
-      (result.info.status !== 'ready' && !(viaGateway(record) && result.info.status === 'unauthenticated'))
+      (result.info.status !== 'ready' &&
+        !((viaGateway(record) || this.subscriptionId(record)) && result.info.status === 'unauthenticated'))
     )
       throw new Error(result?.info.message ?? 'Codex is unavailable')
     // shortcut: 扩展的技能根（skills/extraRoots/set）只能经 app-server 设置，终端里没有；要的话得等 Codex 命令行支持
@@ -538,7 +587,7 @@ export class CodexAdapter implements EngineAdapter {
       record,
       this.sessionEnvironment(result.launcher, record),
       { maxRetries: null, extensions },
-      this.sessionOptions(result.launcher, result.info.version ?? null),
+      this.sessionOptions(result.launcher, result.info.version ?? null, record),
       false,
     )
     const thread = await this.tuiThread(record, result.launcher, launched)
@@ -606,8 +655,10 @@ export class CodexAdapter implements EngineAdapter {
   }
   /** 会话和读历史的临时进程共用的环境：平台 / 自定义接口会话去掉 OpenAI 登录变量，带上网关变量 */
   private sessionEnvironment(launcher: Launcher, record: SessionRecord): NodeJS.ProcessEnv {
-    const env = toolEnvironment(launcher, this.env())
-    env.PIXELSKY_CODEX_PROVIDER = this.catalogCache?.currentProvider ?? 'openai'
+    const subscription = this.subscriptionId(record)
+    const base = subscription ? this.subscriptionEnv(this.opts.account?.(subscription) ?? null) : this.env()
+    const env = toolEnvironment(launcher, base)
+    env.PIXELSKY_CODEX_PROVIDER = subscription ? 'openai' : (this.catalogCache?.currentProvider ?? 'openai')
     if (viaGateway(record)) {
       for (const key of Object.keys(env)) if (/^(OPENAI_|CODEX_ACCESS_TOKEN|CHATGPT_)/i.test(key)) delete env[key]
       Object.assign(env, this.opts.sessionEnv?.(record) ?? {})
@@ -625,13 +676,18 @@ export class CodexAdapter implements EngineAdapter {
     const result = this.cached
     if (
       !result?.launcher ||
-      (result.info.status !== 'ready' && !(viaGateway(ctx.record()) && result.info.status === 'unauthenticated'))
+      (result.info.status !== 'ready' &&
+        !((viaGateway(ctx.record()) || this.subscriptionId(ctx.record())) && result.info.status === 'unauthenticated'))
     )
       throw new Error(result?.info.message ?? 'Codex is unavailable')
     const env = this.sessionEnvironment(result.launcher, ctx.record())
-    const advisorAccount = { launcher: result.launcher, args: [], env: { ...env } }
+    const advisorAccount = {
+      launcher: result.launcher,
+      args: this.subscriptionId(ctx.record()) ? this.subscriptionArgs() : [],
+      env: { ...env },
+    }
     const session = new CodexSession(result.launcher, env, ctx, {
-      ...this.sessionOptions(result.launcher, result.info.version ?? null),
+      ...this.sessionOptions(result.launcher, result.info.version ?? null, ctx.record()),
       currentInput: record => this.opts.sessionEnv?.(record)[CODEX_INPUT_ENV],
       // 宿主的运行时里已经有（打开会话时从 rollout 读过，之后实时更新）：直接用，不再整读一遍 rollout。
       // 没有进程可接着跑了，还停在 running 的标成已中断（与 loadCodexRuns 一致）
@@ -678,13 +734,17 @@ export class CodexAdapter implements EngineAdapter {
   async accountQuota(): Promise<QuotaReading> {
     await this.info()
     if (this.cached?.info.status !== 'ready') return { kind: 'unsupported' }
-    const signal = AbortSignal.timeout(10_000)
-    const auth = await this.reader.request('account/read', { refreshToken: false }, signal)
+    // 账号发现本身可能耗时数秒，不能占掉额度请求的响应时间。
+    const auth = await this.reader.request('account/read', { refreshToken: false }, AbortSignal.timeout(10_000))
     const account = object(auth.account)
     if (account.type !== 'chatgpt') return { kind: 'unsupported' }
     try {
       // 不排除重置卡明细：额度弹层要显示每张的到期时间（docs/ui/codex-reset-card.md）
-      const res = await this.reader.request('account/rateLimits/read', { excludeResetCreditDetails: false }, signal)
+      const res = await this.reader.request(
+        'account/rateLimits/read',
+        { excludeResetCreditDetails: false },
+        AbortSignal.timeout(10_000),
+      )
       const reading = parseCodexRateLimits(res, Date.now())
       return reading.kind === 'ok' ? { ...reading, account: string(account.email) || null } : reading
     } catch (error) {

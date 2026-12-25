@@ -39,6 +39,8 @@ export interface RemoveProjectsResult {
 export type TurnOutcome = 'completed' | 'interrupted' | 'failed'
 
 export interface SessionSettings {
+  /** 显式选择的本机订阅账号。缺省和 null 跟随引擎的全局账号，接口和平台忽略此项。 */
+  subscription?: { engine: 'codex' | 'claude'; id: string } | null
   /** 仅像素星空：后续子任务的类型覆盖，不写入引擎默认值、不改已经启动的子进程。 */
   subagentOverrides?: import('../subagents').SubagentOverride[]
   /** 仅 Claude Code / Codex：这个会话的子代理模型、强度、让不让派；null / 缺省跟随设置里的默认值。 */
@@ -73,7 +75,7 @@ export interface SessionSettings {
 }
 
 /** 入队时固定成本相关设置；权限与会话开关在实际执行时读取。 */
-export type QueueSettings = Pick<SessionSettings, 'model' | 'effort'> & {
+export type QueueSettings = Pick<SessionSettings, 'model' | 'effort' | 'subscription'> & {
   platform: NonNullable<SessionSettings['platform']> | null
   /** 旧的排队项没有这个字段，按 null 处理 */
   provider?: NonNullable<SessionSettings['provider']> | null
@@ -225,6 +227,8 @@ export interface SendReceipt {
 }
 
 export interface SessionRecord extends SessionSettings {
+  /** 自动换号后，原账号额度恢复时只切回这段对话。 */
+  subscriptionReturn?: { engine: 'codex' | 'claude'; id: string; resetsAt: number | null } | null
   /** 持久化的列表置底偏好，旧记录为 null。 */
   bottomedAt?: number | null
   /** 置顶的时间：置顶的会话显示在侧栏最上面的「置顶」分组（和置底互斥），旧记录为 null。 */

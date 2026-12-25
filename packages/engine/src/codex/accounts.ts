@@ -48,7 +48,7 @@ const stat = (p: string): BigIntStats | null => {
 const sameFile = (a: BigIntStats, b: BigIntStats): boolean => a.ino === b.ino && a.dev === b.dev && a.ino !== 0n
 
 /** 硬链接 → 符号链接 → 复制（跨盘时）；复制的按修改时间双向同步 */
-function linkFile(real: string, dir: string, name: string): void {
+function linkFile(real: string, dir: string, name: string, readOnly = false): void {
   const src = join(real, name),
     dst = join(dir, name)
   const s = stat(src),
@@ -59,7 +59,7 @@ function linkFile(real: string, dir: string, name: string): void {
   } else if (d?.isFile()) {
     if (s && sameFile(s, d)) return
     // 链接断了（Codex 整个重写了这个文件）或者是复制的：账号目录里那份更新就先拷回原目录
-    if (!s || d.mtimeMs > s.mtimeMs) copyFileSync(dst, src)
+    if (!readOnly && (!s || d.mtimeMs > s.mtimeMs)) copyFileSync(dst, src)
     rmSync(dst, { force: true })
   }
   if (!existsSync(src)) return
@@ -103,5 +103,14 @@ export function prepareAccountHome(realHome: string, dir: string): boolean {
     } catch (error) {
       log.warn('link file failed', { name, error: (error as Error).message })
     }
+  // Magpie 的 config.toml 用相对路径引用模型表。只同步到账号目录，避免旧副本覆盖 Magpie 刚刷新的目录。
+  for (const name of ['magpie-models.json', 'magpie-desktop-models.json']) {
+    if (!existsSync(join(realHome, name))) continue
+    try {
+      linkFile(realHome, dir, name, true)
+    } catch (error) {
+      log.warn('link model catalog failed', { name, error: (error as Error).message })
+    }
+  }
   return true
 }

@@ -56,7 +56,7 @@ export interface EngineBridge {
   /** 设为默认引擎，返回新的默认设置 */
   setDefaultEngine(engine: EngineId): Promise<EngineDefaults>
   /** 引擎实际报上来的可选项（输出风格）；不发消息 */
-  catalog(engine: EngineId, force?: boolean): Promise<EngineCatalog>
+  catalog(engine: EngineId, force?: boolean, account?: string): Promise<EngineCatalog>
   /** 按通道模型明细、自填价与联网公开目录开关 */
   modelMetadata(): Promise<ModelMetadataSettings>
   setModelDetail(patch: ModelDetailPatch): Promise<ModelMetadataSettings>
@@ -82,6 +82,9 @@ export interface EngineBridge {
   /** 各账号的额度（缓存 60 秒，force 重新读） */
   accountsQuota(engine: EngineId, force?: boolean): Promise<EngineAccountQuota[]>
   /** 添加账号：登录进度看 engine_login（target 'add'） */
+  magpieAccounts(): Promise<string[] | null>
+  importCodexAccounts(): Promise<{ added: string[]; duplicate: number; failed: number } | null>
+  exportCodexAccounts(ids: string[]): Promise<boolean>
   addAccount(engine: EngineId, method?: 'browser' | 'device'): Promise<EngineLogin>
   reloginAccount(engine: EngineId, id: string, method?: 'browser' | 'device'): Promise<EngineLogin>
   switchAccount(engine: EngineId, id: string): Promise<EngineAccounts>

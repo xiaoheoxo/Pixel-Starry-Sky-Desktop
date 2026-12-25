@@ -1,5 +1,6 @@
 // 额度用完自动换了账号的提示条（docs/ui/engine-accounts-claude.md §3，样式稿 docs/ui/multi-account-mockup.html「会话 · 自动换了账号」）：
 // 文字按 notice.account 拼（界面语言），右边「换回去」「关闭自动切换」跟着当前账号状态变——提示一直留在记录里，不能永远可点
+import { bridge, useEngineState } from '@/features/engine/store'
 import { Fragment, useEffect, useState } from 'react'
 import type { NoticeAccountSwitch, NoticeAccountsBlocked } from '@pixelsky/protocol'
 export { blockedNoticeText } from './blockedNotice'
@@ -41,14 +42,18 @@ const link = 'press text-accent-fg hover:underline disabled:cursor-default disab
  */
 export function AccountNoticeActions({
   account,
+  sessionId,
   onError,
 }: {
   account: NoticeAccountSwitch
+  sessionId?: string | null
   onError: (message: string | null) => void
 }) {
   useI18n()
   const settings = useSettings()
   const list = useAccounts(account.engine)
+  const bound = useEngineState(s => (sessionId ? s.snapshots[sessionId]?.record.subscription : null))
+  const current = account.sessionOnly ? (bound?.engine === account.engine ? bound.id : undefined) : list?.current
   const [now, setNow] = useState(() => Date.now())
   const [acting, setActing] = useState(false)
   // 到了恢复时间「换回去」变成可点
@@ -66,9 +71,9 @@ export function AccountNoticeActions({
       .catch((e: unknown) => onError((e as Error).message))
       .finally(() => setActing(false))
   }
-  const back = list.current === account.from
+  const back = current === account.from
   const from = list.accounts.find(a => a.id === account.from)
-  const canBack = !back && list.current === account.to && !!from && from.status !== 'expired'
+  const canBack = !back && current === account.to && !!from && from.status !== 'expired'
   const waiting = account.resetsAt !== null && now < account.resetsAt
   const parts: React.ReactNode[] = []
   if (back)
@@ -89,7 +94,14 @@ export function AccountNoticeActions({
             ? tr('accounts.notice.switchBackWait', { time: resetClock(account.resetsAt, now) })
             : undefined
         }
-        onClick={() => run(() => switchAccount(account.engine, account.from))}
+        onClick={() =>
+          run(async () => {
+            if (account.sessionOnly) {
+              if (sessionId && bridge)
+                await bridge.updateSession(sessionId, { subscription: { engine: account.engine, id: account.from } })
+            } else await switchAccount(account.engine, account.from)
+          })
+        }
         className={link}
       >
         {tr('accounts.notice.switchBack')}

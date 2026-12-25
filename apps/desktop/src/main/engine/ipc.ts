@@ -8,6 +8,8 @@
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { app, BrowserWindow, dialog, net, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { accountId } from '../core/args'
+import { magpieAccounts, magpieQuota } from './magpie'
 import { dataRoot, localRoot } from '../app/data-dir'
 import * as ipc from '../ipc/guard'
 import { nativeText, windowLocale } from '../app/ui-language'
@@ -198,10 +200,37 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     continueText: () => (windowLocale() === 'en-US' ? 'Continue' : '继续'),
     // 账号额度变了广播给所有窗口（只在本机；docs/ui/account-quota.md §5）
     onQuota: quota => ctx.events.broadcast('quota:changed', quota),
+    codexQuotaSummary: magpieQuota,
   })
   ctx.engine = h
   // 自定义接口的模型资料：启动后查一次公开模型目录（docs/magpie-learn.md 第 1 条），别和启动抢网络
   setTimeout(() => refreshModelInfo(ctx), 20_000).unref()
+  ipc.handle('engine:magpieAccounts', () => magpieAccounts())
+  // 账号文件由本机原生窗口选择，渲染进程只收发账号 id 和结果计数。
+  ipc.handle('engine:accountImport', async event => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return null
+    const pick = await dialog.showOpenDialog(win, {
+      title: windowLocale(win) === 'en-US' ? 'Import ChatGPT accounts' : '导入 ChatGPT 账号',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+      properties: ['openFile', 'multiSelections'],
+    })
+    if (pick.canceled || !pick.filePaths.length) return null
+    return h.importCodexAccounts(pick.filePaths)
+  })
+  ipc.handle('engine:accountExport', async (event, value: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || !Array.isArray(value) || !value.length) return false
+    const ids = value.map(accountId)
+    const pick = await dialog.showSaveDialog(win, {
+      title: windowLocale(win) === 'en-US' ? 'Export ChatGPT accounts' : '导出 ChatGPT 账号',
+      defaultPath: 'PixelSky-ChatGPT.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    })
+    if (pick.canceled || !pick.filePath) return false
+    await h.exportCodexAccounts(ids, pick.filePath)
+    return true
+  })
   // 闲置多久关引擎进程（docs/engine-idle-release.md）：只管本机，值的校验在宿主里
   ipc.handle('engine:idleRelease', () => h.idleRelease())
   ipc.handle('engine:setIdleRelease', (_event, minutes: unknown) => h.setIdleRelease(minutes))

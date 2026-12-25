@@ -77,6 +77,8 @@ export interface ModelTarget {
 
 /** 选定的模型 + 谁来执行 */
 export interface ChannelChoice extends ModelTarget {
+  /** 仅随本次选择提交，不能改变设置页的全局账号。 */
+  subscription?: import('@pixelsky/protocol').SessionSettings['subscription']
   engine: EngineId
   /** 平台：指定走哪条线路（菜单里点「N 条线路」选的）；不写就按规则挑 */
   groupId?: string

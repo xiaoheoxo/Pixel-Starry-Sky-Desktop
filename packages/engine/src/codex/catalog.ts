@@ -7,11 +7,14 @@ import {
   type Effort,
 } from '@pixelsky/protocol'
 import { describeError, logger } from '../log'
-import { CodexProcess, array, object, string } from './process'
+import { CodexProcess, array, object, string, type Message } from './process'
 
 const log = logger('engine.codex')
 
-export async function codexCatalog(proc: CodexProcess): Promise<EngineCatalog> {
+export async function codexCatalog(
+  proc: CodexProcess,
+  subscription = false,
+): Promise<{ catalog: EngineCatalog; auth: Message | null }> {
   const models: EngineModel[] = []
   let cursor: string | null = null
   const seen = new Set<string>()
@@ -19,8 +22,10 @@ export async function codexCatalog(proc: CodexProcess): Promise<EngineCatalog> {
     const page = await proc.request('model/list', { cursor, limit: 100, includeHidden: false })
     for (const raw of array(page.data)) {
       const model = object(raw),
-        id = string(model.model || model.id)
-      if (!id) continue
+        rawId = string(model.model || model.id)
+      // Magpie 可能只对 model/list 暴露 codex/ 前缀的别名；直连 ChatGPT 要交给引擎原始模型名。
+      const id = subscription ? rawId.replace(/^codex\//, '') : rawId
+      if (!id || (subscription && (id.includes('/') || models.some(m => m.id === id)))) continue
       const efforts = array(model.supportedReasoningEfforts)
         .map(e => string(object(e).reasoningEffort))
         .filter((e): e is Effort => EFFORTS.includes(e as Effort))
@@ -62,17 +67,16 @@ export async function codexCatalog(proc: CodexProcess): Promise<EngineCatalog> {
   ])
   // undefined 是没读到，null 是读到了但没登录
   const authType = auth ? string(object(auth.account).type) || null : undefined
-  const rateLimits =
-    authType === 'chatgpt' ? await proc.request('account/rateLimits/read', {}, 8000).catch(() => null) : null
-  return {
+  // 额度由 HostQuota 按需取。检测和每次启动会话都等一次额度，会在网络慢时拖住发消息。
+  const catalog: EngineCatalog = {
     outputStyles: [],
     currentOutputStyle: null,
     models,
     currentModel: string(object(config.config).model) || null,
     currentProvider: string(object(config.config).model_provider) || 'openai',
     authType,
-    rateLimits,
   }
+  return { catalog, auth }
 }
 
 /**

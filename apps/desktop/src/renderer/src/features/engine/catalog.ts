@@ -12,15 +12,15 @@ const pending = new Set<string>(),
   // 请求还没回来时签名又变了（例如刚打开菜单就点了重新检测）：回来后再取一次，别留着按旧参数取到的
   dirty = new Set<string>(),
   listeners = new Set<() => void>()
-function load(engine: EngineId, key: string, machine: string): void {
+function load(engine: EngineId, key: string, machine: string, account?: string): void {
   if (!bridge) return
   if (pending.has(key)) {
-    dirty.add(key)
+    if (!account) dirty.add(key)
     return
   }
   pending.add(key)
   void bridge
-    .catalog(engine)
+    .catalog(engine, false, account)
     .then(value => {
       if (getMachines().currentId === machine) catalogs[key] = value
       listeners.forEach(fn => fn())
@@ -28,7 +28,7 @@ function load(engine: EngineId, key: string, machine: string): void {
     .catch(() => {})
     .finally(() => {
       pending.delete(key)
-      if (dirty.delete(key)) load(engine, key, machine)
+      if (dirty.delete(key)) load(engine, key, machine, account)
     })
 }
 /**
@@ -50,9 +50,9 @@ export function useLoadedCatalog(engine: EngineId): EngineCatalog | null {
   )
 }
 /** enabled 为假时不取（hook 不能按条件调用，调用方用它关掉） */
-export function useEngineCatalog(engine: EngineId, enabled = true): EngineCatalog | null {
+export function useEngineCatalog(engine: EngineId, enabled = true, account?: string): EngineCatalog | null {
   const { currentId } = useMachines(),
-    key = currentId + ':' + engine
+    key = currentId + ':' + engine + (account ? ':' + account : '')
   const signature = useEngineState(state =>
     catalogSignature(
       state.engines.find(value => value.id === engine),
@@ -61,8 +61,8 @@ export function useEngineCatalog(engine: EngineId, enabled = true): EngineCatalo
     ),
   )
   useEffect(() => {
-    if (enabled) load(engine, key, currentId)
-  }, [engine, signature, key, currentId, enabled])
+    if (enabled) load(engine, key, currentId, account)
+  }, [engine, signature, key, currentId, enabled, account])
   return useSyncExternalStore(
     fn => {
       listeners.add(fn)

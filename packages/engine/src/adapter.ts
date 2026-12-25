@@ -232,7 +232,7 @@ export interface EngineAdapter {
   /** 智能体追踪：每个子智能体花掉的量（键是子智能体 id）；读不出的引擎不实现。agents 是追踪里现有的子智能体（按 id 找文件的引擎用） */
   subagentUsage?(record: SessionRecord, agents: readonly AgentRun[]): Record<string, SubagentUsage>
   /** 引擎实际报上来的可选项（输出风格等）；不发消息、不花钱，force 时不用缓存 */
-  catalog?(force?: boolean): Promise<EngineCatalog>
+  catalog?(force?: boolean, account?: string): Promise<EngineCatalog>
   /** 检查更新并安装（Claude Code：claude update；Codex：npm install -g）；宿主随后重新检测。onLine 收每一行输出 */
   update?(onLine?: (line: string) => void): Promise<EngineUpdateResult>
   /**
@@ -255,6 +255,8 @@ export interface EngineAdapter {
    * 别处登录的同一账号不受影响。调用方保证这时没有进程在用这个目录
    */
   accountForget?(dir: string): void
+  /** Codex 用户原本的配置目录（不含当前切换的账号）。 */
+  codexHome?(): string
   /** npm 上的包名：宿主定时查最新版本，界面提示「有新版本」（docs/ui/engine-update.md） */
   readonly npmPackage?: string
   /** 不在 npm 上的引擎自己查最新版本（Antigravity：官方安装器的清单）；查不到返回 null。有它时不看 npmPackage */

@@ -53,9 +53,7 @@ const rpc = (): { method?: string; params?: Record<string, unknown> }[] => {
   }
 }
 
-/** 额度自己发的 account/rateLimits/read（检测时 catalog 读的那次不带参数；额度的要重置卡明细，显式传 false） */
-const quotaReads = () =>
-  rpc().filter(m => m.method === 'account/rateLimits/read' && m.params?.excludeResetCreditDetails === false)
+const quotaReads = () => rpc().filter(m => m.method === 'account/rateLimits/read')
 
 async function waitFor<T>(pick: () => T | undefined | null | false, timeoutMs = 10_000): Promise<T> {
   const start = Date.now()
@@ -97,7 +95,15 @@ afterEach(async () => {
 
 describe('Codex 账号额度：只读进程', () => {
   it('ChatGPT 登录：用只读 app-server 读，带上邮箱，不碰线程', async () => {
-    const reading = await make({ FAKE_CODEX_ACCOUNT: CHATGPT }).accountQuota()
+    const codex = make({ FAKE_CODEX_ACCOUNT: CHATGPT })
+    const detecting = codex.info()
+    // 启动时额度弹窗可能和引擎列表同时要账号，不能读到尚未填入邮箱的检测结果。
+    const concurrentEmail = (await codex.info()).account?.email
+    await detecting
+    expect(concurrentEmail).toBe('user@example.com')
+    expect(rpc().filter(m => m.method === 'account/read')).toHaveLength(1)
+    expect(quotaReads()).toHaveLength(0)
+    const reading = await codex.accountQuota()
     if (reading.kind !== 'ok') throw new Error(`expected ok, got ${reading.kind}`)
     expect(reading.account).toBe('user@example.com')
     expect(reading.plan).toBe('plus')
@@ -110,8 +116,7 @@ describe('Codex 账号额度：只读进程', () => {
     const calls = rpc().flatMap(m => (m.method ? [m.method] : []))
     expect(calls).toContain('account/rateLimits/read')
     expect(calls.some(m => m.startsWith('thread/'))).toBe(false)
-    // 检测时 catalog 还会读一次（不带参数），额度自己读的显式带 excludeResetCreditDetails: false（要重置卡明细）
-    expect(quotaReads()).toHaveLength(1)
+    expect(quotaReads()).toMatchObject([{ params: { excludeResetCreditDetails: false } }])
   })
 
   it('用 API Key（account/read 不是 chatgpt）→ unsupported，不去读额度', async () => {

@@ -1,8 +1,10 @@
 // 订阅账号多开的界面件（docs/ui/engine-accounts.md §6，样式稿 docs/ui/multi-account-mockup.html）：
 // 账号选择列表（授权卡片的「切换账号」下拉、模型菜单的子菜单共用）、添加 / 重新登录的进度行
 import { useEffect, useState } from 'react'
-import { Check, Plus, Users } from 'lucide-react'
+import { Check, Plus, Users, Pencil } from 'lucide-react'
 import type { AccountEngine, EngineAccount, EngineAccountQuota } from '@pixelsky/protocol'
+import { openAuthDialog } from './authDialogStore'
+import { maskEmail } from './channelLabels'
 import { cn, PlanBadge, Spinner, useToast } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '@/i18n/core'
@@ -13,6 +15,7 @@ import {
   loadAccountsQuota,
   quotaWindows,
   switchAccount,
+  updateAccount,
   useAccounts,
   useAccountsQuota,
 } from './accountsStore'
@@ -69,11 +72,15 @@ export function quotaSummary(q: EngineAccountQuota | undefined): { text: string;
  */
 export function AccountPickList({
   engine,
+  selected,
+  onSelect,
   onDone,
   onManage,
   footer,
 }: {
   engine: AccountEngine
+  selected?: string | null
+  onSelect?: (id: string | null) => Promise<void>
   /** 选了账号 / 开始登录后（关菜单） */
   onDone: () => void
   onManage: () => void
@@ -83,63 +90,107 @@ export function AccountPickList({
   const toast = useToast()
   const list = useAccounts(engine)
   const quota = useAccountsQuota(engine)
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   useEffect(() => {
     void loadAccountsQuota(engine)
   }, [engine])
   if (!list) return null
-  const pick = (a: EngineAccount): void => {
-    if (a.id === list.current || busy) return
-    setBusy(a.id)
-    void switchAccount(engine, a.id)
+  const pick = (id: string | null): void => {
+    if (busy) return
+    if (id === (onSelect ? selected : list.current)) {
+      onDone()
+      return
+    }
+    setBusy(id ?? 'follow')
+    const operation = onSelect ? onSelect(id) : switchAccount(engine, id!)
+    void operation
       .then(() => onDone())
       .catch((e: unknown) => toast(translateMessage((e as Error).message)))
       .finally(() => setBusy(null))
   }
   return (
     <div data-account-list={engine}>
-      <p className="px-2 pt-1 pb-1.5 text-label text-fg-faint">{tr('accounts.pickHint')}</p>
+      <p className="px-2 pt-1 pb-1.5 text-label text-fg-faint">
+        {tr(onSelect ? 'accounts.forSession' : 'accounts.pickHint')}
+      </p>
       {list.accounts.map(a => {
         const q = quotaSummary(quota.find(x => x.id === a.id))
-        const current = a.id === list.current
+        const current = a.id === (selected ?? list.current)
         const expired = a.status === 'expired'
         return (
           <div
             key={a.id}
             data-account={a.id}
             className={cn(
-              'flex min-h-[42px] items-center gap-2.5 rounded-md px-2 py-1',
-              current ? 'bg-hover' : 'hover:bg-hover',
+              'group/account flex min-h-[42px] items-center gap-1 rounded-md px-2 py-1',
+              current ? 'bg-accent/10' : 'hover:bg-hover',
             )}
           >
-            <button
-              type="button"
-              data-menu-item
-              disabled={expired}
-              onClick={() => pick(a)}
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default"
-              title={a.email ?? undefined}
-            >
-              <AccountAvatar account={a} small />
-              <span className="min-w-0 flex-1">
-                <span className={cn('flex items-center gap-1.5 text-ui', expired ? 'text-fg-muted' : 'text-fg')}>
-                  <span className="truncate">{a.email ?? accountName(a)}</span>
-                  <PlanTag engine={engine} plan={a.plan} />
-                  {a.label && a.email && <span className="shrink-0 text-label text-fg-muted">{a.label}</span>}
+            {renaming === a.id ? (
+              <input
+                autoFocus
+                data-own-escape
+                maxLength={40}
+                defaultValue={a.label ?? ''}
+                placeholder={tr('accounts.renamePlaceholder')}
+                className="min-w-0 flex-1 rounded-md border border-line bg-surface p-1 text-ui"
+                onKeyDown={event => {
+                  event.stopPropagation()
+                  if (event.key === 'Escape') setRenaming(null)
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+                }}
+                onBlur={event => {
+                  const label = event.currentTarget.value.trim() || null
+                  setRenaming(null)
+                  if (label !== a.label)
+                    void updateAccount(engine, a.id, { label }).catch(e => toast(translateMessage(e.message)))
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                data-menu-item
+                disabled={expired}
+                onClick={() => pick(a.id)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
+                title={a.email ?? undefined}
+              >
+                <AccountAvatar account={a} small />
+                <span className="min-w-0 flex-1">
+                  <span className={cn('flex items-center gap-1.5 text-ui', expired ? 'text-fg-muted' : 'text-fg')}>
+                    <span className="truncate">{a.label || (a.email ? maskEmail(a.email) : accountName(a))}</span>
+                    <PlanTag engine={engine} plan={a.plan} />
+                  </span>
+                  <span className="flex items-center gap-1.5 text-label text-fg-muted tabular-nums">
+                    {expired ? (
+                      <span className="rounded-full bg-warn/15 px-1.5 text-warn">{tr('accounts.expired')}</span>
+                    ) : q ? (
+                      <>
+                        {!onSelect && <QuotaBar percent={q.used} />}
+                        <span className="truncate" title={q.text}>
+                          {q.text}
+                        </span>
+                      </>
+                    ) : a.email && a.label ? (
+                      <span className="truncate">{maskEmail(a.email)}</span>
+                    ) : null}
+                  </span>
                 </span>
-                <span className="flex items-center gap-1.5 text-label text-fg-muted tabular-nums">
-                  {expired ? (
-                    <span className="rounded-full bg-warn/15 px-1.5 text-warn">{tr('accounts.expired')}</span>
-                  ) : q ? (
-                    <>
-                      <QuotaBar percent={q.used} />
-                      {q.text}
-                    </>
-                  ) : null}
-                </span>
-              </span>
-              {busy === a.id ? <Spinner /> : current && <Check size={14} className="shrink-0 text-accent-fg" />}
-            </button>
+                {busy === a.id ? <Spinner /> : current && <Check size={14} className="shrink-0 text-accent-fg" />}
+              </button>
+            )}
+            {onSelect && !expired && !renaming && (
+              <button
+                type="button"
+                title={tr('accounts.rename')}
+                aria-label={tr('accounts.rename')}
+                onClick={() => setRenaming(a.id)}
+                className="shrink-0 rounded p-1 text-fg-muted opacity-0 hover:bg-hover focus:opacity-100 group-hover/account:opacity-100"
+              >
+                <Pencil size={12} />
+              </button>
+            )}
             {expired && (
               <button
                 type="button"
@@ -156,12 +207,26 @@ export function AccountPickList({
         )
       })}
       <div role="separator" className="my-1 border-t border-line-subtle" />
+      {onSelect && selected && (
+        <button
+          type="button"
+          onClick={() => pick(null)}
+          className="flex h-7 w-full items-center rounded-md px-2 text-meta text-fg-muted hover:bg-hover"
+        >
+          {tr('accounts.follow')}
+        </button>
+      )}
       <button
         type="button"
         data-menu-item
         onClick={() => {
-          void startLogin(engine, 'browser', 'add')
-          onManage()
+          if (engine === 'codex') {
+            onDone()
+            openAuthDialog('chatgpt', { accountMenu: true, onUse: onSelect })
+          } else {
+            void startLogin(engine, 'browser', 'add')
+            onManage()
+          }
         }}
         className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-ui text-fg-secondary hover:bg-hover hover:text-fg"
       >

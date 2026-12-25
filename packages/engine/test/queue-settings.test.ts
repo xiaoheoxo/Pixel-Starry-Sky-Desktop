@@ -6,6 +6,16 @@ const record = { model: 'm', effort: null, platform: null, provider: { id: 'p1' 
 const id = () => 'c1'
 
 describe('排队消息的额度来源（docs/ui/custom-api.md §4.2）', () => {
+  it('不同订阅账号的排队消息不能合并或互相引导', () => {
+    const s = queueSettings({
+      ...record,
+      engine: 'codex',
+      provider: null,
+      subscription: { engine: 'codex', id: 'default' },
+    })
+    expect(sameQueueSettings(s, { ...s, subscription: { engine: 'codex', id: 'a_111111111111' } })).toBe(false)
+    expect(sameQueueSettings(s, { ...s, subscription: null })).toBe(false)
+  })
   it('自定义接口随排队项固定；换了接口算不同的设置，旧排队项没有 provider 按 null', () => {
     const s = queueSettings(record)
     expect(s.provider).toEqual({ id: 'p1' })

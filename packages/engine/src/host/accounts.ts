@@ -1,8 +1,10 @@
 // 订阅账号多开（docs/ui/engine-accounts.md、engine-accounts-claude.md）：账号列表、切换、添加 / 重新登录 / 移除、
-// 各账号额度、额度用完自动换账号。Codex 和 Claude Code。当前账号是全局的：适配器启动引擎时按 currentDir() 换
+// 各账号额度、额度用完自动换账号。Codex 和 Claude Code。会话可单独选择账号，未选择时跟随全局。适配器按账号换
 // CODEX_HOME / CLAUDE_CONFIG_DIR，launchKey 带上账号 id，切换后正在跑的这一轮不受影响，下一条消息前换进程接上原对话。
 import { randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { codexLoginFile, exportEntry, readAccountFile, writeAccountExport } from '../codex/account-files'
 import {
   DEFAULT_ACCOUNT,
   viaGateway,
@@ -56,6 +58,7 @@ export const DEFAULT_AUTO: AccountAutoSwitch = {
 /** 订阅额度都用完、要改用平台的这条消息（platformFallback 判断，fallbackToPlatform 去挑线路） */
 export interface PlatformFallbackPlan {
   engine: AccountEngine
+  subscription?: string
   /** 用完的订阅账号 */
   from: string
   fromName: string
@@ -214,12 +217,27 @@ export class HostAccounts {
     return s.hideDefault && s.accounts.length ? s.accounts[0].id : DEFAULT_ACCOUNT
   }
 
+  /** 存档和 IPC 都不能用任意字符串拼出账号目录。已删除的绑定必须重新选择。 */
+  selection(value: SessionRecord['subscription']): SessionRecord['subscription'] {
+    if (value == null) return null
+    const engine = accountEngine(value.engine)
+    try {
+      this.knownDir(engine, value.id)
+    } catch {
+      throw new Error('此对话的账号已移除，请重新选择账号')
+    }
+    const row = this.engineState(engine).accounts.find(a => a.id === value.id)
+    if (row?.status === 'expired') throw new Error('此对话的账号已失效，请重新登录或切换账号')
+    return { engine, id: value.id }
+  }
+
   /** 适配器启动引擎时用的目录 */
-  currentDir(engine: AccountEngine): string | null {
+  currentDir(engine: AccountEngine, account?: string): string | null {
+    if (account !== undefined) return this.knownDir(engine, account)
     return this.dir(engine, this.currentId(engine))
   }
 
-  /** 固定账号的 Dot 连接只能读取仍在账号库里的目录，不能拼接外部传入的路径。 */
+  /** 固定账号的连接只能读取仍在账号库里的目录，不能拼接外部传入的路径。 */
   knownDir(engine: AccountEngine, id: string): string | null {
     const s = this.engineState(engine)
     // 原有登录由 list() 动态列出，未添加其它账号时不写进 accounts 文件。
@@ -308,6 +326,7 @@ export class HostAccounts {
     const dir = this.dir(e, id)
     return this.ctx.m.login.loginEngine(e, method, {
       target: 'add',
+      addedId: id,
       login: (m, onLine) => adapter.accountLogin(dir, m, onLine),
       verify: () => this.added(e, id),
     })
@@ -381,6 +400,31 @@ export class HostAccounts {
     const quota = this.quotas.get(`${engine}:${old}`)
     this.quotas.delete(`${engine}:${old}`)
     if (quota) this.quotas.set(`${engine}:${id}`, { ...quota, id })
+    // 重新授权使用新目录，已绑定会话和已入队消息也要跟随同一账号的新 id。
+    for (const record of this.ctx.records.values()) {
+      const match = (value: SessionRecord['subscription']) => value?.engine === engine && value.id === old
+      const bound = match(record.subscription)
+      const back = match(record.subscriptionReturn)
+      if (bound || back) {
+        const patch = {
+          ...(bound ? { subscription: { engine, id } } : {}),
+          ...(back ? { subscriptionReturn: { ...record.subscriptionReturn!, id } } : {}),
+        }
+        this.ctx.m.events.patchRecord(record.id, patch)
+      }
+      const rt = this.ctx.runtimes.get(record.id)
+      if (!rt && !bound && !back) continue
+      const saved = !rt ? this.ctx.store.loadQueue(record) : null
+      const queue = rt?.snapshot.queue ?? saved?.items ?? []
+      if (!queue.some(q => match(q.settings.subscription))) continue
+      const items = queue.map(q =>
+        match(q.settings.subscription) ? { ...q, settings: { ...q.settings, subscription: { engine, id } } } : q,
+      )
+      if (rt) {
+        rt.snapshot = { ...rt.snapshot, queue: items }
+        this.ctx.m.queue.publishQueue(record.id)
+      } else if (saved) this.ctx.store.saveQueue(record.id, { ...saved, items })
+    }
     this.forgetLater(engine, old)
   }
 
@@ -413,11 +457,11 @@ export class HostAccounts {
   }
 
   /** 添加的账号登录成功：读邮箱；已经在列表里的不重复添加（退出新目录里的登录） */
-  private async added(engine: AccountEngine, id: string): Promise<string | null> {
+  private async added(engine: AccountEngine, id: string, imported?: { label: string | null }): Promise<string | null> {
     const adapter = this.adapter(engine)
     const dir = this.dir(engine, id)
     const probe = await adapter.accountProbe(dir)
-    if (!probe.signedIn) return '登录命令结束了，但还没有登录成功'
+    if (!probe.signedIn || (imported && !probe.email)) return '登录命令结束了，但还没有登录成功'
     const s = this.engineState(engine)
     // 第一次添加：原来的账号登录着就先放进列表（排第一）。读它的时候另一个添加可能已经放进去了
     // （两个浏览器差不多同时登录完），放之前再看一次，免得原来的账号出现两次
@@ -439,16 +483,92 @@ export class HostAccounts {
     const same = probe.email && s.accounts.find(a => a.email && a.email.toLowerCase() === probe.email!.toLowerCase())
     if (same) {
       // 不跑退出登录（只在像素星空里生效）：新目录里刚写的凭据文件删掉
-      if (!s.cleanup.includes(id)) s.cleanup.push(id)
-      this.changed(engine, false)
-      this.sweep(engine)
+      if (imported) return 'duplicate'
+      this.forgetLater(engine, id)
+      this.publish(engine)
       return `${probe.email} 已经在列表里了`
     }
-    const row: EngineAccount = { id, email: null, plan: null, label: null, addedAt: Date.now(), status: 'ok' }
+    const row: EngineAccount = {
+      id,
+      email: null,
+      plan: null,
+      label: imported?.label ?? null,
+      addedAt: Date.now(),
+      status: 'ok',
+    }
     this.applyProbe(engine, row, probe)
     s.accounts.push(row)
-    this.changed(engine, false)
+    if (imported) {
+      try {
+        this.ctx.store.saveAccounts({ version: 1, ...this.state })
+      } catch (err) {
+        s.accounts.pop()
+        this.quotas.delete(engine + ':' + id)
+        throw err
+      }
+      this.publish(engine)
+    } else this.changed(engine, false)
     return null
+  }
+
+  async importCodex(files: string[]) {
+    const added: string[] = []
+    let duplicate = 0,
+      failed = 0
+    for (const file of files) {
+      let entries: unknown[]
+      try {
+        entries = readAccountFile(file)
+      } catch {
+        failed++
+        continue
+      }
+      if (!entries.length) failed++
+      for (const entry of entries) {
+        if (this.ctx.closing) return { added, duplicate, failed }
+        const login = codexLoginFile(entry)
+        if (!login) {
+          failed++
+          continue
+        }
+        const id = 'a_' + randomBytes(6).toString('hex')
+        const dir = this.dir('codex', id)!
+        let created = false
+        try {
+          mkdirSync(join(this.ctx.opts.dataDir, 'accounts', 'codex'), { recursive: true })
+          mkdirSync(dir, { mode: 0o700 })
+          created = true
+          writeFileSync(join(dir, 'auth.json'), JSON.stringify(login), { flag: 'wx', mode: 0o600 })
+          const name = text((entry as { name?: unknown }).name, LABEL_MAX)
+          const error = await this.added('codex', id, { label: name && !name.includes('@') ? name : null })
+          if (!error) added.push(id)
+          else if (error === 'duplicate') duplicate++
+          else failed++
+        } catch {
+          // Codex 和文件解析错误可能包含登录信息，只返回计数。
+          failed++
+        } finally {
+          if (created && !added.includes(id)) this.forgetLater('codex', id)
+        }
+      }
+    }
+    return { added, duplicate, failed }
+  }
+
+  async exportCodex(ids: string[], path: string): Promise<void> {
+    const list = await this.list('codex')
+    const entries = [...new Set(ids)].map(id => {
+      const account = list.accounts.find(a => a.id === id)
+      if (!account) throw new Error('此账号已移除')
+      const dir = this.knownDir('codex', id) ?? this.ctx.adapters.codex?.codexHome?.()
+      if (!dir) throw new Error('无法定位 Codex 目录')
+      try {
+        return exportEntry(dir, account.email, account.label)
+      } catch {
+        throw new Error('所选账号中有账号缺少可导出的 ChatGPT 文件登录，请检查登录状态或系统凭据库存储方式')
+      }
+    })
+    writeAccountExport(path, entries)
   }
 
   async switchTo(engine: EngineId, id: string): Promise<EngineAccounts> {
@@ -497,7 +617,7 @@ export class HostAccounts {
     this.quotas.delete(`${e}:${id}`)
     // 没有添加的账号了：原来的账号不能再隐藏，列表清空，界面回到单账号
     if (!s.accounts.some(a => a.id !== DEFAULT_ACCOUNT)) {
-      s.accounts = []
+      if (!s.accounts[0]?.label) s.accounts = []
       s.hideDefault = false
       s.current = DEFAULT_ACCOUNT
     }
@@ -557,9 +677,13 @@ export class HostAccounts {
   update(engine: EngineId, id: string, patch: AccountPatch): EngineAccounts {
     const e = accountEngine(engine)
     const s = this.engineState(e)
+    if (patch.label !== undefined && patch.label !== null && typeof patch.label !== 'string')
+      throw new Error('备注不对')
+    if (!s.accounts.length && id === DEFAULT_ACCOUNT && this.defaultEmail.has(e) && patch.label !== undefined) {
+      s.accounts.push({ id, email: this.defaultEmail.get(e)!, plan: null, label: null, status: 'ok', addedAt: 0 })
+    }
     const row = this.find(e, id)
     if (patch.label !== undefined) {
-      if (patch.label !== null && typeof patch.label !== 'string') throw new Error('备注不对')
       row.label = text(patch.label, LABEL_MAX)
     }
     if (patch.move === 'up') {
@@ -629,6 +753,23 @@ export class HostAccounts {
     return task
   }
 
+  private async restoreSubscription(
+    sessionId: string,
+    back: NonNullable<SessionRecord['subscriptionReturn']>,
+  ): Promise<void> {
+    const { engine, id } = back
+    const state = this.engineState(engine)
+    if (!state.auto.enabled || !state.auto.switchBack) return
+    const readings = await this.quota(engine)
+    const quota = readings.find(q => q.id === id)
+    const record = this.ctx.runtimes.get(sessionId)?.snapshot.record
+    if (!record || record.subscriptionReturn !== back || record.subscription?.engine !== engine || viaGateway(record))
+      return
+    if (!state.auto.enabled || !state.auto.switchBack || !quota || quota.error || (usedOf(quota) ?? 100) >= 100) return
+    if (state.accounts.find(a => a.id === id)?.status !== 'ok') return
+    this.ctx.m.events.patchRecord(sessionId, { subscription: { engine, id }, subscriptionReturn: null })
+  }
+
   /** 自动换过账号、原来那个额度恢复了：换回去（下一条消息起） */
   private switchBack(engine: AccountEngine): boolean {
     const s = this.engineState(engine)
@@ -650,7 +791,16 @@ export class HostAccounts {
    */
   afterTurn(engine: EngineId, sessionId?: string): void {
     if (!(ENGINES as readonly string[]).includes(engine)) return
-    if (sessionId) this.fallbackBack(sessionId)
+    if (sessionId) {
+      this.fallbackBack(sessionId)
+      const record = this.ctx.runtimes.get(sessionId)?.snapshot.record
+      if (record?.subscription?.engine === engine) {
+        const back = record.subscriptionReturn
+        if (back?.engine === engine && !viaGateway(record) && (!back.resetsAt || Date.now() >= back.resetsAt))
+          void this.restoreSubscription(sessionId, back).catch(() => {})
+        return
+      }
+    }
     const e = engine as AccountEngine
     const s = this.engineState(e)
     const from = s.switchedFrom
@@ -692,7 +842,8 @@ export class HostAccounts {
     const e = record.engine as AccountEngine
     const s = this.engineState(e)
     if (!s.auto.enabled || s.accounts.length < 2 || this.autoSwitched.has(queueId)) return null
-    const current = this.currentId(e)
+    const pinned = record.subscription?.engine === e
+    const current = record.subscription?.engine === e ? record.subscription.id : this.currentId(e)
     // 用完的是这个进程启动时的账号（rt.sessionAccount）：它晚到的失败不能记到别人头上——期间可能手动换过，
     // 或者同一账号的另一个会话已经先换走了；账号已经删了也不算到当前账号头上
     const from = rt.sessionAccount ?? current
@@ -705,7 +856,7 @@ export class HostAccounts {
     const currentRow = from !== current ? s.accounts.find(a => a.id === current) : undefined
     const stay =
       currentRow && currentRow.status !== 'expired' && (usedOf(this.quotas.get(`${e}:${current}`)) ?? 0) < 100
-    const ordered = this.ordered(e)
+    const ordered = this.ordered(e, current)
     // 上次读到已登出、已用完的不再读，直接写进「没换成」的原因
     const skipped = ordered.filter(a => a.id !== from && !this.usable(e, a)).map(a => this.blockedOf(e, a))
     // 别的会话已经换到的那个上次读到还能用：先读它，不行再按顺序读其它的
@@ -723,13 +874,13 @@ export class HostAccounts {
       window: used.window,
       resetsAt: used.resetsAt,
       hadFrom: !!fromRow,
+      pinned,
     }
   }
 
   /** 按设置的顺序排其它账号（「剩余最多」按读到的已用从少到多，没读到的排后面） */
-  private ordered(engine: AccountEngine): EngineAccount[] {
+  private ordered(engine: AccountEngine, current: string): EngineAccount[] {
     const s = this.engineState(engine)
-    const current = this.currentId(engine)
     const i = s.accounts.findIndex(a => a.id === current)
     const list = [...s.accounts.slice(i + 1), ...s.accounts.slice(0, Math.max(0, i))].filter(a => a.id !== current)
     if (s.auto.order === 'most') {
@@ -810,16 +961,30 @@ export class HostAccounts {
       !viaGateway(record) &&
       (record.nextEngine ?? record.engine) === e
     // 读的时候手动换了账号、删了换到的账号：按用户的来，不再换
-    const moved = this.currentId(e) !== plan.current
+    const moved = plan.pinned
+      ? !waiting || record.subscription?.engine !== e || record.subscription.id !== plan.current
+      : record.subscription?.engine === e || this.currentId(e) !== plan.current
     if (picked && !moved && s.accounts.some(a => a.id === picked.row.id)) {
       const switching = picked.row.id !== plan.current
-      if (s.switchedFrom === null && switching && plan.hadFrom) {
+      if (!plan.pinned && s.switchedFrom === null && switching && plan.hadFrom) {
         s.switchedFrom = plan.from
         s.switchedFromResetsAt = plan.resetsAt
       }
       // 刚用完：不知道恢复时间时也先等 10 分钟再去看
-      this.backCheckedAt.set(e, Date.now())
-      if (switching) {
+      if (plan.pinned) {
+        m.events.patchRecord(sessionId, {
+          subscription: { engine: e, id: picked.row.id },
+          subscriptionReturn: s.auto.switchBack
+            ? (record.subscriptionReturn ?? {
+                engine: e,
+                id: plan.from,
+                resetsAt: plan.resetsAt ?? Date.now() + SWITCH_BACK_CHECK_MS,
+              })
+            : null,
+        })
+        this.publish(e)
+      } else if (switching) {
+        this.backCheckedAt.set(e, Date.now())
         s.current = picked.row.id
         log.info('auto switched account', { engine: e, sessionId })
         this.changed(e, true)
@@ -827,6 +992,7 @@ export class HostAccounts {
       const account: NoticeAccountSwitch = {
         engine: e,
         from: plan.from,
+        ...(plan.pinned ? { sessionOnly: true } : {}),
         to: picked.row.id,
         fromName: plan.fromName,
         toName: nameOf(picked.row) ?? '另一个账号',
@@ -950,6 +1116,7 @@ export class HostAccounts {
       engine: e,
       from,
       fromName: nameOf(fromRow) ?? ownName(e),
+      subscription: record.subscription?.engine === e ? record.subscription.id : undefined,
       model: rt.snapshot.record.model ?? null,
       window: used.window,
       resetsAt: used.resetsAt,
@@ -990,6 +1157,7 @@ export class HostAccounts {
     if (
       !waiting ||
       viaGateway(record) ||
+      (record.subscription?.engine === plan.engine ? record.subscription.id : undefined) !== plan.subscription ||
       record.model !== plan.model ||
       (record.nextEngine ?? record.engine) !== plan.engine
     ) {
@@ -1022,7 +1190,9 @@ export class HostAccounts {
     rt.snapshot = {
       ...rt.snapshot,
       queue: rt.snapshot.queue.map(q =>
-        q.id !== queueId && queuedOn(q, null, plan.model, plan.engine)
+        q.id !== queueId &&
+        q.settings.subscription?.id === record.subscription?.id &&
+        queuedOn(q, null, plan.model, plan.engine)
           ? { ...q, settings: { ...q.settings, platform, provider: null, model: picked.model } }
           : q,
       ),
@@ -1067,7 +1237,13 @@ export class HostAccounts {
     if (!(ENGINES as readonly string[]).includes(record.engine)) return
     const e = record.engine as AccountEngine
     if (!this.engineState(e).auto.switchBack) return
-    const current = this.currentId(e)
+    const current = record.subscription?.engine === e ? record.subscription.id : this.currentId(e)
+    if (
+      current === DEFAULT_ACCOUNT
+        ? this.engineState(e).hideDefault
+        : !this.engineState(e).accounts.some(a => a.id === current)
+    )
+      return
     const now = Date.now()
     const due =
       fb.resetsAt !== null && fb.account === current
@@ -1179,6 +1355,7 @@ export class HostAccounts {
 
 /** 自动换账号的计划（switchPlan → switchVerified，docs/ui/feature-gaps-batch3.md §1） */
 export interface SwitchPlan {
+  pinned: boolean
   engine: AccountEngine
   /** 用完的账号 */
   from: string

@@ -10,6 +10,7 @@ import { tr, translateMessage } from '@/i18n/core'
 import { resetShort } from '@/features/session/quota/quotaModel'
 import { SectionTitle } from '@/features/settings/SettingRow'
 import type { AuthChannel } from './channelModel'
+import { openAuthDialog } from './authDialogStore'
 import { loginRunning, startLogin, useEngineLogin } from './loginStore'
 import { AccountAvatar, AccountLoginRow, PlanTag, QuotaBar } from './AccountsUI'
 import {
@@ -107,7 +108,15 @@ function AccountsTable({ engine }: { engine: AccountEngine }) {
         {list.defaultHidden && (
           <Button onClick={() => act(() => showDefaultAccount(engine))}>{tr('accounts.showDefault')}</Button>
         )}
-        <Button icon={Plus} disabled={adding} onClick={() => void startLogin(engine, 'browser', 'add')}>
+        <Button
+          icon={Plus}
+          disabled={adding}
+          onClick={() =>
+            engine === 'codex'
+              ? openAuthDialog('chatgpt', { accountMenu: true })
+              : void startLogin(engine, 'browser', 'add')
+          }
+        >
           {tr('accounts.add')}
         </Button>
       </div>

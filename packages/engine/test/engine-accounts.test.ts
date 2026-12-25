@@ -7,6 +7,7 @@ import { ENGINES, type EngineAccounts, type EngineInfo, type HostEvent, type Ite
 import { EngineHost, type EngineAdapter, type EngineHostOptions } from '../src'
 import type { AccountProbe, LoginProcess, SessionContext } from '../src/adapter'
 import { removeOwnFiles } from '../src/accounts-home'
+import { codexLoginFile, exportEntry, readAccountFile, writeAccountExport } from '../src/codex/account-files'
 import { forgetCodexAccount, prepareAccountHome } from '../src/codex/accounts'
 import type { QuotaReading } from '../src/quota'
 import { HostAccounts, readAccountsFile } from '../src/host/accounts'
@@ -32,6 +33,7 @@ describe('账号目录接回原目录', () => {
     mkdirSync(join(real, 'sessions', '2026'), { recursive: true })
     writeFileSync(join(real, 'sessions', '2026', 'rollout.jsonl'), 'x')
     writeFileSync(join(real, 'config.toml'), 'model = "a"\n')
+    writeFileSync(join(real, 'magpie-models.json'), 'first')
     writeFileSync(join(real, 'auth.json'), '{"secret":1}')
     prepareAccountHome(real, dir)
     expect(readFileSync(join(dir, 'sessions', '2026', 'rollout.jsonl'), 'utf8')).toBe('x')
@@ -39,6 +41,12 @@ describe('账号目录接回原目录', () => {
     writeFileSync(join(dir, 'config.toml'), 'model = "b"\n')
     expect(readFileSync(join(real, 'config.toml'), 'utf8')).toBe('model = "b"\n')
     expect(existsSync(join(dir, 'auth.json'))).toBe(false)
+    // Magpie 原子替换模型目录后，账号目录要接到新文件。
+    expect(readFileSync(join(dir, 'magpie-models.json'), 'utf8')).toBe('first')
+    rmSync(join(real, 'magpie-models.json'))
+    writeFileSync(join(real, 'magpie-models.json'), 'updated')
+    prepareAccountHome(real, dir)
+    expect(readFileSync(join(dir, 'magpie-models.json'), 'utf8')).toBe('updated')
     // 账号里新建的会话写进原目录
     writeFileSync(join(dir, 'sessions', 'new.jsonl'), 'y')
     expect(readFileSync(join(real, 'sessions', 'new.jsonl'), 'utf8')).toBe('y')
@@ -109,6 +117,26 @@ describe('账号目录接回原目录', () => {
 })
 
 describe('账号文件', () => {
+  it('从 Codex 文件导出到 Sub2API 再导入，只保留 ChatGPT 登录字段，拒绝不完整记录', () => {
+    const root = tmp('transfer')
+    const tokens = {
+      access_token: 'test-access',
+      refresh_token: 'test-refresh',
+      id_token: 'test-id',
+      account_id: 'test-account',
+    }
+    writeFileSync(join(root, 'auth.json'), JSON.stringify({ tokens, unrelated: 'skip' }))
+    const file = join(root, 'export.json')
+    writeAccountExport(file, [exportEntry(root, 'test@example.com', '测试')])
+    const [entry] = readAccountFile(file)
+    expect(codexLoginFile(entry)?.tokens).toEqual(tokens)
+    expect(readFileSync(file, 'utf8')).not.toContain('unrelated')
+    expect(codexLoginFile({ type: 'codex', ...tokens })?.tokens).toEqual(tokens)
+    expect(codexLoginFile({ type: 'claude', ...tokens })).toBeNull()
+    expect(codexLoginFile({ ...tokens, refresh_token: null })).toBeNull()
+    expect(() => writeAccountExport(join(root, 'auth.json'), [exportEntry(root, null, null)])).toThrow()
+  })
+
   it('Dot 可解析未写入账号文件的原有默认登录；隐藏的默认账号和未知账号仍拒绝', () => {
     const accounts = (saved: unknown) =>
       new HostAccounts({
@@ -234,7 +262,11 @@ function setup(
       emails.delete(dir)
     },
     accountProbe: async (dir): Promise<AccountProbe> => {
-      const email = emails.get(dir) ?? null
+      const file = dir && join(dir, 'auth.json')
+      const email =
+        file && existsSync(file)
+          ? JSON.parse(readFileSync(file, 'utf8')).tokens.account_id + '@example.com'
+          : (emails.get(dir) ?? null)
       return {
         signedIn: !!email,
         email,
@@ -362,6 +394,73 @@ function latch() {
 }
 
 describe('宿主的账号列表', () => {
+  it('混合导入逐项验证，跳过重复和残缺记录，导出只包含勾选的账号', async () => {
+    const { host, root } = setup()
+    const row = {
+      type: 'codex',
+      id_token: 'id',
+      access_token: 'access-test',
+      refresh_token: 'refresh-test',
+      account_id: 'work',
+    }
+    const input = join(root, 'accounts.json')
+    writeFileSync(input, JSON.stringify([row, row, { ...row, account_id: 'second' }, { type: 'codex' }]))
+    const result = await host.importCodexAccounts([input])
+    expect(result).toMatchObject({ duplicate: 1, failed: 1 })
+    expect(result.added).toHaveLength(2)
+    expect((await host.accounts('codex')).current).toBe('default')
+    const path = join(root, 'selected.json')
+    await host.exportCodexAccounts([result.added[1]], path)
+    const rows = readAccountFile(path)
+    expect(rows).toHaveLength(1)
+    expect(codexLoginFile(rows[0])?.tokens.account_id).toBe('second')
+    expect(JSON.stringify(result)).not.toContain('access-test')
+    expect(await host.importCodexAccounts([path])).toEqual({ added: [], failed: 0, duplicate: 1 })
+  })
+
+  it('绑定的两个会话并行，换号只影响这个会话以后发送的消息', async () => {
+    const gate = latch()
+    const { host, root, addAccount, sends } = setup({ gate: n => (n === 1 ? gate.wait() : Promise.resolve()) })
+    const list = await addAccount('work@example.com')
+    const projectId = host.addProject(root).id
+    const engine = 'codex'
+    const a = { engine, id: 'default' } as const
+    const b = { engine, id: list.accounts[1].id } as const
+    const first = host.createSession({ projectId, engine, subscription: a }).id
+    const second = host.createSession({ projectId, engine, subscription: b }).id
+    await host.send(first, '第一轮')
+    await vi.waitFor(() => expect(host.open(first).execution?.subscription).toEqual(a))
+    await host.send(first, '原账号排队')
+    await host.update(first, { subscription: b })
+    expect(host.open(first).execution?.subscription).toEqual(a)
+    expect(host.open(first).queue.find(q => q.text === '原账号排队')?.settings.subscription).toEqual(a)
+    await host.send(second, '其它对话')
+    await vi.waitFor(() => expect(sends).toHaveLength(2))
+    expect(host.open(first).state).toBe('running')
+    expect((await host.accounts(engine)).current).toBe('default')
+    gate.open()
+    await vi.waitFor(() => expect(sends).toHaveLength(3))
+    await host.send(first, '新账号追问')
+    await vi.waitFor(() => expect(sends).toHaveLength(4))
+    expect(sends.map(s => s.session)).toEqual([1, 2, 1, 3])
+    await host.removeAccount(engine, b.id)
+    await host.send(second, '账号已删除')
+    await vi.waitFor(() => expect(host.open(second).queue.at(-1)?.status).toBe('failed'))
+    expect(sends).toHaveLength(4)
+  })
+
+  it('指定账号的额度耗尽只重派这段对话，保留全局默认值', async () => {
+    const { host, root, addAccount, sends } = setup({ limited: n => n === 1 })
+    const list = await addAccount('work@example.com')
+    const projectId = host.addProject(root).id
+    host.setAccountAuto('codex', { enabled: true, switchBack: false })
+    const id = host.createSession({ projectId, engine: 'codex', subscription: { engine: 'codex', id: 'default' } }).id
+    await host.send(id, '切换')
+    await vi.waitFor(() => expect(sends).toHaveLength(2))
+    expect(host.open(id).record.subscription?.id).toBe(list.accounts[1].id)
+    expect((await host.accounts('codex')).current).toBe('default')
+  })
+
   it('只有原来的登录时列一项；添加账号后原来的排第一，不换当前账号；同一邮箱不重复添加', async () => {
     const { host, addAccount, events, loggedOut, forgotten } = setup()
     expect((await host.accounts('codex')).accounts.map(a => a.email)).toEqual(['me@example.com'])
@@ -499,6 +598,11 @@ describe('重新登录', () => {
     const env = setup()
     const list = await env.addAccount('work@example.com')
     const work = list.accounts[1]
+    const session = env.host.createSession({
+      projectId: env.host.addProject(env.root).id,
+      engine: 'codex',
+      subscription: { engine: 'codex', id: work.id },
+    })
     await env.host.switchAccount('codex', work.id)
     const workDir = [...env.emails].find(([, email]) => email === 'work@example.com')![0]
     env.loginAs('work@example.com')
@@ -507,6 +611,7 @@ describe('重新登录', () => {
     const after = await env.host.accounts('codex')
     expect(after.accounts).toHaveLength(2)
     const row = after.accounts[1]
+    expect(env.host.open(session.id).record.subscription?.id).toBe(row.id)
     expect(row.email).toBe('work@example.com')
     expect(row.id).not.toBe(work.id)
     expect(after.current).toBe(row.id)

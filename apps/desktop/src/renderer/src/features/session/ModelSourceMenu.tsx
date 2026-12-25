@@ -96,8 +96,9 @@ import {
 import { pinNewTask } from '@/features/model-channels/newTaskDefault'
 import { openAuthDialog } from '@/features/model-channels/authDialogStore'
 import { useChannelEngines } from '@/features/model-channels/loginStore'
+import { notify } from '@/features/panes/store'
 import { openAccountsPage, useAccounts } from '@/features/model-channels/accountsStore'
-import { AccountPickList } from '@/features/model-channels/AccountsUI'
+import { AccountAvatar, AccountPickList } from '@/features/model-channels/AccountsUI'
 import { MenuRow, TRIGGER } from './ComposerMenus'
 import { MODEL_DETAIL_LINE_PX, ModelRow } from './ModelMenuRow'
 import { QuotaInline } from './quota/QuotaInline'
@@ -165,9 +166,10 @@ export function ModelSourceMenu({
   const engineId: EngineId = live.engine?.id ?? 'claude'
   const platform = usePlatform(engineId)
   const catalog = usePlatformCatalog()
-  const ownCatalog = useEngineCatalog(engineId)
-  const claudeCatalog = useEngineCatalog('claude')
-  const codexCatalog = useEngineCatalog('codex')
+  const boundId = (id: EngineId) => (live.subscription?.engine === id ? live.subscription.id : undefined)
+  const ownCatalog = useEngineCatalog(engineId, true, boundId(engineId))
+  const claudeCatalog = useEngineCatalog('claude', true, boundId('claude'))
+  const codexCatalog = useEngineCatalog('codex', true, boundId('codex'))
   const agyCatalog = useEngineCatalog('antigravity')
   const engines = useChannelEngines()
   const providers = useProviders()
@@ -189,11 +191,17 @@ export function ModelSourceMenu({
   const [picked, setPicked] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  const [fit, setFit] = useState({ height: 420, cols: true })
+  const [fit, setFit] = useState({ height: 420, cols: true, width: COLS_MENU_WIDTH })
   // Claude / ChatGPT 账号行的「切换账号」：存了的账号列成子菜单（docs/ui/engine-accounts.md §6、engine-accounts-claude.md）；
   // 远程机器上为 null，还是去设置
   const accountLists = { claude: useAccounts('claude'), chatgpt: useAccounts('codex') }
   const [accountMenu, setAccountMenu] = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const quickAnchor = useRef<HTMLButtonElement>(null)
+  const currentList = live.channel === 'chatgpt' || live.channel === 'claude' ? accountLists[live.channel] : null
+  const activeAccount = currentList?.accounts.find(a => a.id === (boundId(engineId) ?? currentList.current))
+  const accountLabel =
+    activeAccount?.label || (activeAccount?.email ? maskEmail(activeAccount.email) : tr('accounts.unavailable'))
   const accountAnchor = useRef<HTMLButtonElement>(null)
   // 菜单向上弹出，最高只到裁剪它的容器（窗格）顶部，不能按窗口顶部算：
   // 窗格在顶栏下面（分屏时可能更低），按窗口算时长菜单的上半截会被窗格裁掉。
@@ -211,6 +219,7 @@ export function ModelSourceMenu({
       setFit({
         height: Math.max(120, Math.min(window.innerHeight * 0.7, room)),
         cols: Math.min(clip.right, window.innerWidth) - clip.left - 16 >= COLS_MENU_WIDTH,
+        width: Math.min(836, Math.min(clip.right, window.innerWidth) - clip.left - 16),
       })
     }
     measure()
@@ -221,6 +230,8 @@ export function ModelSourceMenu({
 
   useEffect(() => {
     if (!open) return
+    setQuickOpen(false)
+    setAccountMenu(false)
     setPage({ kind: 'main' })
     setActionError(null)
     setView(null)
@@ -253,7 +264,12 @@ export function ModelSourceMenu({
     platform: catalog,
     selfModels,
     providers: menuProviders,
-    engines,
+    engines: engines.map(info => {
+      const list = info.id === 'codex' ? accountLists.chatgpt : info.id === 'claude' ? accountLists.claude : null
+      return info.status === 'unauthenticated' && list?.accounts.some(a => a.status === 'ok')
+        ? { ...info, status: 'ready' as const }
+        : info
+    }),
     remembered: prefs.executors,
   })
   const [displayReferences, setDisplayReferences] = useState<Record<string, CloudModelReference>>({})
@@ -302,6 +318,7 @@ export function ModelSourceMenu({
     if (open) scrollInPane(list.current?.querySelector('[data-model-row][data-selected]'), 'nearest')
   }, [open, live.model])
   const searching = query.trim() !== ''
+  const accountPane = !searching && !embedded && (at === 'chatgpt' || at === 'claude') && accountLists[at] ? at : null
   /** 标签页只有一个设置好的通道：不要标签栏，信息行写通道名，「添加通道」放底栏 */
   const single = layout === 'tabs' && channels.shown.length === 1
   const route = platform.groups.find(g => g.id === live.groupId)
@@ -362,6 +379,43 @@ export function ModelSourceMenu({
       settings.openSettings('engines')
     }
   }
+
+  const selectAccount = async (channel: 'chatgpt' | 'claude', id: string | null): Promise<void> => {
+    const engine = AUTH_ENGINE[channel]
+    const subscription = id ? { engine, id } : null
+    let model = live.channel === channel ? live.model : null
+    if (model && id && bridge) {
+      if (engine === 'codex') model = model.replace(/^codex\//, '')
+      const available = await bridge.catalog(engine, false, id)
+      if (available.models?.length && !available.models.some(m => m.id === model || m.resolved === model)) {
+        model = null
+        notify(tr('accounts.modelReset'))
+      }
+    }
+    const choice: ChannelChoice = { channel, engine, subscription, model, providerId: null }
+    if (live.started && (live.channel !== channel || engineId !== engine)) {
+      onOpenChange(false)
+      onRequestChoice(choice)
+      return
+    }
+    await live.applyChoice(choice)
+    setPicked(true)
+    setQuery('')
+    go(channel)
+  }
+  const accountPicker = (channel: 'chatgpt' | 'claude', done: () => void) => (
+    <AccountPickList
+      engine={AUTH_ENGINE[channel]}
+      selected={boundId(AUTH_ENGINE[channel])}
+      onSelect={embedded ? undefined : id => selectAccount(channel, id)}
+      onDone={done}
+      onManage={() => {
+        done()
+        openAccountsPage(channel)
+        openChannels()
+      }}
+    />
+  )
 
   const providerOf = (row: ChannelRow) => menuProviders.find(p => p.id === row.target.providerId)
   const selfOption = (c: ChannelId, row: ChannelRow) =>
@@ -499,6 +553,8 @@ export function ModelSourceMenu({
   /** 两栏左边的第二行、标签的鼠标提示 */
   const status = (g: ChannelGroupView): string => {
     if (isBroken(g)) return brokenTitle(g)
+    if ((g.channel === 'chatgpt' || g.channel === 'claude') && accountLists[g.channel]?.accounts.length)
+      return tr('accounts.count', { n: accountLists[g.channel]!.accounts.length })
     const text = stateText(g)
     if (text) return text
     const count = tr('modelChannels.menu.usable', { p0: g.rows.length })
@@ -610,7 +666,10 @@ export function ModelSourceMenu({
   const renderInfo = (g: ChannelGroupView): ReactNode => {
     if (g.state.kind !== 'ready' || g.rows.length === 0) return null
     const c = g.channel
-    const a = authAccount(c)
+    const a =
+      c === live.channel && activeAccount
+        ? { email: activeAccount.email ?? undefined, plan: activeAccount.plan ?? undefined }
+        : authAccount(c)
     const [label, onClick]: [string, () => void] =
       c === 'platform'
         ? [
@@ -650,7 +709,9 @@ export function ModelSourceMenu({
                 <span className="truncate">{tr('modelChannels.menu.usable', { p0: g.rows.length })}</span>
               )}
               {/* 授权账号后面的额度简写；平台那一列已经显示余额 */}
-              {(c === 'claude' || c === 'chatgpt' || c === 'google') && <QuotaInline provider={c} />}
+              {(c === 'claude' || c === 'chatgpt' || c === 'google') && !(c === live.channel && boundId(engineId)) && (
+                <QuotaInline provider={c} />
+              )}
             </>
           )}
         </span>
@@ -682,16 +743,7 @@ export function ModelSourceMenu({
               className="w-72"
               role="menu"
             >
-              <AccountPickList
-                engine={c === 'claude' ? 'claude' : 'codex'}
-                onDone={() => setAccountMenu(false)}
-                onManage={() => {
-                  setAccountMenu(false)
-                  openAccountsPage(c)
-                  openChannels()
-                }}
-                footer={<p className="px-2 pt-1.5 pb-1 text-label text-fg-faint">{tr('accounts.menuHint')}</p>}
-              />
+              {accountPicker(c, () => setAccountMenu(false))}
             </Popover>
           </>
         ) : (
@@ -882,10 +934,41 @@ export function ModelSourceMenu({
         info?.guide?.main ?? '',
       ].join(' ')
     })
-    if (!found.length)
+    const matches = embedded
+      ? []
+      : (['chatgpt', 'claude'] as const).flatMap(channel =>
+          (accountLists[channel]?.accounts ?? [])
+            .filter(
+              a =>
+                a.status !== 'expired' &&
+                [a.email, a.label].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())),
+            )
+            .map(a => {
+              const pick = () => run(() => selectAccount(channel, a.id))
+              const index = picks.push(pick) - 1
+              return (
+                <button
+                  key={channel + a.id}
+                  type="button"
+                  data-active={active === index || undefined}
+                  onClick={pick}
+                  className={cn(
+                    'flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-ui hover:bg-hover',
+                    active === index && 'bg-selected',
+                  )}
+                >
+                  <AccountAvatar account={a} small />
+                  <span className="truncate">{a.label || maskEmail(a.email ?? '')}</span>
+                  <span className="shrink-0 text-meta text-fg-muted">{channelLabel(channel)}</span>
+                </button>
+              )
+            }),
+        )
+    if (!found.length && !matches.length)
       return <Empty title={tr('modelChannels.menu.noMatch')}>{tr('modelChannels.menu.noMatchHint')}</Empty>
     return (
       <>
+        {matches}
         {found.map(({ group, rows }, i) => (
           <div key={group.channel}>
             <p className={cn('px-2 pb-0.5 text-label text-fg-muted', i === 0 ? 'pt-1' : 'pt-2')}>
@@ -978,7 +1061,7 @@ export function ModelSourceMenu({
     }
   }
 
-  const searchLabel = tr('modelChannels.menu.search')
+  const searchLabel = tr(embedded ? 'modelChannels.menu.search' : 'accounts.search')
   const searchBox = (
     <label className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-line bg-subtle pr-1.5 pl-2 text-fg-faint focus-within:border-line-strong focus-within:bg-surface">
       <Search size={13} className="shrink-0" />
@@ -1131,10 +1214,21 @@ export function ModelSourceMenu({
       <>
         {searchBox}
         <div
-          style={{ height: Math.max(listPx, (channels.shown.length + (channels.unset.length ? 1 : 0)) * SIDE_ITEM) }}
+          style={{
+            height: Math.max(
+              accountPane ? 248 : 0,
+              listPx,
+              (channels.shown.length + (channels.unset.length ? 1 : 0)) * SIDE_ITEM,
+            ),
+          }}
           className="mt-1.5 flex min-h-0 shrink"
         >
           {side}
+          {accountPane && (
+            <div className="w-[216px] shrink-0 overflow-y-auto border-r border-line-subtle px-1.5 [scrollbar-width:thin]">
+              {accountPicker(accountPane, () => setAccountMenu(false))}
+            </div>
+          )}
           <div ref={list} className="min-w-0 flex-1 overflow-y-auto pl-1.5">
             {body(false)}
           </div>
@@ -1276,7 +1370,49 @@ export function ModelSourceMenu({
 
   return (
     // min-w-0 / max-w-full：输入框窄时工具行不换行，模型名截短让出位置，右边的强度、上下文才不会被挤出去
-    <div className="relative min-w-0">
+    <div className="relative flex min-w-0 items-center">
+      {!embedded &&
+        currentList &&
+        (activeAccount || boundId(engineId)) &&
+        (live.channel === 'chatgpt' || live.channel === 'claude') && (
+          <>
+            <button
+              type="button"
+              data-session-account={boundId(engineId) ?? 'follow'}
+              ref={quickAnchor}
+              className={cn(
+                TRIGGER,
+                'min-w-0 max-w-[45%]',
+                (!activeAccount || activeAccount.status === 'expired') && 'text-warn',
+              )}
+              aria-haspopup="menu"
+              aria-expanded={quickOpen}
+              title={activeAccount?.email ? accountLabel + ' · ' + activeAccount.email : accountLabel}
+              onClick={() => {
+                onOpenChange(false)
+                setQuickOpen(!quickOpen)
+              }}
+            >
+              {activeAccount && <AccountAvatar account={activeAccount} small />}
+              <span className="max-w-28 truncate">{accountLabel}</span>
+              <ChevronDown size={13} className="shrink-0 text-fg-muted" />
+            </button>
+            <span className="h-3.5 w-px shrink-0 bg-line-strong" />
+            <Popover
+              open={quickOpen}
+              onClose={() => setQuickOpen(false)}
+              anchor={quickAnchor}
+              layer="page"
+              side="top"
+              align="end"
+              offset={8}
+              className="max-h-[60vh] w-72 max-w-[90vw] overflow-y-auto"
+              role="menu"
+            >
+              {accountPicker(live.channel, () => setQuickOpen(false))}
+            </Popover>
+          </>
+        )}
       <button
         ref={trigger}
         type="button"
@@ -1295,6 +1431,11 @@ export function ModelSourceMenu({
         {showTriggerSource(live.channel) && (
           <span data-model-source className="shrink-0 text-meta text-fg-muted">
             · {channelText}
+          </span>
+        )}
+        {live.pendingAccount && (
+          <span className="shrink-0 rounded-full bg-accent/10 px-1.5 text-label text-accent-fg">
+            {tr('accounts.nextTurn')}
           </span>
         )}
         {!embedded && newTask && !live.started && !picked && prefs.newTask.mode === 'last' && (
@@ -1318,7 +1459,7 @@ export function ModelSourceMenu({
         bare
         layer={embedded ? 'dialog' : 'page'}
         within={embedded ? undefined : () => clipRect(trigger.current)}
-        className={layout === 'cols' ? 'w-[640px] p-1.5' : 'w-96 p-1.5'}
+        className={layout === 'cols' ? (accountPane ? 'p-1.5' : 'w-[640px] p-1.5') : 'w-96 p-1.5'}
       >
         {page.kind === 'routes' ? (
           <RoutesPage
@@ -1344,7 +1485,7 @@ export function ModelSourceMenu({
           <div
             data-model-menu={layout}
             onKeyDown={onKeyDown}
-            style={{ maxHeight: fit.height }}
+            style={{ maxHeight: fit.height, width: layout === 'cols' && accountPane ? fit.width - 14 : undefined }}
             className="flex flex-col"
           >
             {main}

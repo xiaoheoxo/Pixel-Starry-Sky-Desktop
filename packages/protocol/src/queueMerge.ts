@@ -4,6 +4,8 @@ import { MAX_IMAGE_COUNT, MAX_IMAGE_TOTAL } from './images'
 import type { QueuedMessage, QueueSettings } from './types'
 
 export const sameQueueSettings = (a: QueueSettings, b: QueueSettings): boolean =>
+  a.subscription?.engine === b.subscription?.engine &&
+  a.subscription?.id === b.subscription?.id &&
   a.model === b.model &&
   a.effort === b.effort &&
   a.platform?.groupId === b.platform?.groupId &&

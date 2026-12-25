@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { QuotaProvider } from '@pixelsky/protocol'
+import type { QuotaProvider, SessionSettings } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import type { ChannelId } from '@/features/model-channels/channelModel'
 import { useQuotaDisplay } from '@/features/settings/quotaDisplay'
@@ -21,13 +21,19 @@ export function QuotaButton({
   sessionId,
   onOpenChannels,
 }: {
-  controller: { channel: ChannelId }
+  controller: { channel: ChannelId; subscription?: SessionSettings['subscription'] }
   sessionId: string | null
   /** 弹窗里的「换通道」：打开模型通道菜单 */
   onOpenChannels: () => void
 }) {
   useI18n()
   const { provider, accountKey } = useQuotaTarget(controller.channel, sessionId)
+  // 绑定账号的额度在账号列表里按 id 显示，不能把全局账号的额度显示给它。
+  if (
+    (controller.channel === 'chatgpt' && controller.subscription?.engine === 'codex') ||
+    (controller.channel === 'claude' && controller.subscription?.engine === 'claude')
+  )
+    return null
   if (!provider) return null
   return (
     <QuotaButtonBody
