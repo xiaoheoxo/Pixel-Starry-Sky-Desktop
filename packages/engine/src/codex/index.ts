@@ -40,6 +40,7 @@ import { withPath, type NodeRuntime } from '../npm'
 import { outputTail, run, runInteractive, startupReason } from '../exec'
 import { engineBase } from '../registry'
 import { CODEX_MIN_VERSION, customCodex, discoverCodex, toolEnvironment } from './discover'
+import { CODEX_INPUT_ENV } from './context-config'
 import { NATIVE_TEXT } from '../native/text'
 import { codexAdvisorOneShot, codexOneShot } from './oneshot'
 import { OneShotError, type OneShotReply, type OneShotRequest } from '../oneshot'
@@ -631,6 +632,7 @@ export class CodexAdapter implements EngineAdapter {
     const advisorAccount = { launcher: result.launcher, args: [], env: { ...env } }
     const session = new CodexSession(result.launcher, env, ctx, {
       ...this.sessionOptions(result.launcher, result.info.version ?? null),
+      currentInput: record => this.opts.sessionEnv?.(record)[CODEX_INPUT_ENV],
       // 宿主的运行时里已经有（打开会话时从 rollout 读过，之后实时更新）：直接用，不再整读一遍 rollout。
       // 没有进程可接着跑了，还停在 running 的标成已中断（与 loadCodexRuns 一致）
       currentSubagentFollowAdvisor: () => this.opts.launchOptions?.().subagentFollowAdvisor === true,

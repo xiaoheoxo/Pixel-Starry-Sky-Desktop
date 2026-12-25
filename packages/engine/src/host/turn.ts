@@ -107,6 +107,7 @@ export class HostTurn {
         rt.idleTimer = null
       }
       const source = sourceKey(record)
+      const audio = !resume && ENGINES[record.engine].caps.audioInput ? audioFiles(item.files) : []
       const maxRetries = m.settings.file.maxRetries
       // 在换引擎之后准备：新引擎的第一条消息就带上按新记录（engineSessions 等）决定的扩展
       const extensions = (preparedExtensions = await ctx.opts.extensions?.(record))
@@ -124,7 +125,8 @@ export class HostTurn {
         (rt.sessionSource !== source ||
           rt.sessionMaxRetries !== maxRetries ||
           rt.sessionLaunch !== launch ||
-          rt.session.restartsForModel?.(record.model ?? null) === true)
+          rt.session.restartsForModel?.(record.model ?? null) === true ||
+          (audio.length > 0 && rt.session.restartsForAudio?.(record)))
       ) {
         const old = rt.session
         rt.session = null
@@ -239,8 +241,8 @@ export class HostTurn {
       if (record.engine === 'dot')
         rt.session.send(text, turnId, userItemId, attachments, handoff.seed, handoff.attachments, files)
       // 能听音频的引擎：音频不在正文里，文件另交给会话直接发（docs/ui/codex-audio-input.md §1）
-      else if (ENGINES[record.engine].caps.audioInput && audioFiles(files).length)
-        rt.session.send(sent, turnId, userItemId, attachments, handoff.seed, handoff.attachments, audioFiles(files))
+      else if (audio.length)
+        rt.session.send(sent, turnId, userItemId, attachments, handoff.seed, handoff.attachments, audio)
       else rt.session.send(sent, turnId, userItemId, attachments, handoff.seed, handoff.attachments)
     } catch (err) {
       if (ctx.runtimes.get(id) !== rt) return

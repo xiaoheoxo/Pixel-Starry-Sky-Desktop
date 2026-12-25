@@ -1,5 +1,5 @@
 // 云端 / 本机模型的上下文窗口、Codex 的自动压缩（GitHub #20，docs/ui/context-settings-branch-switch.md §2）
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -466,6 +466,64 @@ describe('Codex 经网关：模型目录（§2.3.1）', () => {
     await waitFor(() => turnsDone(s.id) === 1)
     const astra = readCatalog(launches().at(-1)!).models.find(m => m.slug === 'gpt-6.3-astra')!
     expect((astra.supported_reasoning_levels as Array<{ effort: string }>).map(l => l.effort)).toContain('persistent')
+  })
+
+  it('同一平台分组开关音频：仅在下一条音频换目录，续接原线程', async () => {
+    let enabled = false
+    const { host, project, launches } = codexHost(() => (enabled ? { PIXELSKY_CODEX_INPUT: '{"audio":true}' } : {}))
+    const s = host.createSession({
+      projectId: project.id,
+      engine: 'codex',
+      model: 'gpt-6.3-astra',
+      platform: { groupId: '115', account: 'a@example.com' },
+      permissionMode: 'ask',
+    })
+    const path = join(root, '听力.wav')
+    writeFileSync(path, 'RIFF')
+    const file = {
+      id: 'wav',
+      name: '听力.wav',
+      path,
+      pathOnly: true,
+      bytes: 4,
+      text: '',
+      lines: 0,
+      encoding: 'utf-8' as const,
+      audio: { durationMs: 10, peaks: [1] },
+    }
+    const rpc = () => lines(join(root, 'rpc.jsonl')) as unknown as { method: string; params: { input: unknown[] } }[]
+    const lastInput = () =>
+      rpc()
+        .filter(m => m.method === 'turn/start')
+        .at(-1)!.params.input
+    const send = (n: number) => host.send(s.id, { text: '听一下', clientMessageId: 'audio-' + n, files: [file] })
+    const sent = async (n: number) => {
+      await waitFor(() => turnsDone(s.id) === n)
+      return lastInput()
+    }
+    await send(1)
+    expect(await sent(1)).toMatchObject([{ type: 'text', text: expect.stringContaining('reference="path"') }])
+    const before = launches().length
+    enabled = true
+    await host.send(s.id, '慢')
+    await waitFor(() => host.open(s.id).flags.steerAvailable && host.open(s.id).turnId)
+    expect(launches()).toHaveLength(before)
+    const queued = await send(3)
+    await expect(host.steerQueued(s.id, queued.queueId, host.open(s.id).turnId!)).rejects.toThrow('音频设置')
+    expect(host.open(s.id).queue.find(q => q.id === queued.queueId)?.status).toBe('queued')
+    const direct = [
+      { type: 'text', text: '听一下', text_elements: [] },
+      { type: 'localAudio', path },
+    ]
+    expect(await sent(3)).toEqual(direct)
+    await send(4)
+    expect(await sent(4)).toEqual(direct)
+    expect(launches()).toHaveLength(before + 1)
+    enabled = false
+    await send(5)
+    expect(await sent(5)).toMatchObject([{ type: 'text', text: expect.stringContaining('reference="path"') }])
+    expect(launches()).toHaveLength(before + 2)
+    expect(rpc().filter(m => m.method === 'thread/resume')).toHaveLength(2)
   })
 
   it('云端线路上 Codex 没有资料的模型：启动带 model_catalog_json；自有会话、用户自己写了目录时不带', async () => {

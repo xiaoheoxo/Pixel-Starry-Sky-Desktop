@@ -597,15 +597,17 @@ export class HostQueue {
     const dot = rt.snapshot.record.engine === 'dot'
     if (dot && rt.snapshot.queue.some(q => q.status === 'delivering' || q.status === 'uncertain'))
       throw new Error('Dot guidance is already sending or its delivery needs verification')
-    if (!sameQueueSettings(item.settings, queueSettings(rt.execution ?? rt.snapshot.record)))
-      throw new Error('设置与当前任务不同，可等待或插队')
+    const record = rt.execution ?? rt.snapshot.record
+    if (!sameQueueSettings(item.settings, queueSettings(record))) throw new Error('设置与当前任务不同，可等待或插队')
+    const audio = ENGINES[record.engine].caps.audioInput ? audioFiles(item.files) : undefined
+    if (audio?.length && rt.session.restartsForAudio?.(record))
+      throw new Error('音频设置已更改，请等当前任务结束后发送或插队')
     this.changeQueue(id, queueId, { status: 'delivering', mode: 'guidance' })
     try {
       if (dot) await rt.session.steer(item.text, item.id, item.attachments, item.files)
       else {
-        const audio = !!ENGINES[rt.snapshot.record.engine].caps.audioInput
-        const text = messageWithFiles(item.text, item.files, audio)
-        await rt.session.steer(text, item.id, item.attachments, audio ? audioFiles(item.files) : undefined)
+        const text = messageWithFiles(item.text, item.files, !!audio?.length)
+        await rt.session.steer(text, item.id, item.attachments, audio)
       }
     } catch (err) {
       this.changeQueue(id, queueId, { status: 'uncertain', error: `引导交付结果待核对：${(err as Error).message}` })

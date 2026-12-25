@@ -98,6 +98,8 @@ import { queueSettings } from '../queue'
 
 export interface CodexLaunchOptions {
   askQuestions: boolean
+  /** 派发时线路最新的 PIXELSKY_CODEX_INPUT */
+  currentInput?: (record: SessionRecord) => string | undefined
   steeringValidated?: boolean
   /** 用户追加的启动参数，放在 app-server --listen stdio:// 后面、像素星空自己的 -c 前面（docs/ui/engine-launch.md §3） */
   args?: string[]
@@ -1222,8 +1224,14 @@ export class CodexSession implements EngineSession {
       )
     })
   }
+  restartsForAudio(record: SessionRecord): boolean {
+    if (!viaGateway(record) || !this.options.currentInput) return false
+    // 比较线路设置，不用 hearsAudio：目录生成失败、用户另给目录时不能每条音频都重启。
+    const before = parseCodexInput(this.env[CODEX_INPUT_ENV]).audio === true
+    return before !== (parseCodexInput(this.options.currentInput(record)).audio === true)
+  }
   private input(text: string, attachments: ImageAttachment[], audio: readonly FileAttachment[] = []): Message[] {
-    // 目录没写能听音频（平台线路、自有登录、关了「听音频」的模型）：音频照普通文件按路径写进正文，模型至少知道有这个文件
+    // 线路不支持音频或目录生成失败：按普通文件写进正文，模型至少知道有这个文件
     // 中途换了别的模型（不重启进程）：目录里它没有 audio，直接发会被换成「audio content omitted」
     const current = this.settings?.model
     if ((!this.hearsAudio || (current && current !== this.hearsAudio)) && audio.length) {
