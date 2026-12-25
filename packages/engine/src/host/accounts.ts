@@ -3,6 +3,8 @@
 // CODEX_HOME / CLAUDE_CONFIG_DIR，launchKey 带上账号 id，切换后正在跑的这一轮不受影响，下一条消息前换进程接上原对话。
 import { randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { codexLoginFile, exportEntry, readAccountFile, writeAccountExport } from '../codex/account-files'
 import {
   DEFAULT_ACCOUNT,
   viaGateway,
@@ -455,11 +457,11 @@ export class HostAccounts {
   }
 
   /** 添加的账号登录成功：读邮箱；已经在列表里的不重复添加（退出新目录里的登录） */
-  private async added(engine: AccountEngine, id: string): Promise<string | null> {
+  private async added(engine: AccountEngine, id: string, imported?: { label: string | null }): Promise<string | null> {
     const adapter = this.adapter(engine)
     const dir = this.dir(engine, id)
     const probe = await adapter.accountProbe(dir)
-    if (!probe.signedIn) return '登录命令结束了，但还没有登录成功'
+    if (!probe.signedIn || (imported && !probe.email)) return '登录命令结束了，但还没有登录成功'
     const s = this.engineState(engine)
     // 第一次添加：原来的账号登录着就先放进列表（排第一）。读它的时候另一个添加可能已经放进去了
     // （两个浏览器差不多同时登录完），放之前再看一次，免得原来的账号出现两次
@@ -481,16 +483,92 @@ export class HostAccounts {
     const same = probe.email && s.accounts.find(a => a.email && a.email.toLowerCase() === probe.email!.toLowerCase())
     if (same) {
       // 不跑退出登录（只在像素星空里生效）：新目录里刚写的凭据文件删掉
-      if (!s.cleanup.includes(id)) s.cleanup.push(id)
-      this.changed(engine, false)
-      this.sweep(engine)
+      if (imported) return 'duplicate'
+      this.forgetLater(engine, id)
+      this.publish(engine)
       return `${probe.email} 已经在列表里了`
     }
-    const row: EngineAccount = { id, email: null, plan: null, label: null, addedAt: Date.now(), status: 'ok' }
+    const row: EngineAccount = {
+      id,
+      email: null,
+      plan: null,
+      label: imported?.label ?? null,
+      addedAt: Date.now(),
+      status: 'ok',
+    }
     this.applyProbe(engine, row, probe)
     s.accounts.push(row)
-    this.changed(engine, false)
+    if (imported) {
+      try {
+        this.ctx.store.saveAccounts({ version: 1, ...this.state })
+      } catch (err) {
+        s.accounts.pop()
+        this.quotas.delete(engine + ':' + id)
+        throw err
+      }
+      this.publish(engine)
+    } else this.changed(engine, false)
     return null
+  }
+
+  async importCodex(files: string[]) {
+    const added: string[] = []
+    let duplicate = 0,
+      failed = 0
+    for (const file of files) {
+      let entries: unknown[]
+      try {
+        entries = readAccountFile(file)
+      } catch {
+        failed++
+        continue
+      }
+      if (!entries.length) failed++
+      for (const entry of entries) {
+        if (this.ctx.closing) return { added, duplicate, failed }
+        const login = codexLoginFile(entry)
+        if (!login) {
+          failed++
+          continue
+        }
+        const id = 'a_' + randomBytes(6).toString('hex')
+        const dir = this.dir('codex', id)!
+        let created = false
+        try {
+          mkdirSync(join(this.ctx.opts.dataDir, 'accounts', 'codex'), { recursive: true })
+          mkdirSync(dir, { mode: 0o700 })
+          created = true
+          writeFileSync(join(dir, 'auth.json'), JSON.stringify(login), { flag: 'wx', mode: 0o600 })
+          const name = text((entry as { name?: unknown }).name, LABEL_MAX)
+          const error = await this.added('codex', id, { label: name && !name.includes('@') ? name : null })
+          if (!error) added.push(id)
+          else if (error === 'duplicate') duplicate++
+          else failed++
+        } catch {
+          // Codex 和文件解析错误可能包含登录信息，只返回计数。
+          failed++
+        } finally {
+          if (created && !added.includes(id)) this.forgetLater('codex', id)
+        }
+      }
+    }
+    return { added, duplicate, failed }
+  }
+
+  async exportCodex(ids: string[], path: string): Promise<void> {
+    const list = await this.list('codex')
+    const entries = [...new Set(ids)].map(id => {
+      const account = list.accounts.find(a => a.id === id)
+      if (!account) throw new Error('此账号已移除')
+      const dir = this.knownDir('codex', id) ?? this.ctx.adapters.codex?.codexHome?.()
+      if (!dir) throw new Error('无法定位 Codex 目录')
+      try {
+        return exportEntry(dir, account.email, account.label)
+      } catch {
+        throw new Error('所选账号中有账号缺少可导出的 ChatGPT 文件登录，请检查登录状态或系统凭据库存储方式')
+      }
+    })
+    writeAccountExport(path, entries)
   }
 
   async switchTo(engine: EngineId, id: string): Promise<EngineAccounts> {
@@ -539,7 +617,7 @@ export class HostAccounts {
     this.quotas.delete(`${e}:${id}`)
     // 没有添加的账号了：原来的账号不能再隐藏，列表清空，界面回到单账号
     if (!s.accounts.some(a => a.id !== DEFAULT_ACCOUNT)) {
-      s.accounts = []
+      if (!s.accounts[0]?.label) s.accounts = []
       s.hideDefault = false
       s.current = DEFAULT_ACCOUNT
     }
@@ -599,9 +677,13 @@ export class HostAccounts {
   update(engine: EngineId, id: string, patch: AccountPatch): EngineAccounts {
     const e = accountEngine(engine)
     const s = this.engineState(e)
+    if (patch.label !== undefined && patch.label !== null && typeof patch.label !== 'string')
+      throw new Error('备注不对')
+    if (!s.accounts.length && id === DEFAULT_ACCOUNT && this.defaultEmail.has(e) && patch.label !== undefined) {
+      s.accounts.push({ id, email: this.defaultEmail.get(e)!, plan: null, label: null, status: 'ok', addedAt: 0 })
+    }
     const row = this.find(e, id)
     if (patch.label !== undefined) {
-      if (patch.label !== null && typeof patch.label !== 'string') throw new Error('备注不对')
       row.label = text(patch.label, LABEL_MAX)
     }
     if (patch.move === 'up') {

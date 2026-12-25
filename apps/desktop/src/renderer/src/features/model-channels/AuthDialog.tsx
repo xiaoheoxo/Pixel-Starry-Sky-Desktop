@@ -12,7 +12,8 @@ import { useSettings } from '@/features/settings/SettingsProvider'
 import { useOptionalTerminalUi } from '@/features/terminal/TerminalProvider'
 import { runMainAction } from '@/features/settings/windowBridge'
 import { AUTH_ENGINE, type AuthChannel } from './channelModel'
-import { closeAuthDialog, useAuthDialog } from './authDialogStore'
+import { AccountActions } from './AccountActions'
+import { closeAuthDialog, useAuthDialog, type AuthDialogRequest } from './authDialogStore'
 import { cancelLogin, clearLogin, sendLoginCode, startLogin, useChannelEngines, useEngineLogin } from './loginStore'
 import { accountText, channelAccount } from './channelLabels'
 import { setGoogleNote, useChannelPrefs } from './channelPrefs'
@@ -27,11 +28,14 @@ const openUrl = (url: string): void => {
 
 export function AuthDialogHost() {
   const request = useAuthDialog()
+  if (request?.accountMenu) return <AccountActions onUse={request.onUse} />
   return request ? (
     <AuthDialog
       key={`${request.channel}|${request.target ?? ''}`}
       channel={request.channel}
       target={request.target}
+      method={request.method}
+      magpieEmail={request.magpieEmail}
       onDone={request.onDone}
     />
   ) : null
@@ -40,7 +44,7 @@ export function AuthDialogHost() {
 /** 授权弹窗标题里的账号名 */
 const AUTH_NAME: Record<AuthChannel, string> = { claude: 'Claude', chatgpt: 'ChatGPT', google: 'Antigravity' }
 
-function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?: string; onDone?: () => void }) {
+function AuthDialog({ channel, target, method = 'browser', magpieEmail, onDone }: AuthDialogRequest) {
   useI18n()
   const engine = AUTH_ENGINE[channel]
   const name = AUTH_NAME[channel]
@@ -59,7 +63,7 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
 
   // 打开就开始授权（引擎没装时先让用户去装）
   useEffect(() => {
-    if (!needsInstall) void startLogin(engine, 'browser', target)
+    if (!needsInstall) void startLogin(engine, method, target)
     // 只在打开时跑一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -73,8 +77,8 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
     if (doneFired.current || !sawRunning.current) return
     if (login?.phase !== 'done' || (login.target ?? undefined) !== target) return
     doneFired.current = true
-    onDone?.()
-  }, [login?.phase, login?.target, target, onDone])
+    onDone?.(login.addedId)
+  }, [login?.phase, login?.target, login?.addedId, target, onDone])
 
   const close = (): void => {
     if (running) void cancelLogin(engine)
@@ -151,7 +155,7 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
       </p>
     )
   } else if (login.phase === 'done') {
-    const account = accountText(channelAccount(channel, info, prefs.googleNote), channel)
+    const account = target ? null : accountText(channelAccount(channel, info, prefs.googleNote), channel)
     body = (
       <div className="flex flex-col gap-3">
         <p className="flex items-center gap-2 text-fg">
@@ -193,9 +197,11 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
                 : tr('modelChannels.auth.failed')}
           </span>
         </p>
-        <p className="text-meta text-fg-muted">
-          {tr('modelChannels.auth.terminalHint', { p0: LOGIN_COMMAND[engine] })}
-        </p>
+        {!target && (
+          <p className="text-meta text-fg-muted">
+            {tr('modelChannels.auth.terminalHint', { p0: LOGIN_COMMAND[engine] })}
+          </p>
+        )}
       </div>
     )
   } else if (login.phase === 'verify') {
@@ -353,15 +359,18 @@ function AuthDialog({ channel, target, onDone }: { channel: AuthChannel; target?
           <EngineIcon engine={engine} size={18} />
           {title}
         </h3>
+        {magpieEmail && !finished && (
+          <p className="mt-3 break-all text-list">{tr('accounts.magpieLogin', { email: magpieEmail })}</p>
+        )}
         <div className="mt-3 text-list leading-relaxed text-fg-secondary">{body}</div>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          {finished && (
+          {finished && !target && (
             <Button variant="ghost" icon={SquareTerminal} onClick={inTerminal}>
               {tr('modelChannels.auth.terminal')}
             </Button>
           )}
           {finished && (
-            <Button onClick={() => void startLogin(engine, 'browser', target)}>
+            <Button onClick={() => void startLogin(engine, login?.method ?? method, target)}>
               {tr('modelChannels.action.retry')}
             </Button>
           )}

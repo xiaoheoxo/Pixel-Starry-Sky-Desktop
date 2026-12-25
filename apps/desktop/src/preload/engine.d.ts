@@ -82,6 +82,9 @@ export interface EngineBridge {
   /** 各账号的额度（缓存 60 秒，force 重新读） */
   accountsQuota(engine: EngineId, force?: boolean): Promise<EngineAccountQuota[]>
   /** 添加账号：登录进度看 engine_login（target 'add'） */
+  magpieAccounts(): Promise<string[] | null>
+  importCodexAccounts(): Promise<{ added: string[]; duplicate: number; failed: number } | null>
+  exportCodexAccounts(ids: string[]): Promise<boolean>
   addAccount(engine: EngineId, method?: 'browser' | 'device'): Promise<EngineLogin>
   reloginAccount(engine: EngineId, id: string, method?: 'browser' | 'device'): Promise<EngineLogin>
   switchAccount(engine: EngineId, id: string): Promise<EngineAccounts>

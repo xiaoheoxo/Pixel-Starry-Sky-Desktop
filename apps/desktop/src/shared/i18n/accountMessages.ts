@@ -1,5 +1,47 @@
 // 订阅账号多开（docs/ui/engine-accounts.md、engine-accounts-claude.md，样式稿 docs/ui/multi-account-mockup.html）
 export const accountMessages = {
+  'accounts.browser': { zh: '添加另一个 ChatGPT 账号', en: 'Add another ChatGPT account' },
+  'accounts.browserHint': { zh: '在本机浏览器中登录', en: 'Sign in with a browser on this computer' },
+  'accounts.device': { zh: '在另一台电脑上登录', en: 'Sign in on another computer' },
+  'accounts.deviceHint': { zh: '使用一次性设备码授权', en: 'Enter a one-time device code' },
+  'accounts.magpie': { zh: '从 Magpie 读取账号', en: 'Read accounts from Magpie' },
+  'accounts.magpieHint': {
+    zh: '查看本机账号，选择邮箱后在浏览器中登录',
+    en: 'Choose a local account and sign in in your browser',
+  },
+  'accounts.magpieLoading': { zh: '正在读取 Magpie 账号…', en: 'Reading Magpie accounts…' },
+  'accounts.magpieEmpty': { zh: 'Magpie 中没有 ChatGPT 账号', en: 'No ChatGPT accounts in Magpie' },
+  'accounts.magpieError': {
+    zh: '读取失败，请检查本机 Magpie 是否支持 magpie accounts codex --json。',
+    en: 'Could not read accounts. Check that Magpie supports magpie accounts codex --json.',
+  },
+  'accounts.magpieLogin': {
+    zh: '请在浏览器中选择 {email}，实际添加的账号以浏览器授权为准。',
+    en: 'Choose {email} in the browser. The account you authorize will be added.',
+  },
+  'accounts.magpieFile': { zh: '导入 Magpie 导出的 Sub2API 文件', en: 'Import a Sub2API file exported by Magpie' },
+  'accounts.magpieSignIn': { zh: '浏览器登录', en: 'Sign in via browser' },
+  'accounts.import': { zh: '从文件导入账号', en: 'Import accounts from a file' },
+  'accounts.importHint': {
+    zh: '支持 Codex auth.json、CLIProxyAPI 和 Sub2API',
+    en: 'Codex auth.json, CLIProxyAPI and Sub2API',
+  },
+  'accounts.imported': {
+    zh: '已添加 {added} 个账号，重复 {duplicate} 个，失败 {failed} 个',
+    en: 'Added {added}, skipped {duplicate} duplicates, {failed} failed',
+  },
+  'accounts.importFailed': {
+    zh: '请检查文件格式、登录有效期和网络连接。需要完整的 ChatGPT 登录信息。',
+    en: 'Check the file format, session validity and network. Full ChatGPT sign-in information is required.',
+  },
+  'accounts.export': { zh: '导出账号到文件', en: 'Export accounts to a file' },
+  'accounts.exportHint': { zh: '选择账号并保存为 Sub2API 文件', en: 'Save selected accounts in Sub2API format' },
+  'accounts.exported': { zh: '已导出所选账号', en: 'Selected accounts exported' },
+  'accounts.exportWarning': {
+    zh: '导出的 JSON 含有可直接登录的凭据，请妥善保管。多处使用同一份登录时，刷新可能使旧登录失效。',
+    en: 'The JSON file contains live login credentials. Keep it private. Refreshing a shared login can sign out other copies.',
+  },
+  'accounts.useNew': { zh: '在当前对话中使用首个新账号', en: 'Use the first new account for this chat' },
   'accounts.count': { zh: '共 {n} 个账号', en: '{n} accounts' },
   'accounts.switch': { zh: '切换账号', en: 'Switch account' },
   'accounts.manage': { zh: '管理账号', en: 'Manage accounts' },

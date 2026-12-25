@@ -412,6 +412,14 @@ export class EngineHost {
     return this.m.accounts.relogin(engine, id, method)
   }
 
+  importCodexAccounts(files: string[]) {
+    return this.m.accounts.importCodex(files)
+  }
+
+  exportCodexAccounts(ids: string[], path: string): Promise<void> {
+    return this.m.accounts.exportCodex(ids, path)
+  }
+
   switchAccount(engine: EngineId, id: string): Promise<EngineAccounts> {
     return this.m.accounts.switchTo(engine, id)
   }

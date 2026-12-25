@@ -373,6 +373,14 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
     )
   }
 
+  if (channel === 'chatgpt' && !remote && accounts && !multi && (state.kind === 'auth' || state.kind === 'ready')) {
+    secondary = (
+      <Button variant="ghost" onClick={() => openAccountsPage(channel)}>
+        {tr('accounts.manage')}
+      </Button>
+    )
+  }
+
   return (
     <>
       <Card

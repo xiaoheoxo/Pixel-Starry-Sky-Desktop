@@ -637,6 +637,9 @@ export const IPC_CONTRACT = {
     remote: 'engine:accountsQuota',
     trust: 'sender',
   },
+  'engine:magpieAccounts': { kind: 'invoke', route: 'local', trust: 'window' },
+  'engine:accountImport': { kind: 'invoke', route: 'local', trust: 'window' },
+  'engine:accountExport': { kind: 'invoke', route: 'local', trust: 'window' },
   'engine:accountAdd': { kind: 'invoke', route: 'selected', ids: [0], remote: 'engine:accountAdd', trust: 'sender' },
   'engine:accountRelogin': {
     kind: 'invoke',

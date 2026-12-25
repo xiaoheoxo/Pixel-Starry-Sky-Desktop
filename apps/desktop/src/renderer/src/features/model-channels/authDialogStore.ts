@@ -8,7 +8,11 @@ export interface AuthDialogRequest {
   /** 订阅账号多开时重新登录的账号 id；不传是当前账号的普通登录 */
   target?: string
   /** 登录成功后调一次 */
-  onDone?: () => void
+  onDone?: (addedId?: string) => void
+  method?: 'browser' | 'device'
+  magpieEmail?: string
+  accountMenu?: boolean
+  onUse?: (id: string) => Promise<void>
 }
 
 let open: AuthDialogRequest | null = null

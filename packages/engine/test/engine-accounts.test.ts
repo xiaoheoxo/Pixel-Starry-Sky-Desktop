@@ -7,6 +7,7 @@ import { ENGINES, type EngineAccounts, type EngineInfo, type HostEvent, type Ite
 import { EngineHost, type EngineAdapter, type EngineHostOptions } from '../src'
 import type { AccountProbe, LoginProcess, SessionContext } from '../src/adapter'
 import { removeOwnFiles } from '../src/accounts-home'
+import { codexLoginFile, exportEntry, readAccountFile, writeAccountExport } from '../src/codex/account-files'
 import { forgetCodexAccount, prepareAccountHome } from '../src/codex/accounts'
 import type { QuotaReading } from '../src/quota'
 import { HostAccounts, readAccountsFile } from '../src/host/accounts'
@@ -116,6 +117,26 @@ describe('账号目录接回原目录', () => {
 })
 
 describe('账号文件', () => {
+  it('从 Codex 文件导出到 Sub2API 再导入，只保留 ChatGPT 登录字段，拒绝不完整记录', () => {
+    const root = tmp('transfer')
+    const tokens = {
+      access_token: 'test-access',
+      refresh_token: 'test-refresh',
+      id_token: 'test-id',
+      account_id: 'test-account',
+    }
+    writeFileSync(join(root, 'auth.json'), JSON.stringify({ tokens, unrelated: 'skip' }))
+    const file = join(root, 'export.json')
+    writeAccountExport(file, [exportEntry(root, 'test@example.com', '测试')])
+    const [entry] = readAccountFile(file)
+    expect(codexLoginFile(entry)?.tokens).toEqual(tokens)
+    expect(readFileSync(file, 'utf8')).not.toContain('unrelated')
+    expect(codexLoginFile({ type: 'codex', ...tokens })?.tokens).toEqual(tokens)
+    expect(codexLoginFile({ type: 'claude', ...tokens })).toBeNull()
+    expect(codexLoginFile({ ...tokens, refresh_token: null })).toBeNull()
+    expect(() => writeAccountExport(join(root, 'auth.json'), [exportEntry(root, null, null)])).toThrow()
+  })
+
   it('Dot 可解析未写入账号文件的原有默认登录；隐藏的默认账号和未知账号仍拒绝', () => {
     const accounts = (saved: unknown) =>
       new HostAccounts({
@@ -241,7 +262,11 @@ function setup(
       emails.delete(dir)
     },
     accountProbe: async (dir): Promise<AccountProbe> => {
-      const email = emails.get(dir) ?? null
+      const file = dir && join(dir, 'auth.json')
+      const email =
+        file && existsSync(file)
+          ? JSON.parse(readFileSync(file, 'utf8')).tokens.account_id + '@example.com'
+          : (emails.get(dir) ?? null)
       return {
         signedIn: !!email,
         email,
@@ -369,6 +394,30 @@ function latch() {
 }
 
 describe('宿主的账号列表', () => {
+  it('混合导入逐项验证，跳过重复和残缺记录，导出只包含勾选的账号', async () => {
+    const { host, root } = setup()
+    const row = {
+      type: 'codex',
+      id_token: 'id',
+      access_token: 'access-test',
+      refresh_token: 'refresh-test',
+      account_id: 'work',
+    }
+    const input = join(root, 'accounts.json')
+    writeFileSync(input, JSON.stringify([row, row, { ...row, account_id: 'second' }, { type: 'codex' }]))
+    const result = await host.importCodexAccounts([input])
+    expect(result).toMatchObject({ duplicate: 1, failed: 1 })
+    expect(result.added).toHaveLength(2)
+    expect((await host.accounts('codex')).current).toBe('default')
+    const path = join(root, 'selected.json')
+    await host.exportCodexAccounts([result.added[1]], path)
+    const rows = readAccountFile(path)
+    expect(rows).toHaveLength(1)
+    expect(codexLoginFile(rows[0])?.tokens.account_id).toBe('second')
+    expect(JSON.stringify(result)).not.toContain('access-test')
+    expect(await host.importCodexAccounts([path])).toEqual({ added: [], failed: 0, duplicate: 1 })
+  })
+
   it('绑定的两个会话并行，换号只影响这个会话以后发送的消息', async () => {
     const gate = latch()
     const { host, root, addAccount, sends } = setup({ gate: n => (n === 1 ? gate.wait() : Promise.resolve()) })
