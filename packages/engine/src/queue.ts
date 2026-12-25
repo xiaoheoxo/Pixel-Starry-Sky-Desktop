@@ -8,6 +8,7 @@ export interface QueueFile {
 }
 
 export const queueSettings = (r: SessionRecord): QueueSettings => ({
+  ...(r.subscription ? { subscription: { ...r.subscription } } : r.subscription === null ? { subscription: null } : {}),
   model: r.model,
   effort: r.effort,
   platform: r.platform ? { ...r.platform } : null,
@@ -49,12 +50,25 @@ export function messageInput(
   if (s.engine !== undefined && !(typeof s.engine === 'string' && Object.hasOwn(ENGINES, s.engine)))
     throw new Error('排队消息的引擎无效')
   const engine = s.engine ?? record.nextEngine ?? record.engine
+  const subscription = s.subscription === undefined ? record.subscription : s.subscription
+  if (
+    subscription != null &&
+    ((subscription.engine !== 'codex' && subscription.engine !== 'claude') ||
+      typeof subscription.id !== 'string' ||
+      !subscription.id)
+  )
+    throw new Error('排队消息的订阅账号无效')
   return {
     text: v.text.trim(),
     clientMessageId: v.clientMessageId,
     ...(attachments.length ? { attachments } : {}),
     ...(files.length ? { files } : {}),
     settings: {
+      ...(subscription
+        ? { subscription: { engine: subscription.engine, id: subscription.id } }
+        : subscription === null
+          ? { subscription: null }
+          : {}),
       model: s.model,
       effort: s.effort,
       platform: p ? { groupId: p.groupId, account: p.account } : null,
