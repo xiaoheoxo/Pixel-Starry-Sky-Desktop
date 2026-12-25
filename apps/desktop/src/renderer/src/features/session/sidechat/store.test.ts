@@ -49,4 +49,23 @@ describe('旁聊的图片和查找步骤', () => {
     addSideStep('s4', { kind: 'read', target: 'b.ts' })
     expect(sideEntries('s4')[0]!.steps).toEqual([{ kind: 'read', target: 'a.ts' }])
   })
+
+  it('追问、查询和回复只替换当前条目，已完成的问答可复用渲染结果', async () => {
+    const id = 's5'
+    await askSide(id, '第一问', async () => '答复')
+    const first = sideEntries(id)[0]
+    let finish!: (answer: string) => void
+    const asking = askSide(id, '追问', () => new Promise<string>(resolve => (finish = resolve)))
+    const pending = sideEntries(id)[1]
+    expect(sideEntries(id)[0]).toBe(first)
+    addSideStep(id, { kind: 'read', target: 'a.ts' })
+    const reading = sideEntries(id)[1]
+    expect(sideEntries(id)[0]).toBe(first)
+    expect(reading).not.toBe(pending)
+    finish('新答复')
+    await asking
+    expect(sideEntries(id)[0]).toBe(first)
+    expect(sideEntries(id)[1]).not.toBe(reading)
+    expect(sideEntries(id)[1]?.answer).toBe('新答复')
+  })
 })

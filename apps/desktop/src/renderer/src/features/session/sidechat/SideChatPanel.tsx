@@ -1,5 +1,5 @@
 // 旁聊面板（docs/ui/rewind-fork-sidechat.md §3）：对话区右侧，上面问答，下面输入框；不进主对话
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, MessagesSquare, Paperclip, Square, Trash2, X } from 'lucide-react'
 import type { SideStep } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -11,7 +11,8 @@ import { transferFiles, useChannelAttachments } from '@/features/channels/useCha
 import { ImageAttachments } from '../attachments/ImageAttachments'
 import { FileAttachments } from '../attachments/FileAttachments'
 import { updateFiles, updateImages } from '../attachments/drafts'
-import { askSide, clearSide, stopSide, useSideChat, type SideAsk, type SideCancel } from './store'
+import { isComposingKey } from '../live/approvals/cardKeys'
+import { askSide, clearSide, stopSide, useSideChat, type SideAsk, type SideCancel, type SideEntry } from './store'
 
 const stepText = (step: SideStep): string => tr(`side.step.${step.kind}`, { target: step.target })
 
@@ -39,7 +40,8 @@ export function SideChatPanel({
 }) {
   useI18n()
   const entries = useSideChat(sessionId)
-  const [draft, setDraft] = useState('')
+  // 组字期间让浏览器维护原文和选区，面板只关心发送按钮是否可用。
+  const [hasText, setHasText] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const pending = entries.some(e => e.pending)
@@ -50,7 +52,7 @@ export function SideChatPanel({
   const [dragging, setDragging] = useState(false)
   const canAttach = look && !disabledReason
   const attached = attach.images.length > 0 || attach.files.length > 0
-  const canSend = (!!draft.trim() || attached) && !attach.busy && !pending && !disabledReason
+  const canSend = (hasText || attached) && !attach.busy && !pending && !disabledReason
 
   // 和没发出去的文字一样，关掉面板就不留；打开时也清，上次没关面板就退出应用的会留在草稿库里
   useEffect(() => {
@@ -65,7 +67,8 @@ export function SideChatPanel({
   useEffect(() => {
     // draft：对话区右键「在旁聊里问」，引用的文字放进输入框，等用户写完问题再发
     if (initialQuestion?.draft) {
-      setDraft(initialQuestion.text)
+      if (input.current) input.current.value = initialQuestion.text
+      setHasText(/\S/.test(initialQuestion.text))
       requestAnimationFrame(() => {
         const el = input.current
         el?.focus()
@@ -85,7 +88,7 @@ export function SideChatPanel({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (e.key !== 'Escape' || e.defaultPrevented || isComposingKey(e)) return
       if (!list.current?.closest('aside')?.contains(document.activeElement)) return
       e.preventDefault()
       onClose()
@@ -95,10 +98,12 @@ export function SideChatPanel({
   }, [onClose])
 
   const submit = (): void => {
-    if (!canSend) return
+    const el = input.current
+    if (!canSend || !el) return
     const sent = { images: attach.images, files: attach.files }
-    void askSide(sessionId, draft, ask, sent)
-    setDraft('')
+    void askSide(sessionId, el.value, ask, sent)
+    el.value = ''
+    setHasText(false)
     if (attached) void attach.clear(sent).catch(() => {})
   }
 
@@ -144,53 +149,8 @@ export function SideChatPanel({
       </header>
       <div ref={list} className="selectable flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         <p className="text-meta text-fg-muted">{tr(look ? 'side.hintLook' : 'side.hint')}</p>
-        {entries.map(e => (
-          <div key={e.id} data-side-entry className="flex flex-col gap-2">
-            {e.images.length > 0 && (
-              <div className="self-end">
-                <ImageAttachments images={e.images} caption={false} />
-              </div>
-            )}
-            {e.files.length > 0 && (
-              <div className="max-w-full self-end">
-                <FileAttachments files={e.files} />
-              </div>
-            )}
-            {e.question && (
-              <div className="max-w-full self-end rounded-xl bg-subtle px-3 py-2 text-list [overflow-wrap:anywhere] whitespace-pre-wrap text-fg">
-                {e.question}
-              </div>
-            )}
-            {!e.pending && e.steps.length > 0 && (
-              <details className="text-meta text-fg-muted">
-                <summary className="cursor-pointer">{tr('side.looked', { count: e.steps.length })}</summary>
-                <ul className="mt-1 flex flex-col gap-0.5 pl-4 [overflow-wrap:anywhere]">
-                  {e.steps.map((step, i) => (
-                    <li key={i}>{stepText(step)}</li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {e.pending ? (
-              <div className="flex min-w-0 items-center gap-2 text-list text-fg-muted">
-                <Spinner size={13} />
-                <span className="truncate">
-                  {e.steps.length ? tr('side.lookingNow', { step: stepText(e.steps.at(-1)!) }) : tr('side.answering')}
-                </span>
-              </div>
-            ) : e.error ? (
-              <div role="alert" className="text-list text-danger">
-                {e.error}
-              </div>
-            ) : (
-              <div className="group/side flex flex-col gap-1">
-                <Markdown text={e.answer ?? ''} />
-                <span className="opacity-0 transition-opacity group-hover/side:opacity-100">
-                  <CopyButton text={e.answer ?? ''} label={tr('side.copy')} iconOnly />
-                </span>
-              </div>
-            )}
-          </div>
+        {entries.map(entry => (
+          <SideReply key={entry.id} entry={entry} />
         ))}
         {entries.length === 0 && <p className="text-meta text-fg-faint">{tr('side.empty')}</p>}
       </div>
@@ -234,7 +194,7 @@ export function SideChatPanel({
           <textarea
             ref={input}
             rows={1}
-            value={draft}
+            spellCheck={false}
             disabled={!!disabledReason}
             placeholder={tr(look ? 'side.placeholderLook' : 'side.placeholder')}
             aria-label={tr('side.placeholder')}
@@ -242,9 +202,9 @@ export function SideChatPanel({
               const pasted = canAttach ? transferFiles(e.clipboardData) : []
               if (pasted.length) attach.add(pasted)
             }}
-            onChange={e => setDraft(e.target.value)}
+            onInput={e => setHasText(/\S/.test(e.currentTarget.value))}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e.nativeEvent)) {
                 e.preventDefault()
                 submit()
               }
@@ -262,3 +222,56 @@ export function SideChatPanel({
     </aside>
   )
 }
+
+// 旁聊只替换有变化的那一条，打字、主对话流式输出、查询进度都不必重算旧附件。
+const SideReply = memo(function SideReply({ entry: e }: { entry: SideEntry }) {
+  useI18n()
+  return (
+    <div data-side-entry className="flex flex-col gap-2">
+      {e.images.length > 0 && (
+        <div className="self-end">
+          <ImageAttachments images={e.images} caption={false} />
+        </div>
+      )}
+      {e.files.length > 0 && (
+        <div className="max-w-full self-end">
+          <FileAttachments files={e.files} />
+        </div>
+      )}
+      {e.question && (
+        <div className="max-w-full self-end rounded-xl bg-subtle px-3 py-2 text-list [overflow-wrap:anywhere] whitespace-pre-wrap text-fg">
+          {e.question}
+        </div>
+      )}
+      {!e.pending && e.steps.length > 0 && (
+        <details className="text-meta text-fg-muted">
+          <summary className="cursor-pointer">{tr('side.looked', { count: e.steps.length })}</summary>
+          <ul className="mt-1 flex flex-col gap-0.5 pl-4 [overflow-wrap:anywhere]">
+            {e.steps.map((step, i) => (
+              <li key={i}>{stepText(step)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {e.pending ? (
+        <div className="flex min-w-0 items-center gap-2 text-list text-fg-muted">
+          <Spinner size={13} />
+          <span className="truncate">
+            {e.steps.length ? tr('side.lookingNow', { step: stepText(e.steps.at(-1)!) }) : tr('side.answering')}
+          </span>
+        </div>
+      ) : e.error ? (
+        <div role="alert" className="text-list text-danger">
+          {e.error}
+        </div>
+      ) : (
+        <div className="group/side flex flex-col gap-1">
+          <Markdown text={e.answer ?? ''} />
+          <span className="opacity-0 transition-opacity group-hover/side:opacity-100">
+            <CopyButton text={e.answer ?? ''} label={tr('side.copy')} iconOnly />
+          </span>
+        </div>
+      )}
+    </div>
+  )
+})
