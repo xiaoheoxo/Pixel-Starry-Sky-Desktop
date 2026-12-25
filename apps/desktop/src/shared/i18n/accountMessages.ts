@@ -1,5 +1,9 @@
 // 订阅账号多开（docs/ui/engine-accounts.md、engine-accounts-claude.md，样式稿 docs/ui/multi-account-mockup.html）
 export const accountMessages = {
+  'accounts.forSession': { zh: '此对话的账号', en: 'Account for this chat' },
+  'accounts.follow': { zh: '跟随全局账号', en: 'Follow the global account' },
+  'accounts.unavailable': { zh: '重新选择账号', en: 'Choose an account' },
+  'accounts.nextTurn': { zh: '下一条生效', en: 'Next message' },
   'accounts.browser': { zh: '添加另一个 ChatGPT 账号', en: 'Add another ChatGPT account' },
   'accounts.browserHint': { zh: '在本机浏览器中登录', en: 'Sign in with a browser on this computer' },
   'accounts.device': { zh: '在另一台电脑上登录', en: 'Sign in on another computer' },
@@ -42,6 +46,11 @@ export const accountMessages = {
     en: 'The JSON file contains live login credentials. Keep it private. Refreshing a shared login can sign out other copies.',
   },
   'accounts.useNew': { zh: '在当前对话中使用首个新账号', en: 'Use the first new account for this chat' },
+  'accounts.search': { zh: '搜索账号或模型', en: 'Search accounts or models' },
+  'accounts.modelReset': {
+    zh: '此账号的模型列表中没有原模型，已改用默认模型',
+    en: 'The previous model is unavailable for this account. Using the default model.',
+  },
   'accounts.count': { zh: '共 {n} 个账号', en: '{n} accounts' },
   'accounts.switch': { zh: '切换账号', en: 'Switch account' },
   'accounts.manage': { zh: '管理账号', en: 'Manage accounts' },
@@ -81,8 +90,8 @@ export const accountMessages = {
   'accounts.original': { zh: '本机原来的登录', en: 'Original sign-in on this computer' },
   'accounts.pageTitle': { zh: '{channel} 账号', en: '{channel} accounts' },
   'accounts.pageDesc': {
-    zh: '每个账号只登录一次，之后点「切换」马上生效。对话记录、插件、MCP 设置所有账号共用；登录凭据由 {engine} 自己保存，像素星空不读取。',
-    en: 'Sign in to each account once, then switch instantly. Conversations, plugins and MCP settings are shared; credentials are stored by {engine} itself and never read by PixelSky.',
+    zh: '每个账号只需登录一次。输入框可以单独选择账号。{engine} 的对话记录、插件和 MCP 设置由各账号共用。',
+    en: 'Sign in once per account and choose an account in each chat. Accounts share {engine} history, plugins and MCP settings.',
   },
   'accounts.pageDescClaude': {
     zh: '每个账号只登录一次，之后点「切换」马上生效。对话记录、技能、插件、MCP 服务器所有账号共用；在添加的账号下改的设置只对那个账号有效。登录凭据由 {engine} 自己保存，像素星空不读取。',
@@ -99,8 +108,8 @@ export const accountMessages = {
     en: 'No other accounts yet. Once added, switch here or from the model menu.',
   },
   'accounts.footer': {
-    zh: '换账号后，正在进行的对话从下一条消息开始用新账号（会重新连接，记录不丢）。',
-    en: 'After switching, ongoing conversations use the new account from the next message (they reconnect, history is kept).',
+    zh: '这里切换全局账号。跟随全局的对话从下一条消息开始使用新账号，单独指定账号的对话继续使用所选账号。',
+    en: 'This changes the global account for subsequent messages. Chats with a selected account keep their own choice.',
   },
   'accounts.adding': { zh: '正在添加账号', en: 'Adding an account' },
   'accounts.reloggingIn': { zh: '正在重新登录 {name}', en: 'Signing in to {name} again' },
@@ -140,7 +149,7 @@ export const accountMessages = {
   'accounts.autoNotice': { zh: '换的时候', en: 'When switching' },
   'accounts.autoNoticeDesc': { zh: '在对话里提示一句', en: 'Show a note in the conversation' },
   'accounts.menuHint': {
-    zh: '换了之后这个对话从下一条消息起用新账号，记录不丢。',
+    zh: '仅切换此对话，从下一条消息起生效。',
     en: 'This conversation uses the new account from the next message; history is kept.',
   },
   'accounts.back': { zh: '返回模型通道', en: 'Back to model channels' },

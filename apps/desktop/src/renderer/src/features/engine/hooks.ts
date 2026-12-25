@@ -223,6 +223,8 @@ export type SourceMenuController = Pick<
   | 'saveAsDefault'
   | 'channel'
   | 'applyChoice'
+  | 'subscription'
+  | 'pendingAccount'
 > & { engines: EngineLite[]; engine: EngineLite | null }
 
 /** 演示模式里输入框选的执行引擎（只在内存里） */
@@ -242,6 +244,7 @@ export function useDemoSourceController(): SourceMenuController {
     },
     () => demoEngine,
   )
+  const [subscription, setSubscription] = useState<SessionSettings['subscription']>(null)
   const platform = usePlatform(engineId)
   const endpoints = providersFor(useProviders().providers, engineId)
   const isPlatform = platform.source === 'platform'
@@ -250,6 +253,7 @@ export function useDemoSourceController(): SourceMenuController {
   const engines = isDemo ? demo().engines.status : []
   return {
     started: false,
+    subscription,
     source: platform.source,
     channel: channelOf(engineId, platform.source),
     groupId: isPlatform ? platform.groupId : null,
@@ -285,6 +289,7 @@ export function useDemoSourceController(): SourceMenuController {
           ? setDefaultModel(m, engineId)
           : setDefaultSelfModel(m, engineId),
     applyChoice: async c => {
+      if (c.subscription !== undefined) setSubscription(c.subscription)
       writeChoiceDefault(c)
       setDemoEngine(c.engine)
     },
@@ -380,6 +385,8 @@ export interface ComposerController {
    * 在通道菜单里选了一个模型：新任务连执行引擎一起换；已开始的对话一次改好引擎、来源、线路 / 接口和模型
    * （换通道 / 换引擎要先在界面上确认；运行中的从下一条消息起生效）。「接着上次」时同时写回新任务默认（§2.6）
    */
+  subscription?: SessionSettings['subscription']
+  pendingAccount?: boolean
   applyChoice(choice: ChannelChoice): Promise<void>
   blocker: SourceBlocker | null
   engines: EngineInfo[]
@@ -490,6 +497,7 @@ export interface ComposerController {
 }
 
 interface Draft {
+  subscription?: SessionSettings['subscription']
   engine: EngineId
   effort: Effort | null
   permissionMode: PermissionMode
@@ -523,7 +531,12 @@ export function useComposerController(
     (snap ? (snap.record.nextEngine ?? snap.record.engine) : null) ?? draft?.engine ?? defaults?.engine ?? 'claude'
   const platform = usePlatform(selectedEngineId)
   const providers = useProviders()
-  const catalog = useEngineCatalog(selectedEngineId)
+  const subscription = snap ? snap.record.subscription : draft?.subscription
+  const catalog = useEngineCatalog(
+    selectedEngineId,
+    true,
+    subscription?.engine === selectedEngineId ? subscription.id : undefined,
+  )
   // 订阅「新任务用什么」（接着上次 / 固定为），设置里改了菜单跟着变
   useChannelPrefs()
   useEffect(() => {
@@ -636,9 +649,9 @@ export function useComposerController(
           : {}),
       }
     else if (needsBalance(group) && balance !== null && balance <= 0) blocker = { kind: 'balance' }
-  } else if (engine && engine.status === 'unauthenticated') {
+  } else if (engine && engine.status === 'unauthenticated' && subscription?.engine !== engineId) {
     blocker = { kind: 'self-auth', message: engine.message ?? tr('engine.hooks.isNotSignedIn', { p0: engine.name }) }
-  } else if (engine && engine.status !== 'ready') {
+  } else if (engine && engine.status !== 'ready' && engine.status !== 'unauthenticated') {
     blocker = { kind: 'self-missing', message: engine.message ?? tr('engine.hooks.isUnavailable', { p0: engine.name }) }
   } else if (selectedEngineId === engineId && pixelSelfMissing(engineId, source, catalog)) {
     // 像素星空用自有、命令行一个模型都没有（没配 Key）：发出去必然失败
@@ -840,11 +853,10 @@ export function useComposerController(
   const applyChoice = async (c: ChannelChoice): Promise<void> => {
     const last = getChannelPrefs().newTask.mode === 'last'
     if (!started || !record) {
-      if (c.engine !== engineId) patch({ engine: c.engine, ...panelDefaults(c.engine) })
-      else {
-        const effortPatch = effortPatchFor(c.model)
-        if (effortPatch.effort !== undefined) patch(effortPatch)
-      }
+      const update = c.engine !== engineId ? { engine: c.engine, ...panelDefaults(c.engine) } : effortPatchFor(c.model)
+      const selection = c.subscription === undefined ? {} : { subscription: c.subscription }
+      if (record) await b.updateSession(record.id, { ...update, ...selection })
+      else setDraft(previous => ({ ...(previous ?? base), ...update, ...selection }))
       if (last) rememberNewTask(c)
       else writeChoiceDefault(c)
       return
@@ -857,6 +869,7 @@ export function useComposerController(
     await b.updateSession(record.id, {
       ...(c.engine !== engineId ? { engine: c.engine } : {}),
       ...sourcePatch,
+      ...(c.subscription !== undefined ? { subscription: c.subscription } : {}),
       ...effortPatch,
     })
     if (last) rememberNewTask(c)
@@ -950,6 +963,12 @@ export function useComposerController(
     setProvider,
     setModel,
     channel: channelOf(engineId, source),
+    subscription,
+    pendingAccount:
+      !!exec &&
+      source === 'self' &&
+      (exec.subscription?.engine === engineId ? exec.subscription.id : null) !==
+        (subscription?.engine === engineId ? subscription.id : null),
     applyChoice,
     saveAsDefault: () => {
       if (source === 'platform') saveDefault({ source, groupId, model }, engineId)
@@ -1128,6 +1147,7 @@ export function useComposerController(
         ],
       })
       const panel = {
+        ...(subscription ? { subscription } : {}),
         effort: record ? record.effort : base.effort,
         permissionMode: mode,
         // 先出计划开着：新对话批准后同样回到这一档
@@ -1160,7 +1180,10 @@ export function useComposerController(
       const usePlatform = source === 'platform',
         useCustom = source === 'custom'
       if ((usePlatform && (platform.loading || !groupId || !model)) || (useCustom && !providerId)) return false
-      if (engine?.status !== 'ready' && !((usePlatform || useCustom) && engine?.status === 'unauthenticated'))
+      if (
+        engine?.status !== 'ready' &&
+        !((usePlatform || useCustom || subscription?.engine === engineId) && engine?.status === 'unauthenticated')
+      )
         return false
       const workspace = draftKey ? draftWorkspace(draftKey) : null
       const projectId = workspace?.projectId ?? getEngineState().currentProjectId
@@ -1230,7 +1253,11 @@ export function useComposerController(
       }
       // 欢迎页：先确认引擎可用、有项目，再创建会话
       const info = engine ?? (await b.engines()).find(e => e.id === engineId)
-      if (info && info.status !== 'ready' && !((usePlatform || useCustom) && info.status === 'unauthenticated'))
+      if (
+        info &&
+        info.status !== 'ready' &&
+        !((usePlatform || useCustom || subscription?.engine === engineId) && info.status === 'unauthenticated')
+      )
         throw new Error(info.message ?? tr('session.ModelSourceMenu.isTemporarilyUnavailable', { p0: info.name }))
       const workspace = draftKey ? draftWorkspace(draftKey) : null
       const projectId = workspace?.projectId ?? getEngineState().currentProjectId ?? (await addProject())

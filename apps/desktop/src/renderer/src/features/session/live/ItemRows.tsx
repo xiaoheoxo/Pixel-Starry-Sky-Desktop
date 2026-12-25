@@ -1575,7 +1575,7 @@ export function NoticeRow({ item, sessionId }: { item: ItemOf<'notice'>; session
       {/* 自动换了账号：换回去 / 关闭自动切换放在文字下面一行（文字长，放右边会把它挤成一窄条） */}
       {item.account && (
         <div className="mt-1 ml-[23px]">
-          <AccountNoticeActions account={item.account} onError={setActionError} />
+          <AccountNoticeActions sessionId={sessionId} account={item.account} onError={setActionError} />
         </div>
       )}
       {/* 没换成账号：有已登出的给「重新登录」 */}
