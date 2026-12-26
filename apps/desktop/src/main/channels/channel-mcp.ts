@@ -93,6 +93,7 @@ const flowDetails = {
 const LEAD_TOOLS = new Set([
   'get_quota',
   'draft_flow',
+  'reassign_step',
   'assign_task',
   'send_message',
   'get_status',
@@ -179,6 +180,21 @@ const TOOLS = [
         steps: { ...flowDetails.steps, minItems: 1 },
       },
       required: ['title', 'steps'],
+    },
+    annotations: WRITE,
+  },
+  {
+    name: 'reassign_step',
+    description:
+      '按用户要求改派本频道流程中仍在排队的步骤，保留原卡和依赖。用 channel_read 查流程消息 id，thread_read 查看步骤和排队状态，序号从 1 开始。不指定成员时自动选择空闲成员。已经开工或需要用户确认时请用户在画布操作，切勿用 assign_task 重复派发。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        flow_id: { type: 'string', minLength: 1 },
+        step: { type: 'integer', minimum: 1 },
+        member: { type: 'string', description: '接手成员名称，省略时选择空闲成员' },
+      },
+      required: ['flow_id', 'step'],
     },
     annotations: WRITE,
   },
@@ -562,6 +578,8 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
           return text(await c.toolQuota(sessionId, str(args, 'member')))
         case 'draft_flow':
           return text(await c.toolDraftFlow(sessionId, str(args, 'title', true)!, args.steps, args.brief))
+        case 'reassign_step':
+          return text(await c.toolReassignStep(sessionId, str(args, 'flow_id', true)!, args.step, str(args, 'member')))
         case 'assign_task':
           return text(await c.toolPropose(sessionId, str(args, 'member', true)!, str(args, 'request', true)!, true))
         case 'send_message':

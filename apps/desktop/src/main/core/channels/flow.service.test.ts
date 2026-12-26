@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptySnapshot, type MessageInput } from '@pixelsky/protocol'
-import { SYSTEM_AUTHOR } from '../../../shared/types/channels'
+import { DEFAULT_LEAD_AUTO, SYSTEM_AUTHOR } from '../../../shared/types/channels'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary, UsageRecord } from '@pixelsky/protocol'
 import type {
   AgentInput,
@@ -177,6 +177,34 @@ afterEach(async () => {
 })
 
 describe('流程调度', () => {
+  it('牵头工具只接管可自动放行的排队步骤，同频道其他成员不能使用，已经开工的步骤不能被工具打断', async () => {
+    const { c, ch, a, b, r } = await setup()
+    await c.update(ch, { lead: r })
+    await c.post(ch, { text: '请安排工作', clientId: 'lead' })
+    await settle()
+    const lead = tasks(c, ch)[0].sessionId!
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '并行',
+      steps: [
+        { id: 'a', title: '框架', memberId: a, deps: [] },
+        { id: 'b', title: '回放', memberId: a, deps: [] },
+      ],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    expect(c.toolThread(lead, messageId)).toContain('回放 · 画师 · 排队中')
+    await expect(c.toolReassignStep(sessionOf(c, ch, 'a'), messageId, 2)).rejects.toThrow('主 Agent')
+    await expect(c.toolReassignStep(lead, messageId, 1)).rejects.toThrow('开工')
+    await c.update(ch, { leadAuto: { ...DEFAULT_LEAD_AUTO, on: false } })
+    await expect(c.toolReassignStep(lead, messageId, 2)).rejects.toThrow('自动放行')
+    await c.update(ch, { leadAuto: DEFAULT_LEAD_AUTO })
+    await c.toolReassignStep(lead, messageId, 2)
+    await settle()
+    expect(stepOf(c, ch, 'b').memberId).toBe(b)
+    expect(tasks(c, ch)).toHaveLength(3)
+  })
+
   it('牵头收到改派指令时不等目录，原卡直接换队列，逆序交付后只汇总一次', async () => {
     const { c, ch, a, b, r } = await setup()
     await c.update(ch, { lead: r })
@@ -400,6 +428,11 @@ describe('流程调度', () => {
     })
     expect(promptTo(s1)).toContain('① 画贴图')
     expect(promptTo(s1)).not.toMatch(/程序员|审查员|整个流程|D:\/web|attachment_read|headline|git add -A/)
+    expect(c.toolThread(s1)).toContain('① 画贴图 · 画师 · 排队中')
+    const id = lastTo(s1).clientMessageId!
+    c.hostEvent(
+      ev(s1, { type: 'item_completed', item: { kind: 'user', id, text: '', createdAt: 0, turnId: `turn-${id}` } }),
+    )
     expect(c.toolThread(s1)).toContain('① 画贴图 · 画师 · 进行中')
     expect(c.toolThread(s1)).toContain('② 写代码 · 程序员')
     expect(c.toolDone(s1, { summary: '贴图画好了', files: ['assets/btn.png'] })).toContain('已交付')

@@ -352,6 +352,7 @@ describe('子智能体类型', () => {
       'member_ask',
       'user_ask',
       'draft_flow',
+      'reassign_step',
       'assign_task',
       'send_message',
       'stop',

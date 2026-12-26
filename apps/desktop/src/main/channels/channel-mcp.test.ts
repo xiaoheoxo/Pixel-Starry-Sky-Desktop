@@ -24,6 +24,7 @@ function fakeChannels(calls: unknown[][]): Channels {
     toolReply: async (...args: unknown[]) => (calls.push(['reply', ...args]), '已发'),
     toolQuota: async (...args: unknown[]) => (calls.push(['quota', ...args]), '共用额度'),
     toolDraftFlow: async (...args: unknown[]) => (calls.push(['draft', ...args]), '草稿'),
+    toolReassignStep: async (...args: unknown[]) => (calls.push(['move', ...args]), '已改派'),
     toolPropose: async (...args: unknown[]) => (calls.push(['propose', ...args]), '已提议'),
     toolAttachments: async () => ({ text: '1 张图片', images: [{ dataBase64: 'QUJD', mediaType: 'image/png' }] }),
     toolHandover: async () => {
@@ -59,6 +60,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
       'channel_reply',
       'get_quota',
       'draft_flow',
+      'reassign_step',
       'assign_task',
       'send_message',
       'get_status',
@@ -83,7 +85,9 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(tools.find(t => t.name === 'member_list')?.annotations?.readOnlyHint).toBe(true)
     channels.toolScope = () => 'lead'
     const leadTools = (await client.listTools()).tools.map(t => t.name)
-    expect(leadTools).toEqual(expect.arrayContaining(['member_list', 'draft_flow', 'assign_task', 'update_plan', 'user_ask']))
+    expect(leadTools).toEqual(
+      expect.arrayContaining(['member_list', 'draft_flow', 'assign_task', 'update_plan', 'user_ask']),
+    )
     expect(leadTools).not.toContain('task_done')
     expect(leadTools).not.toContain('task_handover')
     channels.toolScope = () => 'member'
@@ -91,6 +95,8 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(peerTools).toContain('task_propose')
     expect(peerTools).not.toContain('stop')
     expect(peerTools).not.toContain('assign_task')
+    expect(peerTools).not.toContain('reassign_step')
+    expect(leadTools).toContain('reassign_step')
     expect(peerTools).not.toContain('draft_flow')
     expect(peerTools).not.toContain('get_quota')
     channels.toolScope = () => 'flow'
@@ -144,6 +150,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(text(await client.callTool({ name: 'get_quota', arguments: { member: '文档' } }))).toBe('共用额度')
     const draft = { title: '写说明', steps: [{ member: '文档', title: '整理用法' }], brief: { goal: '可操作' } }
     expect(text(await client.callTool({ name: 'draft_flow', arguments: draft }))).toBe('草稿')
+    await client.callTool({ name: 'reassign_step', arguments: { flow_id: 'flow1', step: 8 } })
     await client.callTool({ name: 'assign_task', arguments: { member: '文档', request: '检查说明' } })
     const missing = await client.callTool({ name: 'channel_reply', arguments: {} })
     expect(missing.isError).toBe(true)
@@ -166,6 +173,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
       ['propose', 's1', '文档', '写'],
       ['quota', 's1', '文档'],
       ['draft', 's1', draft.title, draft.steps, draft.brief],
+      ['move', 's1', 'flow1', 8, undefined],
       ['propose', 's1', '文档', '检查说明', true],
       ['wakeup', 's1', { text: '看 CI', after_minutes: 30 }],
     ])

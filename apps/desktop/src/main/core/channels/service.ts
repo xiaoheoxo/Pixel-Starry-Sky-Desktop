@@ -2291,9 +2291,11 @@ export class Channels {
     // 主 Agent 已经派活或在卡上列出分工，回复里的 @ 不能重复派活或提前启动草稿。
     if (
       c.lead === run.memberId &&
-      this.store.messages.get(c.id)?.some(
-        m => m.kind === 'message' && (m.proposal?.parentTaskId === task.id || (m.flow && m.replyToId === task.id)),
-      )
+      this.store.messages
+        .get(c.id)
+        ?.some(
+          m => m.kind === 'message' && (m.proposal?.parentTaskId === task.id || (m.flow && m.replyToId === task.id)),
+        )
     )
       return []
     const members = this.channelMembers(c)
@@ -3980,11 +3982,13 @@ export class Channels {
     const kind =
       m.kind === 'task'
         ? '任务卡'
-        : m.kind === 'message' && m.proposal
-          ? '提议'
-          : m.kind === 'message' && m.memberChange
-            ? '成员卡'
-            : '消息'
+        : m.kind === 'message' && m.flow
+          ? '流程 ' + m.flow.status
+          : m.kind === 'message' && m.proposal
+            ? '提议'
+            : m.kind === 'message' && m.memberChange
+              ? '成员卡'
+              : '消息'
     // 旧消息和标题可能在代理对中间截过，Codex 会拒收含孤立代理项的整页 JSON。
     return wellFormed(`[${kind} id=${m.id} · ${time}${replies ? ` · 串里 ${replies} 条` : ''}] ${line}`)
   }
@@ -4047,6 +4051,8 @@ export class Channels {
       if (next < whole.length) head += `\n…${fullNote(this.deps.locale(), root.id, resultLength(whole), next)}`
       if (offset) return head
     } else head = this.toolLine(root.kind === 'message' ? { ...root, threadId: null } : root, items.length) ?? root.id
+    if (replyOffset === undefined && root.kind === 'message' && root.flow)
+      head += '\n' + this.flowLines(root.flow).join('\n')
     if (replyOffset === undefined && root.kind === 'task' && root.flow) {
       const flow = this.flowMessage(c.id, root.flow.messageId)?.flow
       if (flow) head += `\n${flow.title}\n${this.flowLines(flow).join('\n')}`
@@ -4400,13 +4406,17 @@ export class Channels {
     if (this.isTeam(c.id)) throw new Error('团队频道暂时不支持流程')
     const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, FLOW_TITLE_MAX)
     if (!title) throw new Error('流程标题不能为空')
-    const existing = this.store.messages.get(c.id)?.find(
-      m => m.kind === 'message' && m.replyToId === task.id && m.flow?.status === 'draft',
-    )
+    const existing = this.store.messages
+      .get(c.id)
+      ?.find(m => m.kind === 'message' && m.replyToId === task.id && m.flow?.status === 'draft')
     if (existing) return `flow_id=${existing.id} · 这项任务已有待确认的流程草稿，未覆盖。请勿重复派活。`
 
     const plan = this.planSubmission(c, { steps, brief })
-    const request = run.posts?.map(p => p.text).join('\n').trim() || task.title
+    const request =
+      run.posts
+        ?.map(p => p.text)
+        .join('\n')
+        .trim() || task.title
     const attach = this.attachIds(task, run)
     this.countTool(run, 'proposals', TOOL_PROPOSALS_MAX)
     const { message, saved } = this.appendFlow(
@@ -5276,7 +5286,7 @@ export class Channels {
     const status = STEP_STATUS[en ? 'en' : 'zh']
     return flow.steps.map(
       s =>
-        `${this.stepNo(flow, s.id)} ${s.title} · ${this.nameOf(s.memberId)} · ${status[s.status]}` +
+        `${this.stepNo(flow, s.id)} ${s.title} · ${this.nameOf(s.memberId)} · ${s.taskId && this.store.task(s.taskId)?.status === 'queued' ? (en ? 'Queued' : '排队中') : status[s.status]}` +
         (summaries && s.result?.summary ? `${en ? ': ' : '：'}${s.result.summary}` : ''),
     )
   }
@@ -5375,6 +5385,16 @@ export class Channels {
       const to = request.member === null ? null : this.memberByName(current, request.member).id
       return this.reassignStep(current, id, step.id, to, { from: step.memberId, queued })
     }
+  }
+
+  /** 牵头可以改派当前频道的排队步骤。流程 id 来自 channel_read。 */
+  async toolReassignStep(sessionId: string, flowId: string, number: unknown, name?: string): Promise<string> {
+    const { c, member } = this.leadCaller(sessionId)
+    const flow = this.flowMessage(c.id, flowId)?.flow
+    const step = typeof number === 'number' && Number.isInteger(number) && flow?.steps[number - 1]
+    if (!step) throw new Error('请指定本频道的流程消息 id 和步骤序号')
+    const to = name ? this.peerByName(c, member, name).id : null
+    return this.reassignStep(c, flowId, step.id, to, undefined, sessionId)
   }
 
   /** 只改原步骤的负责人。普通卡的「停掉再派」会把流程判成失败。 */
@@ -6513,7 +6533,11 @@ export class Channels {
     const problem = draftProblem(steps, this.flowMemberCheck(c))
     if (problem) throw new Error(`${problem}。改好后重新提交`)
     const brief = cleanBrief(args.brief, SELF_ID)
-    return { steps, ...(planned ? { template: planned.template, fill: planned.fill } : {}), ...(brief ? { brief } : {}) }
+    return {
+      steps,
+      ...(planned ? { template: planned.template, fill: planned.fill } : {}),
+      ...(brief ? { brief } : {}),
+    }
   }
 
   /**
