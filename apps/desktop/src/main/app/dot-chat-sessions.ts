@@ -3,10 +3,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { rmSync } from 'node:fs'
 import { mkdir, open, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, sep } from 'node:path'
-import { DOT_FILE_LIMIT } from '@pixelsky/engine'
+import { DOT_FILE_LIMIT, DotHttpError, dotRetryable } from '@pixelsky/engine'
 import type { EngineHost } from '@pixelsky/engine'
 import type { FileAttachment, SessionSnapshot } from '@pixelsky/protocol'
-import { CHAT_PROJECT_ID, supportsChatGptDot } from '@pixelsky/protocol'
+import { CHAT_PROJECT_ID } from '@pixelsky/protocol'
 import type { DotChatMessage } from '@pixelsky/engine'
 import type { DotCatalogState, DotChatChange, DotEntry, DotLocalFile } from '../../shared/types/dot-chat'
 import { safeFileName } from '../../shared/safeFileName'
@@ -22,7 +22,7 @@ export class DotChatSessions {
   private entries: DotEntry[] = []
   private sessions: Record<string, string> = {}
   private errors: string[] = []
-  private eligible = false
+  private eligibleAccounts = new Set<string>()
   private refreshing: Promise<DotCatalogState> | null = null
   private readonly file: string
   private readonly knownFiles = new Map<string, Set<string>>()
@@ -73,7 +73,12 @@ export class DotChatSessions {
     mergeWindowFile(this.file, { entries: this.entries, sessions: this.sessions, seen: this.seen })
   }
   private state(): DotCatalogState {
-    return { eligible: this.eligible, entries: this.entries, errors: this.errors, unread: [...this.unread.keys()] }
+    return {
+      eligible: this.eligibleAccounts.size > 0,
+      entries: this.entries,
+      errors: this.errors,
+      unread: [...this.unread.keys()],
+    }
   }
   catalog(refresh = false): Promise<DotCatalogState> {
     if (!refresh) return Promise.resolve(this.state())
@@ -82,20 +87,18 @@ export class DotChatSessions {
     }))
   }
   private async refresh(): Promise<DotCatalogState> {
-    const candidates = (await this.host.accounts('codex')).accounts.filter(
-      a => a.status !== 'expired' && supportsChatGptDot(a.plan),
-    )
+    const { accounts } = await this.host.accounts('codex')
     const entries: DotEntry[] = []
     const errors: string[] = []
-    let eligible = false
+    const eligibleAccounts = new Set<string>()
     // 逐个账号来：一个账号刷新失败不影响其它账号，避免同时启动很多 app-server。
-    for (const account of candidates) {
-      // 列表里记的套餐可能是旧的（登出、降到 Plus）：本机读得到 Pro 的登录才算，没登录的账号不列它的 Dot
-      if (!(await this.host.dotSignedIn(account.id))) continue
-      eligible = true
+    for (const account of accounts) {
+      if (account.status === 'expired' || !(await this.host.dotSignedIn(account.id))) continue
       const accountName = account.label || account.email || account.id
       try {
         const profiles = await this.host.dotCatalog(account.id)
+        // 服务端允许读取空目录时也显示入口，引导用户先在 ChatGPT 创建 Dot。
+        eligibleAccounts.add(account.id)
         for (const profile of profiles) {
           // 不含邮箱：账号改了邮箱还是同一个对话
           const key = createHash('sha256')
@@ -105,14 +108,19 @@ export class DotChatSessions {
           entries.push({ ...profile, key, account: account.id, accountName })
         }
       } catch (error) {
+        // 登录失效或工作区拒绝访问时移除该账号的旧条目，不影响其它账号。
+        if (error instanceof DotHttpError && error.accessDenied) continue
         errors.push(error instanceof Error ? error.message : 'Dot unavailable')
-        entries.push(...this.entries.filter(e => e.account === account.id).map(e => ({ ...e, status: 'unavailable' })))
+        if (!dotRetryable(error)) continue
+        const cached = this.entries.filter(e => e.account === account.id)
+        if (cached.length || this.eligibleAccounts.has(account.id)) eligibleAccounts.add(account.id)
+        entries.push(...cached.map(e => ({ ...e, status: 'unavailable' })))
       }
     }
-    this.eligible = eligible
+    this.eligibleAccounts = eligibleAccounts
     this.entries = entries
     this.errors = errors
-    // 不在列表里的 Dot（登出、降档）不再算未读
+    // 登出或失去访问权限的 Dot 不再算未读。
     for (const key of [...this.unread.keys()]) if (!entries.some(e => e.key === key)) this.unread.delete(key)
     this.save()
     return this.state()
@@ -352,7 +360,7 @@ export class DotChatSessions {
    * 一次只跑一轮，出错不报（下一轮再查）
    */
   async poll(): Promise<void> {
-    if (!this.eligible || this.polling) return
+    if (!this.eligibleAccounts.size || this.polling) return
     this.polling = true
     try {
       const busy = new Set(
