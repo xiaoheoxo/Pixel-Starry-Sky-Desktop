@@ -128,11 +128,14 @@ export interface HumanMember {
 
 /**
  * AI 成员派活时用的会话设置；没写的用引擎默认值。额度来源（docs/ui/channels-local-ai.md §3.1 #1）：
- * 都不写是自有账号；platform 是像素星空平台（分组 + 账号），provider 是自定义接口，两个不能同时有。
+ * 自有账号可用 subscription 固定本机订阅；platform 是像素星空平台（分组 + 账号），provider 是自定义接口，两个不能同时有。
  * effort / fast / ultracode 不写 = 跟随引擎设置里的默认（docs/ui/channels-pipeline.md 第 19 项）
  */
 export type AgentSettings = Partial<
-  Pick<SessionSettings, 'model' | 'effort' | 'permissionMode' | 'platform' | 'provider' | 'fast' | 'ultracode'>
+  Pick<
+    SessionSettings,
+    'model' | 'effort' | 'permissionMode' | 'platform' | 'provider' | 'subscription' | 'fast' | 'ultracode'
+  >
 >
 
 /** AI 成员的配置（全局，可以加进多个频道；docs/ui/channels-phase-b.md §2.2），存在 members.json */
@@ -906,6 +909,8 @@ export interface ChannelAttachments {
 export interface ChannelTask extends ChannelMessageBase {
   /** 仅关联本频道内由主 Agent 派出的子任务。 */
   parentTaskId?: string
+  /** 主会话这一轮已经退出，仍有派活待确认或成员未交回。 */
+  assignmentWait?: 'approval' | 'results' | null
   /** 仅用于展示，更新计划不创建流程、派活或改变执行权限。 */
   agentPlan?: TodoStep[]
   kind: 'task'

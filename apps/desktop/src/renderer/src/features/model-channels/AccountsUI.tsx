@@ -116,6 +116,7 @@ function AccountQuotaBar({ period, window }: { period: '5h' | '7d'; window: Quot
  * 下面是添加账号、管理账号，footer 是调用方加的（取消授权、说明）
  */
 export function AccountPickList({
+  heading,
   engine,
   selected,
   onSelect,
@@ -124,6 +125,7 @@ export function AccountPickList({
   footer,
 }: {
   engine: AccountEngine
+  heading?: string
   selected?: string | null
   onSelect?: (id: string | null) => Promise<void>
   /** 选了账号 / 开始登录后（关菜单） */
@@ -157,7 +159,7 @@ export function AccountPickList({
   return (
     <div data-account-list={engine} className="@container">
       <p className="px-2 pt-1 pb-1.5 text-label text-fg-faint">
-        {tr(onSelect ? 'accounts.forSession' : 'accounts.pickHint')}
+        {heading ?? tr(onSelect ? 'accounts.forSession' : 'accounts.pickHint')}
       </p>
       {list.accounts.map(a => {
         const { short, week } = quotaWindows(quota.find(x => x.id === a.id))

@@ -421,6 +421,9 @@ function leadContext({ locale, leadMembers = [], leadWake, dispatchOnly }: Dispa
     english
       ? 'You lead this channel. Use pixelsky_channel to collaborate.'
       : '你是这个频道的主 Agent，可通过 pixelsky_channel 协作。',
+    english
+      ? 'member_list shows permissions and shared accounts. get_quota reads member quotas without assigning work.'
+      : 'member_list 可查看成员权限和账号共享关系，get_quota 可直接查询成员额度，无需派活。',
     dispatchOnly &&
       (english
         ? 'The user wants you to coordinate only. Delegate edits.'

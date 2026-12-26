@@ -21,7 +21,7 @@ export function taskGroupOf(task: ChannelTask, selfId: string | null): TaskGroup
     case 'approval':
       return canApprove(task, selfId) ? 'mine' : 'others'
     case 'waiting':
-      return mine ? 'mine' : 'running'
+      return mine && task.assignmentWait !== 'results' ? 'mine' : 'running'
     case 'queued':
       return task.relay?.held && mine ? 'mine' : 'queued'
     case 'running':

@@ -12,6 +12,7 @@ import type {
   AccountAutoSwitch,
   AccountPatch,
   AccountQuota,
+  AccountEngine,
   EngineAccountQuota,
   EngineAccounts,
   ApprovalDecision,
@@ -392,6 +393,11 @@ export class EngineHost {
   // -------------------------------------------------------------------------
   // 订阅账号多开（docs/ui/engine-accounts.md）
   // -------------------------------------------------------------------------
+
+  /** 供本机频道区分跟随全局与固定订阅，不需要读取账号列表或登录信息。 */
+  currentAccountId(engine: AccountEngine): string {
+    return this.m.accounts.currentId(engine)
+  }
 
   accounts(engine: EngineId): Promise<EngineAccounts> {
     return this.m.accounts.list(engine)

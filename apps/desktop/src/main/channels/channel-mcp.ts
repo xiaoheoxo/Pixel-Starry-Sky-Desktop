@@ -34,6 +34,7 @@ const assignmentSchema = {
 }
 
 const LEAD_TOOLS = new Set([
+  'get_quota',
   'assign_task',
   'send_message',
   'get_status',
@@ -98,9 +99,20 @@ const TOOLS = [
     annotations: WRITE,
   },
   {
+    name: 'get_quota',
+    description:
+      '主 Agent 直接查询或比较本频道 AI 成员的剩余额度、余额及共享关系。默认查全部，也可指定成员。只读，不启动成员任务，无需派活。相同账号只查一次。未知额度不代表零。',
+    inputSchema: {
+      type: 'object',
+      properties: { member: { type: 'string', minLength: 1, description: '频道 AI 成员名（可选）' } },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
     name: 'assign_task',
     description:
-      '主 Agent 可异步派活给本频道的成员，返回 task_id 或等待用户确认的说明。结果会自动回传，可继续工作或结束本轮。审批、预算和工作目录限制照常生效。',
+      '主 Agent 可异步派活给本频道的成员，已派出返回 task_id，待用户确认返回 proposal_id，尚未开工。可继续工作或结束本轮，不必轮询。审批、预算和工作目录限制照常生效。',
     inputSchema: assignmentSchema,
     annotations: WRITE,
   },
@@ -116,8 +128,8 @@ const TOOLS = [
   },
   {
     name: 'get_status',
-    description: '主 Agent 查看当前任务派出的所有成员任务或指定任务的状态、错误和结果摘要。',
-    inputSchema: { type: 'object', properties: { task_id: taskId } },
+    description: '查看本轮需求下的派活状态，包括待确认和已拒绝的提议。可指定 task_id 或 proposal_id。',
+    inputSchema: { type: 'object', properties: { task_id: taskId, proposal_id: { type: 'string', minLength: 1 } } },
     annotations: READ_ONLY,
   },
   {
@@ -138,11 +150,16 @@ const TOOLS = [
   {
     name: 'wait',
     description:
-      '主 Agent 短暂等待指定任务中任一项回传。默认 10 秒，超时后可结束本轮等自动通知。同一目录被你占用时请先结束本轮。',
+      '主 Agent 在 task_ids 中传入 task_id 或 proposal_id，等待任一项回传或审批决定。默认 10 秒，超时后可结束本轮等自动通知。同一目录被你占用时请先结束本轮。',
     inputSchema: {
       type: 'object',
       properties: {
-        task_ids: { type: 'array', items: taskId, minItems: 1, maxItems: 50 },
+        task_ids: {
+          type: 'array',
+          items: { type: 'string', minLength: 1, description: 'task_id 或 proposal_id' },
+          minItems: 1,
+          maxItems: 50,
+        },
         timeout_seconds: { type: 'integer', minimum: 1, maximum: 20 },
       },
       required: ['task_ids'],
@@ -195,7 +212,7 @@ const TOOLS = [
   {
     name: 'member_list',
     description:
-      '看这个频道里有谁：名字、真人还是 AI、引擎、模型、强度、职责、手上有几项活。给 member（成员名）时只看这一个，另外列出它能换的模型、能选的强度和它还在哪些频道里；改成员前先查。',
+      '看这个频道里有谁：名字、引擎、模型、强度、职责、权限、额度来源、共享账号和工作状态。主 Agent 查询剩余额度可用 get_quota。给 member（成员名）时只看这一个，另外列出它能换的模型、能选的强度和它还在哪些频道里；改成员前先查。',
     inputSchema: {
       type: 'object',
       properties: { member: { type: 'string', description: 'AI 成员的名字，可不填' } },
@@ -496,12 +513,14 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
           )
         case 'channel_reply':
           return text(await c.toolReply(sessionId, str(args, 'text', true)!))
+        case 'get_quota':
+          return text(await c.toolQuota(sessionId, str(args, 'member')))
         case 'assign_task':
           return text(await c.toolPropose(sessionId, str(args, 'member', true)!, str(args, 'request', true)!, true))
         case 'send_message':
           return text(await c.toolSendMessage(sessionId, str(args, 'task_id', true)!, str(args, 'text', true)!))
         case 'get_status':
-          return text(c.toolStatus(sessionId, str(args, 'task_id')))
+          return text(c.toolStatus(sessionId, str(args, 'task_id') ?? str(args, 'proposal_id')))
         case 'read_conversation':
           return text(
             await c.toolConversation(

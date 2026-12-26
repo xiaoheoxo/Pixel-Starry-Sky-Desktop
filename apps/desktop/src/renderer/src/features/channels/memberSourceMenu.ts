@@ -29,6 +29,7 @@ export function memberSourceController(input: {
   model: string
   groupId: string | null
   engines: SourceMenuController['engines']
+  subscription?: SourceMenuController['subscription']
   onChoice: (c: ChannelChoice) => void
   onGroup: (id: string) => void
 }): SourceMenuController {
@@ -38,6 +39,7 @@ export function memberSourceController(input: {
   const apply = async (c: ChannelChoice): Promise<void> => input.onChoice(c)
   return {
     started: false,
+    subscription: input.subscription,
     source: credit,
     channel: current.channel,
     groupId: input.groupId,
