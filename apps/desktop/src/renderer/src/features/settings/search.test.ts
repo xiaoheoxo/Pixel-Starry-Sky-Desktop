@@ -25,7 +25,7 @@ const label = (s: string) =>
   })[s] ?? s
 
 describe('设置搜索（plan-search-panes-compact §1）', () => {
-  it('搜索 MCP 首先定位独立的服务器页', () => {
+  it('搜索 MCP 首先定位服务器页签', () => {
     expect(searchSettings('MCP', label)[0].section).toBe('mcp')
   })
   it('标题命中排在关键词命中前面', () => {
@@ -114,6 +114,7 @@ describe('环境变量文本框', () => {
 
 describe('设置搜索：扩展页签', () => {
   it.each([
+    ['扩展', 'installed'],
     ['发现', 'discover'],
     ['discover', 'discover'],
     ['我的发布', 'publish'],

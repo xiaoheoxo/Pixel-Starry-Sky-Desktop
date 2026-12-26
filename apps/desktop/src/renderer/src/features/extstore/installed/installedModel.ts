@@ -28,9 +28,9 @@ export const INSTALLED_KINDS: ExtPackContributionKind[] = [
   'uiThemes',
 ]
 
-const SOURCE_RANK: Record<ExtPackSource, number> = { builtin: 0, store: 1, folder: 2 }
+const SOURCE_RANK: Record<ExtPackSource, number> = { folder: 0, store: 1, builtin: 2 }
 
-/** 内置 → 商店 → 文件夹，同来源按添加时间从早到晚 */
+/** 文件夹 → 商店 → 内置，同来源按添加时间从早到晚 */
 export function compareBySource(
   a: Pick<ExtPackInfo, 'source' | 'addedAt'>,
   b: Pick<ExtPackInfo, 'source' | 'addedAt'>,
@@ -179,6 +179,7 @@ export function filterInstalled(packs: ExtPackInfo[], q: InstalledQuery): ExtPac
 
 export interface InstalledCounts {
   all: number
+  categoryAll: number
   updates: number
   disabled: number
   /** 分类栏数量：含这个种类的扩展个数（按搜索和筛选算，不按已选分类算） */
@@ -193,6 +194,7 @@ export function installedCounts(packs: ExtPackInfo[], q: InstalledQuery): Instal
   ) as Record<ExtPackContributionKind, number>
   return {
     all: searched.length,
+    categoryAll: filtered.length,
     updates: searched.filter(p => rowState(p, updateOf(p, q.updates), q.site).canUpdate).length,
     disabled: searched.filter(isDisabled).length,
     kinds,

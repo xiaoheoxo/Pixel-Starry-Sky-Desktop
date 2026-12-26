@@ -21,14 +21,14 @@ const storePack = (id: string, over: Partial<ExtPackInfo> = {}): ExtPackInfo =>
 const up = (latest: string, extra: Partial<ExtStoreUpdates[string]> = {}) => ({ latest, engineOk: true, ...extra })
 
 describe('sortInstalled', () => {
-  it('内置 → 商店 → 文件夹，同来源按添加时间', () => {
+  it('文件夹 → 商店 → 内置，同来源按添加时间', () => {
     const list = [
       fakePack({ key: 'f', source: 'folder', addedAt: 1 }),
       fakePack({ key: 's2', source: 'store', addedAt: 5 }),
       fakePack({ key: 's1', source: 'store', addedAt: 2 }),
       fakePack({ key: 'b', source: 'builtin', addedAt: 9 }),
     ]
-    expect(sortInstalled(list).map(p => p.key)).toEqual(['b', 's1', 's2', 'f'])
+    expect(sortInstalled(list).map(p => p.key)).toEqual(['f', 's1', 's2', 'b'])
   })
 })
 
@@ -160,6 +160,7 @@ describe('filterInstalled / installedCounts', () => {
   })
   it('数量', () => {
     const n = installedCounts(all, base)
+    expect(installedCounts(all, { ...base, filter: 'disabled', category: 'themes' }).categoryAll).toBe(2)
     expect([n.all, n.updates, n.disabled, n.kinds.grammars, n.kinds.themes]).toEqual([4, 1, 2, 3, 1])
   })
 })

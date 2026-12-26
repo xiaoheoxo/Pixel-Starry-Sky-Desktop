@@ -147,11 +147,12 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'plugins',
-    title: '插件配置',
+    title: allMessages['plugins.title'].zh,
     keywords: '插件 Skills 技能 命令行 CLI plugin extension',
   },
   {
     section: 'extensions',
+    extTab: 'installed',
     get title() {
       return tr('extensions.title')
     },

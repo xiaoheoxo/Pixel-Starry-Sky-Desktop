@@ -13,19 +13,20 @@ import {
 import { MCP_ENGINES, type ExtensionEngine } from '@pixelsky/protocol'
 import { Button, cn, Popover, PopoverItem, Segmented, useToast } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
-import { tr, translateMessage } from '@/i18n/core'
+import { translateMessage } from '@/i18n/core'
 import { useEngineState } from '@/features/engine'
 import type { ActiveWorkspace } from '@/features/editor/target'
 import { useMachines } from '@/features/machines/store'
 import { usePackState } from '@/features/extpacks/store'
 import { useConnectorActions } from '@/features/panel/connectors/useConnectors'
 import { useSettingsWorkspace } from '../useSettingsWorkspace'
-import { usePluginText } from '../plugins/text'
+import { SettingsActions } from '../SettingRow'
+import { useI18n } from '@/i18n/I18nProvider'
 import { ExtensionForm, type FormTarget } from '../plugins/ExtensionForm'
 import { ImportApps } from '../plugins/ImportApps'
 import { SubmitDialog } from '../plugins/market/SubmitDialog'
 import { useExtensionEntries } from '../plugins/useExtensionEntries'
-import { engineName, managed, serverRows, statusLabels, type Range, type Server, type Status } from './servers'
+import { engineName, managed, serverRows, statusKeys, type Range, type Server, type Status } from './servers'
 import { ServerDetail, ServerRow, type RowAction } from './ServerRow'
 import { Recommendations } from './Recommendations'
 import './servers.css'
@@ -33,7 +34,11 @@ import './servers.css'
 type Filter = { engine: ExtensionEngine | ''; status: Status | '' }
 const emptyFilter: Filter = { engine: '', status: '' }
 const ranges: Range[] = ['all', 'global', 'project']
-const rangeNames = { all: '全部', global: '全局', project: '当前项目' }
+const rangeKeys = {
+  all: 'extensions.group.all',
+  global: 'plugins.import.global',
+  project: 'plugins.import.currentProject',
+} as const
 type Dialog =
   | { kind: 'form'; target: FormTarget }
   | { kind: 'apps' }
@@ -41,18 +46,18 @@ type Dialog =
 
 function FilterMenu({ value, onApply }: { value: Filter; onApply: (f: Filter) => void }) {
   const [draft, setDraft] = useState(value)
-  const t = usePluginText()
+  const { t } = useI18n()
   return (
     <div className="flex w-52 flex-col gap-3 p-2 text-list">
       <label className="flex flex-col gap-1">
-        {t('连接状态')}
+        {t('mcp.status')}
         <select
           className="rounded-md border border-line bg-surface p-2"
           value={draft.status}
           onChange={ev => setDraft({ ...draft, status: ev.target.value as Status | '' })}
         >
-          <option value="">{t('全部')}</option>
-          {Object.entries(statusLabels).map(([key, name]) => (
+          <option value="">{t('extensions.group.all')}</option>
+          {Object.entries(statusKeys).map(([key, name]) => (
             <option key={key} value={key}>
               {t(name)}
             </option>
@@ -60,13 +65,13 @@ function FilterMenu({ value, onApply }: { value: Filter; onApply: (f: Filter) =>
         </select>
       </label>
       <label className="flex flex-col gap-1">
-        {t('适用引擎')}
+        {t('codex.targets')}
         <select
           className="rounded-md border border-line bg-surface p-2"
           value={draft.engine}
           onChange={ev => setDraft({ ...draft, engine: ev.target.value as ExtensionEngine | '' })}
         >
-          <option value="">{t('全部')}</option>
+          <option value="">{t('extensions.group.all')}</option>
           {MCP_ENGINES.map(id => (
             <option key={id} value={id}>
               {engineName(id)}
@@ -76,17 +81,17 @@ function FilterMenu({ value, onApply }: { value: Filter; onApply: (f: Filter) =>
       </label>
       <div className="flex gap-2">
         <Button className="flex-1" onClick={() => onApply(emptyFilter)}>
-          {t('重置')}
+          {t('usage.range.reset')}
         </Button>
         <Button className="flex-1" variant="primary" onClick={() => onApply(draft)}>
-          {t('应用')}
+          {t('usage.range.apply')}
         </Button>
       </div>
     </div>
   )
 }
 export function McpSection() {
-  const t = usePluginText()
+  const { t } = useI18n()
   const machines = useMachines()
   const current = useSettingsWorkspace()
   // 独立设置窗口打开表单后，主窗口换项目不能把草稿写进另一个目录。
@@ -95,7 +100,7 @@ export function McpSection() {
     if (machines.currentId !== 'local') setPinned(null)
   }, [machines.currentId])
   const workspace = pinned ?? current
-  if (machines.currentId !== 'local') return <p className="text-ui text-fg-muted">{t('只在本机管理 MCP 服务器。')}</p>
+  if (machines.currentId !== 'local') return <p className="text-ui text-fg-muted">{t('mcp.localOnly')}</p>
   return <ServerSettings key={JSON.stringify([workspace.key, workspace.path])} workspace={workspace} pin={setPinned} />
 }
 
@@ -106,7 +111,7 @@ function ServerSettings({
   workspace: ActiveWorkspace
   pin: (value: ActiveWorkspace | null) => void
 }) {
-  const t = usePluginText()
+  const { t } = useI18n()
   const toast = useToast()
   const { state, error, setError, refresh } = useExtensionEntries(workspace)
   const { packs } = usePackState()
@@ -163,7 +168,7 @@ function ServerSettings({
   const done = (note?: string) => {
     close()
     reset()
-    toast(t(note ?? '下一轮生效，当前任务继续运行。'))
+    toast(note ?? t('plugins.nextTurn'))
   }
   const perform = async (row: Server, action: RowAction) => {
     if (busy || !bridge) return
@@ -185,12 +190,12 @@ function ServerSettings({
     try {
       if (action === 'toggle') {
         await bridge.toggle(entry.id, !entry.enabled)
-        toast(t('下一轮生效，当前任务继续运行。'))
+        toast(t('plugins.nextTurn'))
       } else if (action === 'check') {
         setChecking(row.key)
         const check = await bridge.check(entry.id, workspace.ref)
-        if (check.status !== 'connected') setFailure(check.message)
-        else toast(t('连接成功') + ' · ' + tr('connectors.toolCount', { count: check.tools?.length ?? 0 }))
+        if (check.status !== 'connected') setFailure(translateMessage(check.message))
+        else toast(t('mcp.success') + ' · ' + t('connectors.toolCount', { count: check.tools?.length ?? 0 }))
       }
     } catch (e) {
       setFailure(translateMessage((e as Error).message))
@@ -206,7 +211,7 @@ function ServerSettings({
     try {
       await bridge.remove(entry.id)
       close()
-      toast(t('下一轮生效，当前任务继续运行。'))
+      toast(t('plugins.nextTurn'))
     } catch (e) {
       setFailure(translateMessage((e as Error).message))
     } finally {
@@ -215,37 +220,34 @@ function ServerSettings({
   }
   const alert = error || failure || session.error
   return (
-    <section data-mcp-settings data-setting-title={tr('connectors.settingsTitle')}>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-ui text-fg-muted">{t('让 AI 引擎通过 MCP 访问外部工具和数据源。')}</p>
-        <div className="flex items-center gap-2.5">
-          <div>
-            <Button
-              icon={Upload}
-              aria-haspopup="menu"
-              aria-expanded={menu === 'import'}
-              onClick={() => setMenu(menu === 'import' ? null : 'import')}
-            >
-              {t('导入')}
-              <ChevronDown size={13} />
-            </Button>
-            <Popover open={menu === 'import'} onClose={() => setMenu(null)} align="end" role="menu">
-              <PopoverItem icon={<FileJson size={15} />} onClick={() => add({ kind: 'mcp', mode: 'json' })}>
-                {t('导入 MCP JSON')}
-              </PopoverItem>
-              <PopoverItem icon={<AppWindow size={15} />} onClick={() => show({ kind: 'apps' })}>
-                {tr('plugins.import.open')}
-              </PopoverItem>
-            </Popover>
-          </div>
-          <Button icon={Plus} variant="primary" onClick={() => add()}>
-            {t('添加服务器')}
+    <section data-mcp-settings data-setting-title={t('connectors.settingsTitle')}>
+      <SettingsActions>
+        <div>
+          <Button
+            icon={Upload}
+            aria-haspopup="menu"
+            aria-expanded={menu === 'import'}
+            onClick={() => setMenu(menu === 'import' ? null : 'import')}
+          >
+            {t('plugins.importAction')}
+            <ChevronDown size={13} />
           </Button>
+          <Popover open={menu === 'import'} onClose={() => setMenu(null)} align="end" role="menu">
+            <PopoverItem icon={<FileJson size={15} />} onClick={() => add({ kind: 'mcp', mode: 'json' })}>
+              {t('mcp.importJson')}
+            </PopoverItem>
+            <PopoverItem icon={<AppWindow size={15} />} onClick={() => show({ kind: 'apps' })}>
+              {t('plugins.import.open')}
+            </PopoverItem>
+          </Popover>
         </div>
-      </div>
+        <Button icon={Plus} variant="primary" onClick={() => add()}>
+          {t('mcp.add')}
+        </Button>
+      </SettingsActions>
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <Segmented
-          label={t('作用范围')}
+          label={t('connectors.configScope')}
           value={range}
           onChange={setRange}
           className="max-w-full flex-wrap"
@@ -253,7 +255,7 @@ function ServerSettings({
             .filter(x => x !== 'project' || project)
             .map(x => ({
               value: x,
-              label: t(rangeNames[x]) + '  ' + servers.filter(r => x === 'all' || r.scope === x).length,
+              label: t(rangeKeys[x]) + '  ' + servers.filter(r => x === 'all' || r.scope === x).length,
             }))}
         />
         <div className="flex min-w-0 items-center gap-2 @max-[610px]:w-full">
@@ -264,8 +266,8 @@ function ServerSettings({
               className="min-w-0 flex-1 bg-transparent text-list text-fg outline-none placeholder:text-fg-faint"
               value={query}
               onChange={e => setQuery(e.target.value)}
-              aria-label={t('搜索服务器…')}
-              placeholder={t('搜索服务器…')}
+              aria-label={t('mcp.search')}
+              placeholder={t('mcp.search')}
             />
           </label>
           <div>
@@ -275,7 +277,7 @@ function ServerSettings({
               aria-expanded={menu === 'filter'}
               onClick={() => setMenu(menu === 'filter' ? null : 'filter')}
             >
-              {t('筛选')}
+              {t('extstore.installed.filter')}
             </Button>
             <Popover open={menu === 'filter'} onClose={() => setMenu(null)} align="end">
               <FilterMenu
@@ -302,7 +304,7 @@ function ServerSettings({
                 >
                   {f === 'engine'
                     ? engineName(filter.engine as ExtensionEngine)
-                    : t(statusLabels[filter.status as Status])}
+                    : t(statusKeys[filter.status as Status])}
                   <X size={13} />
                 </button>
               ),
@@ -312,16 +314,14 @@ function ServerSettings({
       {!dialog && alert && (
         <div role="alert" className="mb-3 flex items-center gap-3 text-meta break-words text-danger">
           <span className="min-w-0">{alert}</span>
-          {error && <Button onClick={() => void refresh()}>{t('刷新')}</Button>}
+          {error && <Button onClick={() => void refresh()}>{t('plugins.refresh')}</Button>}
         </div>
       )}
-      {state && !state.secretsPersistent && (
-        <p className="mb-3 text-meta text-warn">{t('无法加密保存，凭据仅本次运行有效。')}</p>
-      )}
+      {state && !state.secretsPersistent && <p className="mb-3 text-meta text-warn">{t('plugins.noEncryption')}</p>}
       {!!state?.warnings.length && (
         <details className="mb-3 text-meta text-warn">
           <summary>
-            {t('配置提示')} · {state.warnings.length}
+            {t('plugins.warnings')} · {state.warnings.length}
           </summary>
           {state.warnings.map((w, i) => (
             <p key={i}>{w}</p>
@@ -346,21 +346,21 @@ function ServerSettings({
             <ServerIcon size={26} strokeWidth={1.5} />
             {!state ? (
               error ? (
-                t('配置提示')
+                t('plugins.warnings')
               ) : (
-                t('加载中…')
+                t('plugins.import.loading')
               )
             ) : servers.length ? (
               <>
-                {t('没有匹配的服务器')}
-                <Button onClick={reset}>{t('清除筛选')}</Button>
+                {t('mcp.noServers')}
+                <Button onClick={reset}>{t('settings.usage.UsageSection.clearFilters')}</Button>
               </>
             ) : (
               <>
-                {t('还没有添加服务器')}
-                <p className="text-meta">{t('已有 Codex 或其他软件的配置？点上方「导入」即可添加副本。')}</p>
+                {t('mcp.empty')}
+                <p className="text-meta">{t('mcp.importHint')}</p>
                 <Button icon={Plus} onClick={() => add()}>
-                  {t('添加服务器')}
+                  {t('mcp.add')}
                 </Button>
               </>
             )}
@@ -409,14 +409,14 @@ function ServerSettings({
       {dialog?.kind === 'remove' && selected && (
         <ConfirmDialog
           danger
-          title={t('移除服务器？')}
+          title={t('mcp.remove')}
           description={
             <span className="break-all">
-              {selected.name} · {t(rangeNames[selected.scope])}
+              {selected.name} · {t(rangeKeys[selected.scope])}
             </span>
           }
-          cancelLabel={t('取消')}
-          confirmLabel={t('确认移除')}
+          cancelLabel={t('plugins.import.cancel')}
+          confirmLabel={t('plugins.confirmRemove')}
           busy={!!busy}
           error={failure}
           onConfirm={() => void remove(selected)}

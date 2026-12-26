@@ -7,7 +7,7 @@ vi.hoisted(() => {
     removeEventListener: () => undefined,
   }
 })
-// 「已安装」里的 AI 引擎插件区是另一个大模块，这里不需要
+// 引擎插件弹窗单独验证。
 vi.mock('../plugins/PluginsSection', () => ({ PluginsSection: () => null }))
 // 机器 store 的 hook 没有服务端快照，静态渲染时换成固定值
 vi.mock('@/features/machines/store', () => ({ useMachines: () => ({ currentId: 'local' }) }))
@@ -19,7 +19,7 @@ import { ExtensionsSection } from './ExtensionsSection'
 const render = (): string =>
   renderToStaticMarkup(
     <I18nProvider>
-      <ExtensionsSection />
+      <ExtensionsSection pluginsOpen={false} onPluginsChange={() => {}} />
     </I18nProvider>,
   )
 
@@ -27,6 +27,7 @@ describe('ExtensionsSection 页签', () => {
   it('三个页签都在，默认选中「已安装」，渲染的是原来的列表', () => {
     openExtTab('installed')
     const html = render()
+    expect(html.indexOf('ext-tab-installed')).toBeLessThan(html.indexOf('ext-tab-discover'))
     expect(html).toContain('role="tablist"')
     for (const label of ['发现', '已安装', '我的发布']) expect(html).toContain(label)
     expect(html).toMatch(/id="ext-tab-installed"[^>]*aria-selected="true"/)
@@ -40,7 +41,8 @@ describe('ExtensionsSection 页签', () => {
     const html = render()
     expect(html).toMatch(/id="ext-tab-discover"[^>]*aria-selected="true"/)
     expect(html).toContain('data-ext-discover')
-    expect(html).not.toContain('从文件夹加载')
+    expect(html).toContain('从文件夹加载')
+    expect(html).toContain('引擎插件')
     openExtTab('installed')
   })
 
