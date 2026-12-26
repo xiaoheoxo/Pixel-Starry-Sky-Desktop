@@ -49,6 +49,7 @@ import { StatusDot } from './StatusDot'
 import { rowLook, useLiveOwned } from './liveOwner'
 import { UserText } from './UserText'
 import { AutofixLabel } from './AutofixLabel'
+import { ChannelTurn } from './ChannelTurn'
 import { GUIDANCE_FOLD_LINES, shouldFoldGuidance, shouldFoldUser, userBlocks } from './userBlocks'
 import { CodeBlock } from '@/ui/code/CodeBlock'
 import { freshRequest, useExpandRequest } from '@/features/search/expand'
@@ -110,7 +111,7 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
         {shortDateTime(item.createdAt)}
       </span>
     ) : null
-  if (item.mode === 'guidance')
+  if (item.mode === 'guidance' && !item.origin)
     return (
       <div className="min-w-0 border-l border-accent-line pl-3 text-list break-words whitespace-pre-wrap text-fg-muted">
         <UserBody
@@ -132,7 +133,12 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
       </div>
     )
   const bubble = (
-    <div className="conversation-user-bubble min-w-0 rounded-2xl rounded-br-md bg-subtle px-4 py-2.5 text-prose break-words whitespace-pre-wrap text-fg">
+    <div
+      className={cn(
+        'conversation-user-bubble min-w-0 rounded-2xl rounded-br-md px-4 py-2.5 text-prose break-words whitespace-pre-wrap text-fg',
+        item.origin ? 'channel-turn' : 'bg-subtle',
+      )}
+    >
       {!!item.attachments?.length && (
         <div className="mb-2">
           <ImageAttachments images={item.attachments} itemId={item.id} />
@@ -152,7 +158,13 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
       )}
       {/* PR 检查没过时自动发的（docs/ui/feature-gaps-batch2.md §4） */}
       <AutofixLabel itemId={item.id} />
-      <UserBody id={item.id} text={item.text} />
+      {item.origin ? (
+        <ChannelTurn origin={item.origin} text={item.text} id={item.id}>
+          {(text, renderText) => <UserBody id={item.id} text={text} renderText={renderText} />}
+        </ChannelTurn>
+      ) : (
+        <UserBody id={item.id} text={item.text} />
+      )}
     </div>
   )
   // 极简模式：消息是整行的块，操作按钮浮在块的右上角，不占宽度也不占行高（docs/ui/minimal-mode.md）
@@ -182,7 +194,7 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
   // 时间在气泡下面留一行（对话块有绘制裁剪，不能浮进消息之间的空隙）；没开就没有这一行
   return (
     <div className="flex flex-col items-end">
-      <div className="flex items-end justify-end gap-1">
+      <div className={cn('flex items-end justify-end gap-1', item.origin && 'w-full')}>
         {actions}
         {bubble}
       </div>
@@ -198,7 +210,19 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
  * guidance：引导（插话）消息，收得更紧（userBlocks.ts 的阈值，只露 3 行）；它没有气泡底色，
  * 底部渐隐用遮罩而不是叠一层底色。lead 是排在正文最前面的行内标记（「已引导」）。
  */
-function UserBody({ id, text, guidance, lead }: { id: string; text: string; guidance?: boolean; lead?: ReactNode }) {
+function UserBody({
+  id,
+  text,
+  guidance,
+  lead,
+  renderText,
+}: {
+  id: string
+  text: string
+  guidance?: boolean
+  lead?: ReactNode
+  renderText?: (text: string) => ReactNode
+}) {
   useI18n()
   const blocks = useMemo(() => userBlocks(text), [text])
   const foldable = guidance ? shouldFoldGuidance(text) : shouldFoldUser(text)
@@ -237,7 +261,7 @@ function UserBody({ id, text, guidance, lead }: { id: string; text: string; guid
           b.kind === 'code' ? (
             <CodeBlock key={i} code={b.code} lang={b.lang} className="my-2 whitespace-normal" />
           ) : (
-            <UserText key={i} text={b.text} leading={i === 0} />
+            <UserText key={i} text={b.text} leading={i === 0} renderText={renderText} />
           ),
         )}
         {folded && !guidance && (

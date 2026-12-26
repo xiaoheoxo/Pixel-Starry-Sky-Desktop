@@ -1200,6 +1200,7 @@ export function LiveTranscript({
                             kind: 'user',
                             id: q.id,
                             text: q.text,
+                            origin: q.origin,
                             attachments: q.attachments,
                             files: q.files,
                             createdAt: q.createdAt,
