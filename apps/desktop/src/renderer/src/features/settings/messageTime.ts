@@ -1,50 +1,11 @@
 // 消息时间（docs/ui/message-time-mockup.html）：鼠标移到你发的消息上时显示发送的日期时间。默认关，保存在本机，多窗口同步。
 // 回复下方统计里的「日期时间」是另一项（replyStats.ts 的 time）；两处共用这里的写法
-import { useSyncExternalStore } from 'react'
 import { getLocale, tr } from '../../i18n/core'
-import { onStoredChange, readStoredFlag } from './storedValue'
+import { storedFlag } from './storedValue'
 
 export const MESSAGE_TIME_KEY = 'pixelsky.message-time'
 
-let shown = typeof window === 'undefined' ? false : readStoredFlag(MESSAGE_TIME_KEY)
-const listeners = new Set<() => void>()
-const notify = (): void => listeners.forEach(listener => listener())
-
-export function setMessageTime(next: boolean): void {
-  if (next === shown) return
-  shown = next
-  try {
-    localStorage.setItem(MESSAGE_TIME_KEY, String(shown))
-  } catch {
-    /* 存储不可用时，本次仍然生效 */
-  }
-  notify()
-}
-
-let stop: (() => void) | null = null
-function subscribe(listener: () => void): () => void {
-  stop ??= onStoredChange(MESSAGE_TIME_KEY, () => {
-    const next = readStoredFlag(MESSAGE_TIME_KEY)
-    if (next === shown) return
-    shown = next
-    notify()
-  })
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-    if (listeners.size) return
-    stop?.()
-    stop = null
-  }
-}
-
-export function useMessageTime(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => shown,
-    () => false,
-  )
-}
+export const { useValue: useMessageTime, set: setMessageTime } = storedFlag(MESSAGE_TIME_KEY)
 
 const two = (n: number): string => String(n).padStart(2, '0')
 const dayOf = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
