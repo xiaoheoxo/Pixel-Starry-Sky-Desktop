@@ -2,6 +2,8 @@
 export type CostSource = 'estimate' | 'platform' | 'pending' | 'unavailable'
 export type BillingSource = 'balance' | 'subscription'
 export interface PlatformRequest {
+  /** 本机网关发起请求的时间。旧记录没有。 */
+  at?: number
   /** 本机网关生成的 ID（pixelsky-UUID），发请求前就记下，用来把请求固定到这一轮 */
   id: string
   /**

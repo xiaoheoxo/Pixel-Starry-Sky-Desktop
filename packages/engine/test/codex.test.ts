@@ -271,6 +271,27 @@ describe('Codex app-server adapter', () => {
       ['type: usageLimitExceeded', 'will retry: no'].join('\n'),
     )
   })
+  it('相同累计通知只记一次，单次用量相同的两个请求分别列出，整轮只算一次', async () => {
+    const { session } = setup(10_000, { env: { FAKE_CODEX_REPEATED_USAGE: '1' } })
+    await host!.send(session.id, 'two requests')
+    await wait(() => host!.open(session.id).items.some(i => i.kind === 'turn_stats'))
+    const q = { range: 'today' as const, filter: { session: session.id }, now: Date.now(), offset: 0, limit: 10 }
+    const page = await host!.usageDetails({ ...q, detail: 'requests' })
+    expect(page.total).toBe(2)
+    const stats = host!.open(session.id).items.find(i => i.kind === 'turn_stats')
+    expect(Object.values(stats!.usage.models)[0]).not.toHaveProperty('calls')
+    expect(host!.usageList(q).records[0]).not.toHaveProperty('calls')
+    expect(new Set(page.records.map(r => r.id)).size).toBe(2)
+    for (const r of page.records) expect(r).toMatchObject({ requests: 1, input: 50, cacheRead: 50, output: 10 })
+    expect(host!.usageSummary(q).totals).toMatchObject({
+      turns: 1,
+      records: 1,
+      requests: 2,
+      input: 100,
+      cacheRead: 100,
+      output: 20,
+    })
+  })
   it('动态目录、流式、用量与空闲后恢复，不重复历史', async () => {
     const { adapter, session, messages, events } = setup()
     expect((await adapter.info()).status).toBe('ready')

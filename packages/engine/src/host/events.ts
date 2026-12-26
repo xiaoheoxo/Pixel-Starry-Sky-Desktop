@@ -11,6 +11,7 @@ import {
   type EngineEvent,
   type Item,
   type SessionRecord,
+  type TurnUsage,
 } from '@pixelsky/protocol'
 import type { HostContext, Runtime } from './context'
 import { nextQueued, reconnectedCount } from './queue'
@@ -23,6 +24,13 @@ import { LiveOutput, type OutputRates } from '../liveOutput'
 const log = logger('engine.host')
 
 type DeltaEvent = Extract<EngineEvent, { type: 'item_delta' }>
+
+/** 逐次用量只存入用量文件，避免每次打开会话都加载并广播全部请求。 */
+function turnTotals(usage: TurnUsage): TurnUsage {
+  if (!Object.values(usage.models).some(m => m.calls)) return usage
+  const models = Object.fromEntries(Object.entries(usage.models).map(([name, { calls: _, ...total }]) => [name, total]))
+  return { ...usage, models }
+}
 
 /** 原地接着终端里的 Codex 会话的对话：空闲这么久就关进程、放开线程的写入锁 */
 const CODEX_IMPORTED_IDLE_MS = 2 * 60_000
@@ -105,6 +113,9 @@ export class HostEvents {
     const rt = ctx.runtimes.get(id)
     if (!rt) return
     this.trackOutput(id, rt, event)
+    if (event.type === 'turn_completed' && event.usage) event = { ...event, usage: turnTotals(event.usage) }
+    if (event.type === 'item_completed' && event.item.kind === 'turn_stats')
+      event = { ...event, item: { ...event.item, usage: turnTotals(event.item.usage) } }
     if (event.type === 'context') event = this.keepContext(id, rt, event)
     const before = rt.snapshot.items
     // 开始时也写一次：重开会话时条目按开始的先后排（和实时一致），没等到完成的也不会丢（读出时标成已中断）

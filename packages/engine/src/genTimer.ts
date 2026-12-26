@@ -62,7 +62,7 @@ export class GenTimer {
   }
 
   /** 这次请求结束 */
-  flush({ learn = true, turnOutput }: { learn?: boolean; turnOutput?: number } = {}): void {
+  flush({ learn = true, turnOutput }: { learn?: boolean; turnOutput?: number } = {}): number | undefined {
     const span = this.open
     this.open = null
     if (!span) {
@@ -77,6 +77,7 @@ export class GenTimer {
       this.spans.set(span.model, sum)
     }
     span.live?.finish(learn ? span.model : '', span.output, ms, turnOutput, this.turnSpeed())
+    return ms >= SPEED_MIN_GEN_MS ? ms : undefined
   }
 
   /** 复用结算时的计时段。没有计时的纯工具请求只校准输出量，不参与均速。 */

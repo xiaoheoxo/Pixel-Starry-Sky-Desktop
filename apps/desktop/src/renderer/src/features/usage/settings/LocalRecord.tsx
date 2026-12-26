@@ -11,6 +11,7 @@ import { UsageDetailCard } from './UsageTable'
 import { RecordQuotaChanges } from './QuotaChanges'
 
 export const outcomes: Record<UsageOutcome, TranslationKey> = {
+  unknown: 'settings.usage.RemoteCallsTable.unknown',
   completed: 'settings.usage.RecordsTable.completed',
   interrupted: 'settings.usage.RecordsTable.interrupted',
   failed: 'session.live.agentTrace.failed',

@@ -345,6 +345,13 @@ function finish(status = 'completed') {
     turnId: current.id,
     item: { type: 'agentMessage', id: current.item, text: current.text },
   })
+  if (process.env.FAKE_CODEX_REPEATED_USAGE) {
+    total += 100
+    const last = { inputTokens: 100, cachedInputTokens: 50, outputTokens: 10, totalTokens: 110 }
+    const tokenUsage = { total: last, last }
+    emit('thread/tokenUsage/updated', { threadId: thread, turnId: current.id, tokenUsage })
+    emit('thread/tokenUsage/updated', { threadId: thread, turnId: current.id, tokenUsage })
+  }
   total += 100
   emit('thread/tokenUsage/updated', {
     threadId: thread,

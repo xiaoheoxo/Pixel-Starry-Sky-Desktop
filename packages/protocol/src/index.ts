@@ -277,6 +277,7 @@ export type {
   UsageRange,
   UsageRangeId,
   UsageRecord,
+  UsageCall,
   UsageRoute,
   UsageSummary,
   UsageTotals,

@@ -1,6 +1,6 @@
 // 旧云端记录补录实扣（docs/ui/usage.md §11.2）：桌面端 0.2.8 以前没拿到 Sub2api 的请求 ID，
 // 这些轮次按 ID 永远查不到实扣，只能按时间把账号调用对回到轮次上。纯函数，HostUsage 负责读写。
-import type { BillingSource, RemoteCall, UsageRecord } from '@pixelsky/protocol'
+import type { BillingSource, RemoteCall, UsageCall, UsageRecord } from '@pixelsky/protocol'
 
 export interface BackfillTurn {
   /** 会话ID:轮次ID */
@@ -13,6 +13,7 @@ export interface BackfillTurn {
 /** 一轮里一个模型对上的调用合计 */
 export interface BackfillCharge {
   requests: number
+  calls: UsageCall[]
   input: number
   output: number
   cacheRead: number
@@ -84,7 +85,24 @@ export function matchCalls(
     let models = out.get(best.key)
     if (!models) out.set(best.key, (models = new Map()))
     let m = models.get(c.model)
-    if (!m) models.set(c.model, (m = { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 }))
+    if (!m)
+      models.set(
+        c.model,
+        (m = { requests: 0, calls: [], input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 }),
+      )
+    const { input, output, cacheRead, cacheWrite, costUsd, billing, durationMs, firstTokenMs } = c
+    m.calls.push({
+      at: c.createdAt + offset,
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      costUsd,
+      billing,
+      durationMs,
+      firstTokenMs: firstTokenMs ?? undefined,
+      outcome: c.status === 'success' ? 'completed' : 'failed',
+    })
     m.requests++
     m.input += c.input
     m.output += c.output

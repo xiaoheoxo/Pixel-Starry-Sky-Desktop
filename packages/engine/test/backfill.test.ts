@@ -113,6 +113,10 @@ describe('旧云端记录按时间补录实扣（docs/ui/usage.md §11.2）', ()
     const c = backfillRows(turns[2], m.get('s1:c'))
     expect(c).toHaveLength(2)
     expect(c[0]).toMatchObject({ id: 's1:c:claude-opus-5-5', costSource: 'platform', costMatch: 'time', requests: 2 })
+    expect(c[0].calls).toMatchObject([
+      { costUsd: 0.008541, durationMs: 5906, billing: 'balance' },
+      { costUsd: 0.016764, durationMs: 4271, billing: 'subscription' },
+    ])
     expect(c[1]).toMatchObject({ id: 's1:c:claude-haiku-5-5', model: 'claude-haiku-5-5', costUsd: 0.001 })
     expect(backfillRows(turns[3], undefined)).toEqual([
       { ...t4, costUsd: 0, costSource: 'platform', costMatch: 'time' },

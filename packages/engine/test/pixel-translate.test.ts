@@ -53,7 +53,27 @@ describe('Pixel 事件翻译', () => {
     })
     expect(t.turnUsage(7)).toEqual({
       durationMs: 7,
-      models: { m: { input: 100, cacheRead: 5, cacheWrite: 0, output: 10, costUsd: 0.25, requests: 1 } },
+      models: {
+        m: {
+          input: 100,
+          cacheRead: 5,
+          cacheWrite: 0,
+          output: 10,
+          costUsd: 0.25,
+          requests: 1,
+          calls: [
+            {
+              at: expect.any(Number),
+              input: 100,
+              cacheRead: 5,
+              cacheWrite: 0,
+              output: 10,
+              costUsd: 0.25,
+              outcome: 'completed',
+            },
+          ],
+        },
+      },
     })
     expect(events.find(e => e.type === 'usage')).toMatchObject({
       usage: { inputTokens: 100, costUsd: 0.25, contextTokens: 115 },
@@ -72,7 +92,15 @@ describe('Pixel 事件翻译', () => {
     t.addUsage('m', { input: 20, output: 2, cacheRead: 0, cacheWrite: 0 }, 0.2)
     expect(t.turnUsage(1).models).toEqual({
       sub: { input: 50, cacheRead: 0, cacheWrite: 0, output: 5, costUsd: 0.5, requests: 2 },
-      m: { input: 20, cacheRead: 0, cacheWrite: 0, output: 2, costUsd: 0.2, requests: 1 },
+      m: {
+        input: 20,
+        cacheRead: 0,
+        cacheWrite: 0,
+        output: 2,
+        costUsd: 0.2,
+        requests: 1,
+        calls: [expect.objectContaining({ input: 20, output: 2, costUsd: 0.2 })],
+      },
     })
   })
   it('最后一条助手消息出错时 takeError 给出原因，下一条消息开始后清掉', () => {

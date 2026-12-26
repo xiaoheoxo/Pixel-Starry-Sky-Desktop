@@ -1,10 +1,11 @@
 // Token 速度、首字和热力图的数据（docs/ui/usage-learn.md §1.1、§2）
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyTotals, heatmapStart, outputSpeed, type ModelTurnUsage, type UsageRecord } from '@pixelsky/protocol'
 import { settleUsage } from '../src/billing'
+import { codexUsageCalls } from '../src/codex/runs'
 import { ClaudeTranslator } from '../src/claude/translate'
 import { PixelTranslator } from '../src/pixel/translate'
 import { GenTimer } from '../src/genTimer'
@@ -360,6 +361,51 @@ describe('UsageStore 按天合计', () => {
     costUsd: null,
     outcome: 'completed',
     ...over,
+  })
+
+  it('旧 Codex 记录按响应 ID 去重后拆分，先排序再分页，无法对账的整轮不充当请求', async () => {
+    const s = store()
+    const id = '01900000-0000-7000-8000-000000000000'
+    const dir = join(s.dir, 'sessions', '2026', '11', '06')
+    mkdirSync(dir, { recursive: true })
+    const response = (response_id: string, at: number, cached: number) =>
+      JSON.stringify({
+        timestamp: new Date(at).toISOString(),
+        type: 'token_usage_record',
+        payload: {
+          thread_id: id,
+          model: 'm',
+          response_id,
+          usage: { input_tokens: cached + 5, cached_input_tokens: cached, output_tokens: 100 },
+        },
+      })
+    const a = response('a', now - 900, 500)
+    writeFileSync(join(dir, 'rollout-' + id + '.jsonl'), [a, a, response('b', now - 800, 200), '{'].join('\n'))
+    const old = record({ engine: 'codex', cacheRead: 700, costUsd: 2, firstTokenMs: 400 })
+    s.append([old, { ...old, id: 'missing', cacheRead: 701 }])
+    const q = { detail: 'requests' as const, range: 'today' as const, filter: {}, now, offset: 0, limit: 1 }
+    const recover = () => codexUsageCalls(s.dir, id)
+    const page = await s.details({ ...q, view: { sort: 'total', dir: -1, status: 'all' } }, recover)
+    expect(page).toMatchObject({
+      total: 2,
+      omitted: 1,
+      records: [{ input: 5, requests: 1, cacheRead: 500, costUsd: null }],
+    })
+    expect(page.records[0].firstTokenMs).toBeUndefined()
+    const partial = await s.details({ ...q, range: { from: now - 950, to: now - 850, exact: true } }, recover)
+    expect(partial).toMatchObject({
+      total: 1,
+      records: [{ requests: 1, cacheRead: 500, outcome: 'unknown' }],
+      summary: { totals: { requests: 1, turns: 1, input: 5, cacheRead: 500, output: 100 } },
+    })
+    expect(
+      (await s.details({ ...q, offset: 1, view: { sort: 'total', dir: -1, status: 'all' } }, recover)).records[0]
+        .cacheRead,
+    ).toBe(200)
+    expect((await s.details({ ...q, detail: 'turns', limit: 2 }, recover)).records).toMatchObject([
+      { cacheRead: 700, requests: 2 },
+      { cacheRead: 701 },
+    ])
   })
 
   it('保留期够一年热力图', () => {

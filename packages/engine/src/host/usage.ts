@@ -17,13 +17,13 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHAT_PROJECT_ID, USAGE_ACCOUNT_PIXELSKY, estimateCost, officialPrice, usageTier } from '@pixelsky/protocol'
 import { settleUsage } from '../billing'
+import { fastFactor } from '../turn-usage'
+import { codexUsageCalls } from '../codex/runs'
 import { backfillRows, clockOffset, matchCalls, type BackfillTurn } from '../backfill'
 import type { UsageQuery } from '../usage'
 import type { HostContext } from './context'
 
-/** Codex 开 Fast（priority 档）按标准价的 2 倍计费（OpenAI 的 Fast 用量算 2 倍）；Codex 不报费用，只能估算时乘上 */
-export const fastFactor = (record: Pick<SessionRecord, 'engine' | 'fast'>): number =>
-  record.engine === 'codex' && record.fast ? 2 : 1
+export { fastFactor }
 
 const DAY = 24 * 60 * 60 * 1000
 /** 一轮之外发的平台请求先记在这个键下（按账号分开：结算按账号查实扣） */
@@ -111,7 +111,7 @@ export class HostUsage {
       if (this.seenRequests.size > 5000) this.seenRequests.delete(this.seenRequests.values().next().value!)
       const requests = this.platformRequests.get(key) ?? []
       if (!turnId && !this.lateSince.has(key)) this.lateSince.set(key, Date.now())
-      requests.push({ id: requestId, ...(charge ? { chargeId: charge } : {}), model, groupId })
+      requests.push({ id: requestId, at: Date.now(), ...(charge ? { chargeId: charge } : {}), model, groupId })
       this.platformRequests.set(key, requests)
     }
   }
@@ -214,6 +214,7 @@ export class HostUsage {
       // 目前引擎都用命令行自己的登录；像素星空账号网关做好后是 'pixelsky'（Q5）
       route: record.platform ? 'pixelsky' : record.provider ? 'api-key' : 'cli',
       requests: m.requests,
+      calls: m.calls,
       input: m.input,
       cacheRead: m.cacheRead,
       cacheWrite: m.cacheWrite,
@@ -274,7 +275,11 @@ export class HostUsage {
         const price = officialPrice(model, this.ctx.opts.priceRef?.(record, model))
         const cost = estimateCost(m, price)
         const costUsd = cost === null ? null : cost * multiplier
-        return [model, { ...m, costUsd, costSource: 'estimate' as const }]
+        const calls = m.calls?.map(call => {
+          const amount = estimateCost(call, price)
+          return { ...call, costUsd: amount === null ? undefined : amount * multiplier }
+        })
+        return [model, { ...m, calls, costUsd, costSource: 'estimate' as const }]
       }),
     )
     return { ...usage, models, ...(record.provider ? { estimate: 'official' as const } : {}) }
@@ -463,6 +468,24 @@ export class HostUsage {
 
   usageList(q: UsageQuery & UsagePaging): UsagePage {
     return this.ctx.usage.list(q)
+  }
+
+  usageDetails(q: UsageQuery & UsagePaging): Promise<UsagePage> {
+    const threads = new Map<string, Awaited<ReturnType<typeof codexUsageCalls>>>()
+    return this.ctx.usage.details(q, async row => {
+      const record = this.ctx.records.get(row.sessionId)
+      if (!record) return
+      const thread = record.engine === 'codex' ? record.engineSessionId : record.engineSessions?.codex?.id
+      if (!thread) return
+      let calls = threads.get(row.sessionId)
+      if (!calls) {
+        const home = this.ctx.adapters.codex?.codexHome?.(record)
+        if (!home) return
+        calls = await codexUsageCalls(home, thread).catch(() => [])
+        threads.set(row.sessionId, calls)
+      }
+      return calls.filter(c => c.at >= row.startedAt && c.at <= row.endedAt && (!c.model || c.model === row.model))
+    })
   }
 
   usageDaily(q: UsageQuery): UsageBucket[] {

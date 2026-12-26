@@ -18,6 +18,7 @@ import type {
   TodoStep,
   ToolKind,
   TurnUsage,
+  UsageCall,
 } from '@pixelsky/protocol'
 import { IMAGE_MEDIA_TYPES, IMAGE_PLACEHOLDER, httpStatusOf, noticeErrorOf, subagentEffort } from '@pixelsky/protocol'
 import { MAX_RESULT_IMAGES, displayPath } from '../claude/tools'
@@ -613,8 +614,10 @@ export class PixelTranslator {
     }
     this.lastModel = string(message.responseModel) || string(message.model) || 'Pixel'
     this.gen.update(this.lastModel, counts.output)
-    this.gen.flush({ learn: message.stopReason !== 'error' && message.stopReason !== 'aborted' })
-    this.addUsage(this.lastModel, counts, cost)
+    const genMs = this.gen.flush({ learn: message.stopReason !== 'error' && message.stopReason !== 'aborted' })
+    const outcome =
+      message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'interrupted' : 'completed'
+    this.addUsage(this.lastModel, counts, cost, 1, { genMs, outcome })
     this.lastContext = number(usage.totalTokens) || counts.input + counts.output + counts.cacheRead + counts.cacheWrite
     this.lastRequest = counts
     this.diagnosticStale = true
@@ -627,6 +630,7 @@ export class PixelTranslator {
     counts: { input: number; output: number; cacheRead: number; cacheWrite: number },
     cost: number,
     requests = 1,
+    detail?: Pick<UsageCall, 'genMs' | 'outcome'>,
   ): ModelTurnUsage {
     const t = this.totals
     t.input += counts.input
@@ -649,6 +653,8 @@ export class PixelTranslator {
     m.output += counts.output
     m.costUsd = (m.costUsd ?? 0) + cost
     m.requests = (m.requests ?? 0) + requests
+    // 子智能体一次可能补报多个请求，只有增量为 1 才有单次用量。
+    if (requests === 1) (m.calls ??= []).push({ at: Date.now(), ...counts, costUsd: cost, ...detail })
     return m
   }
   /** 上一轮结束后才报的用量，并进下一轮 */

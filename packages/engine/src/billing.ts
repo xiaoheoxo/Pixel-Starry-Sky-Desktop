@@ -34,6 +34,10 @@ export function settleUsage(original: TurnUsage, charges: PlatformCharge[], fina
       m.cacheWrite += c.cacheWrite
       m.costUsd! += c.costUsd
       m.billing = c.billing
+      if (request.at) {
+        const { input, output, cacheRead, cacheWrite, costUsd, billing } = c
+        ;(m.calls ??= []).push({ at: request.at, input, output, cacheRead, cacheWrite, costUsd, billing })
+      }
     } else {
       missing++
       m.costSource = final ? 'unavailable' : 'pending'
@@ -41,6 +45,7 @@ export function settleUsage(original: TurnUsage, charges: PlatformCharge[], fina
   }
   for (const [name, m] of Object.entries(models))
     if (m.costSource !== 'platform') {
+      delete m.calls
       const reported = usageOfModel(original.models, name)
       if (reported) {
         m.input = reported.input
@@ -51,6 +56,7 @@ export function settleUsage(original: TurnUsage, charges: PlatformCharge[], fina
       m.costUsd = null
     }
   for (const [name, m] of Object.entries(models)) {
+    if (m.calls?.length !== m.requests) delete m.calls
     const { genMs, genOutput, firstTokenMs } = usageOfModel(original.models, name) ?? {}
     Object.assign(m, genMs !== undefined && { genMs, genOutput }, firstTokenMs !== undefined && { firstTokenMs })
   }

@@ -10,8 +10,8 @@ const original: TurnUsage = {
     startedAt: 1000,
     complete: false,
     requests: [
-      { id: 'a', model: 'model', groupId: '7' },
-      { id: 'b', model: 'model', groupId: '7' },
+      { id: 'a', at: 1000, model: 'model', groupId: '7' },
+      { id: 'b', at: 1100, model: 'model', groupId: '7' },
     ],
   },
 }
@@ -47,9 +47,14 @@ describe('authoritative platform settlement', () => {
       cacheRead: 180,
     })
     expect(result.settlement?.complete).toBe(true)
+    expect(result.models.model.calls).toMatchObject([
+      { at: 1000, cacheRead: 90, costUsd: 0.0034 },
+      { at: 1100, cacheRead: 90, costUsd: 0 },
+    ])
     expect(original.models.model.costUsd).toBe(9)
   })
   it('does not invent a charge for missing requests or invalid server values', () => {
+    expect(settleUsage(original, [charge('a')], false).models.model.calls).toBeUndefined()
     expect(settleUsage(original, [charge('a'), charge('b', { costUsd: NaN })], true).models.model.costUsd).toBeNull()
     expect(
       settleUsage({ ...original, settlement: { ...original.settlement!, requests: [] } }, [], true).models.model

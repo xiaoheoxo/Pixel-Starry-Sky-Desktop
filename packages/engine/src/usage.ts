@@ -4,7 +4,10 @@
 // 汇总、分页、CSV 都用 @pixelsky/protocol 里的纯函数，和界面演示模式的规则一致。
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { fastFactor, verifiedCalls } from './turn-usage'
 import {
+  estimateCost,
+  officialPrice,
   groupByDay,
   heatmapDays,
   heatmapStart,
@@ -13,6 +16,7 @@ import {
   summarize,
   toCsv,
   type UsageBucket,
+  type UsageCall,
   type UsageFilter,
   type UsagePage,
   type UsagePaging,
@@ -27,6 +31,7 @@ const DAY = 24 * 60 * 60 * 1000
 const FILE = /^usage-(\d{4})-(\d{2})\.jsonl$/
 
 export interface UsageQuery {
+  detail?: UsagePage['detail']
   range: UsageRange
   filter: UsageFilter
   /** 毫秒时间戳（界面传入，保证和它显示的「今天」一致） */
@@ -40,6 +45,41 @@ function monthKey(t: number): string {
 
 /** 按天合计的缓存最多留多少份（文件 × 筛选条件） */
 const DAILY_CACHE_MAX = 128
+
+/** 不把整轮的费用、计时、额度变化和结果复制到每个请求。旧估算必须能按原价复算。 */
+function requestRows(row: UsageRecord, calls: UsageCall[]): UsageRecord[] {
+  const price = row.costSource === 'estimate' ? officialPrice(row.model) : null
+  const factor = fastFactor({ engine: row.engine, fast: row.tier?.endsWith('+fast') })
+  const estimate = estimateCost(row, price)
+  const canPrice = estimate !== null && row.costUsd !== null && Math.abs(estimate * factor - row.costUsd) < 1e-8
+  return calls.map((call, i) => {
+    const cost = canPrice ? estimateCost(call, price) : null
+    const costUsd =
+      calls.length === 1 || row.costUsd === null
+        ? row.costUsd
+        : (call.costUsd ?? (cost === null ? null : cost * factor))
+    return {
+      ...row,
+      id: row.id + '#' + (i + 1),
+      requestIndex: i + 1,
+      requests: 1,
+      input: call.input,
+      output: call.output,
+      cacheRead: call.cacheRead,
+      cacheWrite: call.cacheWrite,
+      costUsd,
+      billing: call.billing ?? row.billing,
+      quotaChanges: undefined,
+      startedAt: call.at - (call.durationMs ?? 0),
+      endedAt: call.at,
+      durationMs: call.durationMs ?? 0,
+      firstTokenMs: call.firstTokenMs,
+      genMs: call.genMs,
+      genOutput: call.genMs ? call.output : undefined,
+      outcome: call.outcome ?? 'unknown',
+    }
+  })
+}
 
 export class UsageStore {
   readonly dir: string
@@ -146,7 +186,67 @@ export class UsageStore {
 
   list(q: UsageQuery & UsagePaging): UsagePage {
     const w = rangeWindow(q.range, q.now)
-    return listRecords(this.load(w.from), q.range, q.filter, q.now, q.offset, q.limit, q.view)
+    const page = listRecords(this.load(w.from), q.range, q.filter, q.now, q.offset, q.limit, q.view)
+    for (const row of page.records) delete row.calls
+    return page
+  }
+
+  /** 只供用量页和导出。先展开所有匹配的轮次再按请求时间、状态、排序和页码取明细。 */
+  async details(
+    q: UsageQuery & UsagePaging,
+    recover: (row: UsageRecord) => Promise<UsageCall[] | undefined>,
+  ): Promise<UsagePage> {
+    const w = rangeWindow(q.range, q.now)
+    const requests = q.detail === 'requests'
+    // 导出使用无限页长，只需要明细，不读上一统计周期。
+    const withSummary = Number.isFinite(q.limit)
+    const stored = this.load(withSummary ? w.prevFrom : w.from)
+    const candidates = listRecords(
+      stored,
+      { from: w.from, to: q.now, exact: true },
+      requests ? { ...q.filter, cost: undefined } : q.filter,
+      q.now,
+      0,
+      Infinity,
+    )
+    const rows: UsageRecord[] = []
+    const totals = withSummary ? stored.filter(r => r.endedAt < w.from) : []
+    const missing: UsageRecord[] = []
+    for (const row of candidates.records) {
+      if (row.endedAt > w.to && (!requests || (!row.calls && row.startedAt > w.to))) continue
+      const single = row.requests === 1 && !row.calls
+      let calls = verifiedCalls(row, row.calls)
+      delete row.calls
+      if (!calls && row.engine === 'codex' && row.requests !== 1) calls = verifiedCalls(row, await recover(row))
+      if (calls && row.requests !== undefined && calls.length !== row.requests) calls = undefined
+      if (calls) row.requests = calls.length
+      if (!calls && single) {
+        const { input, output, cacheRead, cacheWrite, endedAt, genMs } = row
+        calls = [{ at: endedAt, input, output, cacheRead, cacheWrite, genMs }]
+      }
+      if (!calls) missing.push(row)
+      if (requests && calls) {
+        const expanded = requestRows(row, calls)
+        rows.push(...expanded)
+        // 整轮均在范围内时保留轮次的首字、费用和结果。跨界时只统计选中的请求。
+        if (row.endedAt > w.to || expanded.some(r => r.endedAt < w.from || r.endedAt > w.to) || q.filter.cost) {
+          totals.push(...expanded)
+          continue
+        }
+      }
+      if (!requests) rows.push(row)
+      totals.push(row)
+    }
+    const page = listRecords(rows, q.range, q.filter, q.now, q.offset, q.limit, q.view)
+    if (!withSummary) return { ...page, detail: q.detail }
+    const unavailable = listRecords(missing, q.range, q.filter, q.now, 0, Infinity)
+    return {
+      ...page,
+      detail: q.detail,
+      omitted: requests ? unavailable.total : 0,
+      unknownRequests: unavailable.records.some(r => r.requests === undefined),
+      summary: summarize(totals, q.range, q.filter, q.now),
+    }
   }
 
   csv(q: UsageQuery): string {

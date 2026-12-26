@@ -41,6 +41,7 @@ import type {
   SessionSettings,
   SkillCommand,
   TurnOutcome,
+  UsageCall,
   Item,
   ModelTurnUsage,
 } from '@pixelsky/protocol'
@@ -82,7 +83,7 @@ import { NATIVE_TEXT } from '../native/text'
 import { codexCommandParts } from './command'
 import { codexQuotaPatch, parseCodexRateLimits } from './quota'
 import { codexChanges, CodexTranslator, tokenCounts, codexReview } from './translate'
-import { addModelUsage, mergeModelUsage } from '../turn-usage'
+import { addModelUsage, mergeModelUsage, sameTokens, verifiedCalls } from '../turn-usage'
 import {
   CODEX_INPUT_ENV,
   CODEX_ROUTE_MODELS_ENV,
@@ -680,6 +681,7 @@ export class CodexSession implements EngineSession {
     started: number
     model: string
     baseline: ReturnType<typeof tokenCounts>
+    calls: UsageCall[]
     usageSeen: boolean
     activity: boolean
     advisorAbort?: AbortController
@@ -1307,6 +1309,7 @@ export class CodexSession implements EngineSession {
       started: Date.now(),
       model: this.settings.model ?? this.catalog?.currentModel ?? '',
       baseline: { ...this.totals },
+      calls: [],
       usageSeen: false,
       activity: false,
     }
@@ -2186,6 +2189,7 @@ export class CodexSession implements EngineSession {
     } else if (method === 'turn/plan/updated') this.translator.plan(params)
     else if (method === 'thread/tokenUsage/updated') {
       const usage = object(params.tokenUsage)
+      const previous = this.active.usageSeen ? this.totals : null
       this.totals = tokenCounts(usage.total)
       this.last = tokenCounts(usage.last)
       this.translator.usage(this.last.total)
@@ -2197,8 +2201,14 @@ export class CodexSession implements EngineSession {
           this.active.baseline[key] = Math.max(0, this.totals[key] - this.last[key])
         this.active.usageSeen = true
       }
-      this.gen.update(this.active.model || 'Codex', this.last.output)
-      this.gen.flush({ turnOutput: this.totals.output - this.active.baseline.output })
+      // 工具返回后可能重发上次通知。两次真实请求的 last 可以相同，按累计值判断。
+      if (this.active.activity && !sameTokens(previous ?? this.active.baseline, this.totals)) {
+        this.gen.update(this.active.model || 'Codex', this.last.output)
+        const genMs = this.gen.flush({ turnOutput: this.totals.output - this.active.baseline.output })
+        const { input, output, cacheRead, cacheWrite } = this.last
+        if (input + output + cacheRead + cacheWrite > 0)
+          this.active.calls.push({ at: Date.now(), input, output, cacheRead, cacheWrite, genMs })
+      }
       const window = typeof usage.modelContextWindow === 'number' ? usage.modelContextWindow : null
       this.contextWindow = window
       if (window && !this.windowOverridden && this.active.model)
@@ -2538,11 +2548,17 @@ export class CodexSession implements EngineSession {
         cacheRead: difference('cacheRead'),
         cacheWrite: difference('cacheWrite'),
         output: difference('output'),
+        calls: active.calls,
         costUsd: null,
       },
     }
     mergeModelUsage(models, this.childModels)
     this.childModels = {}
+    for (const m of Object.values(models)) {
+      const calls = verifiedCalls(m, m.calls)
+      if (calls) m.requests = calls.length
+      else delete m.calls
+    }
     this.gen.apply(models, active.started)
     this.ctx.emit({
       type: 'turn_completed',
@@ -2582,7 +2598,8 @@ export class CodexSession implements EngineSession {
       (this.subagentSkipped ? null : effectiveSubagent(this.ctx.record().subagent, this.options).model) ||
       this.active?.model ||
       'Codex'
-    addModelUsage(this.childModels, model, counts, null)
+    const m = addModelUsage(this.childModels, model, counts, null)
+    if (sameTokens(counts, tokenCounts(usage.last))) (m.calls ??= []).push({ at: Date.now(), ...counts })
   }
 
   /**

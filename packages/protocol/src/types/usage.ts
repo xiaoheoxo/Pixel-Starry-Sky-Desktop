@@ -23,6 +23,8 @@ export interface ModelTurnUsage {
   costUsd: number | null
   /** 这一轮这个模型的请求次数 */
   requests?: number
+  /** 能逐次核对时提供，只用于本机用量明细。 */
+  calls?: import('../usage').UsageCall[]
   /** 量到的输出时间（毫秒）和这段时间的输出量；量不准的引擎和旧记录没有（docs/ui/usage-learn.md §1.1） */
   genMs?: number
   genOutput?: number

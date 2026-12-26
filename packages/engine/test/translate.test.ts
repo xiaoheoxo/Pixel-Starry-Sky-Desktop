@@ -270,6 +270,10 @@ describe('ClaudeTranslator（真实录像）', () => {
     // 累计值里有恢复的 3 亿缓存读：不能算进这一轮
     const first = result(300_000_000, 800_000, 120)
     expect(first).toMatchObject({ input: 20, cacheRead: 110_000, cacheWrite: 200, output: 500, requests: 2 })
+    expect(first?.calls).toMatchObject([
+      { input: 10, cacheRead: 50_000, output: 300 },
+      { input: 10, cacheRead: 60_000, output: 200 },
+    ])
     expect(first?.costUsd).toBeCloseTo((20 * 4 + 500 * 20 + 110_000 * 0.2 + 200 * 5) / 1e6)
     // 同一进程的下一轮：照常按累计值求差（包括 Claude 自己算的费用）
     t.startTurn('t2')

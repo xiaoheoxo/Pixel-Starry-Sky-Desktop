@@ -2,7 +2,7 @@
 // 引擎层（UsageStore）和界面（演示模式）共用，同一份规则。
 
 export type UsageRoute = 'cli' | 'pixelsky' | 'api-key' | 'unknown'
-export type UsageOutcome = 'completed' | 'interrupted' | 'failed'
+export type UsageOutcome = 'completed' | 'interrupted' | 'failed' | 'unknown'
 
 /** 同一订阅账号、同一周期的两次已用百分比。只记录有变化的主窗口。 */
 export interface QuotaChange {
@@ -29,7 +29,22 @@ export interface RouteProgress {
   sharedQuota?: boolean
 }
 
-/** 一条记录 = 一轮对话里一个模型的用量 */
+/** 单次请求的实际用量。at 为观测时间，四种 token 互不包含。 */
+export interface UsageCall {
+  at: number
+  input: number
+  cacheRead: number
+  cacheWrite: number
+  output: number
+  costUsd?: number
+  billing?: import('./billing').BillingSource
+  genMs?: number
+  durationMs?: number
+  firstTokenMs?: number
+  outcome?: UsageOutcome
+}
+
+/** 落盘按轮次和模型汇总。请求明细由 calls 展开，不再计入汇总。 */
 export interface UsageRecord {
   costSource?: import('./billing').CostSource
   billing?: import('./billing').BillingSource
@@ -49,6 +64,9 @@ export interface UsageRecord {
   model: string
   route: UsageRoute
   requests?: number
+  calls?: UsageCall[]
+  /** 仅明细查询返回，按该轮该模型从 1 编号。 */
+  requestIndex?: number
   input: number
   cacheRead: number
   cacheWrite: number
@@ -196,6 +214,12 @@ export interface UsagePage {
   records: UsageRecord[]
   total: number
   offset: number
+  detail?: 'requests' | 'turns'
+  /** 没有可靠逐次数据的轮次模型记录数。 */
+  omitted?: number
+  /** 明细和汇总在同一次查询中生成，使用同一份已核对的请求用量。 */
+  summary?: UsageSummary
+  unknownRequests?: boolean
 }
 
 export interface UsageRecordView {
@@ -314,7 +338,8 @@ function add(t: UsageTotals, r: UsageRecord, turns: Set<string>): void {
   t.output += r.output
   t.requests += r.requests ?? 0
   t.records += 1
-  if (r.outcome === 'failed') t.failed = (t.failed ?? 0) + 1
+  if (r.outcome === 'unknown') t.failed = undefined
+  else if (r.outcome === 'failed' && t.failed !== undefined) t.failed++
   if (r.genMs && r.genOutput) {
     t.genMs = (t.genMs ?? 0) + r.genMs
     t.genOutput = (t.genOutput ?? 0) + r.genOutput
@@ -518,7 +543,7 @@ const recordValues = {
   hit: cacheHitRate,
   costUsd: r => r.costUsd,
   firstTokenMs: r => r.firstTokenMs,
-  durationMs: r => r.durationMs,
+  durationMs: r => (r.requestIndex && !r.durationMs ? null : r.durationMs),
   speed: outputSpeed,
   status: r => r.outcome,
 } satisfies Record<string, (r: UsageRecord) => number | string | null | undefined>
@@ -530,7 +555,11 @@ export function isUsageRecordView(value: unknown): value is UsageRecordView {
     typeof sort === 'string' &&
     Object.hasOwn(recordValues, sort) &&
     (dir === 1 || dir === -1) &&
-    (status === 'all' || status === 'completed' || status === 'interrupted' || status === 'failed')
+    (status === 'all' ||
+      status === 'completed' ||
+      status === 'interrupted' ||
+      status === 'failed' ||
+      status === 'unknown')
   )
 }
 
@@ -580,6 +609,7 @@ const OUTCOME_TEXT: Record<UsageRecord['outcome'], string> = {
   completed: '完成',
   interrupted: '已中断',
   failed: '失败',
+  unknown: '未知',
 }
 
 /** CSV（UTF-8 带 BOM，Excel 直接打开不乱码） */
@@ -627,7 +657,7 @@ export function toCsv(records: UsageRecord[]): string {
       r.cacheWrite,
       r.output,
       r.costUsd === null ? '' : r.costUsd.toFixed(r.costSource === 'platform' ? 6 : 4),
-      (r.durationMs / 1000).toFixed(1),
+      r.requestIndex && !r.durationMs ? '' : (r.durationMs / 1000).toFixed(1),
       OUTCOME_TEXT[r.outcome],
       r.actualModel ?? '',
       r.account === USAGE_ACCOUNT_PIXELSKY ? '像素星空' : (r.account ?? ''),

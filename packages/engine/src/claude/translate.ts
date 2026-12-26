@@ -7,6 +7,7 @@
 // - 子 agent（Task 工具）的消息带 parent_tool_use_id，v1 不展开，只显示那一行工具调用；
 // - result 每轮正好一条，是一轮结束的标志；里面的花费和 modelUsage 是进程内累计值。
 import { GenTimer } from '../genTimer'
+import { verifiedCalls } from '../turn-usage'
 import type {
   TodoStep,
   BackgroundAgentRef,
@@ -22,6 +23,7 @@ import type {
   TurnOutcome,
   TurnUsage,
   Usage,
+  UsageCall,
   RequestRetryState,
 } from '@pixelsky/protocol'
 import { backgroundAgents, estimateCost, officialPrice } from '@pixelsky/protocol'
@@ -180,10 +182,7 @@ export class ClaudeTranslator {
    */
   private usageRestored = false
   /** 这一轮逐条请求的用量（按消息 ID 去重，取各字段见到的最大值），包括子智能体的请求 */
-  private turnTokens = new Map<
-    string,
-    { model: string; input: number; cacheRead: number; cacheWrite: number; output: number }
-  >()
+  private turnTokens = new Map<string, UsageCall & { model: string }>()
   private lastMessageId = ''
   /** 这一轮每个模型的请求次数（数 message_start，包括子智能体的请求） */
   private turnRequests = new Map<string, number>()
@@ -426,8 +425,9 @@ export class ClaudeTranslator {
       if (ev.type === 'message_start') {
         const message = obj(ev.message)
         const model = str(message.model)
-        if (model) this.turnRequests.set(model, (this.turnRequests.get(model) ?? 0) + 1)
         this.lastMessageId = str(message.id)
+        if (model && !this.turnTokens.has(this.lastMessageId))
+          this.turnRequests.set(model, (this.turnRequests.get(model) ?? 0) + 1)
         this.requestTokens(this.lastMessageId, model, message.usage)
       } else if (ev.type === 'message_delta') this.requestTokens(this.lastMessageId, '', ev.usage)
     } else if (msg.type === 'assistant') {
@@ -1023,7 +1023,8 @@ export class ClaudeTranslator {
   private requestTokens(id: string, model: string, raw: unknown): void {
     if (!this.turnId || !id) return
     const u = obj(raw)
-    const t = this.turnTokens.get(id) ?? { model: '', input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }
+    const t = this.turnTokens.get(id) ?? { model: '', at: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }
+    t.at = Date.now()
     if (model) t.model = model
     t.input = Math.max(t.input, num(u.input_tokens))
     t.cacheRead = Math.max(t.cacheRead, num(u.cache_read_input_tokens))
@@ -1074,7 +1075,7 @@ export class ClaudeTranslator {
           models[model] = {
             ...d,
             costUsd: estimateCost(d, officialPrice(model)),
-            requests: Math.max(1, this.turnRequests.get(model) ?? 0),
+            requests: this.turnRequests.get(model),
           }
           continue
         }
@@ -1097,10 +1098,26 @@ export class ClaudeTranslator {
       models[model] = {
         ...d,
         costUsd: now.cost === null ? null : Math.max(0, now.cost - (base.cost ?? 0)),
-        requests: Math.max(1, this.turnRequests.get(model) ?? 0),
+        requests: this.turnRequests.get(model),
       }
     }
     if (Object.keys(models).length === 0) return null
+    for (const [name, m] of Object.entries(models)) {
+      const calls = verifiedCalls(
+        m,
+        [...this.turnTokens.values()].filter(t => t.model === name),
+      )
+      if (calls && calls.length >= (m.requests ?? 0)) {
+        m.calls = calls.map(({ at, input, cacheRead, cacheWrite, output }) => ({
+          at,
+          input,
+          cacheRead,
+          cacheWrite,
+          output,
+        }))
+        m.requests = calls.length
+      }
+    }
     const durationMs = this.turnStartedAt ? Date.now() - this.turnStartedAt : num(msg.duration_ms)
     this.gen.apply(models, Date.now() - durationMs)
     return { models, durationMs }

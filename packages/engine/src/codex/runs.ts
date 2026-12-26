@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
-import type { AgentRun, AgentRuns, ContextWindow, EngineEvent, SubagentUsage } from '@pixelsky/protocol'
+import type { AgentRun, AgentRuns, ContextWindow, EngineEvent, SubagentUsage, UsageCall } from '@pixelsky/protocol'
 import { object, string } from './process'
 import { CodexTranslator, interruptedAgent, tokenCounts } from './translate'
 
@@ -43,7 +43,9 @@ export function findCodexRollouts(codexHome: string, threadId: string): string[]
 // 不保留超大行的前缀，跨块时等到下一个换行再恢复。单个追踪事件通常只有几百字节。
 const BLOCK = 1024 * 1024
 const ACTIVITY = Buffer.from('SubAgentActivity')
-function* rolloutBlocks(file: string, activityOnly: boolean): Generator<string[]> {
+const REQUEST = Buffer.from('"token_usage_record"')
+const COUNT = Buffer.from('"token_count"')
+function* rolloutBlocks(file: string, mode: 'all' | 'activity' | 'tokens'): Generator<string[]> {
   const fd = openSync(file, 'r')
   try {
     const buf = Buffer.allocUnsafe(BLOCK)
@@ -63,7 +65,11 @@ function* rolloutBlocks(file: string, activityOnly: boolean): Generator<string[]
         }
         if (pending) {
           const row = pending.length ? Buffer.concat([pending, slice]) : slice
-          if (!activityOnly || row.includes(ACTIVITY)) lines.push(row.toString('utf8'))
+          if (
+            mode === 'all' ||
+            (mode === 'activity' ? row.includes(ACTIVITY) : row.includes(REQUEST) || row.includes(COUNT))
+          )
+            lines.push(row.toString('utf8'))
         }
         pending = Buffer.alloc(0)
         start = end + 1
@@ -77,13 +83,13 @@ function* rolloutBlocks(file: string, activityOnly: boolean): Generator<string[]
 }
 
 function* rolloutLines(file: string, activityOnly: boolean): Generator<string> {
-  for (const block of rolloutBlocks(file, activityOnly)) yield* block
+  for (const block of rolloutBlocks(file, activityOnly ? 'activity' : 'all')) yield* block
 }
 
 function* activities(codexHome: string, threadId: string): Generator<string[]> {
   for (const file of findCodexRollouts(codexHome, threadId)) {
     try {
-      yield* rolloutBlocks(file, true)
+      yield* rolloutBlocks(file, 'activity')
     } catch {
       // 轮转时被移走的一段不影响其它段。
     }
@@ -180,6 +186,10 @@ const PARSED_CACHE = 2048
 
 function cachedRead<T>(file: string, read: (text: Iterable<string>) => T, activityOnly = false): T | null {
   const key = (activityOnly ? 'children:' : 'usage:') + file
+  return cachedFile(file, key, () => read(rolloutLines(file, activityOnly)))
+}
+
+function cachedFile<T>(file: string, key: string, read: () => T): T | null {
   let stat: { size: number; mtimeMs: number }
   try {
     stat = statSync(file)
@@ -190,7 +200,7 @@ function cachedRead<T>(file: string, read: (text: Iterable<string>) => T, activi
   if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.value as T
   let value: T
   try {
-    value = read(rolloutLines(file, activityOnly))
+    value = read()
   } catch {
     return null
   }
@@ -210,6 +220,58 @@ export function rolloutCounts(raw: unknown): ReturnType<typeof tokenCounts> {
     outputTokens: u.output_tokens,
     totalTokens: u.total_tokens,
   })
+}
+
+interface RecordedCall extends UsageCall {
+  key: string
+  model: string
+}
+
+/** 只取每次响应的 usage。旧版本只有 token_count，用累计值去掉工具返回后重发的通知。 */
+async function readCalls(file: string, threadId: string): Promise<RecordedCall[]> {
+  const responses: RecordedCall[] = []
+  const fallback: RecordedCall[] = []
+  try {
+    for (const lines of rolloutBlocks(file, 'tokens')) {
+      for (const line of lines) {
+        try {
+          const row = object(JSON.parse(line))
+          const p = object(row.payload)
+          const at = Date.parse(string(row.timestamp))
+          if (!Number.isFinite(at)) continue
+          if (row.type === 'token_usage_record') {
+            if (p.thread_id && p.thread_id !== threadId) continue
+            const key = string(p.response_id)
+            if (key && p.usage) responses.push({ key, model: string(p.model), at, ...rolloutCounts(p.usage) })
+          } else if (row.type === 'event_msg' && p.type === 'token_count') {
+            const info = object(p.info)
+            if (!info.last_token_usage || !info.total_token_usage) continue
+            const key = JSON.stringify(rolloutCounts(info.total_token_usage))
+            fallback.push({ key, model: '', at, ...rolloutCounts(info.last_token_usage) })
+          }
+        } catch {
+          // 正在追加的半行，最终还要逐项核对整轮用量。
+        }
+      }
+      await yieldTurn()
+    }
+  } catch {
+    return []
+  }
+  return responses.length ? responses : fallback
+}
+
+/** 分叉、恢复时多段 rollout 可能带有相同响应，按响应 ID 去重，不缓存对话正文。 */
+export async function codexUsageCalls(home: string, threadId: string): Promise<RecordedCall[]> {
+  const calls = new Map<string, RecordedCall>()
+  for (const file of rolloutsOf(home, threadId)) {
+    const rows = await cachedFile(file, 'requests:' + file, () => readCalls(file, threadId))
+    for (const row of rows ?? []) {
+      if (!row.input && !row.output && !row.cacheRead && !row.cacheWrite) continue
+      if (!calls.has(row.key)) calls.set(row.key, row)
+    }
+  }
+  return [...calls.values()].sort((a, b) => a.at - b.at)
 }
 
 /** 主线程 rollout 里派过的子智能体：子线程 id → 派它时报的模型 */

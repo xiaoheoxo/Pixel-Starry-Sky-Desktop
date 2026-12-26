@@ -1249,6 +1249,10 @@ export class EngineHost {
     return this.m.usage.usageList(q)
   }
 
+  usageDetails(q: UsageQuery & UsagePaging): Promise<UsagePage> {
+    return this.m.usage.usageDetails(q)
+  }
+
   usageCsv(q: UsageQuery): string {
     return this.m.usage.usageCsv(q)
   }
