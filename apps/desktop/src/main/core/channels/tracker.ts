@@ -135,6 +135,8 @@ export interface TaskRun {
   background?: number
   /** 这一步在哪做（第 11 项）：开始时定下，开会话时才建副本 */
   copyPlan?: CopyPlan
+  /** 在原步骤的新会话里续做，工作区确定后拼到最新的步骤提示词后。 */
+  handoff?: string
   /** 同一个目录有别人在做、成员设置是「用副本并行」或点了「改用副本马上开始」：这一轮给卡建副本（§11.2） */
   forceCopy?: boolean
   /**

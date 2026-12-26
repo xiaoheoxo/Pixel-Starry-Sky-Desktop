@@ -3384,6 +3384,7 @@ export class Channels {
       ]
         .filter(Boolean)
         .join('\n')
+      if (current.handoff) text += '\n\n' + current.handoff
       const input = this.taskInput(task, member, current, lost ? `${text}\n\n${lost}` : text)
       // 只有附件且全部带不上时，仍需把原因送达。
       if (!input.text && !extra.input.attachments?.length && !extra.input.files?.length) {
@@ -3394,7 +3395,7 @@ export class Channels {
       await this.deps.call('engine:send', [sessionId, { ...input, ...extra.input }])
     } catch (error) {
       const latest = this.store.runs.get(run.taskId)
-      if (latest && latest.phase === 'sent' && !latest.started)
+      if (latest && latest.phase === 'sent' && latest.clientMessageId === cmid && !latest.started)
         this.finish(latest, { status: 'failed', error: message(error) })
     }
   }
@@ -3619,6 +3620,31 @@ export class Channels {
           ...(run.wakeup ? { wakeup: { ...run.wakeup, ...(quiet ? { silent: 1 } : {}) } } : {}),
         })
       }
+      if (task.transferTo && run.flow?.stepId) {
+        const c = this.store.channels.get(run.channelId)
+        const flow = this.flowMessage(run.channelId, run.flow.messageId)?.flow
+        const step = flow?.steps.find(s => s.id === run.flow?.stepId)
+        const next = this.member(task.transferTo)
+        patch.transferTo = null
+        if (
+          finish.status === 'stopped' &&
+          c &&
+          !c.archivedAt &&
+          flow?.status === 'running' &&
+          step?.status === 'running' &&
+          step.taskId === task.id &&
+          step.memberId === run.memberId &&
+          next &&
+          this.flowMemberCheck(c)(next.id)?.local &&
+          this.sameFlowWorkspace(c, run, next)
+        ) {
+          // 保留这一轮的记录，但不发布终态、不走 flowRoundEnded 的失败暂停分支。
+          if (patch.runs) this.patch(c.id, task.id, { runs: patch.runs })
+          this.moveFlowRun(c, flow, step, task, run, next)
+          this.pumpAfterFinish(run, task)
+          return
+        }
+      }
       if ((finish.status === 'done' || run.reply) && !quiet) {
         const diff = diffTotal(run)
         if (diff) patch.diff = diff
@@ -3775,6 +3801,10 @@ export class Channels {
       }
     }
     if (task && run.flow) this.flowRoundEnded(ended, finish, false)
+    this.pumpAfterFinish(run, task)
+  }
+
+  private pumpAfterFinish(run: TaskRun, task: ChannelTask | null): void {
     this.saveRuns()
     this.prune()
     void this.pump(run.memberId)
@@ -5284,6 +5314,231 @@ export class Channels {
     })
   }
 
+  /** 只改原步骤的负责人。普通卡的「停掉再派」会把流程判成失败。 */
+  private async reassignStep(
+    c: StoredChannel,
+    messageId: string,
+    stepId: string,
+    memberId: string | null,
+    expected?: { from: string; queued: boolean },
+    lead?: string,
+  ): Promise<string> {
+    const flow = this.flowMessage(c.id, messageId)?.flow
+    const step = flow?.steps.find(s => s.id === stepId)
+    if (!flow || flow.status !== 'running' || !step || step.status !== 'running' || !step.taskId)
+      throw new Error('仅可改派运行中流程里排队或正在执行的步骤')
+    const task = this.store.task(step.taskId)
+    const run = this.store.runs.get(step.taskId)
+    if (
+      !task ||
+      !run ||
+      run.phase === 'ended' ||
+      run.flow?.messageId !== messageId ||
+      run.flow.stepId !== stepId ||
+      run.memberId !== step.memberId ||
+      task.assigneeId !== step.memberId ||
+      run.team
+    )
+      throw new Error('步骤状态已变化，请刷新后再试')
+    if (expected && (expected.from !== step.memberId || (expected.queued && run.started)))
+      throw new Error('这一步已经开工或换人，请重新确认')
+    if (task.transferTo) throw new Error('正在等待原成员停止，请勿重复改派')
+    if (
+      run.done ||
+      run.ask ||
+      run.answering ||
+      run.inbox?.length ||
+      run.requests.length ||
+      run.background ||
+      run.failing
+    )
+      throw new Error('这一步正在交付、等待确认或处理其他成员的工作，暂时无法改派')
+    const original = this.member(run.memberId)
+    if (!original) throw new Error('原成员已不在频道里')
+    const eligible = (id: string) => {
+      const member = this.member(id)
+      if (
+        !member ||
+        id === original.id ||
+        !this.flowMemberCheck(c)(id)?.local ||
+        !this.sameFlowWorkspace(c, run, member)
+      )
+        return false
+      if (!this.machineOnline(member.machineId) || !this.deps.projects().some(p => p.id === member.projectId))
+        return false
+      if (memberId && !lead) return true
+      if (id === c.lead || member.bound) return false
+      const mode = member.settings.permissionMode ?? this.deps.defaultMode?.(member.engine)
+      const before = original.settings.permissionMode ?? this.deps.defaultMode?.(original.engine)
+      if (mode === 'full' && before !== 'full') return false
+      if (mode === 'plan' && step.kind === 'work' && step.role !== 'research') return false
+      if (dailyState(member, this.spentToday(id, this.now()), this.now())?.hit) return false
+      if (
+        member.sharedSessionId &&
+        this.sessionExists(member.sharedSessionId) &&
+        !this.sessionIdle(member.sharedSessionId)
+      )
+        return false
+      return ![...this.store.runs.values()].some(
+        r => r.memberId === id && (r.phase !== 'ended' || this.taskOf(r)?.assignmentWait),
+      )
+    }
+    const to = memberId ? (eligible(memberId) ? memberId : undefined) : c.memberIds.find(eligible)
+    if (!to) throw new Error(memberId ? '请选择同一工作区的其他本机成员' : '没有可接手的空闲成员，原任务继续')
+    const next = this.member(to)!
+    if (lead) {
+      // 模型不能越过用户的派活审批设置，也不能自行中断正在写文件的成员。
+      if (run.phase !== 'waiting' || run.round !== 1 || run.sessionId)
+        throw new Error('已开工，请用户在流程卡上确认交接')
+      const caller = this.leadCaller(lead)
+      const used = await this.autoHourTokens(c.id)
+      const current = this.leadCaller(lead)
+      if (
+        current.task.id !== caller.task.id ||
+        current.c !== c ||
+        this.store.runs.get(task.id) !== run ||
+        this.flowMessage(c.id, messageId)?.flow !== flow ||
+        this.member(to) !== next ||
+        !eligible(to)
+      )
+        throw new Error('任务已变化，请重新查看')
+      const verdict = this.autoVerdict(c, current.member, current.task, current.run, next, step.title, used)
+      if (verdict?.kind !== 'auto') throw new Error('改派未获自动放行，请用户在流程卡上选择接手人。不要另派一份。')
+    }
+    const label = this.stepNo(flow, stepId) + ' ' + step.title
+    if (run.phase === 'waiting') {
+      this.moveFlowRun(c, flow, step, task, run, next)
+      void this.pump(run.memberId)
+    } else {
+      // 发送中和建会话期间不能假设撤回成功。只有原轮次的停止事件能启动接手人。
+      if (!run.sessionId || (run.started ? !run.turnId : !run.clientMessageId))
+        throw new Error('会话正在启动或收尾，请稍后重试')
+      this.patch(c.id, task.id, { transferTo: to })
+      const pending = () => {
+        const live = this.store.runs.get(task.id)
+        return (
+          live?.clientMessageId === run.clientMessageId &&
+          live.phase === 'sent' &&
+          this.store.task(task.id)?.transferTo === to
+        )
+      }
+      try {
+        if (run.started) {
+          const ok = await this.deps.call('engine:interruptTurn', [run.sessionId, run.turnId])
+          if (ok === false && pending()) throw new Error('原轮次已变化，未中断')
+        } else {
+          const withdrawn = await this.deps.call('engine:cancelQueued', [run.sessionId, run.clientMessageId])
+          if (pending()) {
+            if (typeof withdrawn !== 'string') throw new Error('未确认撤回，原任务继续')
+            const latest = this.store.runs.get(task.id)!
+            if (latest.started) throw new Error('原成员已经开工，请重新确认')
+            this.finish(latest, { status: 'stopped', note: 'cancelled' })
+          }
+        }
+      } catch (error) {
+        if (pending()) this.patch(c.id, task.id, { transferTo: null })
+        if (this.store.task(task.id)?.assigneeId !== to) throw error
+      }
+      if (pending()) return `${label} · 正在等 ${original.name} 停止，随后交给 ${next.name}`
+      if (this.store.task(task.id)?.assigneeId !== to) throw new Error('步骤已结束或状态已变化，未重复派发')
+    }
+    return `${label} · 已从 ${original.name} 改派给 ${next.name}`
+  }
+
+  private sameFlowWorkspace(c: StoredChannel, run: TaskRun, next: AgentConfig): boolean {
+    const old = this.member(run.memberId)
+    if (!old || old.machineId !== next.machineId || old.copyId !== next.copyId) return false
+    return (run.projectId ?? this.workDirKey(c, old)) === this.workDirKey(c, next)
+  }
+
+  /** 排队时直接换队列，已开工则保留原卡及其历史，在同一工作区开新会话。 */
+  private moveFlowRun(
+    c: StoredChannel,
+    flow: ChannelFlow,
+    step: FlowStep,
+    task: ChannelTask,
+    run: TaskRun,
+    next: AgentConfig,
+  ): void {
+    const { messageId } = run.flow!
+    const updated = withStep(flow, step.id, { memberId: next.id, settings: null })
+    const target = updated.steps.find(s => s.id === step.id)!
+    const started = run.started || run.round > 1
+    const plan = step.copy
+      ? { kind: 'reuse' as const, copy: step.copy }
+      : started && run.copyPlan?.kind === 'new'
+        ? { kind: 'main' as const, merge: [] }
+        : run.copyPlan
+    const files = changedFiles(run)
+    const handoff = [
+      run.handoff,
+      started &&
+        `接手 ${this.nameOf(run.memberId)} 的未完成步骤。请先核对当前工作区的已有改动，保留有效工作，继续完成并用 task_done 交付。`,
+      run.round > 1 && run.posts?.map(p => p.text).join('\n'),
+      run.reply && cut(run.reply, 0, HANDOFF_CHARS),
+      run.activity?.plan,
+      files.length ? '已改动文件：' + files.slice(0, 80).join('、') : '',
+      ...run.followUps,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    const prompt = this.stepPrompt(c, updated, target, plan)
+    const priorTurns = { ...task.priorTurns }
+    if (task.turns?.length) priorTurns[run.memberId] = [...(priorTurns[run.memberId] ?? []), ...task.turns]
+    this.updateFlow(c.id, messageId, () => updated)
+    this.patch(c.id, task.id, {
+      assigneeId: next.id,
+      transferTo: null,
+      sessionId: null,
+      status: 'queued',
+      ahead: 0,
+      priorTurns,
+      turns: [],
+      capWait: false,
+      disconnected: false,
+      activity: null,
+      progress: null,
+    })
+    const attach = [
+      ...new Set([
+        ...(flow.attach ?? []),
+        ...(task.attach ?? []),
+        ...(run.attach ?? []),
+        ...(run.followUpAttach ?? []),
+      ]),
+    ]
+    const extra: Partial<TaskRun> = {
+      sessionId: null,
+      projectId: run.projectId,
+      copyPlan: plan,
+      handoff,
+      files: run.files,
+      diff: run.diff,
+      reminded: false,
+    }
+    if (run.started) {
+      this.nextRound(task, run, prompt, prompt, undefined, next.id, attach, extra)
+    } else {
+      this.store.runs.set(task.id, {
+        ...run,
+        ...extra,
+        memberId: next.id,
+        phase: 'waiting',
+        queuedAt: this.now(),
+        clientMessageId: null,
+        prompt,
+        freshPrompt: prompt,
+        attach,
+        posts: undefined,
+        followUps: [],
+        followUpPosts: undefined,
+        followUpAttach: undefined,
+      })
+      this.saveRuns()
+      void this.pump(next.id)
+    }
+  }
+
   /** 建一张流程里的任务卡和它的运行信息；不排队（调用方先记好步骤再 pump） */
   private flowTask(
     c: StoredChannel,
@@ -6048,6 +6303,7 @@ export class Channels {
     for (const r of this.store.runs.values())
       if (!r.team && r.flow && r.sessionId === sessionId && r.phase === 'sent') run = r
     if (!run?.flow) throw new Error('这项活不在流程里（或这一轮已经结束），task_done / member_ask 只能在流程的步骤里用')
+    if (this.store.task(run.taskId)?.transferTo) throw new Error('这一步正在交接，请停止操作')
     const m = this.flowMessage(run.channelId, run.flow.messageId)
     const c = this.store.channels.get(run.channelId)
     const member = this.member(run.memberId)
@@ -6566,9 +6822,11 @@ export class Channels {
     const byChannel = new Map<string, string[]>()
     for (const [channelId, list] of this.store.messages)
       for (const m of list)
-        if (m.kind === 'task' && m.turns?.length) {
-          byMember.set(m.assigneeId, [...(byMember.get(m.assigneeId) ?? []), ...m.turns])
-          byChannel.set(channelId, [...(byChannel.get(channelId) ?? []), ...m.turns])
+        if (m.kind === 'task' && (m.turns?.length || m.priorTurns)) {
+          for (const [id, turns] of [...Object.entries(m.priorTurns ?? {}), [m.assigneeId, m.turns ?? []] as const]) {
+            byMember.set(id, [...(byMember.get(id) ?? []), ...turns])
+            byChannel.set(channelId, [...(byChannel.get(channelId) ?? []), ...turns])
+          }
         }
     if (!byMember.size && !this.memberUsage.size) {
       this.memberUsageDay = new Date(now).setHours(0, 0, 0, 0)
@@ -7392,6 +7650,18 @@ export class Channels {
           ...x,
           steps: x.steps.map(s => (s.id === a.stepId ? { ...s, memberId } : s)),
         }))
+        break
+      }
+      case 'reassignStep': {
+        if (
+          typeof a.stepId !== 'string' ||
+          typeof a.memberId !== 'string' ||
+          !a.memberId ||
+          typeof a.from !== 'string' ||
+          typeof a.queued !== 'boolean'
+        )
+          throw new Error('改派参数不正确')
+        await this.reassignStep(c, messageId, a.stepId, a.memberId, { from: a.from, queued: a.queued })
         break
       }
       case 'setReviewers': {
@@ -8310,6 +8580,11 @@ export class Channels {
     if (!task) throw new Error('任务不存在')
     const c = this.writable(task.channelId)
     if (memberId === task.assigneeId) return
+    if (task.flow) {
+      if (!task.flow.stepId || !memberId) throw new Error('请在流程卡上选择成员')
+      await this.reassignStep(c, task.flow.messageId, task.flow.stepId, memberId)
+      return
+    }
     if (!c.memberIds.includes(memberId) || !this.member(memberId)) throw new Error('这个成员不在频道里')
     const source = this.store.messages.get(c.id)?.find(m => m.id === task.sourceMessageId)
     if (source?.kind !== 'message') throw new Error('找不到原来那条消息')
@@ -8687,7 +8962,13 @@ export class Channels {
         }
       }
       const latest = this.store.runs.get(run.taskId)
-      if (!latest || latest.phase !== 'sent') continue
+      if (
+        !latest ||
+        latest.phase !== 'sent' ||
+        latest.clientMessageId !== run.clientMessageId ||
+        latest.sessionId !== run.sessionId
+      )
+        continue
       this.patch(run.channelId, run.taskId, { disconnected: false })
       this.apply(latest, reconcileRun(latest, snapshot, this.now()))
     }

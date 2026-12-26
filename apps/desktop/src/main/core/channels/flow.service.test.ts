@@ -62,6 +62,8 @@ async function open(extra: Partial<ChannelsDeps> = {}): Promise<Channels> {
         if (s) s.record = { ...s.record, ...(args[1] as object) }
       }
       if (channel === 'engine:cancelQueued' && slowCancel) await slowCancel
+      if (channel === 'engine:cancelQueued') return ''
+      if (channel === 'engine:interruptTurn') return true
       if (channel === 'engine:send')
         return { queueId: (args[1] as { clientMessageId: string }).clientMessageId, status: 'queued' }
       if (channel === 'engine:usageList') {
@@ -175,6 +177,94 @@ afterEach(async () => {
 })
 
 describe('流程调度', () => {
+  it('已经发给引擎的排队卡撤回失败时保留原成员，只有确认撤回才换人，不停流程也不多算一轮', async () => {
+    const { c, ch, a, b } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '排队撤回',
+      steps: [{ id: 'a', title: '回放', memberId: a, deps: [] }],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const card = tasks(c, ch)[0]
+    slowCancel = Promise.reject(new Error('撤回失败'))
+    await expect(c.taskAction(card.id, 'reassign', b)).rejects.toThrow('撤回失败')
+    expect(tasks(c, ch)[0]).toMatchObject({ transferTo: null, assigneeId: a, sessionId: card.sessionId })
+    expect(sends()).toHaveLength(1)
+    slowCancel = null
+    await c.taskAction(card.id, 'reassign', b)
+    await settle()
+    expect(tasks(c, ch)).toHaveLength(1)
+    expect(tasks(c, ch)[0]).toMatchObject({ id: card.id, assigneeId: b, round: 1 })
+    expect(flowOf(c, ch).status).toBe('running')
+    expect(sends()).toHaveLength(2)
+    expect(sessionOf(c, ch, 'a')).not.toBe(card.sessionId)
+  })
+
+  it('执行中等原轮次确认停止后在原副本接手，保留记录与补充，迟到的事件不能替新人交付', async () => {
+    let copies = 0
+    const { c, ch, a, b, r } = await setup({
+      copies: {
+        create: async (_, input) => ({ id: 'copy' + ++copies, path: 'D:/copy/' + input.name, branch: input.branch }),
+        dirty: async () => false,
+        remove: async () => {},
+      },
+    })
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '交接',
+      steps: [
+        { id: 'a', title: '样式', memberId: a, deps: [] },
+        { id: 'b', title: '接口', memberId: b, deps: [] },
+      ],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const [card, other] = tasks(c, ch)
+    const sid = card.sessionId!
+    const id = lastTo(sid).clientMessageId!
+    c.hostEvent(ev(sid, { type: 'item_completed', item: { kind: 'user', id, text: '', createdAt: 0, turnId: 'old' } }))
+    c.hostEvent(
+      ev(sid, {
+        type: 'item_completed',
+        item: { kind: 'assistant', id: 'progress', text: '已经调好颜色', status: 'completed' },
+      }),
+    )
+    const action = { type: 'reassignStep', messageId, stepId: 'a', memberId: r, from: a, queued: false }
+    await expect(c.flowAction(ch, { ...action, queued: true })).rejects.toThrow('重新确认')
+    await c.flowAction(ch, action)
+    await expect(c.flowAction(ch, action)).rejects.toThrow('重复改派')
+    expect(calls.filter(x => x.channel === 'engine:interruptTurn').map(x => x.args)).toEqual([[sid, 'old']])
+    expect(sends()).toHaveLength(2)
+    await c.post(ch, { clientId: 'more', text: '保留字体', replyToId: card.id })
+    expect(() => c.toolDone(sid, { summary: '提前交付' })).toThrow('交接')
+    c.hostEvent(ev(sid, { type: 'turn_completed', turnId: 'old', outcome: 'interrupted', error: null }))
+    await settle()
+    const fresh = sessionOf(c, ch, 'a')
+    expect(fresh).not.toBe(sid)
+    expect(copies).toBe(2)
+    expect(calls.filter(x => x.channel === 'engine:createSession').at(-1)?.args[0]).toMatchObject({ copyId: 'copy1' })
+    expect(tasks(c, ch)[0]).toMatchObject({
+      id: card.id,
+      assigneeId: r,
+      round: 2,
+      priorTurns: { [a]: [`${sid}:old`] },
+      runs: [{ status: 'stopped', sessionId: sid }],
+    })
+    expect(promptTo(fresh)).toContain('已经调好颜色')
+    expect(promptTo(fresh)).toContain('保留字体')
+    expect(() => c.toolDone(sid, { summary: '迟到' })).toThrow()
+    c.hostEvent(ev(sid, { type: 'turn_completed', turnId: 'old', outcome: 'interrupted', error: null }))
+    expect(flowOf(c, ch).status).toBe('running')
+    c.toolDone(other.sessionId!, { summary: '接口好了' })
+    await endTurn(c, other.sessionId!, '接口好了')
+    c.toolDone(fresh, { summary: '接手完工' })
+    await endTurn(c, fresh, '完成')
+    expect(flowOf(c, ch).status).toBe('done')
+    expect(stepOf(c, ch, 'a').result?.summary).toBe('接手完工')
+    expect(sends()).toHaveLength(3)
+  })
+
   it('旧的流程首轮只按原会话和步骤恢复卡片，同文手输、其他会话和磁盘原文不动', async () => {
     const { c, ch, a } = await setup()
     const { messageId } = await c.flowAction(ch, {

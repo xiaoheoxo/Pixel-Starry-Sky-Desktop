@@ -815,6 +815,8 @@ export type FlowAction =
   | { type: 'decide'; messageId: string; stepId: string; index: number; choice: string }
   /** 草稿里换一步的成员（执行人或一个审核人） */
   | { type: 'setMember'; messageId: string; stepId: string; memberId: string }
+  /** 原卡改派。画布上的排队任务如果已经开工，不能沿用排队时的操作直接中断。 */
+  | { type: 'reassignStep'; messageId: string; stepId: string; memberId: string; from: string; queued: boolean }
   /** 草稿里定一步的审核人（可以几个；空数组是不审） */
   | { type: 'setReviewers'; messageId: string; stepId: string; memberIds: string[] }
   /** 开工后删一步还没开始的：依赖它的改接它的上游，审它的一起删（shared/channels/flowEdit.ts） */
@@ -909,6 +911,10 @@ export interface ChannelAttachments {
 
 /** 派给 AI 成员的一项活；状态变化时原地更新，不追加新消息 */
 export interface ChannelTask extends ChannelMessageBase {
+  /** 交接请求已发出，原会话确认停止前仍由原成员负责。 */
+  transferTo?: string | null
+  /** 改派前的轮次仍计入原成员的用量。 */
+  priorTurns?: Record<string, string[]>
   /** 仅关联本频道内由主 Agent 派出的子任务。 */
   parentTaskId?: string
   /** 主会话这一轮已经退出，仍有派活待确认或成员未交回。 */
