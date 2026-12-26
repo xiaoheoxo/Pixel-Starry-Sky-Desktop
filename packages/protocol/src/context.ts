@@ -3,13 +3,15 @@ export interface ContextPart {
   tokens: number
   /** deferred：延迟加载、还没放进上下文的工具，不计入占用 */
   kind: 'used' | 'buffer' | 'free' | 'deferred'
+  /** 本地分类的子项，已计入该类的总量。只包含名称和计数。 */
+  items?: ContextDetail[]
 }
 export interface ContextDetail {
   name: string
   tokens: number
   source?: string
 }
-/** summary：最近请求的计数加本地估算，不调接口；full：每类调 Token 计数接口 */
+/** summary 用最近请求的计数和本地估算。full 在引擎支持时逐类调 Token 计数接口，Codex 始终在本机估算。 */
 export type ContextDetailLevel = 'summary' | 'full'
 export interface ContextDiagnostic {
   model: string
@@ -45,6 +47,13 @@ export interface ContextWindow {
   saved?: boolean
 }
 export const contextCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+
+/** 附件和本地上下文分类共用。英文约四个字符一个 token，中文约一个字一个。 */
+export function estimateTokens(text: string): number {
+  let ascii = 0
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 128) ascii++
+  return Math.ceil(ascii / 4) + (text.length - ascii)
+}
 
 /**
  * 仅接受原生结构化诊断，不根据人类可读表格或字符长度估算。

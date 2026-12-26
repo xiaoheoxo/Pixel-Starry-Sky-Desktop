@@ -256,7 +256,7 @@ export interface EngineAdapter {
    */
   accountForget?(dir: string): void
   /** Codex 用户原本的配置目录（不含当前切换的账号）。 */
-  codexHome?(): string
+  codexHome?(record?: SessionRecord): string
   /** npm 上的包名：宿主定时查最新版本，界面提示「有新版本」（docs/ui/engine-update.md） */
   readonly npmPackage?: string
   /** 不在 npm 上的引擎自己查最新版本（Antigravity：官方安装器的清单）；查不到返回 null。有它时不看 npmPackage */

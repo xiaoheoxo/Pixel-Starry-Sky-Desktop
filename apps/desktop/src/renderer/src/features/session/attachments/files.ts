@@ -192,12 +192,7 @@ export async function readOrReference(
   }
 }
 
-/** 大致的 token 数：英文约 4 个字符一个，中文约一个字一个 */
-export function estimateTokens(text: string): number {
-  let ascii = 0
-  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 128) ascii++
-  return Math.ceil(ascii / 4 + (text.length - ascii))
-}
+export { estimateTokens } from '@pixelsky/protocol'
 
 export function fileSize(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`

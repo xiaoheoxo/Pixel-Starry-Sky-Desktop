@@ -34,6 +34,7 @@ import {
 import { CODEX_MIN_VERSION, codexVersionStatus } from '../src/codex/discover'
 import { CodexTranslator, tokenCounts } from '../src/codex/translate'
 import { loadCodexRuns, loadCodexSubagentUsage } from '../src/codex/runs'
+import { Store } from '../src/store'
 import { makeTmp, removeTmp } from './helpers/tmp'
 import { NATIVE_TEXT } from '../src/native/text'
 let root: string, host: EngineHost | undefined
@@ -284,6 +285,100 @@ describe('Codex app-server adapter', () => {
     expect(messages().some(m => m.method === 'thread/resume')).toBe(true)
     expect(host!.open(session.id).items.filter(i => i.kind === 'user')).toHaveLength(2)
     expect(host!.open(session.id).usage?.contextWindow).toBe(128000)
+  })
+  it('重开后从主线程补明细，按压缩后的请求校准，缓存和本次输出各计一次', async () => {
+    const { session, launches } = setup()
+    await host!.shutdown()
+    const dataDir = join(root, 'engine')
+    const store = new Store(dataDir)
+    const thread = '01a2b02c-3dbc-73e0-bacc-8b9dd15b1949'
+    store.saveRecord({ ...session, engineSessionId: thread })
+    store.saveContext(session.id, {
+      model: 'test',
+      used: 3200,
+      window: 8000,
+      input: 100,
+      cacheRead: 3000,
+      cacheWrite: 0,
+      output: 100,
+      observedAt: 123,
+      source: 'request',
+      stale: false,
+      compacting: false,
+      diagnostic: null,
+      diagnosticStale: true,
+    })
+    const dir = join(root, 'sessions', '2026', '12', '26')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, 'rollout-test-' + thread + '.jsonl')
+    const response = (payload: object) => ({ type: 'response_item', payload })
+    const usage = { input_tokens: 3100, cached_input_tokens: 3000, output_tokens: 100, total_tokens: 3200 }
+    const old = [
+      { type: 'session_meta', payload: { base_instructions: { text: 'base' } } },
+      response({ type: 'additional_tools', tools: [{ name: 'functions', tools: [{ name: 'exec' }] }] }),
+      response({ type: 'function_call_output', call_id: 'old', output: 'old'.repeat(10000) }),
+      {
+        type: 'compacted',
+        payload: {
+          replacement_history: [
+            {
+              type: 'message',
+              role: 'developer',
+              content: '<skills_instructions>\n- test: (file: test)\n</skills_instructions>',
+            },
+            { type: 'message', role: 'user', content: '# AGENTS.md instructions\nprivate rules' },
+            {
+              type: 'message',
+              role: 'user',
+              content: [{ type: 'input_text', text: 'private question' }, { type: 'input_image' }],
+            },
+          ],
+        },
+      },
+      response({ type: 'function_call', name: 'read_file', arguments: '{"path":"a.ts"}', call_id: 'r' }),
+      response({ type: 'function_call_output', call_id: 'r', output: 'private contents' }),
+      response({ type: 'custom_tool_call', name: 'exec', input: 'run()', call_id: 'a' }),
+      response({ type: 'custom_tool_call_output', call_id: 'a', output: 'private result' }),
+      response({ type: 'function_call', name: 'next', arguments: '{}', call_id: 'b' }),
+    ]
+    const write = (rows: object[]) => writeFileSync(file, rows.map(r => JSON.stringify(r)).join('\n') + '\n{"type":')
+    write(old)
+    host = new EngineHost({
+      dataDir,
+      adapters: { codex: new CodexAdapter({ env: { CODEX_HOME: root } }) },
+      emit: () => {},
+    })
+    await expect(host.inspectContext(session.id)).rejects.toThrow('最近请求')
+    write([
+      ...old,
+      { type: 'token_usage_record', payload: { usage } },
+      response({ type: 'function_call_output', call_id: 'b', output: 'next'.repeat(3000) }),
+      { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: usage } } },
+    ])
+    const d = await host.inspectContext(session.id, 'summary')
+    expect(d.categories.map(c => c.name)).toEqual([
+      'System prompt',
+      'Tools',
+      'Skills',
+      'Memory files',
+      'Files',
+      'Tool results',
+      'Messages',
+      'Free space',
+    ])
+    expect(d.categories.find(c => c.name === 'Files')?.items?.map(i => i.name)).toEqual(['Images', 'a.ts'])
+    expect(d.categories.find(c => c.name === 'Tool results')?.items?.map(i => i.name)).toEqual(['exec'])
+    expect(d.categories.filter(c => c.kind === 'used').reduce((n, c) => n + c.tokens, 0)).toBe(3200)
+    expect(d.categories.at(-1)?.tokens).toBe(4800)
+    expect(host.open(session.id).context).toMatchObject({
+      saved: true,
+      observedAt: 123,
+      cacheRead: 3000,
+      diagnostic: d,
+    })
+    expect(store.loadContext(session.id)?.diagnostic).toEqual(d)
+    expect(JSON.stringify(d)).not.toContain('private')
+    expect(launches()).toEqual([])
   })
   it('空闲后重新起进程：子智能体追踪取运行时里已有的，不再整读一遍 rollout', async () => {
     const { adapter, session } = setup()

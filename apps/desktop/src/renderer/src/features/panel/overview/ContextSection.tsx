@@ -9,7 +9,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '@/i18n/core'
 import { bridge, useEngineState } from '@/features/engine'
 import { compactBlock, contextNumber, contextPercentage } from '@/features/session/contextData'
-import { requestContextDetails } from '@/features/session/contextFocus'
+import { requestContextDetails, useCodexContext } from '@/features/session/contextFocus'
 import { agoText } from '@/features/session/live/agentActivity'
 import { percentText, type QuotaLevel } from '@/features/session/quota/quotaModel'
 import { useMinuteNow } from '@/features/session/quota/quotaStore'
@@ -183,6 +183,7 @@ function ContextBody({
   useI18n()
   const now = useMinuteNow()
   const hasComposer = useHasComposer(sessionId)
+  const local = useCodexContext(sessionId, context, !isDemo)
   const compact = useCompactAction(sessionId, level === 'full' ? 'primary' : 'default')
   const rows = contextRows(context)
   const largest = Math.max(...rows.map(r => r.tokens))
@@ -243,7 +244,7 @@ function ContextBody({
       {context.diagnostic && context.diagnosticStale && <p className={NOTE}>{tr('overview.contextStale')}</p>}
       <div className={SECTION_LINKS}>
         {compact.button}
-        {context.diagnostic && hasComposer && (
+        {(context.diagnostic || local) && hasComposer && (
           <SectionLink onClick={() => requestContextDetails(sessionId)}>{tr('overview.details')}</SectionLink>
         )}
       </div>

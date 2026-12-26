@@ -27,6 +27,7 @@ import {
   viaGateway,
 } from '@pixelsky/protocol'
 import { ENGINES } from '../registry'
+import { codexContext } from '../codex/context'
 import { queueSettings } from '../queue'
 import type { EngineAdapter, EngineSession } from '../adapter'
 import type { HostContext } from './context'
@@ -413,6 +414,27 @@ export class HostTurn {
   async inspectContext(id: string, detail: ContextDetailLevel = 'full'): Promise<ContextDiagnostic> {
     const { ctx } = this
     const rt = ctx.m.sessions.runtime(id)
+    const { record, context } = rt.snapshot
+    // Codex 只读本地记录，进程已释放、会话重开也能查，不抢队列或重新启动 app-server。
+    if (record.engine === 'codex' && !ctx.closing) {
+      const home = ctx.adapters.codex?.codexHome?.(record)
+      const diagnostic =
+        home && record.engineSessionId && context
+          ? await codexContext(home, record.engineSessionId, context).catch(() => null)
+          : null
+      // 读取期间可能已经切换线程、压缩或收到新用量。不能让旧分类盖住新计数。
+      if (
+        !diagnostic ||
+        !context ||
+        ctx.runtimes.get(id) !== rt ||
+        rt.snapshot.context !== context ||
+        rt.snapshot.record.engineSessionId !== record.engineSessionId ||
+        ctx.closing
+      )
+        throw new Error('暂未找到与最近请求对应的 Codex 上下文记录')
+      ctx.m.events.apply(id, { type: 'context', context: { ...context, diagnostic, diagnosticStale: false } })
+      return diagnostic
+    }
     const busy =
       rt.snapshot.state !== 'idle' || rt.snapshot.queue.length || rt.pumping || rt.stopping || rt.inspectingContext
     if (!ctx.closing && busy && rt.snapshot.flags.contextLive && rt.session?.context && !rt.inspectingContext)

@@ -682,6 +682,19 @@ export const catalog = {
     zh: '选择项目文件夹',
     en: 'Choose project folder',
   },
+  'session.contextData.toolDefinitions': { zh: '工具定义', en: 'Tool definitions' },
+  'session.contextData.skills': { zh: '技能', en: 'Skills' },
+  'session.contextData.files': { zh: '文件与图片', en: 'Files and images' },
+  'session.contextData.toolResults': { zh: '工具结果', en: 'Tool results' },
+  'session.contextData.unclassified': { zh: '未分类', en: 'Unclassified' },
+  'session.contextData.agentPrompt': { zh: '智能体提示词', en: 'Agent prompt' },
+  'session.contextData.developer': { zh: '开发者指令', en: 'Developer instructions' },
+  'session.contextData.environment': { zh: '运行环境', en: 'Environment' },
+  'session.contextData.skillInstructions': { zh: '技能使用说明', en: 'Skill instructions' },
+  'session.contextData.images': { zh: '图片', en: 'Images' },
+  'session.contextData.memory': { zh: '记忆摘要', en: 'Memory summary' },
+  'session.contextData.summary': { zh: '历史摘要', en: 'History summary' },
+  'session.contextData.other': { zh: '其他', en: 'Other' },
   'session.contextData.systemPrompt': {
     zh: '系统提示',
     en: 'System prompt',
@@ -861,6 +874,30 @@ export const catalog = {
   'session.ContextWindowButton.viewDetailedUsage': {
     zh: '查看详细占用',
     en: 'View detailed usage',
+  },
+  'session.ContextWindowButton.codexEstimate': {
+    zh: '内容分类 · 本地估算{p0}',
+    en: 'Content · Local estimate{p0}',
+  },
+  'session.ContextWindowButton.codexRefresh': {
+    zh: '重新读取本机 Codex 会话记录，不调用模型',
+    en: 'Read the local Codex session again without calling the model',
+  },
+  'session.ContextWindowButton.codexMissing': {
+    zh: '本地记录暂时无法匹配最近请求，可稍后刷新明细。',
+    en: 'The latest request is not available in the local log yet. Try refreshing in a moment.',
+  },
+  'session.ContextWindowButton.codexOutput': {
+    zh: '最近请求输出（已计入占用）',
+    en: 'Latest output (included in usage)',
+  },
+  'session.ContextWindowButton.codexNote': {
+    zh: '分类按最近请求的输入量校准，输出计入对话消息。缓存是输入的一部分。',
+    en: 'Categories are scaled to the latest input count. Output is included in conversation messages. Cached tokens are part of the input.',
+  },
+  'session.ContextWindowButton.codexCount': {
+    zh: '占用为 Codex 报告的最近请求总量，包含输入、缓存和输出。',
+    en: 'Usage is the latest total reported by Codex, including cached input and output.',
   },
   'session.ContextWindowButton.engineDiagnosticEstimate': {
     zh: '引擎诊断估算{p0}',

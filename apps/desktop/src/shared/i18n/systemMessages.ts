@@ -1472,6 +1472,10 @@ export const systemMessages = {
     zh: '等待当前任务和排队消息结束后刷新明细',
     en: 'Wait for the current task and queued messages to finish before refreshing details',
   },
+  'system.codexContextUnavailable': {
+    zh: '暂未找到与最近请求对应的 Codex 上下文记录',
+    en: 'No Codex context record matches the latest request yet',
+  },
   'system.runConversationFirstOr': {
     zh: '先运行会话，或升级到支持上下文诊断的 Claude Code',
     en: 'Run a conversation first, or update to a Claude Code version with context diagnostics',

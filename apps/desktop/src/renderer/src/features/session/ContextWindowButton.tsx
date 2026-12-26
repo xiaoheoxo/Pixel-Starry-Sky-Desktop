@@ -4,7 +4,13 @@ import { tr } from '../../i18n/core'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronRight, FolderOpen, RefreshCw, Scissors, X } from 'lucide-react'
-import type { ContextDetail, ContextDetailLevel, ContextWindow, EngineId } from '@pixelsky/protocol'
+import {
+  cacheHitRate,
+  type ContextDetail,
+  type ContextDetailLevel,
+  type ContextWindow,
+  type EngineId,
+} from '@pixelsky/protocol'
 import { ContextRing, cn, useToast } from '@/ui'
 import { bridge, useSession } from '@/features/engine'
 import { isDemo } from '@/data'
@@ -12,10 +18,11 @@ import { openFile } from '@/features/files/store'
 import { workspaceFilePath, workspaceRoot } from '@/features/files/pathLinks'
 import { machineOf, useMachines } from '@/features/machines/store'
 import { motionEnabled } from '@/features/panes/motion'
-import { onContextDetails } from './contextFocus'
+import { onContextDetails, useCodexContext } from './contextFocus'
 import {
   changedRows,
   compactBlock,
+  contextItemLabel,
   contextLabel,
   contextNumber,
   contextPercentage,
@@ -86,16 +93,20 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
     [error, setError] = useState('')
   const trigger = useRef<HTMLButtonElement>(null),
     popup = useRef<HTMLDivElement>(null)
-  // 引擎支持 get_context_usage 时运行中也能取明细；否则只能在空闲、没有排队时发 /context
-  const live = !!snapshot?.flags.contextLive
+  const codex = !isDemo && snapshot?.record.engine === 'codex'
+  const local = useCodexContext(sessionId, context, open && codex)
+  const live = !codex && !!snapshot?.flags.contextLive
   const idle = snapshot?.state === 'idle' && !snapshot.queue.length
-  const canInspect = !isDemo && !!sessionId && !busy && (live || (!!snapshot?.flags.contextAvailable && idle))
+  const canInspect =
+    !isDemo && !!sessionId && !busy && (codex ? local : live || (!!snapshot?.flags.contextAvailable && idle))
   const canCompact = !isDemo && !!sessionId && !compactBlock(snapshot) && !busy
   const diagnostic = context?.diagnostic
-  const compactLimit =
-    diagnostic && !context?.diagnosticStale
-      ? diagnostic.window - (diagnostic.categories.find(c => c.kind === 'buffer')?.tokens ?? 0)
+  const hitRate =
+    codex && context && context.input !== null && context.cacheRead !== null && context.cacheWrite !== null
+      ? cacheHitRate({ input: context.input, cacheRead: context.cacheRead, cacheWrite: context.cacheWrite })
       : null
+  const buffer = diagnostic?.categories.find(c => c.kind === 'buffer')
+  const compactLimit = diagnostic && buffer && !context?.diagnosticStale ? diagnostic.window - buffer.tokens : null
   const reason = isDemo
     ? tr('session.ContextWindowButton.engineActionsAreUnavailable')
     : !sessionId
@@ -454,7 +465,7 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
                 aria-expanded={details}
                 onClick={() => {
                   setDetails(v => !v)
-                  if (!details && canInspect && outdated) void inspect(live ? 'summary' : 'full')
+                  if (!details && !codex && canInspect && outdated) void inspect(live ? 'summary' : 'full')
                 }}
                 className="flex h-8 w-full items-center gap-1 text-left text-ui text-fg-secondary hover:text-fg"
               >
@@ -467,9 +478,11 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
                     <span className="flex-1">
                       {diagnostic
                         ? tr(
-                            diagnostic.detail === 'summary'
-                              ? 'session.ContextWindowButton.engineSummaryEstimate'
-                              : 'session.ContextWindowButton.engineDiagnosticEstimate',
+                            codex
+                              ? 'session.ContextWindowButton.codexEstimate'
+                              : diagnostic.detail === 'summary'
+                                ? 'session.ContextWindowButton.engineSummaryEstimate'
+                                : 'session.ContextWindowButton.engineDiagnosticEstimate',
                             { p0: context?.diagnosticStale ? tr('session.ContextWindowButton.refreshNeeded') : '' },
                           )
                         : tr('session.ContextWindowButton.latestMainRequestCount')}
@@ -481,9 +494,11 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
                         !canInspect && !isDemo
                           ? reason
                           : tr(
-                              engine === 'omp'
-                                ? 'session.ContextWindowButton.ompRefresh'
-                                : 'session.ContextWindowButton.engineDiagnosticsMayQuery',
+                              codex
+                                ? 'session.ContextWindowButton.codexRefresh'
+                                : engine === 'omp'
+                                  ? 'session.ContextWindowButton.ompRefresh'
+                                  : 'session.ContextWindowButton.engineDiagnosticsMayQuery',
                             )
                       }
                       onClick={() => void refresh()}
@@ -518,19 +533,42 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
                   {diagnostic ? (
                     <>
                       <div className="space-y-1">
-                        {diagnostic.categories.map((c, i) => (
-                          <NumberRow
-                            key={flashKey(`category:${c.name}`) + i}
-                            flash={flash.rows.has(`category:${c.name}`)}
-                            name={contextLabel(c.name)}
-                            value={c.tokens}
-                            percent={
-                              c.kind !== 'deferred' && diagnostic.window > 0
-                                ? (c.tokens / diagnostic.window) * 100
-                                : null
-                            }
-                          />
-                        ))}
+                        {diagnostic.categories.map((c, i) => {
+                          const summary = (
+                            <NumberRow
+                              key={flashKey(`category:${c.name}`) + i}
+                              flash={flash.rows.has(`category:${c.name}`)}
+                              color={codex ? segments[i]?.color : undefined}
+                              indent={codex && !c.items?.length}
+                              name={contextLabel(c.name)}
+                              value={c.tokens}
+                              percent={
+                                c.kind !== 'deferred' && diagnostic.window > 0
+                                  ? (c.tokens / diagnostic.window) * 100
+                                  : null
+                              }
+                            />
+                          )
+                          if (!c.items?.length) return summary
+                          return (
+                            <DetailGroup
+                              key={c.name}
+                              summary={summary}
+                              rows={c.items}
+                              row={(item, index) => {
+                                const key = `${c.name}:${item.name}`
+                                return (
+                                  <NumberRow
+                                    key={flashKey(key) + index}
+                                    flash={flash.rows.has(key)}
+                                    name={contextItemLabel(c.name, item.name)}
+                                    value={item.tokens}
+                                  />
+                                )
+                              }}
+                            />
+                          )
+                        })}
                       </div>
                       {(['tools', 'memory', 'agents', 'skills'] as const).map(group => (
                         <DetailGroup
@@ -564,32 +602,59 @@ export function ContextWindowButton({ sessionId, engine }: { sessionId: string |
                         />
                       ))}
                     </>
-                  ) : (
-                    <>
+                  ) : null}
+                  {(!diagnostic || codex) && (
+                    <div className={diagnostic ? 'mt-3 border-t border-line pt-2' : undefined}>
+                      {diagnostic && (
+                        <div className="mb-1 flex justify-between gap-2 text-label text-fg-muted">
+                          <span>{tr('session.ContextWindowButton.latestMainRequestCount')}</span>
+                          {hitRate !== null && (
+                            <span className="tabular-nums">
+                              {tr('settings.replyStats.cacheHitRate')} {(hitRate * 100).toFixed(2)}%
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <NumberRow name={tr('session.contextData.uncachedInput')} value={context?.input ?? null} />
                       <NumberRow name={tr('session.contextData.cacheRead')} value={context?.cacheRead ?? null} />
                       <NumberRow name={tr('session.contextData.cacheWrite')} value={context?.cacheWrite ?? null} />
-                      <p className="mt-2 text-label text-fg-faint">
-                        {tr('session.ContextWindowButton.contentCategoriesAreNot')}
-                      </p>
-                    </>
+                      {!diagnostic && (!codex || local) && (
+                        <p className="mt-2 text-label text-fg-faint">
+                          {tr(
+                            codex
+                              ? 'session.ContextWindowButton.codexMissing'
+                              : 'session.ContextWindowButton.contentCategoriesAreNot',
+                          )}
+                        </p>
+                      )}
+                    </div>
                   )}
-                  <div className="mt-3 border-t border-line pt-2">
+                  <div className={codex ? undefined : 'mt-3 border-t border-line pt-2'}>
                     <NumberRow
-                      name={tr('session.ContextWindowButton.latestOutputExcludedFrom')}
+                      name={tr(
+                        codex
+                          ? 'session.ContextWindowButton.codexOutput'
+                          : 'session.ContextWindowButton.latestOutputExcludedFrom',
+                      )}
                       value={context?.output ?? null}
                     />
                   </div>
                   <p className="mt-2 text-label text-fg-faint">
-                    {diagnostic
+                    {codex
                       ? tr(
-                          engine === 'omp'
-                            ? 'session.ContextWindowButton.ompEstimateNote'
-                            : diagnostic.detail === 'summary'
-                              ? 'session.ContextWindowButton.summaryEstimateNote'
-                              : 'session.ContextWindowButton.diagnosticsEstimateNewlyAdded',
+                          diagnostic
+                            ? 'session.ContextWindowButton.codexNote'
+                            : 'session.ContextWindowButton.codexCount',
                         )
-                      : tr('session.ContextWindowButton.usageIsSumOf')}
+                      : diagnostic
+                        ? tr(
+                            engine === 'omp'
+                              ? 'session.ContextWindowButton.ompEstimateNote'
+                              : diagnostic.detail === 'summary'
+                                ? 'session.ContextWindowButton.summaryEstimateNote'
+                                : 'session.ContextWindowButton.diagnosticsEstimateNewlyAdded',
+                          )
+                        : tr('session.ContextWindowButton.usageIsSumOf')}
                   </p>
                 </div>
               </div>
@@ -630,16 +695,27 @@ function NumberRow({
   value,
   percent,
   flash,
+  color,
+  indent,
 }: {
   name: string
   value: number | null
   percent?: number | null
   /** 刷新后变了：底色亮一下 */
   flash?: boolean
+  color?: string
+  indent?: boolean
 }) {
   useI18n()
   return (
-    <div className={cn('-mx-1 flex items-center gap-3 rounded px-1 py-1 text-meta', flash && 'value-flash')}>
+    <span
+      className={cn(
+        '-mx-1 flex min-w-0 flex-1 items-center gap-3 rounded px-1 py-1 text-meta',
+        indent && 'pl-5',
+        flash && 'value-flash',
+      )}
+    >
+      {color && <i className={cn('size-2 shrink-0 rounded-sm', color)} />}
       <span className="min-w-0 flex-1 truncate text-fg-secondary" title={name}>
         {name}
       </span>
@@ -649,7 +725,7 @@ function NumberRow({
           {percent === null ? '—' : `${Number(percent.toFixed(1))}%`}
         </span>
       )}
-    </div>
+    </span>
   )
 }
 /** 记忆文件的一行：点路径打开；悬停时右边出现「在文件夹中显示」。路径截中间，文件名一直看得见 */
@@ -699,10 +775,12 @@ function MemoryRow({
 /** 明细里的一组（MCP 工具、记忆文件、子智能体、Skills）：点标题展开 / 收起，带动画 */
 function DetailGroup({
   title,
+  summary,
   rows,
   row,
 }: {
-  title: string
+  title?: string
+  summary?: ReactNode
   rows: ContextDetail[]
   row: (row: ContextDetail, index: number) => ReactNode
 }) {
@@ -710,7 +788,7 @@ function DetailGroup({
   const [open, setOpen] = useState(false)
   if (!rows.length) return null
   return (
-    <div className="mt-2 rounded-md bg-subtle px-2 py-1">
+    <div className={summary ? undefined : 'mt-2 rounded-md bg-subtle px-2 py-1'}>
       <button
         type="button"
         aria-expanded={open}
@@ -718,11 +796,15 @@ function DetailGroup({
         className="flex w-full items-center gap-1 text-left text-meta text-fg-secondary hover:text-fg"
       >
         <ChevronRight size={12} className="disclosure-chevron shrink-0" data-open={open || undefined} />
-        {title}（{rows.length}）
+        {summary ?? (
+          <>
+            {title}（{rows.length}）
+          </>
+        )}
       </button>
       <div className="disclosure" data-open={open || undefined} inert={!open}>
         {/* 左右各多 4px：行的底色（刷新后亮一下）不被收起用的 overflow 切掉 */}
-        <div className="-mx-1 px-1">{rows.map(row)}</div>
+        <div className={summary ? 'ml-4 rounded-md bg-subtle px-3' : '-mx-1 px-1'}>{rows.map(row)}</div>
       </div>
     </div>
   )
