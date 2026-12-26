@@ -1,7 +1,7 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { AtSign, BellRing, Check, CornerUpLeft, Forward, MessageSquareText, Pin, PinOff } from 'lucide-react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { AtSign, BellRing, Check, CornerUpLeft, Forward, MessageSquareText, Pin, PinOff, Workflow } from 'lucide-react'
 import { Avatar, Button, cn, CopyButton, EngineIcon, IconButton, useToast } from '@/ui'
 import { appendComposerDraft } from '@/features/engine/drafts'
 import { channelDraftKey } from './draftKey'
@@ -110,9 +110,10 @@ function MarkdownBubble({
 }: {
   where: { sessionId: string | null; projectId: string | null } | null
   text: string
-  fade: string
+  /** 任务回答直接读全文，普通长消息和流程回执仍用折叠预览。 */
+  fade: string | null
 }) {
-  const body = <Folded text={text} fade={fade} />
+  const body = fade ? <Folded text={text} fade={fade} /> : <Markdown text={text} />
   return where ? (
     <PathLinksProvider sessionId={where.sessionId} projectId={where.projectId}>
       {body}
@@ -189,24 +190,29 @@ function Folded({ text, fade = 'from-surface' }: { text: string; fade?: string }
 }
 
 /** 消息头：名字、AI 标记、时间；额度 / 模型 / 机器收在名字的悬停提示里，不挤在头上 */
-export function AuthorLine({ member, at }: { member: ChannelMember | undefined; at?: number }) {
+export function AuthorLine({ member, at, lead }: { member: ChannelMember | undefined; at?: number; lead?: boolean }) {
   useI18n()
   const meta = agentMeta(member)
   return (
-    <div className="flex max-w-full min-w-0 items-baseline gap-1.5 px-1 pb-0.5">
-      <span title={meta ?? undefined} className="shrink-0 truncate text-meta font-medium text-fg-secondary">
+    <div className="flex max-w-full min-w-0 items-center gap-2 pl-0.5 pb-1.5">
+      <span title={meta ?? undefined} className="truncate text-ui font-semibold text-fg">
         {member?.name ?? '?'}
       </span>
       {member?.kind === 'human' && member.you && (
         <span className="shrink-0 text-meta text-fg-muted">{tr('channels.youSuffix')}</span>
       )}
       {member?.kind === 'agent' && (
-        <span className="shrink-0 self-center rounded bg-engine-chip px-1 text-[10px] leading-4 font-semibold text-engine-chip-fg">
-          {tr('channels.ai')}
+        <span
+          className={cn(
+            'shrink-0 rounded px-1.5 text-label font-medium',
+            lead ? 'bg-accent-soft text-accent-fg' : 'bg-subtle text-fg-muted',
+          )}
+        >
+          {tr(lead ? 'channels.create.lead' : 'channels.ai')}
         </span>
       )}
       {member?.kind === 'agent' && member.mine === false && member.ownerName && (
-        <span className="shrink-0 text-meta text-fg-faint">
+        <span className="truncate text-meta text-fg-muted">
           · {tr('team.panel.agentOf', { owner: member.ownerName })}
         </span>
       )}
@@ -365,6 +371,7 @@ export function ThreadRow({
   membersById,
   onOpen,
   idle,
+  countOnly,
 }: {
   rootId: string
   stats: ThreadStats
@@ -372,6 +379,8 @@ export function ThreadRow({
   onOpen: (id: string) => void
   /** 没有回复时也显示（悬停可见） */
   idle?: boolean
+  /** 消息头里只放回复数，避免最新回复挤掉任务状态。 */
+  countOnly?: boolean
 }) {
   useI18n()
   const s = stats.get(rootId)
@@ -392,7 +401,7 @@ export function ThreadRow({
           <span className="shrink-0 font-medium text-accent-fg">
             {tr('channels.thread.replies', { count: s.count })}
           </span>
-          {s.last.threadId && (
+          {!countOnly && s.last.threadId && (
             <span className="min-w-0 truncate">
               ·{' '}
               {tr('channels.thread.latest', {
@@ -600,7 +609,10 @@ export interface MessageGroupProps {
   proposalsReadOnly?: boolean
   /** 当前用户：自己发的消息靠右、用强调色气泡 */
   selfId?: string | null
-  /** 挂在某条消息下面的东西（从它派出去的任务卡状态条） */
+  leadId?: string | null
+  handoffs?: Record<string, ChannelTextMessage[]>
+  taskStatus?: ReactNode
+  /** 派活的结果和状态由执行人发出，独立于原消息的气泡列。 */
   renderBelow?: (message: ChannelTextMessage) => ReactNode
 }
 
@@ -610,7 +622,8 @@ export function isSelfAuthor(
   authorId: string,
   selfId: string | null | undefined,
 ): boolean {
-  return (!!selfId && authorId === selfId) || (member?.kind === 'human' && !!member.you)
+  if (member?.kind === 'agent' || authorId === SYSTEM_AUTHOR) return false
+  return selfId ? authorId === selfId : !!member?.you
 }
 
 /**
@@ -632,6 +645,9 @@ export function MessageGroup({
   onThread,
   proposalsReadOnly = !onReply,
   selfId,
+  leadId,
+  handoffs,
+  taskStatus,
   renderBelow,
 }: MessageGroupProps) {
   useI18n()
@@ -642,10 +658,11 @@ export function MessageGroup({
   const togglePin = (id: string, on: boolean): void =>
     void onPin?.(id, on).catch(e => toast(tr('channels.pinFailed', { error: translateMessage((e as Error).message) })))
   return (
-    <div className="conversation-message mt-3 flex flex-col gap-1" data-mine={mine || undefined}>
+    <div className="conversation-message channel-row mt-3 flex flex-col gap-2">
       {items.map((m, i) => {
         const quoted = m.replyToId ? messagesById.get(m.replyToId) : undefined
         const first = i === 0
+        const answer = !!m.taskId && m.format === 'markdown' && !mine
         // 从对话发来的会话快照（docs/ui/feature-gaps-batch4.md §3）：团队频道的藏在正文标记里
         const snap = snapshotOf(m)
         const body = m.proposal ? (
@@ -658,163 +675,189 @@ export function MessageGroup({
           <div
             data-bubble
             className={cn(
-              // 自己的消息跟对话页的用户气泡一样用淡底色块，不再是强调色实底（和卡片、输入框同一层）
-              'max-w-full min-w-0 rounded-2xl bg-subtle px-3 py-1.5',
-              first && (mine ? 'rounded-tr-md' : 'rounded-tl-md'),
+              'max-w-full min-w-0',
+              answer ? 'w-full' : 'rounded-2xl px-4 py-2.5',
+              !answer && (mine ? 'channel-own-bubble' : 'bg-subtle'),
+              !answer && first && (mine ? 'rounded-tr-md' : 'rounded-tl-md'),
             )}
           >
             {m.format === 'markdown' ? (
-              <MarkdownBubble where={messageWorkspace(m, messagesById, membersById)} text={m.text} fade="from-subtle" />
+              <MarkdownBubble
+                where={messageWorkspace(m, messagesById, membersById)}
+                text={m.text}
+                fade={answer ? null : mine ? 'from-accent-soft' : 'from-subtle'}
+              />
             ) : (
               <MentionText text={m.text} members={channelMembers} />
             )}
           </div>
         ) : null
         return (
-          <div
-            key={m.id}
-            data-channel-message={m.id}
-            className={cn('group/message relative flex gap-2.5', mine && 'flex-row-reverse')}
-          >
-            {!mine && (
-              <div className="w-7 shrink-0 pt-0.5">
-                {first &&
-                  (system ? (
-                    <span className="inline-flex size-7 items-center justify-center rounded-md bg-subtle text-warn">
-                      <BellRing size={15} strokeWidth={1.5} />
-                    </span>
-                  ) : (
-                    <MemberAvatar member={author} />
-                  ))}
-              </div>
-            )}
-            {/* 右边（自己的在左边）给悬停工具条留 7.5rem，工具条放在气泡列外面，不压字也不被裁掉；
-                别人的消息还要扣掉头像那一列（w-7 + gap-2.5） */}
+          <Fragment key={m.id}>
             <div
-              className={cn(
-                'relative flex min-w-0 flex-col',
-                mine ? 'max-w-[min(calc(100%_-_7.5rem),760px)]' : 'max-w-[min(calc(100%_-_7.5rem_-_38px),760px)]',
-                mine ? 'items-end' : 'items-start',
-                highlight === m.id && 'search-hit rounded-2xl',
-              )}
+              data-mine={mine || undefined}
+              data-channel-message={m.id}
+              className={cn('group/message relative flex gap-3', mine && 'flex-row-reverse')}
             >
-              {first && !mine && <AuthorLine member={author} at={m.at} />}
-              {m.replyToId && (
-                <QuoteBlock
-                  quoted={quoted}
-                  author={
-                    quoted ? membersById.get(quoted.kind === 'task' ? quoted.assigneeId : quoted.authorId) : undefined
-                  }
-                  onJump={onJump}
-                />
-              )}
-              {body && (
-                <div className={cn('flex max-w-full min-w-0 items-end gap-1.5', mine && 'flex-row-reverse')}>
-                  {body}
-                  {/* 头上已经写了时间的（别人的第一条）不再在气泡旁边写一遍 */}
-                  {!(first && !mine) && (
-                    <time
-                      dateTime={new Date(m.at).toISOString()}
-                      className="invisible shrink-0 pb-1 text-[10px] leading-4 text-fg-faint tabular-nums group-hover/message:visible"
-                    >
-                      {formatClock(m.at)}
-                    </time>
-                  )}
+              {!mine && (
+                <div className="w-8 shrink-0 pt-0.5">
+                  {first &&
+                    (system ? (
+                      <span className="inline-flex size-7 items-center justify-center rounded-md bg-subtle text-warn">
+                        <BellRing size={15} strokeWidth={1.5} />
+                      </span>
+                    ) : (
+                      <MemberAvatar member={author} size={32} className="rounded-[10px]" />
+                    ))}
                 </div>
               )}
-              {m.alert && <AlertButtons message={m} readOnly={proposalsReadOnly} />}
-              {m.attached && !snap && <MessageAttachments message={m} />}
-              {m.handed && (
-                // 你的话成了追加要求（docs/ui/channels-collab-v2.md §3.1）
-                <span data-handed="" className="mt-0.5 inline-flex items-center gap-1 px-1 text-meta text-fg-faint">
-                  <Check size={11} strokeWidth={2} className="shrink-0 text-success" />
-                  {tr('channels.handed', {
-                    name: membersById.get(m.handed.memberId)?.name ?? '?',
-                    round: m.handed.round,
-                  })}
-                </span>
-              )}
-              {m.refined && (
-                // 不带 @ 的话成了对一份提案的补充：写明是哪份，点了跳过去
-                <button
-                  type="button"
-                  data-refined=""
-                  onClick={() => onJump(m.refined!.messageId)}
-                  className="mt-0.5 inline-flex items-center gap-1 px-1 text-meta text-fg-faint hover:text-fg-muted"
-                >
-                  <Check size={11} strokeWidth={2} className="shrink-0 text-success" />
-                  {tr('channels.refined', { title: m.refined.title })}
-                </button>
-              )}
-              {m.generated && <GeneratedLine generated={m.generated} />}
-              {m.wakeup && (
-                // 事项唤醒（docs/multica-learn.md §11.6）：叫成员的那条系统消息、唤醒那一轮发回的结果
-                <WakeupTag text={messageWakeupTag(m.wakeup.kind)} className="mt-0.5" />
-              )}
-              {m.chat && !m.flow && (
-                <span data-chat-origin className="mt-0.5 px-1 text-meta text-fg-faint">
-                  {tr(m.chat.via === 'qq' ? 'im.from.qq' : 'im.from.wechat')}
-                </span>
-              )}
-              {renderBelow?.(m)}
-              {threads && onThread && (
-                <ThreadRow rootId={m.id} stats={threads} membersById={membersById} onOpen={onThread} />
-              )}
-              {pinned?.has(m.id) && (
-                <span data-pinned className="mt-0.5 inline-flex items-center gap-1 px-1 text-meta text-fg-faint">
-                  <Pin size={11} strokeWidth={1.75} />
-                  {tr('channels.pinned')}
-                </span>
-              )}
-              {/* 悬停 / 键盘焦点时显示；看不见的时候不挡鼠标 */}
               <div
-                role="toolbar"
-                aria-label={tr('channels.messageActions')}
                 className={cn(
-                  'pointer-events-none absolute top-0 z-10 flex w-max items-center gap-0.5 rounded-md border border-line-card bg-popover p-0.5 opacity-0 shadow-menu transition-opacity group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100',
-                  mine ? 'right-full mr-1.5' : 'left-full ml-1.5',
+                  'channel-bubble-column relative flex min-w-0 flex-col',
+                  answer && 'w-full',
+                  mine ? 'items-end' : 'items-start',
+                  highlight === m.id && 'search-hit rounded-2xl',
                 )}
               >
-                {onReply && (
-                  <IconButton
-                    icon={CornerUpLeft}
-                    label={tr('channels.reply')}
-                    size={24}
-                    iconSize={13}
-                    onClick={() => onReply(m.id)}
+                {first && !mine && (
+                  <div className="flex max-w-full flex-wrap items-start gap-x-3">
+                    <AuthorLine member={author} at={m.at} lead={leadId === m.authorId} />
+                    {taskStatus}
+                  </div>
+                )}
+                {m.replyToId && (
+                  <QuoteBlock
+                    quoted={quoted}
+                    author={
+                      quoted ? membersById.get(quoted.kind === 'task' ? quoted.assigneeId : quoted.authorId) : undefined
+                    }
+                    onJump={onJump}
                   />
                 )}
-                {onAssign && (
-                  <IconButton
-                    icon={AtSign}
-                    label={tr('unify.assign')}
-                    size={24}
-                    iconSize={13}
-                    onClick={() => onAssign(m.id)}
-                  />
+                {body && (
+                  <div
+                    className={cn(
+                      'flex max-w-full min-w-0 items-end gap-1.5',
+                      mine && 'flex-row-reverse',
+                      answer && 'w-full',
+                    )}
+                  >
+                    {body}
+                    {/* 头上已经写了时间的（别人的第一条）不再在气泡旁边写一遍 */}
+                    {!(first && !mine) && (
+                      <time
+                        dateTime={new Date(m.at).toISOString()}
+                        className="invisible shrink-0 pb-1 text-[10px] leading-4 text-fg-faint tabular-nums group-hover/message:visible"
+                      >
+                        {formatClock(m.at)}
+                      </time>
+                    )}
+                  </div>
                 )}
-                {onThread && (
-                  <IconButton
-                    icon={MessageSquareText}
-                    label={tr('channels.thread.open')}
-                    size={24}
-                    iconSize={13}
-                    onClick={() => onThread(m.id)}
-                  />
+                {m.alert && <AlertButtons message={m} readOnly={proposalsReadOnly} />}
+                {m.attached && !snap && <MessageAttachments message={m} />}
+                {m.handed && (
+                  // 你的话成了追加要求（docs/ui/channels-collab-v2.md §3.1）
+                  <span data-handed="" className="mt-0.5 inline-flex items-center gap-1 px-1 text-meta text-fg-faint">
+                    <Check size={11} strokeWidth={2} className="shrink-0 text-success" />
+                    {tr('channels.handed', {
+                      name: membersById.get(m.handed.memberId)?.name ?? '?',
+                      round: m.handed.round,
+                    })}
+                  </span>
                 )}
-                <CopyButton text={snap ? stripSnapshotMarker(m.text) : m.text} label={tr('channels.copy')} iconOnly />
-                {onPin && (
-                  <IconButton
-                    icon={pinned?.has(m.id) ? PinOff : Pin}
-                    label={tr(pinned?.has(m.id) ? 'channels.unpin' : 'channels.pin')}
-                    size={24}
-                    iconSize={13}
-                    onClick={() => togglePin(m.id, !pinned?.has(m.id))}
-                  />
+                {m.refined && (
+                  // 不带 @ 的话成了对一份提案的补充：写明是哪份，点了跳过去
+                  <button
+                    type="button"
+                    data-refined=""
+                    onClick={() => onJump(m.refined!.messageId)}
+                    className="mt-0.5 inline-flex items-center gap-1 px-1 text-meta text-fg-faint hover:text-fg-muted"
+                  >
+                    <Check size={11} strokeWidth={2} className="shrink-0 text-success" />
+                    {tr('channels.refined', { title: m.refined.title })}
+                  </button>
                 )}
+                {m.generated && <GeneratedLine generated={m.generated} />}
+                {m.wakeup && (
+                  // 事项唤醒（docs/multica-learn.md §11.6）：叫成员的那条系统消息、唤醒那一轮发回的结果
+                  <WakeupTag text={messageWakeupTag(m.wakeup.kind)} className="mt-0.5" />
+                )}
+                {m.chat && !m.flow && (
+                  <span data-chat-origin className="mt-0.5 px-1 text-meta text-fg-faint">
+                    {tr(m.chat.via === 'qq' ? 'im.from.qq' : 'im.from.wechat')}
+                  </span>
+                )}
+                {threads && onThread && (
+                  <ThreadRow rootId={m.id} stats={threads} membersById={membersById} onOpen={onThread} />
+                )}
+                {pinned?.has(m.id) && (
+                  <span data-pinned className="mt-0.5 inline-flex items-center gap-1 px-1 text-meta text-fg-faint">
+                    <Pin size={11} strokeWidth={1.75} />
+                    {tr('channels.pinned')}
+                  </span>
+                )}
+                {/* 悬停 / 键盘焦点时显示；看不见的时候不挡鼠标 */}
+                <div
+                  role="toolbar"
+                  aria-label={tr('channels.messageActions')}
+                  className={cn(
+                    'pointer-events-none absolute top-0 z-10 flex w-max items-center gap-0.5 rounded-md border border-line-card bg-popover p-0.5 opacity-0 shadow-menu transition-opacity group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100',
+                    mine ? 'right-full mr-1.5' : 'left-full ml-1.5',
+                  )}
+                >
+                  {onReply && (
+                    <IconButton
+                      icon={CornerUpLeft}
+                      label={tr('channels.reply')}
+                      size={24}
+                      iconSize={13}
+                      onClick={() => onReply(m.id)}
+                    />
+                  )}
+                  {handoffs?.[m.id]?.map(flow => (
+                    <IconButton
+                      key={flow.id}
+                      icon={Workflow}
+                      size={24}
+                      iconSize={13}
+                      label={tr('channels.flow.label', { title: flow.flow?.title ?? flow.text })}
+                      onClick={() => onJump(flow.id)}
+                    />
+                  ))}
+                  {onAssign && (
+                    <IconButton
+                      icon={AtSign}
+                      label={tr('unify.assign')}
+                      size={24}
+                      iconSize={13}
+                      onClick={() => onAssign(m.id)}
+                    />
+                  )}
+                  {onThread && (
+                    <IconButton
+                      icon={MessageSquareText}
+                      label={tr('channels.thread.open')}
+                      size={24}
+                      iconSize={13}
+                      onClick={() => onThread(m.id)}
+                    />
+                  )}
+                  <CopyButton text={snap ? stripSnapshotMarker(m.text) : m.text} label={tr('channels.copy')} iconOnly />
+                  {onPin && (
+                    <IconButton
+                      icon={pinned?.has(m.id) ? PinOff : Pin}
+                      label={tr(pinned?.has(m.id) ? 'channels.unpin' : 'channels.pin')}
+                      size={24}
+                      iconSize={13}
+                      onClick={() => togglePin(m.id, !pinned?.has(m.id))}
+                    />
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+            {renderBelow?.(m)}
+          </Fragment>
         )
       })}
     </div>

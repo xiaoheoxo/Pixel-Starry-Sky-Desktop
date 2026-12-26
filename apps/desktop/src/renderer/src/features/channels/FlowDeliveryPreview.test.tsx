@@ -24,12 +24,13 @@ vi.mock('@/features/engine/catalog', () => ({ useEngineCatalog: () => undefined 
 vi.mock('@/features/account/platform', () => ({ usePlatformCatalog: () => ({ email: null, groups: [] }) }))
 vi.mock('@/features/account/providers', () => ({ useProviders: () => ({ providers: [] }) }))
 
-import type { ChannelMember, ChannelTask, ChannelTextMessage } from '@/data/types'
+import type { Channel, ChannelMember, ChannelMessage, ChannelTask, ChannelTextMessage } from '@/data/types'
 import type { FlowStep, FlowUsage } from '../../../../shared/types/channels'
 import { ChannelFlowCard } from './ChannelFlowCard'
 import { StepText } from './StepReferences'
 import { FlowCanvas } from './FlowCanvas'
 import { FlowReceipt } from './FlowReceipt'
+import { ChannelTimeline } from './ChannelTimeline'
 
 const opus: ChannelMember = {
   id: 'a-opus',
@@ -88,6 +89,42 @@ describe('ChannelTimeline', () => {
     text: '排查卡单',
     format: 'plain',
   }
+  const task: ChannelTask = {
+    kind: 'task',
+    id: 'task',
+    channelId: 'c',
+    at: 1001,
+    authorId: source.authorId,
+    sourceMessageId: source.id,
+    assigneeId: opus.id,
+    status: 'queued',
+    title: source.text,
+  }
+  const render = (channel: Pick<Channel, 'scope' | 'load' | 'lead'>, ...messages: ChannelMessage[]) =>
+    renderToStaticMarkup(
+      <I18nProvider>
+        <ThemeProvider>
+          <ChannelTimeline
+            channel={{
+              ...channel,
+              id: source.channelId,
+              name: '测试',
+              topic: null,
+              createdAt: 0,
+              unread: 0,
+              memberIds: people.map(m => m.id),
+            }}
+            membersById={new Map(people.map(m => [m.id, m]))}
+            channelMembers={people}
+            messages={[source, ...messages]}
+            newFrom={null}
+            onDetails={() => {}}
+            taskActions={{ selfId: source.authorId, onOpenSession: () => {} }}
+          />
+        </ThemeProvider>
+      </I18nProvider>,
+    )
+
   it('汇总等待原编号的审查和验证，先交付哪一支都只保留另一项引用', () => {
     const step = (id: string, deps: string[], status: FlowStep['status']): FlowStep => ({
       id,
@@ -157,6 +194,49 @@ describe('ChannelTimeline', () => {
     expect(html).toContain('```txt\n第 3 步\n```')
   })
 
+  it('首条派活已占用成员但仍在排队时，只显示任务卡，开始后只显示一次进行中', () => {
+    const channel = { scope: 'local', load: { [opus.id]: { running: true, waiting: false, queued: 0 } } } as const
+    const queued = render(channel, task)
+    expect(queued).toContain('data-task-chip="queued"')
+    expect(queued).not.toContain('进行中')
+    const running = render(channel, { ...task, status: 'running' })
+    expect(running.match(/进行中/g)).toHaveLength(1)
+    expect(running).toContain('正在努力思考')
+    expect(running).not.toContain('正在协调分工')
+    expect(render(channel, { ...task, status: 'running', disconnected: true })).not.toContain('正在努力思考')
+  })
+
+  it('前一项任务尚未加载时，后面的排队卡不遮掉成员的进行中提示', () => {
+    const html = render(
+      { scope: 'local', lead: opus.id, load: { [opus.id]: { running: true, waiting: false, queued: 1 } } },
+      { ...task, ahead: 1 },
+    )
+    expect(html).toContain('data-task-chip="queued"')
+    expect(html).toContain('进行中')
+    expect(html).toContain('正在协调分工')
+  })
+
+  it('团队频道只把本人发言放右边，同一项派活只显示一次成员进度，不把过程贴进时间线', () => {
+    const html = render(
+      { scope: 'team' },
+      {
+        ...task,
+        status: 'running',
+        activity: {
+          say: { at: 1003, text: '内部过程' },
+          steps: [{ id: 'cmd', at: 1002, kind: 'command', command: 'pnpm test', description: null, running: true }],
+        },
+      },
+      { ...source, id: 'other', authorId: 'u:other', at: 1004, text: '已复现' },
+      { ...source, id: 'ai', authorId: opus.id, at: 1005, text: '已定位' },
+    )
+    expect(html.match(/data-mine="true"/g)).toHaveLength(1)
+    expect(html).toMatch(/<div(?=[^>]*data-mine="true")(?=[^>]*data-channel-message="request")/)
+    expect(html.match(/data-task-chip="running"/g)).toHaveLength(1)
+    expect(html.indexOf('data-task-chip')).toBeGreaterThan(html.indexOf('已定位'))
+    expect(html).toContain('正在验证')
+    expect(html).not.toMatch(/内部过程|pnpm test|data-task-activity|正在处理频道里的任务|正在努力思考/)
+  })
 })
 
 describe('FlowReceipt 一句话版', () => {

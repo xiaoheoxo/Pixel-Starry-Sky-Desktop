@@ -479,8 +479,55 @@ describe('频道时间线', () => {
     const g2 = rows[3]
     expect(g2.kind === 'group' && g2.tasks?.a2?.map(t => t.id)).toEqual(['t3'])
     expect([
-      ...tasksWithResult([text('r', 'fe', 1, { taskId: 't1' }), text('x', 'fe', 2, { taskId: 't9', threadId: 'q' })]),
+      ...tasksWithResult([
+        text('r', 'fe', 1, { taskId: 't1' }),
+        text('x', 'fe', 2, { taskId: 't9', threadId: 'q' }),
+      ]).keys(),
     ]).toEqual(['t1'])
+  })
+  it('完成状态只跟最后一条结果，紧邻的问题不再引用，隔开的仍能跳回原问题', () => {
+    const ask = text('ask', 'me', 100)
+    const task: ChannelMessage = {
+      kind: 'task',
+      id: 't',
+      channelId: 'c',
+      at: 101,
+      authorId: 'me',
+      assigneeId: 'fe',
+      title: '排查卡单',
+      status: 'done',
+      sourceMessageId: ask.id,
+    }
+    const reply = text('r', 'fe', 102, { taskId: task.id, replyToId: task.id })
+    const rows = buildTimeline([ask, task, reply])
+    expect(rows[1]).not.toHaveProperty('tasks')
+    expect(rows[2]).toMatchObject({ resultTask: task, items: [{ id: 'r', replyToId: null }] })
+    expect(reply).toMatchObject({ replyToId: task.id })
+    const follow = buildTimeline([ask, task, reply, text('next', 'fe', 103, { taskId: task.id, replyToId: task.id })])
+    expect(follow[2]).not.toHaveProperty('resultTask')
+    expect(follow[3]).toMatchObject({ resultTask: task, items: [{ id: 'next', replyToId: ask.id }] })
+    const deciding = buildTimeline([ask, { ...task, decision: '现在合并吗？' }, reply])
+    expect(deciding[1]).toMatchObject({ tasks: { ask: [{ id: task.id }] } })
+    expect(deciding[2]).not.toHaveProperty('resultTask')
+  })
+  it('连续添加成员合并成一行，未读分隔之后单独显示', () => {
+    const events = ['fe', 'fe2', 'zn'].map(
+      (targetId, at): ChannelMessage => ({
+        kind: 'event',
+        event: 'added',
+        channelId: 'c',
+        id: targetId,
+        actorId: 'me',
+        targetId,
+        at,
+      }),
+    )
+    const rows = buildTimeline(events, { newFrom: 2 })
+    expect(rows.slice(1)).toMatchObject([
+      { kind: 'event', targets: ['fe', 'fe2'] },
+      { kind: 'new' },
+      { kind: 'event', message: { targetId: 'zn' } },
+    ])
   })
   it('同一天隔了 10 分钟以上插时间分隔；日期分隔带当天第一条的时间', () => {
     const rows = buildTimeline([

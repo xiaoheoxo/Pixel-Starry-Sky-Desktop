@@ -15,7 +15,7 @@ import './channelConversation.css'
 import { ChannelComposer } from './ChannelComposer'
 import { LeadHint } from './LeadHint'
 import { ChannelMembers } from './ChannelMembers'
-import { ChannelDetails, DETAILS_WIDTH } from './ChannelDetails'
+import { ChannelDetails } from './ChannelDetails'
 import { ChannelsEmpty } from './ChannelsEmpty'
 import { ThreadPanel } from './ThreadPanel'
 import { NeedsView } from './NeedsView'
@@ -37,9 +37,8 @@ import { pinTarget, SLASH_IDS, type SlashId } from './slash'
 import { useAppMode } from '@/features/coding/mode'
 import { useTheme } from '@/features/appearance/ThemeProvider'
 
-const MEMBERS_WIDTH = 300
-/** 讨论串面板宽一些：放得下任务卡和输入框 */
-const THREAD_WIDTH = 380
+/** 频道详情、成员、任务详情和讨论串共用固定宽度，切换内容时不挤动中栏。 */
+export const CHANNEL_PANEL_WIDTH = 380
 /** 两块独立下右栏前面那条缝，和 globals.css 的 --frame-gap 一致 */
 const PANEL_GAP = 4
 const NO_MESSAGES: never[] = []
@@ -102,6 +101,7 @@ export function ChannelsPage({
   const panelGap = workbenchFrame === 'block' && appMode !== 'code' ? PANEL_GAP : 0
   const channels = useChannels(s => s.channels)
   const members = useChannels(s => s.members)
+  const membersById = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
   const messageMap = useChannels(s => s.messages)
   const replyMap = useChannels(s => s.replyTo)
   const threadMap = useChannels(s => s.thread)
@@ -109,12 +109,16 @@ export function ChannelsPage({
   const overview = useChannels(s => s.overview)
   const memberPage = useChannels(s => s.memberPage)
   const focus = useChannels(s => s.focus)
+  const [detail, setDetail] = useState<{ id: string; stepId?: string } | null>(null)
+  const channel = useChannels(selectedChannel)
   const detailsRequest = useChannels(s => s.detailsRequest)
   // 新建频道后、点频道开头的快捷入口：打开详情栏（docs/ui/channel-workspace.md §3）
   const seenRequest = useRef(detailsRequest.n)
   useEffect(() => {
     if (detailsRequest.n === seenRequest.current) return
     seenRequest.current = detailsRequest.n
+    setDetail(null)
+    if (channel) channelActions.openThread(channel.id, null)
     if (!membersShown) onToggleMembers()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只跟着请求次数走
   }, [detailsRequest.n])
@@ -125,7 +129,6 @@ export function ChannelsPage({
   }, [focus])
   const newFromMap = useChannels(s => s.newFrom)
   const moreMap = useChannels(s => s.more)
-  const channel = useChannels(selectedChannel)
   const selfId = useChannels(s => selfIdIn(s, selectedChannel(s)?.memberIds))
   const connection = useChannels(s => s.teamsConnection)
   const role = useChannels(s => myRole(s.teams, selectedChannel(s)?.teamId))
@@ -193,9 +196,18 @@ export function ChannelsPage({
   )
 
   // 进入页面、切换频道、从「需要你」回到时间线：标为已读，记下「新消息」位置（开着「需要你」时时间线没显示，不算看过）
+  const channelId = channel?.id
   useEffect(() => {
-    if (channel && !needsOpen) channelActions.select(channel.id)
-  }, [channel?.id, needsOpen])
+    setDetail(null)
+  }, [channelId, needsOpen])
+  useEffect(() => {
+    if (!focus || focus.channelId !== channelId) return
+    if (focus.stepId) channelActions.openThread(channelId, null)
+    setDetail(focus.stepId ? { id: focus.messageId, stepId: focus.stepId } : null)
+  }, [focus, channelId])
+  useEffect(() => {
+    if (channelId && !needsOpen) channelActions.select(channelId)
+  }, [channelId, needsOpen])
 
   // 从顶栏 / 命令面板切过来时焦点可能落回 body（工作台变成 inert），交给输入框
   useEffect(() => {
@@ -225,7 +237,7 @@ export function ChannelsPage({
   const taskActions: TaskCardActions = {
     onOpenSession: openSession,
     selfId,
-    onApprove: channelActions.approveTask,
+    onApprove: archived ? undefined : channelActions.approveTask,
     ...(channelsLive && !archived
       ? {
           onAction: channelActions.task,
@@ -240,11 +252,24 @@ export function ChannelsPage({
   // 讨论串（docs/ui/channels-collab-v2.md §3）：团队的频道要云端支持；根消息不在了就不显示
   const threaded = hasThreads(channel)
   const threadRoot = threaded ? (threadMap[channel.id] ?? null) : null
-  const thread = threadRoot && messages.some(m => m.id === threadRoot) ? threadRoot : null
-  const openThread = threaded ? (id: string) => channelActions.openThread(channel.id, id) : undefined
-  const closeThread = () => {
+  const requested = threadRoot ?? detail?.id
+  const panelId = requested && messages.some(m => m.id === requested) ? requested : null
+  const openDetail = (id: string, stepId?: string) => {
+    channelActions.openThread(channel.id, null)
+    setDetail({ id, stepId })
+  }
+  const openThread = (id: string) => {
+    setDetail(null)
+    channelActions.openThread(channel.id, id)
+  }
+  const closeMessagePanel = () => {
+    setDetail(null)
     channelActions.openThread(channel.id, null)
     composer.current?.focus()
+  }
+  const showMembers = () => {
+    if (panelId) closeMessagePanel()
+    if (!membersShown) onToggleMembers()
   }
   // 斜杠命令（docs/ui/channels-local-rest.md §3.3 a）：只给本机频道的主输入框
   const lead = channel.lead ? channelMembers.find(m => m.id === channel.lead) : undefined
@@ -260,9 +285,8 @@ export function ChannelsPage({
       if (channel.pinned?.includes(target)) throw new Error(tr('channels.slash.pinned'))
       await channelActions.pin(channel.id, target, true)
     } else if (id === 'notify') channelActions.requestDetails('flow')
-    else if (id === 'members') {
-      if (!membersShown) onToggleMembers()
-    } else if (id === 'digest' && lead)
+    else if (id === 'members') showMembers()
+    else if (id === 'digest' && lead)
       await channelActions.send(channel.id, tr('channels.slash.digestRequest', { name: lead.name }))
   }
   const closeMembers = () => {
@@ -309,12 +333,13 @@ export function ChannelsPage({
         <section
           aria-label={`# ${channel.name}`}
           data-channel-panel=""
-          className="conversation-view flex min-w-[360px] flex-1 flex-col"
+          className="conversation-view flex min-w-0 flex-1 flex-col"
         >
           <ChannelBar
             channel={host ?? channel}
             tab={host ? 'side' : tab}
             onTab={next => {
+              if (next !== 'messages') setDetail(null)
               const team = host ?? channel
               if (next === 'side') {
                 if (!host)
@@ -328,14 +353,12 @@ export function ChannelsPage({
             }}
             openTasks={host ? 0 : openTaskCount(messages)}
             members={host ? undefined : channelMembers}
-            membersShown={membersShown}
+            membersShown={membersShown && !panelId}
             onMention={mentionMember}
             onOpenSession={openSession}
             allMembers={members}
             archived={archived}
-            onOpenPanel={() => {
-              if (!membersShown) onToggleMembers()
-            }}
+            onOpenPanel={showMembers}
             onShare={!host && !archived && connection !== 'unavailable' ? () => setSharing('share') : undefined}
             onUnshare={host ? undefined : () => setSharing('unshare')}
             onAddAgent={
@@ -381,18 +404,19 @@ export function ChannelsPage({
               taskActions={taskActions}
             />
           ) : (
-            <>
+            <div className="channel-body relative flex min-h-0 flex-1 flex-col">
               <ChannelTimeline
                 channel={channel}
                 messages={messages}
-                members={members}
+                membersById={membersById}
                 channelMembers={channelMembers}
                 newFrom={newFromMap[channel.id] ?? null}
                 more={!!moreMap[channel.id]}
                 onLoadOlder={loadOlder}
                 onReply={archived ? undefined : reply}
                 taskActions={taskActions}
-                onThread={openThread}
+                onDetails={openDetail}
+                onThread={threaded ? openThread : undefined}
                 onAssign={
                   canMention && channelMembers.some(m => m.kind === 'agent')
                     ? id => {
@@ -432,28 +456,31 @@ export function ChannelsPage({
                   />
                 </>
               )}
-            </>
+            </div>
           )}
         </section>
       )}
       <CollapsibleSlot
-        open={!needsOpen && (membersShown || !!thread)}
-        width={(thread ? THREAD_WIDTH : localDetails ? DETAILS_WIDTH : MEMBERS_WIDTH) + panelGap}
+        open={!needsOpen && (membersShown || !!panelId)}
+        width={CHANNEL_PANEL_WIDTH + panelGap}
         side="right"
       >
-        {thread ? (
+        {panelId ? (
           <ThreadPanel
+            key={threadRoot ? 'thread' : `detail:${panelId}`}
             channel={channel}
-            rootId={thread}
+            rootId={panelId}
+            detailsOnly={!threadRoot}
+            stepRequest={detail ?? undefined}
+            onDetails={openDetail}
             messages={messages}
-            members={members}
+            membersById={membersById}
             channelMembers={channelMembers}
             selfId={selfId}
             taskActions={taskActions}
             readOnly={archived}
             role={role}
-            onClose={closeThread}
-            width={THREAD_WIDTH}
+            onClose={closeMessagePanel}
           />
         ) : localDetails ? (
           <ChannelDetails
