@@ -8,6 +8,7 @@ import { cacheHitRate, costState, outputSpeed } from '../aggregate'
 import { costHint, dimLabel, formatFirstToken, formatPercent, formatRecordCost, formatTokens } from '../format'
 import type { UsageRecord } from '../types'
 import { UsageDetailCard } from './UsageTable'
+import { RecordQuotaChanges } from './QuotaChanges'
 
 export const outcomes: Record<UsageOutcome, TranslationKey> = {
   completed: 'settings.usage.RecordsTable.completed',
@@ -52,6 +53,7 @@ export function RecordProvider({ record: r }: { record: UsageRecord }) {
         {plan !== brand && <span className="plan pixel">{plan}</span>}
         {tier && <span>{tier}</span>}
       </div>
+      <RecordQuotaChanges record={r} />
     </div>
   )
 }

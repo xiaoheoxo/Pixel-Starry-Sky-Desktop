@@ -1,0 +1,60 @@
+.quota-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.quota-toggle:has([aria-checked='true']) {
+  color: var(--accent-text);
+}
+.quota-changes,
+.rt-delta,
+.rt-drop {
+  --quota-ink: #a15824;
+  --quota-fill: #fcf1e5;
+  color: var(--quota-ink);
+  font-weight: 550;
+  line-height: 1.35;
+  font-size: clamp(10.5px, 0.84em, 12px);
+}
+[data-theme='dark'] :is(.quota-changes, .rt-delta, .rt-drop) {
+  --quota-ink: #efb684;
+  --quota-fill: #44352a;
+}
+.quota-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  margin-top: 3px;
+}
+.quota-changes > span {
+  white-space: nowrap;
+}
+.quota-changes > span > span {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.quota-changes > span,
+.rt-delta {
+  transition:
+    transform 0.5s ease-out,
+    background-color 0.5s ease-out;
+  @starting-style {
+    transform: translateY(3px);
+    background: var(--quota-fill);
+  }
+}
+:root[data-motion='off'] :is(.quota-changes > span, .rt-delta, .rt-drop, .rt-quota i > b),
+.rt[data-paused='true'] :is(.quota-changes > span, .rt-delta, .rt-drop, .rt-quota i > b) {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion='system'] :is(.quota-changes > span, .rt-delta, .rt-drop, .rt-quota i > b) {
+    animation: none;
+    transition: none;
+  }
+}

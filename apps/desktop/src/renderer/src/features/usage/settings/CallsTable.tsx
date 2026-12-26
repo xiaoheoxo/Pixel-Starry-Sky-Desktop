@@ -21,6 +21,7 @@ import { ENGINES, inputTokens, sortUsageRows, type UsageRecordView } from '@pixe
 import { readStoredFlag, readStoredJson } from '@/features/settings/storedValue'
 import { RecordDetail, outcomes, RecordProvider, sessionTitle } from './LocalRecord'
 import { CopyButton, EngineIcon, IconButton, Popover, Segmented, Select, Switch } from '@/ui'
+import { QuotaChangeSwitch } from './QuotaChanges'
 import { scrollInPane, scrollPaneOf } from '@/ui/scrollInPane'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, getLocale, type TranslationKey } from '@/i18n/core'
@@ -717,6 +718,7 @@ function CallsTable<R extends CallRow, S extends string>({
       <div className="call-toolbar">
         <h3>{title}</h3>
         <div className="filters">
+          {records && <QuotaChangeSwitch />}
           {records && (
             <label className="scope-select ownership" title={tr('usageCalls.sessionHint')}>
               <span>{tr('usageCalls.showSession')}</span>

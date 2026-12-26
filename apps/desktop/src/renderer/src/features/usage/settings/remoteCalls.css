@@ -906,6 +906,32 @@
   .ownership:has([aria-checked='true']) {
     color: var(--accent-text);
   }
+  .record:has(.quota-changes) {
+    height: auto;
+    min-height: 74px;
+    padding-block: 9px;
+  }
+  .record .quota-changes {
+    font-size: clamp(10px, 0.86em, 12px);
+  }
+  @container (max-width: 940px) {
+    .filters .quota-toggle {
+      font-size: 12px;
+      gap: 6px;
+    }
+    .filters:has(.quota-toggle) {
+      gap: 5px;
+    }
+    .filters:has(.quota-toggle) .scope-select {
+      min-width: 0;
+    }
+  }
+  @container (max-width: 680px) {
+    .call-toolbar .filters:has(.quota-toggle) {
+      flex-wrap: wrap;
+      row-gap: 6px;
+    }
+  }
   .record .col-requested .session-title {
     margin-top: 0.3em;
     font-size: max(11px, 0.9em);
@@ -1192,6 +1218,11 @@
     }
   }
   @container (max-width:420px) {
+    .call-toolbar .filters:has(.quota-toggle) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      justify-items: start;
+    }
     .calls {
       --call-time-size: 10px;
     }

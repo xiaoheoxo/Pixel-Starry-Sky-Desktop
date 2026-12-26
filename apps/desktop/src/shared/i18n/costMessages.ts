@@ -10,6 +10,15 @@ export const costMessages = {
   'usageCalls.status': { zh: '状态', en: 'Status' },
   'usageCalls.columns': { zh: '显示列', en: 'Columns' },
   'usageCalls.showSession': { zh: '查看所属', en: 'Show chat' },
+  'usageCalls.showQuota': { zh: '显示额度扣减', en: 'Show quota use' },
+  'usageCalls.quotaHint': {
+    zh: '只显示本机订阅账号的变化。负数表示剩余额度减少的百分点，可能包含同账号其他调用。',
+    en: 'Local subscriptions only. Negative values show percentage points of quota used and may include other calls on the account.',
+  },
+  'usageCalls.quotaChange': {
+    zh: '{window} 已用 {from}% → {to}%，剩余减少 {delta} 个百分点',
+    en: '{window} used {from}% → {to}%. Remaining quota fell by {delta} percentage points.',
+  },
   'usageCalls.sessionHint': {
     zh: '在请求模型下方显示所属对话名称',
     en: 'Show the conversation title below the requested model',
