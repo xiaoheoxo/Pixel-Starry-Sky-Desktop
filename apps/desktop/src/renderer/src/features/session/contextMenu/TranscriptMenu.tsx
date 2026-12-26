@@ -1,5 +1,5 @@
 // 对话区右键菜单（scratch/2026-10-14-context-menu/plan.md 第一批）：
-// 选中的文字（复制、引用到输入框、在旁聊里问、在对话中搜索）、整条消息、代码块、链接、文件路径。
+// 图片、选中的文字（复制、引用到输入框、在旁聊里问、在对话中搜索）、整条消息、代码块、链接、文件路径。
 // 挂在对话区外层，只管对话流里的右键；菜单键、Shift+F10 也能打开
 import { originalSelection } from '@/ui/privacy/veil'
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react'
@@ -24,6 +24,8 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import { useToast } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
+import { imageMenuActions } from '@/ui/imageActions'
+import { ImageViewer } from '@/ui/ImageViewer'
 import { PathLinksContext } from '@/ui/markdown/pathLinks'
 import { appendComposerDraft, appendComposerInline } from '@/features/engine/drafts'
 import { focusComposer } from '../composerTarget'
@@ -93,6 +95,7 @@ export function TranscriptMenu({
   const toast = useToast()
   const links = useContext(PathLinksContext)
   const [menu, setMenu] = useState<{ x: number; y: number; actions: MenuAction[] } | null>(null)
+  const [preview, setPreview] = useState<{ src: string; name: string } | null>(null)
 
   // 监听只挂一次，菜单内容每次右键时用最新的 props 现拼
   const build = (el: Element, stream: Element): MenuAction[] => {
@@ -120,6 +123,17 @@ export function TranscriptMenu({
     const selected = selectionIn(stream)
     const selectedItem = selected ? selectionItem() : null
     const commentSelection = selectedItem && commentOn ? commentOn(selectedItem) : null
+
+    const image = target.image
+    if (image) {
+      const show = (): void => {
+        // 附件沿用自己的入口，保留同组切图和标注。
+        const trigger = image.closest<HTMLButtonElement>('[data-image-attachment] button')
+        if (trigger) trigger.click()
+        else setPreview({ src: image.currentSrc || image.src, name: image.alt })
+      }
+      add(tr('markdown.image.name'), imageMenuActions(image, toast, show))
+    }
 
     if (selected)
       add(tr('ctxmenu.section.selection'), [
@@ -333,6 +347,7 @@ export function TranscriptMenu({
     }
   }, [root, buildRef])
 
+  if (preview) return <ImageViewer {...preview} onClose={() => setPreview(null)} />
   if (!menu) return null
   return (
     <ActionMenu

@@ -30,6 +30,8 @@ export interface ComposerInputHandle {
   selection(): { from: number; to: number }
   /** 放光标并聚焦 */
   setCaret(at: number): void
+  /** 在附件旁或输入行的空白处右键，使用当前光标和选区 */
+  openMenu(x: number, y: number): void
   /** 编辑器最外层（量高度用） */
   readonly dom: HTMLElement | null
 }
@@ -187,7 +189,14 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
     })
   const [menu, setMenu] = useState<{ x: number; y: number; actions: MenuAction[] } | null>(null)
 
+  const openMenu = (x: number, y: number, at?: number | { pasteId: number }): void => {
+    const v = view.current
+    if (!v) return
+    setMenu({ x, y, actions: composerMenuActions(v, at ?? v.state.selection.main.head, insertPaste) })
+  }
+
   const handle: ComposerInputHandle = {
+    openMenu,
     focus: () => view.current?.focus(),
     focusEnd: () => {
       const v = view.current
@@ -234,24 +243,13 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
         }),
         Prec.highest(
           EditorView.domEventHandlers({
-            // 右键菜单（features/session/contextMenu/composerMenu.ts）：记下点到的字，粘贴段的展开 / 折起要用
-            contextmenu(event, v) {
-              event.preventDefault()
-              const at = v.posAtCoords({ x: event.clientX, y: event.clientY }) ?? v.state.selection.main.head
-              setMenu({ x: event.clientX, y: event.clientY, actions: composerMenuActions(v, at, insertPaste) })
-              return true
-            },
             keydown(event, v) {
               if (menuKey(event)) {
                 event.preventDefault()
                 const head = v.state.selection.main.head
                 const rect = v.coordsAtPos(head)
                 const box = v.dom.getBoundingClientRect()
-                setMenu({
-                  x: rect?.left ?? box.left,
-                  y: (rect?.bottom ?? box.top) + 4,
-                  actions: composerMenuActions(v, head, insertPaste),
-                })
+                openMenu(rect?.left ?? box.left, (rect?.bottom ?? box.top) + 4)
                 return true
               }
               if (event.key.toLowerCase() === 'v' && event.shiftKey && (event.ctrlKey || event.metaKey))
@@ -301,6 +299,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
   useLayoutEffect(() => {
     if (!host.current) return
     const { composerKey, value } = latest.current
+    setMenu(null)
     const state = createState(value, composerKey)
     if (!view.current) {
       const created = new EditorView({ state, parent: host.current })
@@ -386,6 +385,18 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // CodeMirror 只监听 contentDOM，还会跳过粘贴标签。外层统一接右键，留白处沿用原来的光标和选区。
+  const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    const v = view.current
+    const target = event.target
+    if (!v || !(target instanceof Element)) return
+    event.preventDefault()
+    const { clientX: x, clientY: y } = event
+    const id = target.closest<HTMLElement>('[data-paste-id]')?.dataset.pasteId
+    if (id) openMenu(x, y, { pasteId: Number(id) })
+    else openMenu(x, y, v.contentDOM.contains(target) ? (v.posAtCoords({ x, y }) ?? undefined) : undefined)
+  }
+
   // 上下留白在 .cm-editor 上、不在 contentDOM 里，CodeMirror 不处理那里的点击：自己聚焦并把光标放到最近的一行
   const focusFromPadding = (event: ReactMouseEvent<HTMLDivElement>): void => {
     const v = view.current
@@ -418,6 +429,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
         )}
         style={{ height: props.height }}
         onMouseDown={focusFromPadding}
+        onContextMenu={onContextMenu}
       />
       {menu && (
         <ActionMenu

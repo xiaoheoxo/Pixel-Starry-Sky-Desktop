@@ -10,6 +10,8 @@ export const imageViewerMessages = {
   'imageViewer.actual': { zh: '原始大小', en: 'Actual size' },
   'imageViewer.actualTitle': { zh: '原始大小 100%（1）', en: 'Actual size 100% (1)' },
   'imageViewer.copy': { zh: '复制图片', en: 'Copy image' },
+  'imageViewer.savePng': { zh: '另存为 PNG…', en: 'Save as PNG…' },
+  'imageViewer.saveFailed': { zh: '保存图片失败：{error}', en: "Couldn't save the image: {error}" },
   'imageViewer.copied': { zh: '已复制图片', en: 'Image copied' },
   'imageViewer.copyFailed': { zh: '复制图片失败：{error}', en: "Couldn't copy the image: {error}" },
   'imageViewer.close': { zh: '关闭（Esc）', en: 'Close (Esc)' },

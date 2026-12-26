@@ -10,22 +10,13 @@ import { tr } from '@/i18n/core'
 import { cn } from './cn'
 import { useToast } from './ComingSoon'
 import { ImageStageView, useImageStage } from './ImageStage'
+import { copyImage, imageMenuActions } from './imageActions'
+import { ActionMenu, type MenuAction } from './ActionMenu'
 import { setImagePrefs, useImagePrefs } from './imagePrefs'
 import { EASE_OUT, motionEnabled } from './motion'
 
 export const sizeText = (bytes: number): string =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`
-
-/** 把图片转成 PNG 放进剪贴板（剪贴板只认 PNG） */
-async function copyImage(img: HTMLImageElement): Promise<void> {
-  const canvas = document.createElement('canvas')
-  canvas.width = img.naturalWidth
-  canvas.height = img.naturalHeight
-  canvas.getContext('2d')!.drawImage(img, 0, 0)
-  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
-  if (!blob) throw new Error('canvas')
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-}
 
 /** 「⋯」菜单里调用方给的动作（附件的「标注」） */
 export interface ViewerAction {
@@ -81,6 +72,8 @@ export function ImageViewer({
     if (motionEnabled()) scrim.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
     const escape = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
+      // 右键菜单有自己的 Esc，先关菜单，保留看图浮层。
+      if (e.target instanceof Element && e.target.closest('[data-image-viewer] [data-menu-index]')) return
       e.preventDefault()
       e.stopPropagation()
       close.current()
@@ -207,6 +200,7 @@ function ViewerBody({
   // 看图浮层里小图不放大：适应窗口最多原始大小（docs/ui/image-viewer.md §10）
   const stage = useImageStage({ inline: false, upscale: false })
   const [menu, setMenu] = useState(false)
+  const [context, setContext] = useState<{ x: number; y: number; actions: MenuAction[] } | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const vector = src.startsWith('data:image/svg')
   const { natural } = stage
@@ -229,9 +223,7 @@ function ViewerBody({
 
   const copy = (): void => {
     if (!stage.img.current || !natural) return
-    void copyImage(stage.img.current)
-      .then(() => toast(tr('imageViewer.copied')))
-      .catch((e: Error) => toast(tr('imageViewer.copyFailed', { error: e.message })))
+    void copyImage(stage.img.current, toast)
   }
   keys.current = e => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') {
@@ -246,7 +238,16 @@ function ViewerBody({
   return (
     <>
       {/* 上面让出标题栏，下面让出胶囊 */}
-      <div ref={box} className="absolute inset-x-0 top-11 bottom-20 flex flex-col">
+      <div
+        ref={box}
+        className="absolute inset-x-0 top-11 bottom-20 flex flex-col"
+        onContextMenu={e => {
+          const { clientX: x, clientY: y } = e
+          if (!stage.img.current || !stage.onImage(x, y)) return
+          e.preventDefault()
+          setContext({ x, y, actions: imageMenuActions(stage.img.current, toast) })
+        }}
+      >
         <ImageStageView
           stage={stage}
           src={src}
@@ -259,6 +260,14 @@ function ViewerBody({
           }}
         />
       </div>
+      {context && box.current && (
+        <ActionMenu
+          {...context}
+          portal={box.current}
+          label={tr('markdown.image.name')}
+          onClose={() => setContext(null)}
+        />
+      )}
       <div
         data-image-viewer-bar=""
         className="absolute bottom-6 left-1/2 flex h-11 max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-0.5 rounded-full border border-(--viewer-line) bg-(--viewer-panel) px-1.5 shadow-menu"

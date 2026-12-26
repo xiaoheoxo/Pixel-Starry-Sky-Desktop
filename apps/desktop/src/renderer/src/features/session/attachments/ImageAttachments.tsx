@@ -1,5 +1,5 @@
 import { pixelScale } from '@/ui/pixelArt'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Pencil, X } from 'lucide-react'
 import { ImageAnnotator } from './ImageAnnotator'
 import type { ImageAttachment } from '@pixelsky/protocol'
@@ -9,6 +9,8 @@ import { imageBlob, imageSize } from './images'
 import { fullImage, ImageSessionContext } from './imageSource'
 import { cn, useToast } from '@/ui'
 import { ImageViewer, type ViewerAction } from '@/ui/ImageViewer'
+import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
+import { imageMenuActions } from '@/ui/imageActions'
 import { updateImages } from './drafts'
 import { attachmentProblem } from '@/features/panel/browserTools'
 import { composerTarget, focusComposer } from '@/features/session/composerTarget'
@@ -116,6 +118,8 @@ function ImageTile({
     [measured, setMeasured] = useState<{ width: number; height: number } | null>(null)
   const pixel = pixelScale(measured?.width ?? image.width, measured?.height ?? image.height) !== null
   const trigger = useRef<HTMLButtonElement>(null)
+  const toast = useToast()
+  const [menu, setMenu] = useState<{ x: number; y: number; actions: MenuAction[] } | null>(null)
   const sessionId = useContext(ImageSessionContext)
   const toComposer = useAnnotateToComposer()
   // 横条缩略图常驻在对话里（行不卸载，只是 content-visibility 不画）：快到屏幕上才取原图，离开就放掉，
@@ -148,8 +152,29 @@ function ImageTile({
     }
   }, [near, image.id, image.dataBase64, image.mediaType, sessionId, itemId])
   const description = `${image.name} · ${image.width}×${image.height} · ${imageSize(image.bytes)}`
+  const preview = onOpen ?? (() => setOpen(true))
+  // 对话流的原生监听先于 React 处理，会把图片和消息操作合在一起。其余位置只操作这张附件。
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented) return
+    const img = trigger.current?.querySelector('img')
+    const actions = img ? imageMenuActions(img, toast, preview, image.name) : []
+    if (onReplace)
+      actions.push({ label: tr('annotate.open'), icon: Pencil, disabled: !url, run: () => setAnnotating(true) })
+    if (onRemove)
+      actions.push({
+        label: tr('composer.attachment.remove'),
+        icon: X,
+        separator: true,
+        danger: true,
+        run: () => onRemove(image.id),
+      })
+    if (!actions.length) return
+    event.preventDefault()
+    setMenu({ x: event.clientX, y: event.clientY, actions })
+  }
   const viewer = (
     <>
+      {menu && <ActionMenu {...menu} label={tr('markdown.image.name')} onClose={() => setMenu(null)} />}
       {open && url && (
         <ImageViewer
           src={url}
@@ -191,6 +216,7 @@ function ImageTile({
         <div
           data-image-attachment={image.id}
           data-image-chip
+          onContextMenu={onContextMenu}
           className="group relative inline-flex h-[22px] max-w-56 min-w-0 items-center gap-1 rounded-[4px] border border-line-composer pr-0.5 pl-[3px] text-meta text-fg-secondary"
         >
           <button
@@ -199,7 +225,7 @@ function ImageTile({
             className="inline-flex min-w-0 items-center gap-1 hover:text-fg"
             aria-label={`${tr('composer.attachment.preview')} ${image.name}`}
             title={description}
-            onClick={() => (onOpen ? onOpen() : setOpen(true))}
+            onClick={preview}
           >
             <span className="size-4 shrink-0 overflow-hidden rounded-[2px] bg-subtle">
               {url && <img data-private-image src={url} alt="" className="size-full object-cover" />}
@@ -242,6 +268,7 @@ function ImageTile({
     <>
       <div
         data-image-attachment={image.id}
+        onContextMenu={onContextMenu}
         className={cn(
           'group relative overflow-hidden border border-line-card bg-subtle',
           compact
@@ -259,7 +286,7 @@ function ImageTile({
           className="block size-full"
           aria-label={`${tr('composer.attachment.preview')} ${image.name}`}
           title={description}
-          onClick={() => (onOpen ? onOpen() : setOpen(true))}
+          onClick={preview}
         >
           {url && (
             <img
