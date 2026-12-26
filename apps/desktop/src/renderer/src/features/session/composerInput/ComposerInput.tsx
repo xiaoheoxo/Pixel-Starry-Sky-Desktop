@@ -15,6 +15,7 @@ import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/v
 import { cn } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { tr } from '@/i18n/core'
+import { playCodexEffect } from './codexEffects'
 import './composerInput.css'
 import { addPaste, nextPasteId, pasteField, resetPastes, restoreEffects, shouldFold, trimBlankLines } from './pasteFold'
 import { pasteDecorations } from './pasteView'
@@ -35,6 +36,7 @@ export interface ComposerInputHandle {
 }
 
 interface Props {
+  codexEffects?: boolean
   /** 草稿键：换了就换一份内容和撤销记录 */
   composerKey: string
   value: string
@@ -282,7 +284,10 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
         keymap.of([{ key: 'Enter', run: insertNewline, shift: insertNewline }, ...historyKeymap, ...standardKeymap]),
         EditorView.updateListener.of(update => {
           const p = latest.current
-          if (update.docChanged && !syncing.current) p.onChange(update.state.doc.toString())
+          if (update.docChanged && !syncing.current) {
+            if (p.codexEffects) playCodexEffect(update)
+            p.onChange(update.state.doc.toString())
+          }
           if (update.docChanged || update.selectionSet) {
             const main = update.state.selection.main
             p.onCaret(main.empty ? main.head : null)

@@ -1549,6 +1549,7 @@ export function Composer({
             )}
             {/* 粘贴的长文本在这里折成标签（docs/ui/composer-paste-fold.md） */}
             <ComposerInput
+              codexEffects={live?.engine?.id === 'codex'}
               ref={ref}
               composerKey={key}
               ariaControls={commandMatches.length ? listId : mention ? mentionListId : undefined}
