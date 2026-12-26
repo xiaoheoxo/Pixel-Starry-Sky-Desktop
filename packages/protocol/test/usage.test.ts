@@ -344,6 +344,31 @@ describe('按会话维度（docs/ui/usage.md §13）', () => {
 })
 
 describe('自定义日期、账号、档位（docs/ui/feature-gaps-batch3.md §2）', () => {
+  it('按结束时间和四个条件一起筛选，汇总和分页包含首尾，趋势按整点分格', () => {
+    const from = MIDNIGHT + 9.5 * HOUR
+    const to = from + HOUR - 1
+    const range = { from, to, exact: true } as const
+    const filter = { route: 'cli', engine: 'claude', model: 'sonnet', account: '' }
+    const rows = [
+      rec({ id: 'before', endedAt: from - 1 }),
+      rec({ id: 'start', endedAt: from }),
+      rec({ id: 'end', endedAt: to }),
+      rec({ id: 'after', endedAt: to + 1 }),
+      rec({ route: 'api-key', endedAt: from }),
+      rec({ engine: 'codex', endedAt: from }),
+      rec({ model: 'opus', endedAt: from }),
+      rec({ account: 'work', endedAt: from }),
+    ]
+    const summary = summarize(rows, range, filter, NOW)
+    expect(summary.totals.records).toBe(2)
+    expect(summary.prevTotals.records).toBe(1)
+    expect(summary.buckets.map(b => [b.start, b.records])).toEqual([
+      [MIDNIGHT + 9 * HOUR, 1],
+      [MIDNIGHT + 10 * HOUR, 1],
+    ])
+    expect(listRecords(rows, range, filter, NOW, 1, 1)).toMatchObject({ total: 2, records: [{ id: 'start' }] })
+  })
+
   it('自定义日期：开始那天零点到结束那天 24 点，上一段是紧挨着的同样天数', () => {
     const from = new Date(2026, 2, 1, 15).getTime()
     const to = new Date(2026, 2, 10, 9).getTime()

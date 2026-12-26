@@ -127,12 +127,13 @@ export function usageRange(v: unknown): UsageRange {
   const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
   if (!o || !ok(o.from) || !ok(o.to)) return 'today'
   const [from, to] = o.from <= o.to ? [o.from, o.to] : [o.to, o.from]
-  const span = { from, to }
+  const span: UsageRange = { from, to }
+  if (o.exact === true) span.exact = true
   if (customDays(span) <= USAGE_CUSTOM_MAX_DAYS) return span
   // 往前数 365 天，落在那天中午（避开夏令时把它算到前一天）
   const end = new Date(to)
   end.setHours(12, 0, 0, 0)
-  return { from: end.getTime() - (USAGE_CUSTOM_MAX_DAYS - 1) * 24 * 60 * 60 * 1000, to }
+  return { ...span, from: end.getTime() - (USAGE_CUSTOM_MAX_DAYS - 1) * 24 * 60 * 60 * 1000 }
 }
 
 /** 用量查询参数（docs/ui/usage.md §6.3）：只取认识的字段 */

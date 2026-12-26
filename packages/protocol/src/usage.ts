@@ -75,6 +75,8 @@ export type UsageRangeId = 'today' | '7d' | '30d' | '90d'
 export interface UsageCustomRange {
   from: number
   to: number
+  /** 本机指定了时分时，按这两个时间戳筛选，含两端。省略时仍按整天。 */
+  exact?: true
 }
 export type UsageRange = UsageRangeId | UsageCustomRange
 /** 自定义日期最多跨多少天 */
@@ -209,8 +211,13 @@ export function customDays(r: UsageCustomRange): number {
  */
 export function rangeWindow(range: UsageRange, now: number): TimeWindow {
   if (typeof range === 'object') {
-    const from = startOfDay(range.from)
     const days = customDays(range)
+    if (range.exact) {
+      const { from } = range
+      const to = Math.min(range.to, Math.max(now, from))
+      return { from, to, prevFrom: from - (to - from + 1), bucket: days === 1 ? 'hour' : 'day' }
+    }
+    const from = startOfDay(range.from)
     const end = startOfDay(startOfDay(range.to) + DAY + HOUR) - 1
     const prevFrom = startOfDay(from - days * DAY + HOUR)
     return { from, to: Math.min(end, Math.max(now, from)), prevFrom, bucket: days === 1 ? 'hour' : 'day' }
@@ -344,10 +351,12 @@ export function summarize(records: UsageRecord[], range: UsageRange, filter: Usa
   const prevTurns = new Set<string>()
 
   // 时间格：没有数据的格子也要有（柱状图补 0）
-  const step = w.bucket === 'hour' ? HOUR : DAY
+  // 首尾可以是不完整的小时或日期，横轴仍按本地整点、零点对齐。
+  const midnight = startOfDay(w.from)
+  const first = w.bucket === 'hour' ? w.from - ((w.from - midnight) % HOUR) : midnight
   const buckets: UsageBucket[] = []
   const bucketTurns: Array<Set<string>> = []
-  for (let t = w.from; t <= w.to; t = w.bucket === 'hour' ? t + HOUR : startOfDay(t + DAY + HOUR)) {
+  for (let t = first; t <= w.to; t = w.bucket === 'hour' ? t + HOUR : startOfDay(t + DAY + HOUR)) {
     buckets.push({ ...emptyTotals(), start: t })
     bucketTurns.push(new Set())
   }
@@ -370,12 +379,8 @@ export function summarize(records: UsageRecord[], range: UsageRange, filter: Usa
     if (r.endedAt < w.from || r.endedAt > w.to) continue
     add(totals, r, turns)
     // 找到所在的格子（按天时用本地日期，跨夏令时也正确）
-    let i = Math.floor((r.endedAt - w.from) / step)
-    if (w.bucket === 'day') {
-      i = buckets.findIndex(
-        (b, k) => r.endedAt >= b.start && (k === buckets.length - 1 || r.endedAt < buckets[k + 1].start),
-      )
-    }
+    const i =
+      w.bucket === 'hour' ? Math.floor((r.endedAt - first) / HOUR) : Math.round((startOfDay(r.endedAt) - first) / DAY)
     if (i >= 0 && i < buckets.length) add(buckets[i], r, bucketTurns[i])
     for (const dim of Object.keys(groupMaps) as UsageDimension[]) {
       const key = dimValue(r, dim)

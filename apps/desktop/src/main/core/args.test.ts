@@ -157,6 +157,8 @@ describe('usageRange（docs/ui/feature-gaps-batch3.md §2）', () => {
     expect(usageRange({ from: 'x', to: 1 })).toBe('today')
     expect(usageRange({ from: -5, to: 1 })).toBe('today')
     expect(usageQuery({ range: { from: 1, to: 2 }, now: 3 }).range).toEqual({ from: 1, to: 2 })
+    expect(usageQuery({ range: { from: 1, to: 2, exact: true } }).range).toEqual({ from: 1, to: 2, exact: true })
+    expect(usageRange({ from: 1, to: 2, exact: 'false' })).toEqual({ from: 1, to: 2 })
   })
 
   it('超过 366 天从结束那天往前截', () => {
