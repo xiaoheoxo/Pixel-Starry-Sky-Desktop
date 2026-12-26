@@ -16,14 +16,22 @@ import {
 } from 'lucide-react'
 import { tr } from '@/i18n/core'
 import type { MenuAction } from '@/ui/ActionMenu'
+import { formatBinding } from '@/features/layout/keybindingModel'
+import { isMac } from '@/features/layout/keybindings'
 import { pasteField, setFolded } from '../composerInput/pasteFold'
 import { clipboardRead, clipboardWrite, systemPaste } from './clipboard'
 
 /** 粘贴：plain 为真时不折叠（同 Ctrl+Shift+V）。ComposerInput 的粘贴事件和菜单共用 */
 export type InsertPaste = (view: EditorView, raw: string, plain: boolean) => void
 
-/** at：右键点到的文字位置（键盘打开时是光标），用来找粘贴段 */
-export function composerMenuActions(view: EditorView, at: number, insertPaste: InsertPaste): MenuAction[] {
+const hint = (code: string, shift = false): string => formatBinding({ code, shift, mod: true, alt: false }, isMac)
+
+/** 相邻的粘贴段共享边界，右键点到标签时直接按编号找，点文字或用键盘时按位置找 */
+export function composerMenuActions(
+  view: EditorView,
+  at: number | { pasteId: number },
+  insertPaste: InsertPaste,
+): MenuAction[] {
   const { state } = view
   const ranges = state.selection.ranges.filter(r => !r.empty)
   const text = ranges.map(r => state.sliceDoc(r.from, r.to)).join('\n')
@@ -40,11 +48,24 @@ export function composerMenuActions(view: EditorView, at: number, insertPaste: I
     void systemPaste().then(ok => (ok ? done() : pasteText(false)()))
   }
   const actions: MenuAction[] = [
-    { label: tr('ctxmenu.undo'), icon: Undo2, disabled: undoDepth(state) === 0, run: () => (undo(view), done()) },
-    { label: tr('ctxmenu.redo'), icon: Redo2, disabled: redoDepth(state) === 0, run: () => (redo(view), done()) },
+    {
+      label: tr('ctxmenu.undo'),
+      icon: Undo2,
+      hint: hint('KeyZ'),
+      disabled: undoDepth(state) === 0,
+      run: () => (undo(view), done()),
+    },
+    {
+      label: tr('ctxmenu.redo'),
+      icon: Redo2,
+      hint: isMac ? hint('KeyZ', true) : hint('KeyY'),
+      disabled: redoDepth(state) === 0,
+      run: () => (redo(view), done()),
+    },
     {
       label: tr('ctxmenu.cut'),
       icon: Scissors,
+      hint: hint('KeyX'),
       separator: true,
       disabled: !text,
       run: () =>
@@ -53,19 +74,29 @@ export function composerMenuActions(view: EditorView, at: number, insertPaste: I
           done()
         }),
     },
-    { label: tr('ctxmenu.copy'), icon: Copy, disabled: !text, run: () => void clipboardWrite(text).then(done) },
-    { label: tr('ctxmenu.paste'), icon: ClipboardPaste, run: paste },
-    { label: tr('ctxmenu.pastePlain'), icon: ClipboardType, run: pasteText(true) },
+    {
+      label: tr('ctxmenu.copy'),
+      icon: Copy,
+      hint: hint('KeyC'),
+      disabled: !text,
+      run: () => void clipboardWrite(text).then(done),
+    },
+    { label: tr('ctxmenu.paste'), icon: ClipboardPaste, hint: hint('KeyV'), run: paste },
+    { label: tr('ctxmenu.pastePlain'), icon: ClipboardType, hint: hint('KeyV', true), run: pasteText(true) },
     {
       label: tr('ctxmenu.selectAll'),
       icon: TextSelect,
+      hint: hint('KeyA'),
+      disabled: !state.doc.length,
       run: () => {
         view.dispatch({ selection: EditorSelection.single(0, state.doc.length) })
         done()
       },
     },
   ]
-  const chunk = state.field(pasteField).find(c => c.from <= at && at <= c.to)
+  const chunk = state
+    .field(pasteField)
+    .find(c => (typeof at === 'number' ? c.from <= at && at <= c.to : c.id === at.pasteId))
   if (chunk)
     actions.push({
       label: tr(chunk.folded ? 'ctxmenu.pasteExpand' : 'ctxmenu.pasteCollapse'),

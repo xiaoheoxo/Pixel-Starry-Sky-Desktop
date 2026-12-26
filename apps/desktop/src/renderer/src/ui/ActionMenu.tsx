@@ -66,12 +66,15 @@ export function ActionMenu({
   y,
   label,
   actions,
+  portal = document.body,
   onClose,
 }: {
   x: number
   y: number
   label: string
   actions: MenuAction[]
+  /** 在有独立层叠上下文的浮层里打开时，挂到浮层内 */
+  portal?: HTMLElement
   onClose(): void
 }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -163,7 +166,7 @@ export function ActionMenu({
         />
       )}
     </>,
-    document.body,
+    portal,
   )
 }
 

@@ -6,6 +6,8 @@ import { QUOTE_MAX_CHARS, QUOTE_MAX_LINES } from '../quote'
 export interface TranscriptTarget {
   /** 所在的对话条目（[data-search-item]） */
   item: string | null
+  /** 正文图、图廊磁贴、附件或图表，不包含头像和图标 */
+  image: HTMLImageElement | null
   /** 代码块：原文和标注的语言 */
   code: { text: string; lang: string | null } | null
   /** 网址链接（只认 http / https；本地文件走 path） */
@@ -21,8 +23,10 @@ const lineNumber = (value: string | undefined): number | null => {
   return value && Number.isInteger(n) && n > 0 ? n : null
 }
 
-/** 从点到的元素往上找：代码块、链接、文件路径、对话条目 */
+/** 从点到的元素往上找：图片、代码块、链接、文件路径、对话条目 */
 export function transcriptTarget(el: Element | null): TranscriptTarget {
+  // 点在磁贴的留白、文件名或「+N」遮罩上，也只取这一张。
+  const tile = el?.closest('[data-markdown-tile], [data-image-attachment]')
   const block = el?.closest<HTMLElement>('[data-code-block]')
   const code = block?.querySelector('pre code')
   const pathEl = el?.closest<HTMLElement>('[data-path]')
@@ -35,6 +39,10 @@ export function transcriptTarget(el: Element | null): TranscriptTarget {
   const path = pathEl?.dataset.path
   return {
     item: el?.closest<HTMLElement>('[data-search-item]')?.dataset.searchItem ?? null,
+    image:
+      el?.closest<HTMLImageElement>('img[data-private-image]') ??
+      tile?.querySelector<HTMLImageElement>('img[data-private-image]') ??
+      null,
     code: block
       ? {
           text: (code ? originalText(code) : '').replace(/\n$/, ''),

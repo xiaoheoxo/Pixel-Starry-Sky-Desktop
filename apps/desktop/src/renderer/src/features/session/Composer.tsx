@@ -1349,6 +1349,18 @@ export function Composer({
             if (!e.currentTarget.contains(e.relatedTarget as Node)) setDraggingImages(false)
           }}
           onDrop={onDrop}
+          onContextMenu={e => {
+            // 只接卡片留白，编辑器、图片和工具按钮各自处理。
+            const el = e.target
+            if (e.defaultPrevented || !(el instanceof Element) || !e.currentTarget.contains(el)) return
+            if (
+              el !== e.currentTarget &&
+              !el.matches('.composer-input-row, [data-composer-attachments], [data-image-attachments]')
+            )
+              return
+            e.preventDefault()
+            ref.current?.openMenu(e.clientX, e.clientY)
+          }}
           data-planning={live?.planning || undefined}
           style={chatgpt ? undefined : artStyle}
           className={cn('composer-core relative', !chatgpt && CARD_STYLE, draggingImages && 'ring-2 ring-accent')}
