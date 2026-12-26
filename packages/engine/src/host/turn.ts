@@ -195,6 +195,7 @@ export class HostTurn {
       rt.activeId = item.id
       rt.turn = {
         turnId,
+        startedAt: Date.now(),
         queueId: item.id,
         userItemId,
         resume,

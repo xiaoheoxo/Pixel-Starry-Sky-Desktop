@@ -61,12 +61,23 @@ export class HostSessions {
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map(record => {
         const queue = ctx.m.queue.queueSummary(record.id)
-        const snapshot = ctx.runtimes.get(record.id)?.snapshot
+        const runtime = ctx.runtimes.get(record.id)
+        const snapshot = runtime?.snapshot
         const background = snapshot?.background ?? 0
         const pending = snapshot?.pending[0]
+        const execution = snapshot?.execution ?? (runtime?.execution && queueSettings(runtime.execution))
+        const activeRoute =
+          runtime && execution && snapshot?.state !== 'idle'
+            ? {
+                ...execution,
+                accountId: runtime.sessionAccount ?? undefined,
+                startedAt: runtime.turn?.startedAt,
+              }
+            : null
         return {
           record,
           state: snapshot?.state ?? 'idle',
+          ...(activeRoute && { activeRoute }),
           ...(background ? { background } : {}),
           ...(record.tui && this.tuiBusy.has(record.id) ? { tuiBusy: true as const } : {}),
           ...(queue ? { queue } : {}),

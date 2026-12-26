@@ -6,6 +6,7 @@ export type SectionId =
   | 'subagents'
   | 'engines'
   | 'usage'
+  | 'route'
   | 'appearance'
   | 'shortcuts'
   | 'about'
@@ -39,6 +40,7 @@ const IDS: ReadonlySet<string> = new Set<SectionId>([
   'subagents',
   'engines',
   'usage',
+  'route',
   'appearance',
   'shortcuts',
   'about',

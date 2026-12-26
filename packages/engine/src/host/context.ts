@@ -111,6 +111,7 @@ export type PlatformRouteResult = { groupId: string; group: string; account: str
 /** 正在跑的这一轮（turn.ts 调 send 前设置，turn_completed 读完清掉）：断线重连判断「引擎收到这条没有 / 有没有进展」用 */
 export interface TurnTrack {
   turnId: string
+  startedAt: number
   /** 这一轮对应的队列项 */
   queueId: string
   /** 这一轮发给引擎的用户消息条目 id（引擎确认收到时 input_ack 带的就是它） */
