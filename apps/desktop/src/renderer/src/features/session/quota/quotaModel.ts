@@ -520,6 +520,8 @@ export interface QuotaTargetInput {
   /** 对话实际用的通道（输入框控制器的 channel）；null 是还不知道，不显示 */
   channel: ChannelId | null
   engines: ReadonlyArray<{ id: EngineId; status: string; auth?: { kind: string } }>
+  /** 固定订阅用独立的登录目录，不受全局登录方式限制。 */
+  bound?: boolean
   /** 平台账号已登录，且换算出来的窗口数 */
   platformSignedIn: boolean
   platformWindows: number
@@ -529,6 +531,10 @@ export interface QuotaTargetInput {
 export function quotaTarget(i: QuotaTargetInput): QuotaProvider | null {
   if (!i.enabled || i.machine !== 'local') return null
   const engine = (id: EngineId) => i.engines.find(e => e.id === id)
+  if (i.bound && (i.channel === 'chatgpt' || i.channel === 'claude')) {
+    const status = engine(i.channel === 'chatgpt' ? 'codex' : 'claude')?.status
+    return status === 'ready' || status === 'unauthenticated' ? i.channel : null
+  }
   if (i.channel === 'claude') return engine('claude')?.status === 'ready' ? 'claude' : null
   if (i.channel === 'chatgpt') {
     const codex = engine('codex')

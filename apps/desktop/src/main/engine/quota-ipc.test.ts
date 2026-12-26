@@ -44,7 +44,21 @@ describe('quota IPC', () => {
 
   it('quota:get 读缓存', async () => {
     await expect(call('quota:get', 'chatgpt')).resolves.toEqual({ provider: 'chatgpt' })
-    expect(host.accountQuota).toHaveBeenCalledWith('chatgpt')
+    expect(host.accountQuota).toHaveBeenCalledWith('chatgpt', undefined)
+  })
+
+  it('固定账号只接受合法的本机账号 id，非法参数不能回退到全局账号', async () => {
+    for (const bad of ['../x', '', null, 1]) {
+      expect(() => call('quota:get', 'claude', bad)).toThrow()
+      expect(() => call('quota:refresh', 'chatgpt', {}, bad)).toThrow()
+    }
+    expect(host.refreshAccountQuota).not.toHaveBeenCalled()
+    await call('quota:refresh', 'chatgpt', { force: true }, 'a_123456789abc')
+    expect(host.refreshAccountQuota).toHaveBeenCalledWith(
+      'chatgpt',
+      { force: true, maxAgeMs: 60_000 },
+      'a_123456789abc',
+    )
   })
 
   it('maxAgeMs 截到 0–3600000，不是有限数用默认的 60000', () => {
@@ -68,8 +82,8 @@ describe('quota IPC', () => {
 
   it('quota:refresh 把整理过的选项交给宿主', async () => {
     await call('quota:refresh', 'claude', { force: true, maxAgeMs: 1e12, extra: 'ignored' })
-    expect(host.refreshAccountQuota).toHaveBeenCalledWith('claude', { force: true, maxAgeMs: 3_600_000 })
+    expect(host.refreshAccountQuota).toHaveBeenCalledWith('claude', { force: true, maxAgeMs: 3_600_000 }, undefined)
     await call('quota:refresh', 'chatgpt')
-    expect(host.refreshAccountQuota).toHaveBeenLastCalledWith('chatgpt', { force: false, maxAgeMs: 60_000 })
+    expect(host.refreshAccountQuota).toHaveBeenLastCalledWith('chatgpt', { force: false, maxAgeMs: 60_000 }, undefined)
   })
 })

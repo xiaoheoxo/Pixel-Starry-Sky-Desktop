@@ -303,7 +303,7 @@ export class CodexAdapter implements EngineAdapter {
     }
   }
 
-  async accountProbe(dir: string | null): Promise<AccountProbe> {
+  async accountProbe(dir: string | null, options?: { quotaDetails: boolean }): Promise<AccountProbe> {
     return this.withAccount(dir, async proc => {
       const auth = await proc.request('account/read', { refreshToken: false })
       const account = object(auth.account)
@@ -312,7 +312,7 @@ export class CodexAdapter implements EngineAdapter {
       const signedIn = Object.keys(account).length > 0
       if (account.type !== 'chatgpt') return { signedIn, email, plan, quota: null }
       try {
-        const res = await proc.request('account/rateLimits/read', { excludeResetCreditDetails: true })
+        const res = await proc.request('account/rateLimits/read', { excludeResetCreditDetails: !options?.quotaDetails })
         return { signedIn, email, plan, quota: parseCodexRateLimits(res, Date.now()) }
       } catch (error) {
         // 登录失效：读额度时才发现

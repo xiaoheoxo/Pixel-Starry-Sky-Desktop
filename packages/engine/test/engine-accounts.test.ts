@@ -360,6 +360,7 @@ function setup(
   return {
     root,
     host,
+    adapter,
     engine,
     events,
     emails,
@@ -553,11 +554,77 @@ describe('宿主的账号列表', () => {
     await expect(env.host.removeAccount('codex', 'default')).rejects.toThrow(/没有别的可用账号/)
   })
 
-  it('额度：每个账号读一次，60 秒内用缓存', async () => {
-    const { host, addAccount } = setup()
-    await addAccount('work@example.com')
-    const rows = await host.accountsQuota('codex', true)
-    expect(rows.map(r => r.windows[0]?.usedPercent)).toEqual([10, 10])
+  it('账号表手动刷新跳过缓存，每个可见账号只查一次，慢请求和单行失败不影响其他账号', async () => {
+    const { host, adapter, addAccount, emails } = setup()
+    for (let i = 1; i <= 8; i++) await addAccount(`work${i}@example.com`)
+    const list = await host.removeAccount('codex', 'default')
+    const cached = await host.accountsQuota('codex')
+    const gate = latch()
+    const probe = vi.spyOn(adapter, 'accountProbe').mockImplementation(async dir => {
+      const email = emails.get(dir)!
+      if (email === 'work1@example.com') await gate.wait()
+      if (email === 'work2@example.com') throw new Error('offline')
+      return { signedIn: true, email, plan: 'plus', quota: quotaOf(email) }
+    })
+    expect(await host.accountsQuota('codex')).toEqual(cached)
+    expect(probe).not.toHaveBeenCalled()
+    const pending = host.accountsQuota('codex', true)
+    const concurrent = host.accountsQuota('codex', true)
+    try {
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(8))
+    } finally {
+      gate.open()
+    }
+    const rows = await pending
+    expect(await concurrent).toEqual(rows)
+    expect(probe.mock.calls.every(([, options]) => options?.quotaDetails)).toBe(true)
+    expect(probe.mock.calls.map(([dir]) => emails.get(dir)).sort()).toEqual(list.accounts.map(a => a.email).sort())
+    expect(rows.map(r => r.id)).toEqual(list.accounts.map(a => a.id))
+    expect(rows[1]).toEqual({ ...cached[1], error: 'offline' })
+    expect(rows.map(r => r.windows[0].usedPercent)).toEqual([20, 10, 20, 20, 20, 20, 20, 20])
+    expect(await host.accountQuota('chatgpt', rows[7].id)).toMatchObject({ account: 'work8@example.com' })
+    expect((await host.accounts('codex')).current).toBe(list.current)
+  })
+
+  it.each(['codex', 'claude'] as const)('%s 的固定订阅读自己的目录，账号移除后不退回默认登录', async engine => {
+    const { host, addAccount } = setup({ engine })
+    const work = (await addAccount('work@example.com')).accounts[1].id
+    const provider = engine === 'codex' ? 'chatgpt' : 'claude'
+    const [a, b] = await Promise.all([
+      host.refreshAccountQuota(provider, {}, 'default'),
+      host.refreshAccountQuota(provider, {}, work),
+    ])
+    expect(a).toMatchObject({ accountId: 'default', account: 'me@example.com', status: 'ok' })
+    expect(b).toMatchObject({ accountId: work, account: 'work@example.com', status: 'ok' })
+    expect(await host.accountQuota(provider)).toBeNull()
+    expect((await host.accounts(engine)).current).toBe('default')
+    await host.removeAccount(engine, work)
+    expect(await host.accountQuota(provider, work)).toBeNull()
+    expect(await host.refreshAccountQuota(provider, {}, work)).toMatchObject({
+      status: 'error',
+      accountId: work,
+      windows: [],
+    })
+  })
+
+  it('固定订阅只借用该账号启动的进程，切换选择后旧进程仍属于原账号', async () => {
+    const gate = latch()
+    const env = setup({ sessionQuota: () => 'work@example.com', gate: gate.wait })
+    const { host, root, addAccount, borrowed } = env
+    const work = (await addAccount('work@example.com')).accounts[1].id
+    const projectId = host.addProject(root).id
+    const id = host.createSession({ projectId, engine: 'codex', subscription: { engine: 'codex', id: work } }).id
+    await host.send(id, '切号前')
+    await vi.waitFor(() => expect(env.sends).toHaveLength(1))
+    await host.update(id, { subscription: { engine: 'codex', id: 'default' } })
+    const original = await host.refreshAccountQuota('chatgpt', {}, 'default')
+    expect(original.windows[0]?.usedPercent).toBe(10)
+    expect(borrowed).toEqual([])
+    const selected = await host.refreshAccountQuota('chatgpt', {}, work)
+    expect(selected.windows[0]?.usedPercent).toBe(20)
+    expect(borrowed).toEqual([1])
+    expect(await host.accountQuota('chatgpt', 'default')).toEqual(original)
+    gate.open()
   })
 })
 

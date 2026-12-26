@@ -147,6 +147,7 @@ export class HostTurn {
         rt.sessionLaunch = launch
         rt.sessionModelKey = m.settings.modelLaunchKey(record)
         // launchKey 里带着当前账号，和这里取的是同一个：这个进程就用它
+        rt.sessionSubscription = binding?.id
         rt.sessionAccount = source === null ? (binding?.id ?? m.accounts.currentId(record.engine)) : null
         // 用量记录要写账号名：原来的账号还没检测过邮箱时先在后台读（docs/ui/feature-gaps-batch3.md §2）
         if (rt.sessionAccount !== null) m.accounts.usageName(record.engine, rt.sessionAccount)

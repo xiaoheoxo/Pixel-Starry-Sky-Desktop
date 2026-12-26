@@ -3,6 +3,7 @@
 // 推送 quota:changed 在 ipc.ts 里随 EngineHost 的 onQuota 广播，也不经过 engine:event。
 import type { EngineHost } from '@pixelsky/engine'
 import type { EngineQuotaProvider, QuotaRefreshOptions } from '@pixelsky/protocol'
+import { accountId } from '../core/args'
 import * as ipc from '../ipc/guard'
 
 /** 快照比这个新就不取；渲染层没传或传了不合法的值时用它 */
@@ -26,9 +27,15 @@ export function quotaRefreshOptions(value: unknown): Required<QuotaRefreshOption
 }
 
 export function registerQuotaIpc(host: EngineHost): void {
-  ipc.handle('quota:get', (_event, provider: unknown) => host.accountQuota(quotaProvider(provider)))
-  ipc.handle('quota:refresh', (_event, provider: unknown, opts: unknown) =>
-    host.refreshAccountQuota(quotaProvider(provider), quotaRefreshOptions(opts)),
+  ipc.handle('quota:get', (_event, provider: unknown, id?: unknown) =>
+    host.accountQuota(quotaProvider(provider), id === undefined ? undefined : accountId(id)),
+  )
+  ipc.handle('quota:refresh', (_event, provider: unknown, opts: unknown, id?: unknown) =>
+    host.refreshAccountQuota(
+      quotaProvider(provider),
+      quotaRefreshOptions(opts),
+      id === undefined ? undefined : accountId(id),
+    ),
   )
   ipc.handle('quota:useResetCredit', () => host.useResetCredit())
 }

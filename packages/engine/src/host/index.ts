@@ -1265,13 +1265,17 @@ export class EngineHost {
   }
 
   /** 当前账号的额度快照（docs/ui/account-quota.md）；不发请求，还没读过为 null */
-  accountQuota(provider: EngineQuotaProvider): Promise<AccountQuota | null> {
-    return this.m.quota.get(provider)
+  accountQuota(provider: EngineQuotaProvider, accountId?: string): Promise<AccountQuota | null> {
+    return this.m.quota.get(provider, accountId)
   }
 
   /** 按需 / 手动读取账号额度；不抛错，失败时返回 status 'error' 的快照 */
-  refreshAccountQuota(provider: EngineQuotaProvider, opts?: QuotaRefreshOptions): Promise<AccountQuota> {
-    return this.m.quota.refresh(provider, opts)
+  refreshAccountQuota(
+    provider: EngineQuotaProvider,
+    opts?: QuotaRefreshOptions,
+    accountId?: string,
+  ): Promise<AccountQuota> {
+    return this.m.quota.refresh(provider, opts, accountId)
   }
 
   /** 用一张 Codex 重置卡（docs/ui/codex-reset-card.md） */

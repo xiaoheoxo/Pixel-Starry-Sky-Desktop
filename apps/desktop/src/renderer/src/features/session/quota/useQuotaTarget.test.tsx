@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { AccountQuota } from '@pixelsky/protocol'
+import type { AccountQuota, SessionSettings } from '@pixelsky/protocol'
 import { I18nProvider } from '@/i18n/I18nProvider'
 import { setCurrentLocale } from '@/i18n/core'
 
@@ -28,6 +28,15 @@ vi.mock('@/features/machines/store', () => ({
     typeof id === 'string' && /^(ssh|wsl)-[a-f0-9-]+~/.test(id) ? id.slice(0, id.indexOf('~')) : 'local',
   useMachines: () => ({ currentId: fake.currentId, machines: [] }),
 }))
+vi.mock('@/features/model-channels/accountsStore', () => ({
+  useAccounts: () => ({
+    accounts: [
+      { id: 'work', email: 'work@example.com', status: 'ok' },
+      { id: 'old', email: 'old@example.com', status: 'expired' },
+    ],
+  }),
+}))
+vi.mock('./QuotaPopover', () => ({ QuotaPopover: () => null }))
 vi.mock('@/features/model-channels/loginStore', () => ({ useChannelEngines: () => fake.engines }))
 vi.mock('@/features/account/useAccount', () => ({
   useAccount: () => ({ status: 'signed-in', account: null, refresh: async () => ({}) }),
@@ -37,6 +46,11 @@ vi.mock('./quotaStore', async () => {
   return {
     ...actual,
     useMinuteNow: () => new Date(2026, 9, 19, 14, 32).getTime(),
+    useQuotaSource: (_provider: string, email: string | null, accountId?: string) => ({
+      quota: email === fake.quota?.account && accountId === fake.quota?.accountId ? fake.quota : null,
+      loading: false,
+      planLimits: [],
+    }),
     useQuotaSnapshot: (_provider: string, account?: string | null) => {
       fake.snapshotAccount = account
       return fake.quota
@@ -45,6 +59,7 @@ vi.mock('./quotaStore', async () => {
 })
 
 import { useQuotaTarget } from './useQuotaTarget'
+import { QuotaButton } from './QuotaButton'
 import { QuotaInline } from './QuotaInline'
 
 const REMOTE = 'ssh-1234abcd'
@@ -62,10 +77,14 @@ const codex = (over: Partial<FakeEngine> = {}): FakeEngine => ({
   ...over,
 })
 
-function target(channel: 'claude' | 'chatgpt' | 'platform', sessionId: string | null) {
+function target(
+  channel: 'claude' | 'chatgpt' | 'platform',
+  sessionId: string | null,
+  subscription?: SessionSettings['subscription'],
+) {
   let out: ReturnType<typeof useQuotaTarget> | undefined
   function Probe() {
-    out = useQuotaTarget(channel, sessionId)
+    out = useQuotaTarget(channel, sessionId, subscription)
     return null
   }
   renderToStaticMarkup(<Probe />)
@@ -107,6 +126,28 @@ beforeEach(() => {
 })
 
 describe('useQuotaTarget', () => {
+  it('已选账号时，输入框与菜单显示该订阅的读数，即使全局使用自定义接口', () => {
+    vi.stubGlobal('localStorage', { getItem: () => 'zh-CN', setItem: () => undefined })
+    const subscription = { engine: 'codex', id: 'work' } as const
+    fake.engines = [codex({ auth: { kind: 'provider' } })]
+    fake.quota = sample({ accountId: 'work', account: 'work@example.com' })
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <QuotaButton controller={{ channel: 'chatgpt', subscription }} sessionId="s1" onOpenChannels={() => {}} />
+        <QuotaInline provider="chatgpt" subscription={subscription} />
+      </I18nProvider>,
+    )
+    expect(html).toContain('data-quota-trigger')
+    expect(html).toContain('data-quota-inline')
+    expect(html).toContain('42%')
+    expect(fake.snapshotAccount).toBe('work@example.com')
+    expect(target('chatgpt', 's1', { ...subscription, id: 'old' }).provider).toBeNull()
+    expect(target('chatgpt', 's1', { ...subscription, id: 'removed' }).provider).toBeNull()
+    expect(target('chatgpt', REMOTE + '~s1', subscription).provider).toBeNull()
+    fake.enabled = false
+    expect(target('chatgpt', null, subscription).provider).toBeNull()
+  })
+
   it('本机对话：Claude / ChatGPT 授权带上引擎检测到的邮箱', () => {
     expect(target('claude', 's1')).toEqual({ provider: 'claude', accountKey: 'a@example.com' })
     expect(target('chatgpt', 's1')).toEqual({ provider: 'chatgpt', accountKey: 'c@example.com' })

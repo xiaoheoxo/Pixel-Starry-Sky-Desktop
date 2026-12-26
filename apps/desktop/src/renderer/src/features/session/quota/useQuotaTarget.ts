@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
-import type { QuotaProvider } from '@pixelsky/protocol'
+import type { QuotaProvider, SessionSettings } from '@pixelsky/protocol'
 import { useAccount } from '@/features/account/useAccount'
 import { machineOf, useMachines } from '@/features/machines/store'
 import { AUTH_ENGINE, isAuthChannel, type ChannelId } from '@/features/model-channels/channelModel'
+import { useAccounts } from '@/features/model-channels/accountsStore'
 import { useChannelEngines } from '@/features/model-channels/loginStore'
 import { useQuotaDisplay } from '@/features/settings/quotaDisplay'
 import { platformQuota } from './platformQuota'
@@ -15,7 +16,8 @@ import { quotaTarget } from './quotaModel'
 export function useQuotaTarget(
   channel: ChannelId | null,
   sessionId: string | null,
-): { provider: QuotaProvider | null; accountKey: string | null } {
+  subscription?: SessionSettings['subscription'],
+): { provider: QuotaProvider | null; accountKey: string | null; accountId?: string } {
   const display = useQuotaDisplay()
   const machines = useMachines()
   const engines = useChannelEngines()
@@ -26,14 +28,26 @@ export function useQuotaTarget(
   // 引擎列表是当前选中机器的：对话在别的机器上（本机对话、选中了远程机器）时，列表不是它那台的，
   // 不能拿来判断 Claude / Codex 是否可用、登录方式和账号；平台账号不看引擎列表，照旧
   const enginesOfMachine = machine === machines.currentId ? engines : []
+  const binding =
+    channel && isAuthChannel(channel) && subscription?.engine === AUTH_ENGINE[channel] ? subscription : null
+  const list = useAccounts(display.enabled && machine === 'local' ? binding?.engine : undefined)
   const provider = quotaTarget({
     enabled: display.enabled,
     machine,
     channel,
     engines: enginesOfMachine,
+    bound: !!binding,
     platformSignedIn: account.status === 'signed-in',
     platformWindows,
   })
+  if (binding) {
+    const selected = list?.accounts.find(a => a.id === binding.id)
+    return {
+      provider: selected && selected.status !== 'expired' ? provider : null,
+      accountId: binding.id,
+      accountKey: selected?.email ?? null,
+    }
+  }
   const accountKey =
     channel && isAuthChannel(channel)
       ? (enginesOfMachine.find(e => e.id === AUTH_ENGINE[channel])?.account?.email ?? null)

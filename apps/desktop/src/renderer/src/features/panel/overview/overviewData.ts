@@ -24,12 +24,12 @@ export function useSessionContext(sessionId: string, active: boolean): ContextWi
 
 /** 这个会话账号的额度，和输入框的额度按钮同一份。provider 是 null：这个通道没有额度（自定义接口、远程机器、设置里关了） */
 export function useSessionQuota(sessionId: string) {
-  const channel = useEngineState(s => {
-    const record = s.snapshots[sessionId]?.record
-    return record ? channelOf(record.engine, record.platform ? 'platform' : record.provider ? 'custom' : 'self') : null
-  })
-  const { provider, accountKey } = useQuotaTarget(channel, sessionId)
-  return { provider, ...useQuotaSource(provider, accountKey) }
+  const record = useSessionRecord(sessionId, true)
+  const channel = record
+    ? channelOf(record.engine, record.platform ? 'platform' : record.provider ? 'custom' : 'self')
+    : null
+  const { provider, accountKey, accountId } = useQuotaTarget(channel, sessionId, record?.subscription)
+  return { provider, ...useQuotaSource(provider, accountKey, accountId) }
 }
 
 /**

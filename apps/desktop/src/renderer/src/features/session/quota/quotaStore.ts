@@ -33,22 +33,21 @@ interface Entry {
 const EMPTY: Entry = { quota: null, loading: false, asked: false }
 const EMPTY_LOADING: Entry = { quota: null, loading: true, asked: false }
 
-let entries: Partial<Record<EngineQuotaProvider, Entry>> = {}
-/** 各 provider 在途的读取个数（重叠的读取不能让先回来的那个把 loading 清掉） */
-const pending: Partial<Record<EngineQuotaProvider, number>> = {}
-/**
- * 各 provider 当前通道的账号（引擎检测到的邮箱，null = 检测不到）。没设过（undefined）不比对。
- * 存的每份数据都带着快照自己的 account；和这里对不上就是上一个账号留下的，读和写都要丢掉
- */
-const wanted: Partial<Record<EngineQuotaProvider, string | null>> = {}
+// 跟随全局的窗口用 provider 作键，固定账号用独立的键。分屏时可以同时看同一引擎下的不同账号。
+const keyOf = (provider: EngineQuotaProvider, accountId?: string) =>
+  accountId === undefined ? provider : `${provider}:${accountId}`
+const entries = new Map<string, Entry>()
+const pending = new Map<string, number>()
+const wanted = new Map<string, string | null>()
 const listeners = new Set<() => void>()
 let listening = false
 
 const norm = (account: string | null | undefined): string => (account ?? '').trim().toLowerCase()
 /** 账号一样：忽略大小写；null 只等于 null，null 和有邮箱之间互换也算换了账号 */
 export const sameAccount = (a: string | null | undefined, b: string | null | undefined): boolean => norm(a) === norm(b)
-function belongs(quota: AccountQuota, account: string | null | undefined): boolean {
-  return account === undefined || sameAccount(quota.account, account)
+function belongs(quota: AccountQuota, key: string, account = wanted.get(key)): boolean {
+  if (quota.provider === 'platform' || keyOf(quota.provider, quota.accountId) !== key) return false
+  return account === undefined || (account === null && !!quota.accountId) || sameAccount(quota.account, account)
 }
 
 /** window.pixelsky.quota；老预加载、测试、普通浏览器里没有 */
@@ -57,9 +56,9 @@ function bridge(): QuotaBridge | null {
   return (window.pixelsky as unknown as { quota?: QuotaBridge } | undefined)?.quota ?? null
 }
 
-function put(provider: EngineQuotaProvider, patch: Partial<Entry>): void {
+function put(key: string, patch: Partial<Entry>): void {
   if (patch.quota) quotaObservations.record(patch.quota)
-  entries = { ...entries, [provider]: { ...(entries[provider] ?? EMPTY), ...patch } }
+  entries.set(key, { ...(entries.get(key) ?? EMPTY), ...patch })
   listeners.forEach(fn => fn())
 }
 
@@ -90,8 +89,9 @@ function listen(): void {
         autoNoticed = auto
       }
       // pending：登录 / 换账号后主进程清掉了旧记录、正在重读，显示「读取中」（docs/ui/claude-login-recovery.md §1 第 1 条）
-      if (q.provider !== 'platform' && belongs(q, wanted[q.provider]))
-        put(q.provider, { quota: q, loading: q.pending === true || !!pending[q.provider] })
+      if (q.provider === 'platform') return
+      const key = keyOf(q.provider, q.accountId)
+      if (belongs(q, key)) put(key, { quota: q, loading: q.pending === true || !!pending.get(key) })
     })
   } catch {
     listening = false
@@ -105,115 +105,153 @@ function subscribe(fn: () => void): () => void {
 }
 
 /** account 不传用 wanted（上次设的）；组件传自己这次渲染的账号，换了账号的第一帧就不会闪出旧数据 */
-function entry(provider: EngineQuotaProvider, account: string | null | undefined = wanted[provider]): Entry {
-  const current = entries[provider]
+function entry(provider: EngineQuotaProvider, accountId?: string, account?: string | null): Entry {
+  const key = keyOf(provider, accountId)
+  const current = entries.get(key)
   if (current) {
-    if (current.quota && !belongs(current.quota, account)) return current.loading ? EMPTY_LOADING : EMPTY
+    if (current.quota && !belongs(current.quota, key, account)) return current.loading ? EMPTY_LOADING : EMPTY
     return current
   }
   // 演示模式：第一次读取时装进演示数据（之后保持同一个对象，useSyncExternalStore 要求快照稳定）
   if (isDemo) {
-    const seeded: Entry = { quota: demo().quota[provider], loading: false, asked: true }
-    entries = { ...entries, [provider]: seeded }
+    let quota = demo().quota[provider]
+    if (accountId && provider !== 'google') {
+      const { list, quota: rows } = demo().accounts[provider === 'chatgpt' ? 'codex' : 'claude']
+      const row = rows.find(r => r.id === accountId)
+      const selected = list.accounts.find(a => a.id === accountId)
+      if (!row || !selected) return EMPTY
+      quota = {
+        ...quota,
+        accountId,
+        account: selected.email,
+        plan: selected.plan,
+        windows: row.windows,
+        extras: {},
+        blocked: null,
+      }
+    }
+    const seeded: Entry = { quota, loading: false, asked: true }
+    entries.set(key, seeded)
     return seeded
   }
   return EMPTY
 }
 
 /** 当前存的快照（非 hook；测试和一次性判断用） */
-export const getQuota = (provider: EngineQuotaProvider): AccountQuota | null => entry(provider).quota
+export const getQuota = (provider: EngineQuotaProvider, accountId?: string): AccountQuota | null =>
+  entry(provider, accountId).quota
 /** 是不是正在读（非 hook；测试和一次性判断用） */
-export const quotaLoading = (provider: EngineQuotaProvider): boolean => entry(provider).loading
+export const quotaLoading = (provider: EngineQuotaProvider, accountId?: string): boolean =>
+  entry(provider, accountId).loading
 
 /**
  * 告诉存储这个 provider 当前通道的账号（引擎检测到的邮箱；检测不到传 null）。
  * 账号变了（含 null 和邮箱之间互换）：丢掉旧账号的数据，让下一次 peek / ensure 重新读主进程。不靠组件的 ref，按钮卸载再挂上也一样
  */
-export function noteAccount(provider: EngineQuotaProvider, account: string | null | undefined): void {
+export function noteAccount(
+  provider: EngineQuotaProvider,
+  account: string | null | undefined,
+  accountId?: string,
+): void {
   if (account === undefined) return
-  const previous = wanted[provider]
-  wanted[provider] = account
-  const quota = entries[provider]?.quota
-  const changed = previous !== undefined && !sameAccount(previous, account)
-  if (quota && !belongs(quota, account)) put(provider, { quota: null, asked: false })
-  else if (changed) put(provider, { asked: false })
+  const key = keyOf(provider, accountId)
+  const previous = wanted.get(key)
+  wanted.set(key, account)
+  const quota = entries.get(key)?.quota
+  if (quota && !belongs(quota, key)) put(key, { quota: null, asked: false })
+  else if (previous !== undefined && !sameAccount(previous, account)) put(key, { asked: false })
 }
 
 const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms))
 
 /** 读取（打开弹窗 maxAgeMs 60 秒，右上角刷新 force）；返回是否成功。没有 bridge 返回 false，不会抛错 */
-export async function refreshQuota(provider: EngineQuotaProvider, opts: QuotaRefreshOptions = {}): Promise<boolean> {
+export async function refreshQuota(
+  provider: EngineQuotaProvider,
+  opts: QuotaRefreshOptions = {},
+  accountId?: string,
+): Promise<boolean> {
+  const key = keyOf(provider, accountId)
   if (isDemo) {
-    put(provider, { loading: true })
+    put(key, { loading: true })
     await sleep(DEMO_REFRESH_MS)
     const now = Date.now()
-    const quota = entry(provider).quota
-    put(provider, { quota: quota && { ...quota, observedAt: now, fetchedAt: now }, loading: false })
+    const quota = entry(provider, accountId).quota
+    put(key, { quota: quota && { ...quota, observedAt: now, fetchedAt: now }, loading: false })
     return true
   }
   const b = bridge()
   if (!b) return false
   listen()
-  pending[provider] = (pending[provider] ?? 0) + 1
-  put(provider, { loading: true, asked: true })
+  pending.set(key, (pending.get(key) ?? 0) + 1)
+  put(key, { loading: true, asked: true })
+  let result: AccountQuota | null = null
   try {
-    const quota = await b.refresh(provider, opts)
-    pending[provider] = (pending[provider] ?? 1) - 1
-    // 读的过程中换了账号：回来的是别的账号的数据，不收
-    if (!belongs(quota, wanted[provider])) {
-      put(provider, { loading: !!pending[provider] })
-      return false
-    }
-    put(provider, { quota, loading: !!pending[provider] })
+    const quota = await b.refresh(provider, opts, accountId)
+    if (!belongs(quota, key)) return false
+    result = quota
     return quota.status !== 'error'
   } catch {
-    pending[provider] = (pending[provider] ?? 1) - 1
-    put(provider, { loading: !!pending[provider] })
     return false
+  } finally {
+    const left = (pending.get(key) ?? 1) - 1
+    if (left) pending.set(key, left)
+    else pending.delete(key)
+    put(key, { ...(result ? { quota: result } : {}), loading: !!left })
   }
 }
 
 /** 只读主进程的缓存，不发请求（模型通道菜单里的简写用） */
-export async function peekQuota(provider: EngineQuotaProvider): Promise<void> {
+export async function peekQuota(provider: EngineQuotaProvider, accountId?: string): Promise<void> {
   const b = isDemo ? null : bridge()
-  if (!b || entries[provider]?.asked) return
+  const key = keyOf(provider, accountId)
+  if (!b || entries.get(key)?.asked) return
   listen()
-  put(provider, { asked: true })
+  put(key, { asked: true })
   try {
-    const quota = await b.get(provider)
-    if (quota && belongs(quota, wanted[provider]) && !entries[provider]?.quota) put(provider, { quota })
+    const quota = await b.get(provider, accountId)
+    if (quota && belongs(quota, key) && !entries.get(key)?.quota) put(key, { quota })
   } catch {
     /* 没有缓存就没有简写 */
   }
 }
 
-/** 按钮挂上、或账号变了：先拿缓存，没有或超过 10 分钟没主动读过再读一次。account 是当前通道的账号（不传不比对） */
-export async function ensureQuota(provider: EngineQuotaProvider, account?: string | null): Promise<void> {
-  if (isDemo) return
-  const b = bridge()
-  if (!b) return
-  noteAccount(provider, account)
-  await peekQuota(provider)
-  const q = entries[provider]?.quota
-  if (!q || q.fetchedAt === null || Date.now() - q.fetchedAt > FIRST_SHOW_MAX_AGE_MS)
-    await refreshQuota(provider, { maxAgeMs: FIRST_SHOW_MAX_AGE_MS })
+/** 切换固定账号按弹窗的 1 分钟有效期读数，跟随全局账号仍沿用首次显示的有效期。 */
+export async function ensureQuota(
+  provider: EngineQuotaProvider,
+  account?: string | null,
+  accountId?: string,
+): Promise<void> {
+  if (isDemo || !bridge()) return
+  noteAccount(provider, account, accountId)
+  await peekQuota(provider, accountId)
+  const key = keyOf(provider, accountId)
+  const q = entries.get(key)?.quota
+  const maxAgeMs = accountId ? OPEN_MAX_AGE_MS : FIRST_SHOW_MAX_AGE_MS
+  if (!q || q.fetchedAt === null || Date.now() - q.fetchedAt > maxAgeMs)
+    await refreshQuota(provider, { maxAgeMs }, accountId)
 }
 
 /** 模型通道菜单里的简写：只读存储，存储空时问一次缓存（不触发读取） */
-export function useQuotaSnapshot(provider: EngineQuotaProvider, account?: string | null): AccountQuota | null {
+export function useQuotaSnapshot(
+  provider: EngineQuotaProvider | null,
+  account?: string | null,
+  accountId?: string,
+): AccountQuota | null {
   const snapshot = useSyncExternalStore(
     subscribe,
-    () => entry(provider, account),
+    () => (provider ? entry(provider, accountId, account) : EMPTY),
     () => EMPTY,
   )
   useEffect(() => {
-    if (!isDemo) noteAccount(provider, account)
-    void peekQuota(provider)
-  }, [provider, account])
+    if (!provider) return
+    if (!isDemo) noteAccount(provider, account, accountId)
+    void peekQuota(provider, accountId)
+  }, [provider, account, accountId])
   return snapshot.quota
 }
 
 export interface QuotaSource {
+  accountId?: string
   quota: AccountQuota | null
   /** 正在读取（可能同时有旧数据） */
   loading: boolean
@@ -225,11 +263,15 @@ export interface QuotaSource {
 
 /** 三种账号的额度来源：Claude / ChatGPT 走 bridge，平台走账号模块；accountKey 变了（换了账号）重新读 */
 /** provider 为 null（这个通道没有额度）：quota 是 null，什么也不读 */
-export function useQuotaSource(provider: QuotaProvider | null, accountKey: string | null): QuotaSource {
+export function useQuotaSource(
+  provider: QuotaProvider | null,
+  accountKey: string | null,
+  accountId?: string,
+): QuotaSource {
   const engine = provider === 'platform' ? null : provider
   const snapshot = useSyncExternalStore(
     subscribe,
-    () => (engine ? entry(engine, accountKey) : EMPTY),
+    () => (engine ? entry(engine, accountId, accountKey) : EMPTY),
     () => EMPTY,
   )
   const account = useAccount()
@@ -240,19 +282,20 @@ export function useQuotaSource(provider: QuotaProvider | null, accountKey: strin
     [onPlatform, account.account],
   )
   useEffect(() => {
-    if (engine) void ensureQuota(engine, accountKey)
-  }, [engine, accountKey])
+    if (engine) void ensureQuota(engine, accountKey, accountId)
+  }, [engine, accountKey, accountId])
   const accountRefresh = account.refresh
   const refresh = useCallback(
     async (opts: QuotaRefreshOptions = {}): Promise<boolean> => {
-      if (engine) return refreshQuota(engine, opts)
+      if (engine) return refreshQuota(engine, opts, accountId)
       if (!opts.force) return true
       const result = await accountRefresh()
       return !result.error
     },
-    [engine, accountRefresh],
+    [engine, accountRefresh, accountId],
   )
   return {
+    accountId,
     quota: engine ? snapshot.quota : platform,
     loading: engine ? snapshot.loading : account.status === 'loading' || account.refreshing,
     planLimits,
