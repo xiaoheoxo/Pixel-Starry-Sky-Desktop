@@ -2011,6 +2011,7 @@ export const catalog = {
     zh: '放弃改动',
     en: 'Discard changes',
   },
+  'ui.select.selectedCount': { zh: '已选 {n} 项', en: '{n} selected' },
   'ui.Chip.remove': {
     zh: '移除',
     en: 'Remove',
