@@ -1,7 +1,8 @@
 import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
+import { scrollInPane } from '@/ui/scrollInPane'
 import { ChartColumn, Download, Ellipsis, Trash2, X } from 'lucide-react'
 import { Button, IconButton, Popover, PopoverItem, Segmented, type SegmentedOption } from '@/ui'
 import { SessionUsagePopover } from '@/features/session/SessionUsage'
@@ -27,7 +28,15 @@ import { UsageHeatmap } from './UsageHeatmap'
 import { Distribution } from './Distribution'
 import { KpiCards } from './KpiCards'
 import { RecordsTable } from './RecordsTable'
-import { RemoteCallsPlaceholder, RemoteCallsSignInPlaceholder, RemoteCallsTable } from './RemoteCallsTable'
+import {
+  RemoteCallsPlaceholder,
+  RemoteCallsSignInPlaceholder,
+  RemoteCallsTable,
+  AccountRange,
+  defaultCallView,
+  needsCallRange,
+  type CallView,
+} from './RemoteCallsTable'
 
 const MODE_OPTIONS: Array<SegmentedOption<'local' | 'account'>> = [
   {
@@ -73,7 +82,7 @@ const RANGE_OPTIONS: Array<SegmentedOption<UsageRangeId>> = [
 
 /**
  * 设置 › 用量（docs/ui/usage.md §3 + §9）：
- * 「本机记录」是引擎在本机每轮记账；「账号调用」是账号服务端的每一次模型请求（框架，§9，接口未上线时显示占位）。
+ * 「本机记录」是引擎在本机每轮记账；「账号调用」展示平台每次模型请求的账单，旧版接口不可用时显示占位。
  * 最上面一行：左边是所有筛选（记录来源、时间范围、筛选条件），右边是导出和「更多操作」（清空在里面，不和导出并排）。
  * 「图表看什么」只管热力图和趋势图，放在这两张图的上面（MetricRow），不和筛选混在一起。
  */
@@ -85,7 +94,8 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   /** 费用明细「按模型分布 ›」滚到分布表 */
   const distRef = useRef<HTMLDivElement>(null)
   const [offset, setOffset] = useState(0)
-  const [mode, setMode] = useState<'local' | 'account'>('local')
+  const [chosenMode, setMode] = useState<'local' | 'account' | null>(null)
+  const [view, setView] = useState<CallView>(defaultCallView)
   const [accountOffset, setAccountOffset] = useState(0)
   const [confirmClear, setConfirmClear] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -100,10 +110,18 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const { exportCsv, clear } = useUsageActions()
   const acc = useAccount()
   const signedIn = acc.status === 'signed-in' || (acc.status === 'signing-in' && acc.user !== null)
+  const mode = chosenMode ?? (signedIn && remoteCallsAvailable() ? 'account' : 'local')
   const remoteQuery = { range, model: filter.model ?? null, offset: accountOffset, limit: PAGE_SIZE }
-  // mode === 'local' 时也传同一个查询形，hook 内部自己判断要不要读，避免条件调用 hook
-  const rm = useRemoteCalls(remoteQuery)
+  const rm = useRemoteCalls(
+    remoteQuery,
+    needsCallRange(view),
+    mode === 'account' && signedIn ? acc.user?.email || 'signed-in' : undefined,
+  )
   const rs = useRemoteSummary({ range, model: filter.model ?? null })
+  const [modelChoices, setModelChoices] = useState<string[]>([])
+  useEffect(() => {
+    if (rs.status === 'ready' && rs.summary && !filter.model) setModelChoices(rs.summary.groups.model.map(r => r.key))
+  }, [rs, filter.model])
   const localDays = useUsageDaily(filter, mode === 'local')
   const accountDays = useRemoteDaily(filter.model ?? null, mode === 'account')
   const timing = useRemoteCallTiming({ range, model: filter.model ?? null }, mode === 'account')
@@ -124,6 +142,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
     setRange(r)
     setOffset(0)
     setAccountOffset(0)
+    setView(defaultCallView)
   }
   const changeFilter = (next: UsageFilter) => {
     setFilter(next)
@@ -132,6 +151,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   }
   const changeMode = (m: 'local' | 'account') => {
     setMode(m)
+    setView(defaultCallView)
     setOffset(0)
     setAccountOffset(0)
     setConfirmClear(false)
@@ -266,6 +286,15 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
       {mode === 'account' ? (
         <AccountModeBody
           rm={rm}
+          view={view}
+          change={v => {
+            setView(v)
+            setAccountOffset(0)
+          }}
+          range={range}
+          onRange={changeRange}
+          offset={accountOffset}
+          models={modelChoices}
           rs={rs}
           metric={metric}
           metricRow={metricRow}
@@ -342,9 +371,11 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
                 />
               )}
             </Panel>
-            <Panel>
-              <RecordsTable page={page} pageSize={PAGE_SIZE} onPage={setOffset} onOpenSession={onOpenSession} />
-            </Panel>
+            <div data-usage-details="">
+              <Panel>
+                <RecordsTable page={page} pageSize={PAGE_SIZE} onPage={setOffset} onOpenSession={onOpenSession} />
+              </Panel>
+            </div>
             <p className="text-meta text-fg-faint">{tr('settings.usage.UsageSection.recordsStayOnThis')} </p>
           </div>
         ))
@@ -354,6 +385,12 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
 }
 
 function AccountModeBody({
+  view,
+  change,
+  range,
+  onRange,
+  offset,
+  models,
   rm,
   rs,
   metric,
@@ -369,6 +406,12 @@ function AccountModeBody({
   onSignIn,
   onBack,
 }: {
+  view: CallView
+  change: (v: CallView) => void
+  range: UsageRange
+  onRange: (v: UsageRange) => void
+  offset: number
+  models: string[]
   rm: ReturnType<typeof useRemoteCalls>
   rs: ReturnType<typeof useRemoteSummary>
   metric: UsageMetric
@@ -377,7 +420,7 @@ function AccountModeBody({
   days: UsageBucket[] | null
   timing: ReturnType<typeof useRemoteCallTiming>
   model: string | undefined
-  onPickModel: (model: string) => void
+  onPickModel: (model?: string) => void
   empty: boolean
   signedIn: boolean
   available: boolean
@@ -386,14 +429,40 @@ function AccountModeBody({
   onBack: () => void
 }) {
   useI18n()
+  const details = useRef<HTMLDivElement>(null)
+  const located = useRef(false)
+  useEffect(() => {
+    if (located.current || !details.current || rs.status === 'loading' || rm.status !== 'ready') return
+    const frame = requestAnimationFrame(() => {
+      if (!details.current) return
+      located.current = true
+      scrollInPane(details.current, 'start')
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [rs.status, rm.status, empty])
   if (!signedIn) return <RemoteCallsSignInPlaceholder onSignIn={onSignIn} />
   if (!available) return <RemoteCallsPlaceholder onBack={onBack} />
   // 出错时 page 也是 null：先判断出错，再判断读取中
-  if (rm.status === 'error') return <ErrorLine>{translateMessage(rm.error)}</ErrorLine>
+  if (rm.status === 'error')
+    return (
+      <ErrorLine>
+        {translateMessage(rm.error)}{' '}
+        {needsCallRange(view) && (
+          <button className="text-accent-fg" onClick={() => change(defaultCallView)}>
+            {tr('usageCalls.stop')}
+          </button>
+        )}
+      </ErrorLine>
+    )
   if (rm.status === 'loading' || rm.page === null) {
     return (
       <div className="overflow-hidden rounded-xl bg-surface p-5 text-meta text-fg-muted tabular-nums shadow-sm">
         {tr('settings.usage.UsageSection.loadingAccountRequests')}
+        {needsCallRange(view) && (
+          <button className="ml-3 text-accent-fg" onClick={() => change(defaultCallView)}>
+            {tr('usageCalls.stop')}
+          </button>
+        )}
       </div>
     )
   }
@@ -423,25 +492,37 @@ function AccountModeBody({
           <Panel>
             <UsageChart buckets={summary.buckets} bucket={summary.bucket} metric={metric} account />
           </Panel>
-          <Panel>
-            <Distribution
-              account
-              dim="model"
-              onDim={() => {}}
-              rows={summary.groups.model}
-              activeKey={model}
-              onPick={onPickModel}
-            />
-          </Panel>
         </>
       ) : (
         rs.status === 'unavailable' && (
           <p className="text-meta text-fg-muted">{tr('settings.usage.UsageSection.accountTotalsUnavailable')}</p>
         )
       )}
-      <Panel>
-        <RemoteCallsTable page={rm.page} pageSize={PAGE_SIZE} onPage={onPage} />
-      </Panel>
+      <div className="account-usage" ref={details} data-usage-details="">
+        {summary && (
+          <Distribution
+            account
+            dim="model"
+            onDim={() => {}}
+            rows={summary.groups.model}
+            activeKey={model}
+            rangeSelector={<AccountRange range={range} onChange={onRange} />}
+            onPick={key => onPickModel(key === model ? undefined : key)}
+          />
+        )}
+        <RemoteCallsTable
+          page={rm.page}
+          pageSize={PAGE_SIZE}
+          onPage={onPage}
+          offset={offset}
+          view={view}
+          change={change}
+          loading={rm.loading}
+          models={models}
+          model={model}
+          onPickModel={onPickModel}
+        />
+      </div>
       <p className="text-meta text-fg-faint">{tr('settings.usage.UsageSection.accountRecordsNote')}</p>
     </div>
   )

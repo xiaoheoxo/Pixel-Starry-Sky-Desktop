@@ -53,7 +53,7 @@ const OUTCOME: Record<UsageRecord['outcome'], { text: string; cls: string; dot: 
 }
 
 /**
- * 和账号调用表同样的列（docs/ui/usage-learn.md §6）：时间 · 模型和会话 · 新增输入 · 输出 · 缓存命中 · 费用 · 速度 · 首字 · 耗时 · 结果。
+ * 本机记录的列（docs/ui/usage-learn.md §6）：时间 · 模型和会话 · 新增输入 · 输出 · 缓存命中 · 费用 · 速度 · 首字 · 耗时 · 结果。
  * 窄时隐藏的时间、新增输入、缓存命中、速度、首字在点开的详情里还有；耗时和结果一直显示，详情里就不重复了。
  */
 export const COLUMNS: Array<UsageColumn<UsageRecord>> = [

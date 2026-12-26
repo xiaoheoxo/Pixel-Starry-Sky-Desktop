@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { tr } from '../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { SettingsContent, type SectionId } from './SettingsContent'
@@ -92,7 +92,7 @@ export function SettingsDialog({
   }, [])
 
   /** 按下后跟随鼠标：mode=move 移动，mode=resize 改右下角 */
-  const startDrag = (e: React.MouseEvent, mode: 'move' | 'resize') => {
+  const startDrag = useCallback((e: React.MouseEvent, mode: 'move' | 'resize') => {
     if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
@@ -120,10 +120,34 @@ export function SettingsDialog({
     }
     document.addEventListener('mousemove', onMove)
     document.addEventListener('mouseup', onUp)
-  }
+  }, [])
 
   // 焦点放在对话框本身（不显示焦点框），Tab 再进入里面的控件
   useEffect(() => dialogRef.current?.focus(), [])
+
+  // 拖动只改变外框。内容区自行观察宽度，避免每次鼠标移动都重绘图表和整页记录。
+  const content = useMemo(
+    () => (
+      <SettingsContent
+        section={section}
+        onSectionChange={onSectionChange}
+        standalone={false}
+        onClose={onClose}
+        onEscape={onClose}
+        onPopOut={onPopOut ? () => leaveSettings(onPopOut) : undefined}
+        onStartMove={e => startDrag(e, 'move')}
+        onResetSize={() => {
+          try {
+            localStorage.removeItem(SIZE_KEY)
+          } catch {
+            /* 忽略 */
+          }
+          setRect(centeredDefaultRect())
+        }}
+      />
+    ),
+    [section, onSectionChange, onClose, onPopOut, startDrag],
+  )
 
   return (
     <div
@@ -154,23 +178,7 @@ export function SettingsDialog({
           </svg>
         </div>
 
-        <SettingsContent
-          section={section}
-          onSectionChange={onSectionChange}
-          standalone={false}
-          onClose={onClose}
-          onEscape={onClose}
-          onPopOut={onPopOut ? () => leaveSettings(onPopOut) : undefined}
-          onStartMove={e => startDrag(e, 'move')}
-          onResetSize={() => {
-            try {
-              localStorage.removeItem(SIZE_KEY)
-            } catch {
-              /* 忽略 */
-            }
-            setRect(centeredDefaultRect())
-          }}
-        />
+        {content}
       </div>
     </div>
   )

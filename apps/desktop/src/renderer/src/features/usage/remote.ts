@@ -4,7 +4,7 @@
 //   不存在时返回 NOT_IMPLEMENTED，页面显示「需认证服务提供接口」的占位说明。
 import { useEffect, useState } from 'react'
 import { isDemo } from '@/data'
-import type { RemoteCallPage } from './remote-types'
+import type { RemoteCall, RemoteCallPage } from './remote-types'
 import type { RemoteUsageQuery, RemoteUsageSummary } from '@pixelsky/protocol'
 import { callTiming, remoteDays, statTotals, summarizeCalls, toUsageSummary, type CallTiming } from './remoteSummary'
 import { heatmapDays, mergeTotals, emptyTotals } from './aggregate'
@@ -63,40 +63,80 @@ function queryLocal(query: RemoteCallsQuery, now: number): RemoteCallPage {
   }
 }
 
-/** 读取一页账号调用记录 */
-export function useRemoteCalls(query: RemoteCallsQuery): RemoteCallsResult {
-  const [result, setResult] = useState<RemoteCallsResult>({ page: null, loading: true, error: null, status: 'loading' })
-  const key = JSON.stringify(query)
+/** 平台每页最多 100 条。普通翻页仍只取一页，选择状态或重新排序时才按需读取整个范围。 */
+async function readCalls(
+  query: Pick<RemoteCallsQuery, 'range' | 'model'>,
+  now: number,
+  cancelled: () => boolean,
+  maxPages = Infinity,
+): Promise<RemoteCall[]> {
+  if (isDemo) return queryLocal({ ...query, offset: 0, limit: maxPages * 100 }, now).calls
+  const calls: RemoteCall[] = []
+  const api = bridge()!
+  for (let i = 0; i < maxPages && !cancelled(); i++) {
+    const page = await api.listCalls!({ ...query, now, offset: calls.length, limit: 100 })
+    calls.push(...page.calls)
+    if (page.calls.length === 0 || calls.length >= page.total) break
+  }
+  return calls
+}
 
+export function useRemoteCalls(query: RemoteCallsQuery, all = false, account?: string): RemoteCallsResult {
+  const { range, model } = query
+  const key = account ?? ''
+  const scope = JSON.stringify([range, model])
+  const idle: RemoteCallsResult = { page: null, status: 'loading', loading: true, error: null }
+  const [state, setState] = useState<{ key: string; result: RemoteCallsResult }>()
+  const offset = all ? 0 : query.offset
+  const limit = all ? 0 : query.limit
   useEffect(() => {
+    if (!account) {
+      setState(undefined)
+      return
+    }
     let cancelled = false
     const now = Date.now()
-    const b = bridge()
-    if (isDemo) {
-      setResult({ page: queryLocal(query, now), loading: false, error: null, status: 'ready' })
+    const api = bridge()
+    const finish = (result: RemoteCallsResult) => {
+      if (!cancelled) setState({ key, result })
+    }
+    if (!isDemo && !api) {
+      finish({ page: null, status: 'not-implemented', loading: false, error: null })
       return
     }
-    if (!b) {
-      // 适配层还没这个接口（framework 阶段的真实模式）
-      setResult({ page: null, loading: false, error: NOT_IMPLEMENTED, status: 'not-implemented' })
-      return
+    const fetchPage = async (): Promise<RemoteCallPage> => {
+      if (all) {
+        const calls = await readCalls({ range, model }, now, () => cancelled)
+        return { calls, total: calls.length, offset: 0, nextCursor: null }
+      }
+      const q = { range, model, offset, limit }
+      return isDemo ? queryLocal(q, now) : api!.listCalls!({ ...q, now })
     }
-    setResult({ page: null, loading: true, error: null, status: 'loading' })
-    b.listCalls!({ ...query, now })
-      .then(page => !cancelled && setResult({ page, loading: false, error: null, status: 'ready' }))
-      .catch(
-        (e: unknown) =>
-          !cancelled &&
-          setResult({ page: null, loading: false, error: String((e as Error)?.message ?? e), status: 'error' }),
+    setState(prev => {
+      const page = prev?.key === key ? prev.result.page : null
+      if (!page) return { key, result: idle }
+      return {
+        key,
+        result: {
+          status: 'ready',
+          loading: true,
+          error: null,
+          page: page.calls.length > query.limit ? { ...page, calls: page.calls.slice(0, query.limit) } : page,
+        },
+      }
+    })
+    fetchPage()
+      .then(page => finish({ page, loading: false, status: 'ready', error: null }))
+      .catch((e: unknown) =>
+        finish({ page: null, loading: false, status: 'error', error: String((e as Error)?.message ?? e) }),
       )
     return () => {
       cancelled = true
     }
-    // key 代替 query 对象做依赖
+    // key 包含账号、日期和模型，完整数据复用到后续的筛选、排序与翻页。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-
-  return result
+  }, [key, scope, all, offset, limit])
+  return state && state.key === key ? state.result : idle
 }
 
 export interface RemoteSummaryResult {
@@ -198,18 +238,9 @@ export function useRemoteCallTiming(
     const now = Date.now()
     // 新范围读完之前不显示上一个范围的数字
     setTiming(null)
-    const read = async () => {
-      const calls: RemoteCallPage['calls'] = []
-      for (let i = 0; i < TIMING_PAGES && !cancelled; i++) {
-        const q = { ...query, offset: i * 100, limit: 100 }
-        const page = isDemo ? queryLocal(q, now) : await bridge()!.listCalls!({ ...q, now })
-        calls.push(...page.calls)
-        if (page.calls.length < 100) break
-      }
-      return callTiming(calls)
-    }
     if (!isDemo && !bridge()) return
-    read()
+    readCalls(query, now, () => cancelled, TIMING_PAGES)
+      .then(callTiming)
       .then(t => !cancelled && setTiming(t))
       .catch(() => !cancelled && setTiming(null))
     return () => {

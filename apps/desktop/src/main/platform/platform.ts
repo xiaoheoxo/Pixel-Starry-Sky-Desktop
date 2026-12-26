@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { rememberCall } from './billing'
 import { platformGateway, type GatewaySession } from './gateway'
 import { shrinkDataUrl } from './shrink-image'
 import {
@@ -477,6 +478,7 @@ export async function initPlatform(
   }
 
   const server = platformGateway({
+    rememberCall,
     sessions,
     record: getRecord,
     account: signedInEmail,

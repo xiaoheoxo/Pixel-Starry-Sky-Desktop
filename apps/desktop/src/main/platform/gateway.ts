@@ -27,6 +27,7 @@ import { WATCH_LIMIT, responseModel, sameModel } from './model-swap'
 import { platformModelApi } from '../../shared/platform-models'
 import { vendorFallbackModel } from './vendor-models'
 import type { SubagentTarget } from '../../shared/types/subagents'
+import type { CallContext, rememberCall } from './billing'
 import { SUBAGENT_OPTIONS_PATH } from './subagent-options'
 
 const log = logger('gateway')
@@ -210,6 +211,7 @@ export function platformGateway(options: {
   /** 直接发往自定义接口的 fetch（测试时替换） */
   upstream?: Fetch
   /** 发请求前用本机 ID 记一次；收到响应后带上 Sub2api 回传的 chargeId 再记一次（docs/cloud-service.md §4.9） */
+  rememberCall?: typeof rememberCall
   requestContext?: (
     record: SessionRecord,
   ) => ((requestId: string, model: string, chargeId?: string) => void | Promise<void>) | undefined
@@ -248,6 +250,7 @@ export function platformGateway(options: {
     let bytes = 0
     let requestId: string | null = null
     let sessionId: string | null = null
+    let callContext: CallContext | undefined
     /** 已知的、不用每次记警告的失败（自定义接口没有计数接口） */
     let quiet = false
     /** 已经发往平台的请求属于哪个平台账号：引擎中途断开时记下（Sub2api 那边可能还占着它的在途预留） */
@@ -427,6 +430,7 @@ export function platformGateway(options: {
               const actual = responseModel(swapText)
               if (actual !== undefined || swapText.length > WATCH_LIMIT) {
                 swapText = null
+                if (actual && callContext) callContext.actualModel = actual.slice(0, 200)
                 if (actual && !sameModel(swap.sent, actual)) {
                   log.info('上游回的模型和请求的不一样', { ...trace(), requested: swap.sent, actual })
                   options.modelSwap?.(swap.record, { requested: swap.sent, actual, source: swap.source })
@@ -752,6 +756,12 @@ export function platformGateway(options: {
           await Promise.resolve(trackRequest?.(requestId, model, chargeId)).catch(error =>
             log.warn('记不上平台请求的计费 ID', { ...trace(error), chargeId }),
           )
+        options.rememberCall?.(platform.account, requestId, chargeId, {
+          engine: record.engine,
+          protocol: 'Gemini',
+          requestedModel: requested.slice(0, 200),
+          fast: record.fast,
+        })
         await pipe(upstream)
         return
       }
@@ -976,6 +986,15 @@ export function platformGateway(options: {
         await Promise.resolve(trackRequest?.(requestId, model, chargeId)).catch(error =>
           log.warn('记不上平台请求的计费 ID', { ...trace(error), chargeId }),
         )
+      if (!countTokens && options.rememberCall) {
+        callContext = {
+          engine: record.engine,
+          protocol: responses ? 'Responses' : 'Messages',
+          fast: record.fast,
+          requestedModel: ((typeof parsed.model === 'string' && parsed.model) || model).slice(0, 200),
+        }
+        options.rememberCall(platform.account, requestId, chargeId, callContext)
+      }
       watchModel(record, body, USAGE_ACCOUNT_PIXELSKY)
       await pipe(upstream, responses ? null : `platform:${platform.groupId}|${model}`)
     } catch (error) {

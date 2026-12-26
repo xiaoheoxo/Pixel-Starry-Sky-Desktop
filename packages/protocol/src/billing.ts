@@ -34,6 +34,12 @@ export interface PlatformSettlement {
 export type CallClient = 'pixelsky-desktop' | 'jucode-cli' | 'api' | 'unknown'
 export type CallStatus = 'success' | 'error' | 'rate_limited'
 export interface RemoteCall {
+  /** 仅在能按请求 ID 识别网关请求时补齐。旧账单可能只有 model 和 client。 */
+  engine?: import('./types/base').EngineId
+  protocol?: 'Responses' | 'Messages' | 'Gemini'
+  requestedModel?: string
+  actualModel?: string
+  fast?: boolean
   id: string
   createdAt: number
   model: string
