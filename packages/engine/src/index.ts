@@ -39,6 +39,8 @@ export { AntigravityAdapter } from './antigravity'
 export {
   DotAdapter,
   DotClient,
+  DotHttpError,
+  dotRetryable,
   type DotAdapterOptions,
   type DotClientOptions,
   type DotCredentials,

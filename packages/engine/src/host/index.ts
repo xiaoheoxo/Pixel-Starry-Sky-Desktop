@@ -75,7 +75,6 @@ import { PixelAdapter } from '../pixel'
 import { OmpAdapter } from '../omp'
 import { AntigravityAdapter } from '../antigravity'
 import { DotAdapter } from '../dot'
-import { supportsChatGptDot } from '@pixelsky/protocol'
 import { Store, type IdleReleaseMinutes } from '../store'
 import { UsageStore, type UsageQuery } from '../usage'
 import { HostAccounts, accountEngine } from './accounts'
@@ -230,13 +229,11 @@ export class EngineHost {
         },
       }), // Antigravity（agy acp，docs/antigravity-engine.md）
       dot: new DotAdapter({
-        credentials: async (signal, account) => {
-          const credentials = await (ctx.adapters.codex as CodexAdapter).chatgptCredentials(
+        credentials: (signal, account) =>
+          (ctx.adapters.codex as CodexAdapter).chatgptCredentials(
             signal,
             account === undefined ? undefined : ctx.m.accounts.knownDir('codex', account),
-          )
-          return supportsChatGptDot(credentials?.plan) ? credentials : null
-        },
+          ),
         fetch: opts.fetch,
       }),
       antigravity: new AntigravityAdapter({
@@ -615,7 +612,7 @@ export class EngineHost {
     return adapter.listDots(account, signal)
   }
 
-  /** 这个已保存账号在本机登录着 ChatGPT Pro（Dot 入口只对这样的账号显示） */
+  /** 只核对本机 ChatGPT 登录，Dot 权限由该账号的目录请求确认。 */
   async dotSignedIn(account: string, signal?: AbortSignal): Promise<boolean> {
     const adapter = this.ctx.adapters.dot
     return adapter instanceof DotAdapter && adapter.signedIn(account, signal)

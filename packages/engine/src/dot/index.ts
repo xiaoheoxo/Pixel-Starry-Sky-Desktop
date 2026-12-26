@@ -1,11 +1,20 @@
 import type { EngineInfo, SessionRecord } from '@pixelsky/protocol'
 import type { EngineAdapter, EngineSession, SessionContext } from '../adapter'
 import { engineBase } from '../registry'
-import { DotClient, type DotClientOptions, type DotCredentials, type DotHistoryPage, type DotIdentity } from './client'
+import {
+  DotClient,
+  DotHttpError,
+  type DotClientOptions,
+  type DotCredentials,
+  type DotHistoryPage,
+  type DotIdentity,
+} from './client'
 import { DotSession } from './session'
 
 export {
   DotClient,
+  DotHttpError,
+  dotRetryable,
   type DotClientOptions,
   type DotCredentials,
   type DotIdentity,
@@ -46,7 +55,7 @@ export class DotAdapter implements EngineAdapter {
     return this.connectionInfo(record.dot?.account)
   }
 
-  /** 这个账号（不传是 Codex 当前账号）在本机登录着 ChatGPT、而且是 Pro 档：凭据函数对别的档位返回 null */
+  /** 检查这个账号（不传时用 Codex 当前账号）是否有有效的 ChatGPT 登录。 */
   async signedIn(account?: string, signal?: AbortSignal): Promise<boolean> {
     try {
       const c = await this.options.credentials(signal, account)
@@ -72,7 +81,7 @@ export class DotAdapter implements EngineAdapter {
         await this.client.discover()
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Dot connection unavailable'
-        info.status = /^Dot HTTP (401|403)$/.test(message) ? 'unauthenticated' : 'error'
+        info.status = error instanceof DotHttpError && error.accessDenied ? 'unauthenticated' : 'error'
         info.message = message
       }
     }
