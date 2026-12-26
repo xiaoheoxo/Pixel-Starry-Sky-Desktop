@@ -121,14 +121,14 @@ export function FlowReceipt({
 
   return (
     <div
-      className="conversation-message mt-3 flex gap-2.5"
+      className="conversation-message channel-row flex gap-3"
       data-channel-message={message.id}
       data-flow-receipt={task.flow?.stepId}
     >
-      <div className="w-7 shrink-0 pt-0.5">
-        <MemberAvatar member={member} />
+      <div className="w-8 shrink-0 pt-0.5">
+        <MemberAvatar member={member} size={32} className="rounded-[10px]" />
       </div>
-      <div className="flex max-w-[calc(100%_-_38px)] min-w-0 flex-1 flex-col items-start">
+      <div className="flex min-w-0 flex-1 flex-col items-start">
         <AuthorLine member={member} at={message.at} />
         <div
           className={cn(

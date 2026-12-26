@@ -3,22 +3,16 @@ import { tr, translateMessage } from '../../i18n/core'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Folder, Hash, Info, Sparkles, UserMinus, UserPlus, Users, type LucideIcon } from 'lucide-react'
 import { Spinner, useToast } from '@/ui'
-import type {
-  Channel,
-  ChannelEvent,
-  ChannelMember,
-  ChannelMessage,
-  ChannelTask,
-  ChannelTextMessage,
-} from '@/data/types'
-import { buildTimeline, tasksWithResult, type FlowPart } from './model'
+import type { Channel, ChannelEvent, ChannelMember, ChannelMessage, ChannelTask } from '@/data/types'
+import { buildTimeline, memberLoad, tasksWithResult } from './model'
 import { formatClock, formatDay } from './format'
-import { isSelfAuthor, MessageGroup, ThreadRow, type Quotable } from './ChannelMessage'
+import { isSelfAuthor, MemberAvatar, MessageGroup, ThreadRow, type Quotable } from './ChannelMessage'
 import { threadStats } from '../../../../shared/channels/threads'
-import { ChannelTaskCard, type TaskCardActions } from './ChannelTaskCard'
+import { ChannelTaskCard, type TaskCardActions, type TaskChipPosition } from './ChannelTaskCard'
+import { RunningTaskStatus } from './ActivityLines'
 import { ChannelFlowCard } from './ChannelFlowCard'
 import { FlowReceipt } from './FlowReceipt'
-import { PlannerHandoff, PlannerRow } from './PlannerRow'
+import { PlannerRow } from './PlannerRow'
 import { channelActions, useChannels, type DetailsSection } from './store'
 import { canPin, myRole } from './teamModel'
 import { useFollowBottom } from './useFollowBottom'
@@ -27,12 +21,17 @@ import { ImagePendingRows } from './ImagePendingRows'
 /** 离底部这么近时，新消息到来自动跟到底部 */
 const STICK_PX = 80
 
-function eventText(event: ChannelEvent, name: (id: string | null | undefined) => string, team: boolean): string {
+function eventText(
+  event: ChannelEvent,
+  name: (id: string | null | undefined) => string,
+  team: boolean,
+  targets?: string,
+): string {
   switch (event.event) {
     case 'joined':
       return tr(team ? 'team.event.joined' : 'channels.event.joined', { name: name(event.actorId) })
     case 'added':
-      return tr('channels.event.added', { actor: name(event.actorId), name: name(event.targetId) })
+      return tr('channels.event.added', { actor: name(event.actorId), name: targets ?? name(event.targetId) })
     case 'removed':
       // 团队频道里被移出的是真人：移出了团队；本机频道里是 AI 成员移出频道
       return tr(team ? 'team.event.removed' : 'channels.event.removed', {
@@ -42,7 +41,7 @@ function eventText(event: ChannelEvent, name: (id: string | null | undefined) =>
     case 'left':
       return tr('team.event.left', { name: name(event.actorId) })
     case 'agentAdded':
-      return tr('team.event.agentAdded', { actor: name(event.actorId), name: name(event.targetId) })
+      return tr('team.event.agentAdded', { actor: name(event.actorId), name: targets ?? name(event.targetId) })
     case 'agentRemoved':
       return tr('team.event.agentRemoved', { actor: name(event.actorId), name: name(event.targetId) })
     case 'renamed':
@@ -85,19 +84,20 @@ function Divider({ label, accent }: { label: string; accent?: boolean }) {
 export function ChannelTimeline({
   channel,
   messages,
-  members,
+  membersById,
   channelMembers,
   newFrom,
   more,
   onLoadOlder,
   onReply,
   taskActions,
+  onDetails,
   onThread,
   onAssign,
 }: {
   channel: Channel
   messages: readonly ChannelMessage[]
-  members: readonly ChannelMember[]
+  membersById: ReadonlyMap<string, ChannelMember>
   channelMembers: readonly ChannelMember[]
   newFrom: number | null
   /** 前面还有更早的消息（正式模式分页） */
@@ -106,6 +106,7 @@ export function ChannelTimeline({
   /** 没有时不能回复（归档的频道只读） */
   onReply?: (id: string) => void
   taskActions: TaskCardActions
+  onDetails: (id: string, stepId?: string) => void
   /** 打开讨论串（docs/ui/channels-collab-v2.md §3）；团队频道没有 */
   onThread?: (id: string) => void
   /** 把这条消息派给 AI 成员（docs/ui/channels-unify.md §2）：引用它，输入框里出 @ 菜单 */
@@ -116,10 +117,9 @@ export function ChannelTimeline({
   const nearBottom = useRef(true)
   const follow = useFollowBottom(scroller, nearBottom)
   const [highlight, setHighlight] = useState<string | null>(null)
-  const rows = useMemo(() => buildTimeline(messages, { newFrom }), [messages, newFrom])
-  const threads = useMemo(() => threadStats(messages), [messages])
   const results = useMemo(() => tasksWithResult(messages), [messages])
-  const membersById = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
+  const rows = useMemo(() => buildTimeline(messages, { newFrom, results }), [messages, newFrom, results])
+  const threads = useMemo(() => threadStats(messages), [messages])
   const messagesById = useMemo(
     () => new Map(messages.filter((m): m is Quotable => m.kind !== 'event').map(m => [m.id, m])),
     [messages],
@@ -155,43 +155,29 @@ export function ChannelTimeline({
       })
   }
   const name = (id: string | null | undefined) => (id ? membersById.get(id)?.name : undefined) ?? '?'
-  // 正在拟计划的成员：进度写在流程卡里，底部不再说一遍
-  const planning = useMemo(() => {
-    const list: ChannelTask[] = []
-    for (const m of messages)
-      if (m.kind === 'task' && m.flow?.stepId === '' && (m.status === 'running' || m.status === 'waiting')) list.push(m)
-    return list
-  }, [messages])
-  const working = channelMembers.filter(
-    m =>
-      m.kind === 'agent' &&
-      m.status === 'running' &&
-      !planning.some(
-        t => t.assigneeId === m.id && (t.title === m.task || (!!t.sessionId && t.sessionId === m.sessionId)),
-      ),
-  )
+  const selfId = taskActions.selfId ?? null
   const now = Date.now()
-  // 在做流程里某一步的成员：底部写「第几步 · 步骤名」，不贴整段派活的话
-  const stepOf = (m: ChannelMember): string | null => {
-    if (m.kind !== 'agent') return null
-    const task = messages.find(
-      (t): t is ChannelTask =>
-        t.kind === 'task' &&
-        !!t.flow?.stepId &&
-        t.assigneeId === m.id &&
-        t.status === 'running' &&
-        (t.title === m.task || (!!t.sessionId && t.sessionId === m.sessionId)),
-    )
-    const flow = task && messages.find(f => f.id === task.flow!.messageId)
-    const steps = flow?.kind === 'message' ? (flow.flow?.steps ?? []) : []
-    const i = steps.findIndex(s => s.id === task?.flow?.stepId)
-    if (i < 0) return null
-    const step = steps[i]
-    const target = step.kind === 'review' ? steps.findIndex(s => s.id === step.target) : -1
-    return target >= 0
-      ? tr('channels.working.review', { name: m.name, n: target + 1, title: steps[target].title })
-      : tr('channels.working.step', { name: m.name, n: i + 1, title: step.title })
-  }
+  // 执行中的任务统一在底部显示。拟计划有自己的卡片，未加载到任务时才用成员状态兜底。
+  const { running, untracked } = useMemo(() => {
+    const running: ChannelTask[] = []
+    const tracked = new Set<string>()
+    for (const m of messages) {
+      if (m.kind !== 'task') continue
+      // 建会话时成员已被占用，队首任务仍显示排队。排在后面的任务不能遮掉前一项的进度。
+      if (m.status === 'waiting' || m.status === 'approval' || (m.status === 'queued' && !m.ahead))
+        tracked.add(m.assigneeId)
+      if (m.status !== 'running') continue
+      tracked.add(m.assigneeId)
+      if (m.flow?.stepId === '' && messagesById.has(m.flow.messageId)) continue
+      running.push(m)
+    }
+    return {
+      running,
+      untracked: channelMembers.filter(
+        m => m.kind === 'agent' && memberLoad(channel, m).state === 'running' && !tracked.has(m.id),
+      ),
+    }
+  }, [messages, messagesById, channelMembers, channel])
 
   // 换频道：有新消息分隔线就停在它附近，否则到底部
   useLayoutEffect(() => {
@@ -206,10 +192,11 @@ export function ChannelTimeline({
 
   // 新消息：原本就在底部附近，或是自己刚发的，就跟到底部。
   // 正式模式进入频道后消息才读进来（0 → N 条）：和换频道一样，停在新消息分隔线或底部
+  const last = messages.at(-1)
+  const sentByMe = last?.kind === 'message' && isSelfAuthor(membersById.get(last.authorId), last.authorId, selfId)
   const lastCount = useRef(messages.length)
   useLayoutEffect(() => {
-    const el = scroller.current,
-      last = messages[messages.length - 1]
+    const el = scroller.current
     const first = lastCount.current === 0
     lastCount.current = messages.length
     if (!el) return
@@ -219,10 +206,8 @@ export function ChannelTimeline({
       nearBottom.current = false
       return
     }
-    const author = last?.kind === 'message' ? membersById.get(last.authorId) : undefined
-    const mine = author?.kind === 'human' && !!author.you
-    if (first || nearBottom.current || mine) el.scrollTop = el.scrollHeight
-  }, [messages.length])
+    if (first || nearBottom.current || sentByMe) el.scrollTop = el.scrollHeight
+  }, [messages.length, sentByMe])
 
   useEffect(() => {
     if (!highlight) return
@@ -254,195 +239,208 @@ export function ChannelTimeline({
 
   const pinned = useMemo(() => new Set(channel.pinned ?? []), [channel.pinned])
   const role = useChannels(s => myRole(s.teams, channel.teamId))
-  const selfId = taskActions.selfId ?? null
-
-  /** 任务卡的一行状态条：挂在派活那条消息下面时 attached，自己派的靠右 */
-  const taskChip = (task: ChannelTask, attached: boolean) => (
+  const taskChip = (task: ChannelTask, chip: TaskChipPosition) => (
     <ChannelTaskCard
-      key={task.id}
+      key={task.request?.requestId ? `${task.id}:${task.request.requestId}` : task.id}
       task={task}
       membersById={membersById}
       highlight={highlight === task.id}
-      compact
-      attached={attached}
+      chip={chip}
       resultShown={results.has(task.id)}
-      align={isSelfAuthor(membersById.get(task.authorId), task.authorId, selfId) ? 'end' : 'start'}
+      onDetails={onDetails}
       thread={
         onThread && (
-          <ThreadRow rootId={task.id} stats={threads} membersById={membersById} onOpen={onThread} idle={!!onReply} />
+          <ThreadRow
+            rootId={task.id}
+            stats={threads}
+            membersById={membersById}
+            onOpen={onThread}
+            idle={!!onReply}
+            countOnly={chip === 'result'}
+          />
         )
       }
       {...taskActions}
     />
   )
 
-  const flowCard = (message: ChannelTextMessage, attached: boolean, part: FlowPart = 'whole', note?: string) => (
-    <ChannelFlowCard
-      key={message.id}
-      message={message}
-      part={part}
-      membersById={membersById}
-      channelMembers={channelMembers}
-      readOnly={!!channel.archivedAt || channel.scope !== 'local'}
-      highlight={highlight === message.id}
-      attached={attached}
-      note={note}
-      onOpenSession={channel.scope === 'local' ? taskActions.onOpenSession : undefined}
-    />
-  )
-
   return (
-    <div
-      ref={scroller}
-      role="log"
-      aria-label={`# ${channel.name}`}
-      {...follow}
-      className="conversation-scroller selectable relative min-h-0 flex-1 overflow-y-auto"
-    >
-      <div className="conversation-inset conversation-reading flex flex-col pt-6 pb-4">
-        <header className="conversation-message mb-2 flex flex-col gap-2">
-          <span className="flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent-fg">
-            {channel.scope === 'team' ? <Users size={20} strokeWidth={1.5} /> : <Hash size={20} strokeWidth={1.5} />}
-          </span>
-          <h2 className="mt-1 text-[calc(20px*var(--font-scale,1)*var(--density,1))] font-semibold text-fg">
-            {tr('channels.intro.title', { name: channel.name })}
-          </h2>
-          {channel.topic && <p className="text-list text-fg-muted">{channel.topic}</p>}
-          {channel.scope === 'local' && !channel.archivedAt && messages.length === 0 && (
-            <IntroShortcuts channel={channel} agents={channelMembers.filter(m => m.kind === 'agent').length} />
-          )}
+    <>
+      <div
+        ref={scroller}
+        role="log"
+        aria-label={`# ${channel.name}`}
+        {...follow}
+        className="conversation-scroller selectable relative min-h-0 flex-1 overflow-y-auto"
+      >
+        <div className="channel-stream conversation-inset conversation-reading flex flex-col py-6">
           {messages.length === 0 && (
-            <p className="text-list text-fg-muted">
-              {tr(
-                // 本机频道还没 AI 成员：指到顶栏的「添加 AI 成员」
-                channel.scope === 'local' && !channel.archivedAt && !channelMembers.some(m => m.kind === 'agent')
-                  ? 'channels.intro.noAgents'
-                  : 'channels.intro.noMessages',
+            <header className="conversation-message mb-2 flex flex-col gap-2">
+              <span className="flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent-fg">
+                {channel.scope === 'team' ? (
+                  <Users size={20} strokeWidth={1.5} />
+                ) : (
+                  <Hash size={20} strokeWidth={1.5} />
+                )}
+              </span>
+              <h2 className="mt-1 text-[calc(20px*var(--font-scale,1)*var(--density,1))] font-semibold text-fg">
+                {tr('channels.intro.title', { name: channel.name })}
+              </h2>
+              {channel.topic && <p className="text-list text-fg-muted">{channel.topic}</p>}
+              {channel.scope === 'local' && !channel.archivedAt && (
+                <IntroShortcuts channel={channel} agents={channelMembers.filter(m => m.kind === 'agent').length} />
               )}
-            </p>
+              <p className="text-list text-fg-muted">
+                {tr(
+                  // 本机频道还没 AI 成员：指到顶栏的「添加 AI 成员」
+                  channel.scope === 'local' && !channel.archivedAt && !channelMembers.some(m => m.kind === 'agent')
+                    ? 'channels.intro.noAgents'
+                    : 'channels.intro.noMessages',
+                )}
+              </p>
+            </header>
           )}
-        </header>
-        {more && (
-          <div className="conversation-message mb-2 flex justify-center">
-            <button
-              type="button"
-              onClick={loadOlder}
-              disabled={loadingOlder}
-              className="inline-flex h-7 items-center gap-2 rounded-md px-3 text-meta text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-60"
+          {more && (
+            <div className="conversation-message mb-2 flex justify-center">
+              <button
+                type="button"
+                onClick={loadOlder}
+                disabled={loadingOlder}
+                className="inline-flex h-7 items-center gap-2 rounded-md px-3 text-meta text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-60"
+              >
+                {loadingOlder && <Spinner size={11} />}
+                {tr('channels.loadOlder')}
+              </button>
+            </div>
+          )}
+          {rows.map(row => {
+            switch (row.kind) {
+              case 'day':
+                return <Divider key={row.key} label={`${formatDay(row.at, now)} ${formatClock(row.first)}`} />
+              case 'time':
+                return <TimeMark key={row.key} at={row.at} />
+              case 'new':
+                return (
+                  <div key={row.key} data-new-divider>
+                    <Divider label={tr('channels.newMessages')} accent />
+                  </div>
+                )
+              case 'event':
+                return (
+                  <div
+                    key={row.key}
+                    data-channel-message={row.message.id}
+                    className="conversation-message mt-3 flex items-center justify-center gap-1.5 text-meta text-fg-faint"
+                  >
+                    {row.message.event === 'joined' ||
+                    row.message.event === 'added' ||
+                    row.message.event === 'agentAdded' ? (
+                      <UserPlus size={13} strokeWidth={1.5} />
+                    ) : row.message.event === 'removed' ||
+                      row.message.event === 'left' ||
+                      row.message.event === 'agentRemoved' ? (
+                      <UserMinus size={13} strokeWidth={1.5} />
+                    ) : (
+                      <Info size={13} strokeWidth={1.5} />
+                    )}
+                    <span className="min-w-0 text-center">
+                      {eventText(
+                        row.message,
+                        name,
+                        channel.scope === 'team',
+                        row.targets?.map(name).join(tr('channels.composer.nameSep')),
+                      )}
+                    </span>
+                  </div>
+                )
+              case 'task':
+                return row.message.status === 'running' ? null : taskChip(row.message, 'standalone')
+              case 'receipt':
+                return (
+                  <FlowReceipt
+                    key={row.key}
+                    message={row.message}
+                    task={row.task}
+                    flow={row.flow}
+                    membersById={membersById}
+                    readOnly={!!channel.archivedAt || channel.scope !== 'local'}
+                    highlight={highlight === row.message.id}
+                    onOpenSession={channel.scope === 'local' ? taskActions.onOpenSession : undefined}
+                  />
+                )
+              case 'flow':
+                return (
+                  <PlannerRow
+                    key={row.key}
+                    message={row.message}
+                    part={row.part}
+                    raw={row.raw}
+                    membersById={membersById}
+                    selfId={selfId}
+                    leadId={channel.lead}
+                  >
+                    <ChannelFlowCard
+                      message={row.message}
+                      part={row.part}
+                      membersById={membersById}
+                      channelMembers={channelMembers}
+                      readOnly={!!channel.archivedAt || channel.scope !== 'local'}
+                      highlight={highlight === row.message.id}
+                      attached
+                      onDetails={onDetails}
+                      note={row.note}
+                      onOpenSession={channel.scope === 'local' ? taskActions.onOpenSession : undefined}
+                    />
+                  </PlannerRow>
+                )
+              case 'group':
+                return (
+                  <MessageGroup
+                    key={row.key}
+                    items={row.items}
+                    selfId={selfId}
+                    leadId={channel.lead}
+                    handoffs={row.flows}
+                    taskStatus={row.resultTask && taskChip(row.resultTask, 'result')}
+                    renderBelow={m =>
+                      row.tasks?.[m.id]?.map(task => (task.status === 'running' ? null : taskChip(task, 'attached')))
+                    }
+                    membersById={membersById}
+                    channelMembers={channelMembers}
+                    messagesById={messagesById}
+                    highlight={highlight}
+                    onReply={onReply}
+                    onAssign={onAssign}
+                    onJump={jump}
+                    threads={threads}
+                    onThread={onThread}
+                    pinned={pinned}
+                    onPin={canPin(channel, role) ? (id, on) => channelActions.pin(channel.id, id, on) : undefined}
+                  />
+                )
+            }
+          })}
+          {running.map(task =>
+            taskChip(
+              task,
+              !task.flow && task.sourceMessageId && messagesById.has(task.sourceMessageId) ? 'attached' : 'standalone',
+            ),
+          )}
+          {untracked.map(member => (
+            <div
+              key={member.id}
+              role="status"
+              className="conversation-message channel-row flex items-center gap-3 text-ui text-fg-muted"
             >
-              {loadingOlder && <Spinner size={11} />}
-              {tr('channels.loadOlder')}
-            </button>
-          </div>
-        )}
-        {rows.map(row => {
-          switch (row.kind) {
-            case 'day':
-              return <Divider key={row.key} label={`${formatDay(row.at, now)} ${formatClock(row.first)}`} />
-            case 'time':
-              return <TimeMark key={row.key} at={row.at} />
-            case 'new':
-              return (
-                <div key={row.key} data-new-divider>
-                  <Divider label={tr('channels.newMessages')} accent />
-                </div>
-              )
-            case 'event':
-              return (
-                <div
-                  key={row.key}
-                  data-channel-message={row.message.id}
-                  className="conversation-message mt-3 flex items-center justify-center gap-1.5 text-meta text-fg-faint"
-                >
-                  {row.message.event === 'joined' ||
-                  row.message.event === 'added' ||
-                  row.message.event === 'agentAdded' ? (
-                    <UserPlus size={13} strokeWidth={1.5} />
-                  ) : row.message.event === 'removed' ||
-                    row.message.event === 'left' ||
-                    row.message.event === 'agentRemoved' ? (
-                    <UserMinus size={13} strokeWidth={1.5} />
-                  ) : (
-                    <Info size={13} strokeWidth={1.5} />
-                  )}
-                  <span className="min-w-0 truncate">{eventText(row.message, name, channel.scope === 'team')}</span>
-                </div>
-              )
-            case 'task':
-              return taskChip(row.message, false)
-            case 'receipt':
-              return (
-                <FlowReceipt
-                  key={row.key}
-                  message={row.message}
-                  task={row.task}
-                  flow={row.flow}
-                  membersById={membersById}
-                  readOnly={!!channel.archivedAt || channel.scope !== 'local'}
-                  highlight={highlight === row.message.id}
-                  onOpenSession={channel.scope === 'local' ? taskActions.onOpenSession : undefined}
-                />
-              )
-            case 'flow':
-              // 拟计划的流程是拟计划的成员在说话：放在左边它的头像下面；手写的流程照常单独一张卡
-              return row.message.flow?.planner ? (
-                <PlannerRow key={row.key} message={row.message} part={row.part} raw={row.raw} membersById={membersById}>
-                  {flowCard(row.message, true, row.part, row.note)}
-                </PlannerRow>
-              ) : (
-                flowCard(row.message, false)
-              )
-            case 'group':
-              return (
-                <MessageGroup
-                  key={row.key}
-                  items={row.items}
-                  selfId={selfId}
-                  renderBelow={
-                    row.tasks || row.flows
-                      ? m => (
-                          <>
-                            {row.tasks?.[m.id]?.map(task => taskChip(task, true))}
-                            {row.flows?.[m.id]?.map(flow => (
-                              <PlannerHandoff key={flow.id} flow={flow} membersById={membersById} onJump={jump} />
-                            ))}
-                          </>
-                        )
-                      : undefined
-                  }
-                  membersById={membersById}
-                  channelMembers={channelMembers}
-                  messagesById={messagesById}
-                  highlight={highlight}
-                  onReply={onReply}
-                  onAssign={onAssign}
-                  onJump={jump}
-                  threads={threads}
-                  onThread={onThread}
-                  pinned={pinned}
-                  onPin={canPin(channel, role) ? (id, on) => channelActions.pin(channel.id, id, on) : undefined}
-                />
-              )
-          }
-        })}
-        {working.length > 0 && (
-          <div role="status" className="conversation-message mt-4 flex flex-col gap-1 pl-[38px]">
-            {working.map(m => (
-              <div key={m.id} className="flex min-w-0 items-center gap-2 text-meta text-fg-muted">
-                <Spinner size={12} />
-                <span className="min-w-0 truncate">
-                  {stepOf(m) ??
-                    (m.kind === 'agent' && m.task
-                      ? tr('channels.working', { name: m.name, task: m.task })
-                      : tr('channels.workingNoTask', { name: m.name }))}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        <ImagePendingRows channelId={channel.id} threadId={null} />
+              <MemberAvatar member={member} size={32} />
+              <span className="truncate font-semibold text-fg">{member.name}</span>
+              <RunningTaskStatus lead={channel.lead === member.id} />
+            </div>
+          ))}
+          <ImagePendingRows channelId={channel.id} threadId={null} />
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 

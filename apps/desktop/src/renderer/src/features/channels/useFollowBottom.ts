@@ -17,7 +17,15 @@ export function useFollowBottom(scroller: RefObject<HTMLElement | null>, followi
     const el = scroller.current,
       content = el?.firstElementChild
     if (!el || !content || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
     const observer = new ResizeObserver(() => {
+      // 分栏或窗口缩放引起的换行不算展开卡片。原本贴底的频道仍需看得到最后一条进度。
+      const reflow = el.clientWidth !== width
+      width = el.clientWidth
+      if (reflow && following.current) {
+        el.scrollTop = el.scrollHeight
+        return
+      }
       const next = afterResize(el, following.current, false, lastInteract.current, performance.now())
       if (next.follow) el.scrollTop = el.scrollHeight
       else following.current = next.stick

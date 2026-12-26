@@ -49,8 +49,6 @@ import { addableAgents } from './model'
 import { useNeeds } from './needs'
 import { channelActions, useChannels, type DetailsSection } from './store'
 
-export const DETAILS_WIDTH = 340
-
 const NOTIFY_OPTIONS = ['all', 'important', 'mute'] as const satisfies readonly ChannelNotify[]
 
 function Block({
@@ -387,8 +385,7 @@ export function ChannelDetails({
       aria-label={tr('channels.detail.title')}
       data-channel-details=""
       data-channel-panel=""
-      className="flex h-full flex-col border-l border-line-subtle"
-      style={{ width: DETAILS_WIDTH }}
+      className="fade-in flex h-full min-w-0 flex-1 flex-col border-l border-line-subtle"
     >
       <div className="flex h-11 shrink-0 items-center gap-1 pr-2 pl-4">
         <h2 className="min-w-0 flex-1 truncate text-ui font-medium text-fg">{tr('channels.detail.title')}</h2>

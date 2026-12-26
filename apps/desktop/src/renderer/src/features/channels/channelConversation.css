@@ -1,3 +1,28 @@
+/* 频道中栏随可用空间铺满，普通会话的阅读宽度和单条气泡的宽度限制保持不变。 */
+:is(.channel-body, [data-channel-tasks]) :is(.conversation-reading, .conversation-message) {
+  max-width: none;
+}
+.channel-body,
+[data-thread-panel] {
+  container: channel-chat / inline-size;
+}
+.channel-body .conversation-scroller {
+  scrollbar-gutter: auto;
+}
+.channel-body .conversation-reading {
+  padding-inline: 24px;
+}
+.channel-stream > .channel-row {
+  margin-top: clamp(20px, 3.2vh, 34px);
+}
+.channel-stream > [role='separator'] {
+  align-self: center;
+  width: min(100%, 220px);
+  margin-bottom: 0;
+}
+.channel-stream > [data-task-chip] + [data-task-chip] {
+  margin-top: 10px;
+}
 /* 文案叠在同一格，由最长的一条占宽，切换时不挪动用时和箭头。 */
 .channel-task-phrases {
   line-height: 2.1;
@@ -57,6 +82,30 @@
 .channel-work-panel [data-flow-status] li {
   overflow-wrap: anywhere;
 }
+.channel-bubble-column {
+  max-width: min(72%, calc(100% - 190px), 710px);
+}
+[data-mine] > .channel-bubble-column {
+  max-width: min(69%, calc(100% - 146px), 680px);
+}
+.channel-own-bubble {
+  background: color-mix(in srgb, var(--accent-soft) 80%, var(--bg-surface));
+}
+.channel-stream [data-bubble] {
+  line-height: 1.73;
+  text-wrap: pretty;
+}
+.channel-stream [data-bubble] > .text-prose,
+.channel-input textarea {
+  font-size: calc(var(--text-prose) * 1.07);
+}
+.channel-stream [data-mine] [data-bubble] > .text-prose {
+  color: color-mix(in srgb, var(--accent-text) 32%, var(--text));
+}
+.channel-stream [data-mine] [data-bubble] .text-accent-fg {
+  background: transparent;
+  font-weight: 600;
+}
 .channel-stages {
   background-image: radial-gradient(var(--border-card) 0.8px, transparent 1px);
   background-size: 14px 14px;
@@ -79,7 +128,29 @@
 .channel-stage > span:first-child {
   max-width: 102px;
 }
+:is(.channel-work-panel, [data-thread-panel]) .conversation-message:has(> article) {
+  margin-top: 4px;
+  padding-left: 0;
+}
+/* 频道列表 260 + 消息区 360 + 右栏 380 + 两条面板缝。放不下时右栏悬浮，不挤出窗口。 */
+@container (width < 1008px) {
+  [data-channels-page] > .collapsible-slot {
+    position: absolute;
+    z-index: 20;
+    inset: 0 var(--frame-gap, 0px) var(--frame-gap, 0px) auto;
+    height: auto;
+    max-width: 100%;
+  }
+  [data-channels-page] > .collapsible-slot[data-open] {
+    box-shadow: var(--shadow-popover);
+    border-radius: var(--frame-radius, 0px);
+    background: var(--bg-popover);
+  }
+}
 @container channel-chat (width < 640px) {
+  .channel-body .conversation-reading {
+    padding-inline: 16px;
+  }
   .channel-stage > span:first-child {
     flex-direction: column;
     max-width: 100%;
@@ -91,5 +162,26 @@
     right: calc(50% + 18px);
     width: calc(100% - 36px);
     top: 7px;
+  }
+  .channel-bubble-column {
+    max-width: calc(100% - 50px);
+  }
+  .channel-bubble-column [data-bubble] :is(th, td) {
+    padding-inline: 8px;
+    min-width: 5em;
+  }
+  [data-mine] > .channel-bubble-column {
+    max-width: 86%;
+  }
+  .channel-bubble-column [role='toolbar'] {
+    top: auto;
+    bottom: calc(100% - 5px);
+    left: 0;
+    right: auto;
+    margin-inline: 0;
+  }
+  [data-mine] > .channel-bubble-column [role='toolbar'] {
+    left: auto;
+    right: 0;
   }
 }

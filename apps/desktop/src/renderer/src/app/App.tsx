@@ -47,7 +47,7 @@ import { WslCheckCard } from '../features/machines/WslCheckCard'
 import { WhatsNewDialog } from '../features/update/WhatsNewDialog'
 import { MachineStatus } from '../features/machines/MachineStatus'
 import { showWorkbench, usePage } from '../features/layout/page'
-import { ChannelsPage } from '../features/channels/ChannelsPage'
+import { CHANNEL_PANEL_WIDTH, ChannelsPage } from '../features/channels/ChannelsPage'
 import { TaskBoardPage } from '../features/board/TaskBoardPage'
 import { useTheme } from '../features/appearance/ThemeProvider'
 
@@ -59,12 +59,10 @@ const CHANNEL_LIST_WIDTH = 260
 const CHANNEL_CENTER_MIN = 360
 /** 任务看板最窄：再窄就横向滚动（每列最窄 260px） */
 const BOARD_MIN_WIDTH = 560
-/** 右栏按最宽的频道详情栏算（features/channels/ChannelDetails.tsx 的 DETAILS_WIDTH） */
-const CHANNEL_MEMBERS_WIDTH = 340
 const MEMBERS_KEY = 'pixelsky.channels.members-open.v2'
 function fitsChannels(sidebarOpen: boolean, sidebarWidth: number): boolean {
   return (
-    (sidebarOpen ? sidebarWidth : 0) + CHANNEL_LIST_WIDTH + CHANNEL_CENTER_MIN + CHANNEL_MEMBERS_WIDTH <=
+    (sidebarOpen ? sidebarWidth : 0) + CHANNEL_LIST_WIDTH + CHANNEL_CENTER_MIN + CHANNEL_PANEL_WIDTH <=
     window.innerWidth
   )
 }

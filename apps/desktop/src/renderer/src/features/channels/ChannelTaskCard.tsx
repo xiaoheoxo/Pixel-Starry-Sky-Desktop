@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import {
   AlarmClock,
   ChevronDown,
+  ChevronRight,
   CircleCheck,
   CirclePause,
   CircleX,
@@ -34,7 +35,8 @@ import { canApprove, canControlTask, canWithdraw, isMyTask, myRole } from './tea
 import { approvalSummary } from '@/features/session/live/approvals/model'
 import { PlanStepsCard } from '@/features/session/live/InlinePlan'
 import { activityView } from './taskActivity'
-import { ActivityLines, TaskElapsed } from './ActivityLines'
+import { ActivityLines, RunningTaskStatus, TaskElapsed } from './ActivityLines'
+import { phaseOf } from './flowCanvasModel'
 import { CheckSummary } from '@/features/checks/CheckSummary'
 import { landView } from './taskLand'
 import { TaskChanges } from './TaskChanges'
@@ -113,6 +115,9 @@ export function waitingText(request: NonNullable<ChannelTask['request']>): strin
   const s = approvalSummary(request, null)
   return [s.label, s.text].filter(Boolean).join(' ') || request.title
 }
+/** 时间线状态条的位置决定是否需要再显示任务标题、成员头像。 */
+export type TaskChipPosition = 'standalone' | 'attached' | 'result'
+
 export function ChannelTaskCard({
   task,
   membersById,
@@ -123,10 +128,9 @@ export function ChannelTaskCard({
   selfId = null,
   onApprove,
   highlight = false,
-  compact = false,
-  attached = false,
+  chip,
   resultShown = false,
-  align = 'start',
+  onDetails,
   thread,
 }: {
   task: ChannelTask
@@ -134,13 +138,11 @@ export function ChannelTaskCard({
   /** 刚跳过来（提醒点进来、置顶列表）：闪一下 */
   highlight?: boolean
   /** 主时间线：缩成一行状态条，点开看详情和操作；要你处理的（等确认、等同意、接力停下）默认展开 */
-  compact?: boolean
-  /** 挂在派活那条消息下面：标题就是那条消息，不再重复 */
-  attached?: boolean
+  chip?: TaskChipPosition
   /** 主时间线上已经有这项活的结果消息：不再重复结果摘要 */
   resultShown?: boolean
-  /** 状态条靠哪边（自己派的活靠右） */
-  align?: 'start' | 'end'
+  /** 主时间线点状态条查看任务，审批仍在原处操作。 */
+  onDetails?: (id: string) => void
   /** 状态条旁边的「N 条回复」 */
   thread?: ReactNode
 } & TaskCardActions) {
@@ -176,7 +178,7 @@ export function ChannelTaskCard({
   const live = !!onAction
   const inline = task.status === 'waiting' && mine && canAnswerInline(task.request ?? null)
   // 进行中、失败：模型在做什么（docs/ui/channels-live-activity.md）
-  const view = activityView(task)
+  const view = chip ? null : activityView(task)
   const run = (fn: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
@@ -226,21 +228,17 @@ export function ChannelTaskCard({
     return channelsLive ? !s.needsDone.some(n => n.key === key) : !s.demoMarks[task.channelId]?.[key]
   })
   // 要你处理的：等你确认、等主人同意、接力停下等放行
-  const attention = !!held || task.status === 'waiting' || task.status === 'approval'
-  const expanded = expandedByUser ?? attention
+  const attention =
+    !!held || (task.status === 'waiting' && !task.assignmentWait && mine) || canApprove(task, selfId) || deciding
+  const expanded = attention && (expandedByUser ?? true)
   // 牵头直接分派的活停下了：它的流程卡不显示，这张状态条是唯一的痕迹，标出来并写明
   const routedEnded = !!task.routedBy && task.status === 'stopped'
   // 失败、要你决定的事：状态条上标出来
-  const flagged = attention || task.status === 'failed' || deciding || routedEnded
-  // AI 交给 AI、派活那句不在主时间线上（task_handover 发在串里）：淡化成居中的一行
-  const relayLine = compact && !attached && !!task.relay && !attention
-  // 状态条下面的动态；点开时放进卡片；流程里的活写在流程卡上，不重复
-  const block = compact && !expanded && !task.flow && view
-  // 交接的活平时居中；有动态时靠左，和别的活对齐
-  const centered = relayLine && !block
-  const plan = task.agentPlan?.length ? (
-    <PlanStepsCard steps={task.agentPlan} className="mt-2 max-w-full break-words" />
-  ) : null
+  const flagged = attention || task.status === 'failed' || routedEnded
+  const plan =
+    !chip && task.agentPlan?.length ? (
+      <PlanStepsCard steps={task.agentPlan} className="mt-2 max-w-full break-words" />
+    ) : null
   const article = (header: boolean) => (
     <article
       aria-label={`${statusText(task, ownerName, mine)}：${task.title}`}
@@ -279,7 +277,9 @@ export function ChannelTaskCard({
           </time>
         </div>
       )}
-      {(header || !attached) && <div className="text-list font-medium break-words text-fg">{task.title}</div>}
+      {(header || chip === 'standalone') && (
+        <div className="text-list font-medium break-words text-fg">{task.title}</div>
+      )}
       {!header && (
         <div className="text-meta text-fg-faint">
           {tr('channels.task.assigned', { author: author?.name ?? '?', assignee: assignee?.name ?? '?' })} ·{' '}
@@ -387,11 +387,15 @@ export function ChannelTaskCard({
           )}
         </p>
       )}
-      {plan}
       {task.summary && !resultShown && <p className="mt-1 text-list break-words text-fg-secondary">{task.summary}</p>}
-      {view && (
-        // 错误下面单独写一行，这里不重复
-        <ActivityLines view={view.head?.kind === 'error' ? { ...view, head: null } : view} className="mt-1" />
+      {(view || plan) && (
+        <details className="mt-1 text-meta text-fg-muted">
+          <summary className="cursor-pointer hover:text-fg">{tr('channels.work.activity')}</summary>
+          {plan}
+          {view && (
+            <ActivityLines view={view.head?.kind === 'error' ? { ...view, head: null } : view} className="mt-1" />
+          )}
+        </details>
       )}
       <RunReasonLine task={task} mine={mine} />
       {task.status === 'failed' && task.error && (
@@ -696,119 +700,90 @@ export function ChannelTaskCard({
       </div>
     </article>
   )
-  if (!compact)
+  if (!chip)
     return (
       <div className="conversation-message mt-3 pl-10" data-channel-message={task.id}>
         {dialog}
         {article(true)}
       </div>
     )
-  const pill = pillTone(task, !!held)
-  const chip = (
-    <button
-      type="button"
-      aria-expanded={expanded}
-      title={task.title}
-      onClick={() => setExpanded(!expanded)}
-      className={cn(
-        'press inline-flex h-6 max-w-full min-w-0 items-center gap-1.5 rounded-full border py-0.5 pr-2 pl-0.5 text-meta text-fg-muted hover:border-line-strong hover:text-fg',
-        relayLine ? 'border-dashed border-line-strong bg-transparent' : 'bg-surface',
-        !relayLine && (task.status === 'failed' ? 'border-danger/50' : flagged ? 'border-warn/50' : 'border-line-card'),
-        highlight && 'search-hit',
-      )}
-    >
-      <MemberAvatar member={assignee} size={18} className="rounded-full" />
-      {/* 窄时先省略后面的标题，再省略名字；不然加上用时后状态条会被裁掉 */}
-      <span className="min-w-[3em] truncate">
-        {!attached
-          ? `${author?.name ?? '?'} → ${assignee?.name ?? '?'}`
-          : tr('channels.task.chipTo', { name: assignee?.name ?? '?' })}
-      </span>
-      <span
-        className={cn(
-          'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] leading-4 font-medium',
-          pill,
-        )}
-      >
-        {status ? <status.icon size={11} strokeWidth={2} className="shrink-0" /> : <Spinner size={9} />}
-        {statusText(task, ownerName, mine)}
-        {detail && <span className="font-normal opacity-80">· {detail}</span>}
-        <TaskElapsed task={task} />
-      </span>
-      {!attached && <span className="min-w-0 shrink-[99] truncate text-fg-faint">{task.title}</span>}
-      {task.diff && task.status === 'done' && (
-        <DiffStat added={task.diff.added} removed={task.diff.removed} className="shrink-0" />
-      )}
-      {wakeups > 0 && (
-        <span data-chip-wakeup title={tr('wakeup.line.chip', { n: wakeups })} className="shrink-0 text-accent-fg">
-          <AlarmClock size={11} strokeWidth={2} aria-label={tr('wakeup.line.chip', { n: wakeups })} />
-        </span>
-      )}
-      <ChevronDown
-        size={12}
-        strokeWidth={2}
-        className={cn('shrink-0 text-fg-faint transition-transform', expanded && 'rotate-180')}
-      />
-    </button>
-  )
+  // 频道里只报阶段，命令、路径、过程文字需要主动查看执行记录。
+  const activeStep = task.status === 'running' && task.activity?.steps.findLast(step => step.running)
+  const alert = flagged || task.disconnected || task.status === 'approval'
+  const inHeader = chip === 'result'
   return (
     <div
       data-channel-message={task.id}
       data-task-chip={task.status}
       className={cn(
-        'group/thread flex max-w-full min-w-0 flex-col gap-1',
-        centered ? 'conversation-message mt-2 items-center' : align === 'end' ? 'items-end' : 'items-start',
-        !attached && !centered && 'conversation-message mt-2',
-        !attached && !centered && align === 'start' && 'pl-[38px]',
-        attached && 'mt-1',
+        'channel-row group/thread flex min-w-0 flex-col items-start gap-2',
+        chip === 'attached' && 'my-2',
+        chip === 'standalone' && 'conversation-message mt-4',
       )}
     >
       {dialog}
-      <div
-        className={cn('flex max-w-full min-w-0 items-center gap-1', align === 'end' && !centered && 'flex-row-reverse')}
-      >
-        {chip}
-        {/* 讨论串入口不让状态条挤窄（不然「在串里讨论」会一个字一行竖着排），长的是状态条自己截断 */}
-        {thread && <div className="max-w-[45%] shrink-0 whitespace-nowrap">{thread}</div>}
-      </div>
-      {!expanded && plan}
-      {block && (
-        <ActivityLines
-          view={block}
-          // 从状态条的头像往下一条细线，把这几行和状态条连起来；不加框
+      <div className="flex max-w-full items-center gap-2">
+        <button
+          type="button"
+          aria-expanded={attention ? expanded : undefined}
+          title={task.title}
+          onClick={() => (attention ? setExpanded(!expanded) : onDetails?.(task.id))}
           className={cn(
-            'ml-[11px] border-l border-line pl-3',
-            align === 'end' ? 'w-fit max-w-full min-w-[min(100%,20rem)]' : 'w-[calc(100%-11px)] max-w-[640px]',
+            'flex min-w-0 items-center rounded-lg text-fg-muted hover:text-accent-fg',
+            inHeader ? 'gap-1 text-meta' : 'gap-2 text-ui',
+            highlight && 'search-hit',
           )}
         >
-          {task.status === 'failed' && (
-            <div className="flex items-center gap-3">
-              {live && control && !pending && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => run(() => onAction!(task.id, 'retry'))}
-                  className="press text-fg-muted hover:text-fg hover:underline disabled:opacity-50"
-                >
-                  {tr('channels.task.retry')}
-                </button>
-              )}
-              {open && (
-                <button type="button" onClick={open} className="press text-fg-muted hover:text-fg hover:underline">
-                  {tr('channels.openSession')}
-                </button>
-              )}
-            </div>
+          {!inHeader && (
+            <>
+              <MemberAvatar member={assignee} size={32} className="mr-1 rounded-[10px]" />
+              <span className="max-w-36 min-w-8 truncate font-semibold text-fg">{assignee?.name ?? '?'}</span>
+            </>
           )}
-          {task.disconnected && (
-            <p className="flex items-center gap-1.5 text-fg-muted">
-              <Unplug size={12} strokeWidth={1.75} className="shrink-0" />
-              {tr('channels.task.disconnected')}
-            </p>
+          {!status && !task.disconnected ? (
+            <RunningTaskStatus
+              lead={channel?.lead === task.assigneeId}
+              phase={activeStep ? tr(`channels.work.${phaseOf(activeStep)}`) : undefined}
+              detail={detail}
+            />
+          ) : (
+            <span
+              className={cn(
+                'flex min-w-0 items-center gap-1.5',
+                task.status === 'failed' ? 'text-danger' : alert && 'text-warn-fg',
+              )}
+            >
+              {task.disconnected ? (
+                <Unplug size={14} />
+              ) : (
+                status && <status.icon size={14} strokeWidth={2} className="shrink-0" />
+              )}
+              <span className="truncate">
+                {task.disconnected ? tr('channels.task.disconnected') : statusText(task, ownerName, mine)}
+                {detail && ` · ${detail}`}
+              </span>
+            </span>
           )}
-        </ActivityLines>
-      )}
-      {routedEnded && !expanded && !block && (
+          {chip === 'standalone' && <span className="min-w-0 shrink-[99] truncate text-meta">{task.title}</span>}
+          <span className="shrink-0 text-meta empty:hidden">
+            <TaskElapsed task={task} />
+          </span>
+          {wakeups > 0 && (
+            <AlarmClock
+              size={12}
+              className="shrink-0 text-accent-fg"
+              aria-label={tr('wakeup.line.chip', { n: wakeups })}
+            />
+          )}
+          {attention ? (
+            <ChevronDown size={14} className={cn('shrink-0', expanded && 'rotate-180')} />
+          ) : (
+            <ChevronRight size={14} className="shrink-0" />
+          )}
+        </button>
+        {thread && <div className={cn('whitespace-nowrap', !inHeader && 'max-w-[32%]')}>{thread}</div>}
+      </div>
+      {routedEnded && !expanded && (
         <div
           data-task-routed-ended
           className="ml-[11px] flex max-w-[640px] min-w-0 flex-wrap items-center gap-x-3 border-l border-warn/50 pl-3 text-meta text-fg-muted"
@@ -831,18 +806,12 @@ export function ChannelTaskCard({
           )}
         </div>
       )}
-      {expanded && article(false)}
+      {expanded && <div className="max-w-full pl-11">{article(false)}</div>}
+      {!expanded && task.status === 'done' && task.summary && !resultShown && (
+        <p className="ml-11 line-clamp-2 max-w-[660px] break-words text-list text-fg-body">{task.summary}</p>
+      )}
     </div>
   )
-}
-
-/** 状态条上状态那一小块的颜色 */
-function pillTone(task: ChannelTask, held: boolean): string {
-  if (held || task.status === 'waiting' || task.status === 'approval') return 'bg-warn/15 text-warn-fg'
-  if (task.status === 'done') return 'bg-success/15 text-success'
-  if (task.status === 'failed') return 'bg-danger/15 text-danger'
-  if (task.status === 'running') return 'bg-accent-soft text-accent-fg'
-  return 'bg-subtle text-fg-muted'
 }
 
 /** 牵头按职责分派的（docs/ui/channels-auto-route.md）：谁分的、为什么；没做完前能改派给别人 */

@@ -11,6 +11,7 @@ import type {
 import type { FlowSchedule, FlowScheduleInput } from '../../../../shared/types/channels'
 import { MENTION_ALL, mentionBoundary, parseMentions } from '../../../../shared/channels/mentions'
 import { countsUnread } from '../../../../shared/channels/threads'
+import { noDecision } from '../../../../shared/channels/needs'
 
 export { excerpt, mentionsAll, parseMentions, splitMentions } from '../../../../shared/channels/mentions'
 
@@ -26,7 +27,7 @@ export type TimelineRow =
   | { kind: 'new'; key: string }
   /**
    * tasks：从这组某条消息派出去的任务卡（按消息 id），状态条挂在那条消息下面；
-   * flows：紧跟着这条消息、交给 AI 拟计划的流程（按消息 id），那条消息下面只写一行「交给谁 · 计划模式」，卡在 AI 那边
+   * flows：交给 AI 拟计划的流程（按消息 id），原消息的工具条可以跳到对应的流程卡。
    */
   | {
       kind: 'group'
@@ -34,6 +35,8 @@ export type TimelineRow =
       authorId: string
       items: ChannelTextMessage[]
       tasks?: Record<string, ChannelTask[]>
+      /** 已完成的任务在执行人的最后一条结果旁显示状态。 */
+      resultTask?: ChannelTask
       flows?: Record<string, ChannelTextMessage[]>
     }
   | { kind: 'task'; key: string; message: ChannelTask }
@@ -56,7 +59,7 @@ export type TimelineRow =
    * 原话折叠在回执里。flow 是流程卡消息，task 是这一步的任务卡
    */
   | { kind: 'receipt'; key: string; message: ChannelTextMessage; task: ChannelTask; flow: ChannelTextMessage }
-  | { kind: 'event'; key: string; message: ChannelEvent }
+  | { kind: 'event'; key: string; message: ChannelEvent; targets?: string[] }
 
 export type FlowPart = 'whole' | 'questions' | 'plan'
 
@@ -129,13 +132,18 @@ export function stripPlanJson(text: string): { text: string; found: boolean } {
  * 按时间排好的消息 → 时间线的行：跨天插日期分隔，同一天隔了 TIME_GAP_MS 插时间分隔，`newFrom` 处插一次「新消息」分隔，
  * 同一作者 gap 内的连续普通消息合并成组；换人、超时、跨天、分隔线、任务卡 / 事件、带引用都会断开。
  * 派活的那条消息在时间线上时，任务卡挂到那条消息下面（组的 tasks），不单独占一行，也不打断分组。
- * 拟计划的流程卡单独一行（界面上排在拟计划的成员那边）；你紧跟着发的那条消息下面记一笔（组的 flows），写「交给谁」。
+ * 拟计划的流程卡单独一行，原消息保留跳转目标（组的 flows）。
  * 你回答了问题时拆成两行：原位置是问题，你那条回答后面是计划。流程卡显示时，拟计划那项活不再单独出任务卡；
  * 拟计划的成员回复里贴的计划 JSON 不显示（收到流程卡的 raw 里），回复只剩 JSON 时整条不显示
  */
 export function buildTimeline(
   messages: readonly ChannelMessage[],
-  opts: { newFrom?: number | null; gapMs?: number; timeGapMs?: number } = {},
+  opts: {
+    newFrom?: number | null
+    gapMs?: number
+    timeGapMs?: number
+    results?: ReadonlyMap<string, ChannelTextMessage>
+  } = {},
 ): TimelineRow[] {
   const gap = opts.gapMs ?? GROUP_GAP_MS
   const timeGap = opts.timeGapMs ?? TIME_GAP_MS
@@ -157,6 +165,8 @@ export function buildTimeline(
   // 流程卡（id → 消息）、流程步骤的任务卡（id → 卡）：步骤的交付写成回执
   const flows = new Map<string, ChannelTextMessage>()
   const stepTasks = new Map<string, ChannelTask>()
+  const lastResult = opts.results ?? tasksWithResult(messages)
+  const resultTasks = new Map<string, ChannelTask>()
   for (const m of messages) {
     if (m.kind === 'task' && m.flow?.stepId === '') plannerTasks.set(m.id, m.flow.messageId)
     if (m.kind === 'task' && m.flow?.stepId) stepTasks.set(m.id, m)
@@ -221,7 +231,7 @@ export function buildTimeline(
     if (m.kind === 'task' && m.flow?.stepId && flows.has(m.flow.messageId) && !plannerChipShown(m)) continue
     const stepTask = m.kind === 'message' && m.taskId ? stepTasks.get(m.taskId) : undefined
     const stepFlow = stepTask ? flows.get(stepTask.flow!.messageId) : undefined
-    // 拟计划的流程卡紧跟在你那条消息后面（同一作者、没隔太久）：那条消息下面写一行「交给谁」，卡照常另起一行
+    // 同一作者、没隔太久，给原消息关联流程卡。
     if (m.kind === 'message' && m.flow?.planner && group && group.authorId === m.authorId) {
       const last = group.items[group.items.length - 1]
       if (m.at - last.at <= gap) {
@@ -231,6 +241,18 @@ export function buildTimeline(
     }
     const host = m.kind === 'task' && m.sourceMessageId ? groupOf.get(m.sourceMessageId) : undefined
     if (host && m.kind === 'task') {
+      // 只有可见的普通结果能接管状态条。流程回执和需要当场决定的任务保留自己的操作区。
+      const result = lastResult.get(m.id)
+      if (
+        m.status === 'done' &&
+        !m.flow &&
+        (!m.decision || noDecision(m.decision)) &&
+        result?.authorId === m.assigneeId &&
+        !groupOf.has(result.id)
+      ) {
+        resultTasks.set(result.id, m)
+        continue
+      }
       const tasks = (host.tasks ??= {})
       ;(tasks[m.sourceMessageId!] ??= []).push(m)
       continue
@@ -255,9 +277,17 @@ export function buildTimeline(
       group = null
     } else if (m.kind === 'message' && !m.flow) {
       const last = group?.items[group.items.length - 1]
-      if (group && last && group.authorId === m.authorId && !m.replyToId && m.at - last.at <= gap) group.items.push(m)
+      const task = resultTasks.get(m.id)
+      if (group && last && group.authorId === m.authorId && !task && !m.replyToId && m.at - last.at <= gap)
+        group.items.push(m)
       else {
         group = { kind: 'group', key: m.id, authorId: m.authorId, items: [m] }
+        if (task) {
+          group.resultTask = task
+          // 结果自动引用的是任务卡。紧接原问题时略去，隔了消息时跳回真正的提问者。
+          if (m.replyToId === task.id)
+            group.items[0] = { ...m, replyToId: last?.id === task.sourceMessageId ? null : task.sourceMessageId }
+        }
         rows.push(group)
       }
       groupOf.set(m.id, group)
@@ -270,19 +300,34 @@ export function buildTimeline(
     } else if (m.kind === 'message') {
       pushFlow(m, afterAnswers.has(m.flow?.answersId ?? '') ? 'questions' : 'whole')
       group = null
+    } else if (m.kind === 'event') {
+      // 一次拉进多位成员只显示一条通知，不跨过日期、新消息分隔线或其他人的操作。
+      const previous = rows.at(-1)
+      if (
+        (m.event === 'added' || m.event === 'agentAdded') &&
+        m.targetId &&
+        previous?.kind === 'event' &&
+        previous.message.event === m.event &&
+        previous.message.actorId === m.actorId &&
+        previous.message.targetId &&
+        m.at - previous.message.at <= gap
+      ) {
+        ;(previous.targets ??= [previous.message.targetId]).push(m.targetId)
+      } else rows.push({ kind: 'event', key: m.id, message: m })
+      group = null
     } else {
-      rows.push(m.kind === 'task' ? { kind: 'task', key: m.id, message: m } : { kind: 'event', key: m.id, message: m })
+      rows.push({ kind: 'task', key: m.id, message: m })
       group = null
     }
   }
   return rows
 }
 
-/** 主时间线上已经有结果消息的任务卡：卡上不再重复结果摘要 */
-export function tasksWithResult(messages: readonly ChannelMessage[]): Set<string> {
-  const ids = new Set<string>()
-  for (const m of messages) if (bubbleMessage(m) && m.kind === 'message' && m.taskId) ids.add(m.taskId)
-  return ids
+/** 主时间线上每项任务的最后一条结果，供状态条定位和摘要去重共用。 */
+export function tasksWithResult(messages: readonly ChannelMessage[]): Map<string, ChannelTextMessage> {
+  const results = new Map<string, ChannelTextMessage>()
+  for (const m of messages) if (bubbleMessage(m) && m.kind === 'message' && m.taskId) results.set(m.taskId, m)
+  return results
 }
 
 /** 进入频道前最早一条未读的时间：算未读的（别人发的、不含事件和没 @ 你的串里回复）里最后 unread 条中的第一条 */
