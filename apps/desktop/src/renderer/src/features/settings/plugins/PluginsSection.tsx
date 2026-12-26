@@ -1,5 +1,5 @@
+import { translateMessage, type TranslationKey } from '@/i18n/core'
 import { useRef, useState } from 'react'
-import { tr } from '@/i18n/core'
 import {
   ExternalLink,
   FolderOpen,
@@ -17,7 +17,7 @@ import {
 import { ENGINES, type ExtensionEntry, type ExtensionKind, type ExtensionScope } from '@pixelsky/protocol'
 import { Button, cn, IconButton, Popover, Switch } from '@/ui'
 import { useSettingsWorkspace } from '../useSettingsWorkspace'
-import { usePluginText } from './text'
+import { useI18n } from '@/i18n/I18nProvider'
 import { HookList, HookWarning, needsHookAsk } from './hooks'
 import { ExtensionForm, type FormTarget } from './ExtensionForm'
 import { ImportApps } from './ImportApps'
@@ -26,10 +26,17 @@ import { leaveSettings } from '../unsavedEdits'
 import { useExtensionEntries, extensionRows, type Row } from './useExtensionEntries'
 import { SubmitDialog } from './market/SubmitDialog'
 const ICONS: Record<ExtensionKind, LucideIcon> = { plugin: Puzzle, mcp: Plug, cli: Terminal, skill: Star }
-const NAMES: Record<ExtensionKind, string> = { plugin: '插件', mcp: '连接器', cli: '命令行', skill: '技能' }
+const NAMES: Record<ExtensionKind, TranslationKey> = {
+  plugin: 'extstore.category.plugins',
+  mcp: 'connectors.title',
+  cli: 'plugins.cli',
+  skill: 'plugins.import.skills',
+}
+const tabs: ExtensionKind[] = ['plugin', 'cli', 'skill']
+
 export function PluginsSection() {
-  const t = usePluginText(),
-    workspace = useSettingsWorkspace(),
+  const { t } = useI18n()
+  const workspace = useSettingsWorkspace(),
     bridge = window.pixelsky?.extensions
   const { state, error, setError, refresh } = useExtensionEntries(workspace)
   const settings = useSettings()
@@ -61,7 +68,7 @@ export function PluginsSection() {
       (range === 'project' || row.entry.scope.kind === 'global'),
   )
   const selected = entries.find(e => e.id === detail)
-  const act = async (fn: () => Promise<unknown>, success = '下一轮生效，当前任务继续运行。'): Promise<void> => {
+  const act = async (fn: () => Promise<unknown>, success = t('plugins.nextTurn')): Promise<void> => {
     if (busy) return
     setBusy(true)
     setError(null)
@@ -99,7 +106,6 @@ export function PluginsSection() {
         .catch(error => n === skillRequest.current && setError(error.message))
   }
   const switchTab = (kind: ExtensionKind): void => {
-    if (kind === 'mcp') return showMcp()
     setTab(kind)
     setDetail(null)
     setForm(null)
@@ -108,25 +114,22 @@ export function PluginsSection() {
   const keyTab = (event: React.KeyboardEvent, kind: ExtensionKind): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
-    const kinds = Object.keys(NAMES) as ExtensionKind[],
-      next = kinds[(kinds.indexOf(kind) + (event.key === 'ArrowRight' ? 1 : -1) + 4) % 4]
-    if (next !== 'mcp') switchTab(next)
+    const next = tabs[(tabs.indexOf(kind) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
+    switchTab(next)
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-extension-tab="${next}"]`)?.focus())
   }
   const input =
-    'rounded-md border border-line bg-surface px-2.5 py-2 text-list text-fg outline-none focus:border-accent-line'
+    'min-w-0 max-w-full truncate rounded-md border border-line bg-surface px-2.5 py-2 text-list text-fg outline-none focus:border-accent-line'
   return (
-    <section data-plugin-config data-setting-title="插件配置" className="flex min-w-0 flex-col gap-4">
-      <div>
-        {/* 在扩展 › 已安装的「AI 引擎」节下面，是节里的小标题，不比节标题大（D436） */}
-        <h4 className="text-ui font-semibold text-fg">{t('插件配置')}</h4>
-        <p className="mt-0.5 text-meta text-fg-muted">
-          {t('配置插件、MCP、命令行工具与技能，供会话中的 Claude Code、Codex 和 Pixel 使用。')}
-        </p>
-      </div>
+    <section data-plugin-config data-setting-title={t('plugins.title')} className="flex min-w-0 flex-col gap-4">
+      <p className="text-meta text-fg-muted">{t('plugins.intro')}</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label={t('插件配置')} className="flex max-w-full flex-wrap rounded-lg bg-subtle p-0.5">
-          {(Object.keys(NAMES) as ExtensionKind[]).map(kind => {
+        <div
+          role="tablist"
+          aria-label={t('plugins.title')}
+          className="flex max-w-full flex-wrap rounded-lg bg-subtle p-0.5"
+        >
+          {tabs.map(kind => {
             const Icon = ICONS[kind]
             return (
               <button
@@ -159,12 +162,12 @@ export function PluginsSection() {
             setForm(null)
           }}
         >
-          {t('市场')}
+          {t('plugins.catalog')}
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <select
-          aria-label={t('作用范围')}
+          aria-label={t('connectors.configScope')}
           className={input}
           value={range}
           onChange={e => {
@@ -173,36 +176,53 @@ export function PluginsSection() {
             setDetail(null)
           }}
         >
-          <option value="global">{t('全局')}</option>
+          <option value="global">{t('plugins.import.global')}</option>
           <option value="project" disabled={!workspace.ref}>
-            {t('当前项目')}
+            {t('plugins.import.currentProject')}
             {workspace.name ? ' · ' + workspace.name : ''}
           </option>
         </select>
-        <select aria-label={t('来源')} className={input} value={group} onChange={e => setGroup(e.target.value)}>
-          <option value="all">{t('全部')}</option>
-          <option value="managed">{t('像素星空管理')}</option>
-          <option value="native">{t('智能体自带')}</option>
+        <select
+          aria-label={t('extensions.mcp.source')}
+          className={input}
+          value={group}
+          onChange={e => setGroup(e.target.value)}
+        >
+          <option value="all">{t('extensions.group.all')}</option>
+          <option value="managed">{t('connectors.sourceManaged')}</option>
+          <option value="native">{t('plugins.native')}</option>
         </select>
         <label className="flex min-w-36 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5">
           <Search size={14} className="shrink-0 text-fg-muted" />
           <input
-            aria-label={t('搜索插件…')}
-            placeholder={t('搜索插件…')}
+            aria-label={t('plugins.search')}
+            placeholder={t('plugins.search')}
             value={query}
             onChange={e => setQuery(e.target.value)}
             className="h-9 min-w-0 flex-1 bg-transparent text-list outline-none"
           />
         </label>
-        <IconButton icon={RefreshCw} label={t('刷新')} disabled={busy} onClick={() => void refresh()} />
+        <IconButton icon={RefreshCw} label={t('plugins.refresh')} disabled={busy} onClick={() => void refresh()} />
         <div className="relative">
-          <Button variant="primary" icon={Plus} onClick={() => setAdding(!adding)}>
-            {t('添加')}
+          <Button
+            variant="primary"
+            icon={Plus}
+            aria-haspopup="menu"
+            aria-expanded={adding}
+            onClick={() => setAdding(!adding)}
+          >
+            {t('plugins.add')}
           </Button>
-          <Popover open={adding} onClose={() => setAdding(false)} align="end" className="flex flex-col gap-1">
+          <Popover
+            layer="dialog"
+            open={adding}
+            onClose={() => setAdding(false)}
+            align="end"
+            className="flex flex-col gap-1"
+          >
             {(tab === 'cli' || tab === 'skill') && (
               <Button variant="ghost" onClick={() => open({ kind: tab, mode: 'save' })}>
-                {t(tab === 'cli' ? '添加命令行工具' : '新建技能')}
+                {t(tab === 'cli' ? 'plugins.addCli' : 'plugins.newSkill')}
               </Button>
             )}
             {tab === 'skill' && (
@@ -217,16 +237,16 @@ export function PluginsSection() {
                   setImporting(true)
                 }}
               >
-                {tr('plugins.import.open')}
+                {t('plugins.import.open')}
               </Button>
             )}
             {(tab === 'plugin' || tab === 'skill') && (
               <>
                 <Button variant="ghost" onClick={() => open({ kind: tab, mode: 'local' })}>
-                  {t('导入本地目录')}
+                  {t('plugins.importDirectory')}
                 </Button>
                 <Button variant="ghost" onClick={() => open({ kind: tab, mode: 'git' })}>
-                  {t('从 Git 导入')}
+                  {t('plugins.importGit')}
                 </Button>
               </>
             )}
@@ -235,7 +255,7 @@ export function PluginsSection() {
       </div>
       {message && (
         <p role="status" className="text-meta text-accent-fg">
-          {t(message)}
+          {message}
         </p>
       )}
       {error && (
@@ -243,23 +263,21 @@ export function PluginsSection() {
           {error}
         </p>
       )}
-      {state && !state.secretsPersistent && (
-        <p className="text-meta text-warn">{t('无法加密保存，凭据仅本次运行有效。')}</p>
-      )}
+      {state && !state.secretsPersistent && <p className="text-meta text-warn">{t('plugins.noEncryption')}</p>}
       {catalog && (
         <div className="flex flex-col gap-3 rounded-xl border border-line-card bg-surface p-4">
-          <h4 className="text-section font-semibold">{t('市场')}</h4>
-          <p className="text-list text-fg-muted">{t('使用自己的本地目录或 Git 仓库添加插件与技能。')}</p>
+          <h4 className="text-section font-semibold">{t('plugins.catalog')}</h4>
+          <p className="text-list text-fg-muted">{t('plugins.catalogHint')}</p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => open({ kind: 'plugin', mode: 'local' })}>{t('导入本地目录')}</Button>
-            <Button onClick={() => open({ kind: 'plugin', mode: 'git' })}>{t('从 Git 导入')}</Button>
+            <Button onClick={() => open({ kind: 'plugin', mode: 'local' })}>{t('plugins.importDirectory')}</Button>
+            <Button onClick={() => open({ kind: 'plugin', mode: 'git' })}>{t('plugins.importGit')}</Button>
             <a
               className="text-list text-accent-fg underline"
               href="https://code.claude.com/docs/en/plugins/overview"
               target="_blank"
               rel="noreferrer"
             >
-              Claude · {t('官方文档')}
+              Claude · {t('plugins.docs')}
             </a>
             <a
               className="text-list text-accent-fg underline"
@@ -267,11 +285,11 @@ export function PluginsSection() {
               target="_blank"
               rel="noreferrer"
             >
-              MCP · {t('官方文档')}
+              MCP · {t('plugins.docs')}
             </a>
           </div>
           <Button icon={Plug} onClick={showMcp}>
-            {tr('connectors.settingsTitle')}
+            {t('connectors.settingsTitle')}
           </Button>
         </div>
       )}
@@ -296,7 +314,7 @@ export function PluginsSection() {
           refTarget={workspace.ref}
           onDone={note => {
             setForm(null)
-            setMessage(note ?? '下一轮生效，当前任务继续运行。')
+            setMessage(note ?? t('plugins.nextTurn'))
             void refresh()
           }}
           onCancel={() => setForm(null)}
@@ -313,16 +331,12 @@ export function PluginsSection() {
               <h4 className="break-words text-section font-semibold">{selected.name}</h4>
               <p className="mt-1 text-list text-fg-muted">{selected.description}</p>
             </div>
-            <IconButton icon={X} label={t('关闭详情')} onClick={() => setDetail(null)} />
+            <IconButton icon={X} label={t('plugins.closeDetails')} onClick={() => setDetail(null)} />
           </div>
           <p className="break-all text-meta text-fg-muted">
-            {t('来源')} · {selected.source.location || t('像素星空管理')}
+            {t('extensions.mcp.source')} · {selected.source.location || t('connectors.sourceManaged')}
           </p>
-          {selected.origin === 'native' && (
-            <p className="text-meta text-fg-muted">
-              {t('原生配置请在 Claude Code 中管理；导入副本后可在这里单独配置。')}
-            </p>
-          )}
+          {selected.origin === 'native' && <p className="text-meta text-fg-muted">{t('plugins.nativeHint')}</p>}
           {selected.components.length > 0 && (
             <ul className="flex flex-col gap-1 text-list">
               {selected.components.map((c, i) => (
@@ -360,23 +374,29 @@ export function PluginsSection() {
               disabled={busy}
               onClick={() => void act(() => bridge!.reveal(selected.id, workspace.ref), '')}
             >
-              {t('查看位置')}
+              {t('plugins.reveal')}
             </Button>
             {(selected.kind === 'mcp' || selected.kind === 'skill') && (
               <Button icon={Upload} disabled={busy} onClick={() => setSubmitting(selected)}>
-                {tr('plugins.market.open')}
+                {t('plugins.market.open')}
               </Button>
             )}
             {selected.origin === 'managed' ? (
               <>
                 {selected.kind !== 'plugin' && (
                   <Button disabled={busy} onClick={() => open({ kind: selected.kind, mode: 'save', entry: selected })}>
-                    {t('编辑')}
+                    {t('plugins.edit')}
                   </Button>
                 )}
                 {(selected.kind === 'mcp' || selected.kind === 'cli') && (
                   <Button disabled={busy} onClick={() => void act(() => bridge!.check(selected.id, workspace.ref), '')}>
-                    {t(busy ? '操作中…' : selected.kind === 'mcp' ? '检测连接' : '检测程序')}
+                    {t(
+                      busy
+                        ? 'plugins.working'
+                        : selected.kind === 'mcp'
+                          ? 'plugins.checkConnection'
+                          : 'plugins.checkProgram',
+                    )}
                   </Button>
                 )}
                 {['local', 'git'].includes(selected.source.kind) && (
@@ -386,16 +406,16 @@ export function PluginsSection() {
                       onClick={() =>
                         void act(async () => {
                           const result = await bridge!.update(selected.id, false)
-                          setMessage(result.message)
+                          setMessage(translateMessage(result.message))
                           setUpdate(result.changed ? selected.id : null)
                         }, '')
                       }
                     >
-                      {t('检查更新')}
+                      {t('extstore.installed.checkUpdates')}
                     </Button>
                     {update === selected.id && (
                       <Button disabled={busy} onClick={() => void act(() => bridge!.update(selected.id, true))}>
-                        {t('应用更新')}
+                        {t('plugins.applyUpdate')}
                       </Button>
                     )}
                   </>
@@ -412,14 +432,14 @@ export function PluginsSection() {
                       })
                   }}
                 >
-                  {t(confirm === selected.id ? '确认移除' : '移除')}
+                  {t(confirm === selected.id ? 'plugins.confirmRemove' : 'extensions.detail.remove')}
                 </Button>
               </>
             ) : (
               <>
                 {(selected.kind === 'plugin' || selected.kind === 'skill') && (
                   <Button onClick={() => open({ kind: selected.kind, mode: 'local', copy: selected })}>
-                    {t('导入为应用管理')}
+                    {t('plugins.importManaged')}
                   </Button>
                 )}
               </>
@@ -428,11 +448,11 @@ export function PluginsSection() {
         </div>
       )}
       {!state ? (
-        <p className="py-8 text-list text-fg-muted">{t('加载中…')}</p>
+        <p className="py-8 text-list text-fg-muted">{t('plugins.import.loading')}</p>
       ) : shown.length === 0 ? (
         <div className="rounded-xl border border-line-card p-6 text-center">
-          <p className="text-list">{t('暂无内容')}</p>
-          <p className="mt-2 text-meta text-fg-muted">{t('添加配置，或选择当前项目查看已有的原生安装。')}</p>
+          <p className="text-list">{t('plugins.empty')}</p>
+          <p className="mt-2 text-meta text-fg-muted">{t('plugins.emptyHint')}</p>
         </div>
       ) : (
         (['managed', 'native'] as const).map(origin => {
@@ -441,7 +461,7 @@ export function PluginsSection() {
           return (
             <div key={origin} className="flex flex-col gap-2">
               <h4 className="text-label text-fg-muted">
-                {t(origin === 'managed' ? '像素星空管理' : '智能体自带')} · {list.length}
+                {t(origin === 'managed' ? 'connectors.sourceManaged' : 'plugins.native')} · {list.length}
               </h4>
               {list.map(row => {
                 const e = row.entry,
@@ -458,44 +478,48 @@ export function PluginsSection() {
                       <span className="mt-1 block break-words text-meta text-fg-muted">{row.description}</span>
                       <span className="mt-1 block text-meta text-fg-faint">
                         {(e.engines ?? ['claude'])
-                          .map(engine => (engine === 'pixel' ? tr('engine.pixel.name') : ENGINES[engine].name))
+                          .map(engine => (engine === 'pixel' ? t('engine.pixel.name') : ENGINES[engine].name))
                           .join(' / ')}{' '}
-                        · {t(e.scope.kind === 'global' ? '全局' : '当前项目')}
+                        · {t(e.scope.kind === 'global' ? 'plugins.import.global' : 'plugins.import.currentProject')}
                         {e.version ? ' · ' + e.version : ''}
-                        {!row.component && e.kind === 'plugin' ? ' · ' + e.components.length + ' ' + t('组件') : ''}
-                        {!row.component && e.hooks?.length
-                          ? ' · ' + e.hooks.length + ' ' + tr('plugins.hooks.count')
+                        {!row.component && e.kind === 'plugin'
+                          ? ' · ' + e.components.length + ' ' + t('plugins.components')
                           : ''}
-                        {row.component ? ' · ' + t('随插件启用') : ''}
+                        {!row.component && e.hooks?.length
+                          ? ' · ' + e.hooks.length + ' ' + t('plugins.hooks.count')
+                          : ''}
+                        {row.component ? ' · ' + t('system.enabledWithPlugin') : ''}
                       </span>
                     </button>
                     <span className="text-meta text-fg-muted">
                       {t(
                         !e.enabled
-                          ? '已停用'
+                          ? 'plugins.disabled'
                           : e.check?.status === 'connected'
-                            ? '已连接'
+                            ? 'connectors.statusConnected'
                             : e.check?.status === 'auth'
-                              ? '需要登录'
+                              ? 'connectors.statusAuth'
                               : e.check?.status === 'error'
-                                ? '检测失败'
+                                ? 'plugins.checkFailed'
                                 : e.check?.status === 'ready'
-                                  ? '程序可用'
-                                  : '已配置',
+                                  ? 'plugins.programReady'
+                                  : 'plugins.configured',
                       )}
                     </span>
                     {origin === 'managed' && !row.component ? (
                       <Switch
                         checked={e.enabled}
                         disabled={busy}
-                        label={`${e.name} · ${t('已启用')}`}
+                        label={`${e.name} · ${t('plugins.enabled')}`}
                         onChange={on => {
                           if (needsHookAsk(on, e.hooks)) setHookAsk(hookAsk === e.id ? null : e.id)
                           else void act(() => bridge!.toggle(e.id, on))
                         }}
                       />
                     ) : (
-                      <span className="text-label text-fg-faint">{t(row.component ? '随插件启用' : '只读')}</span>
+                      <span className="text-label text-fg-faint">
+                        {t(row.component ? 'system.enabledWithPlugin' : 'overview.mcpReadOnly')}
+                      </span>
                     )}
                     {hookAsk === e.id && !row.component && (
                       <HookWarning
@@ -520,7 +544,7 @@ export function PluginsSection() {
       {!!state?.warnings.length && (
         <details className="text-meta text-warn">
           <summary>
-            {t('配置提示')} · {state.warnings.length}
+            {t('plugins.warnings')} · {state.warnings.length}
           </summary>
           <ul>
             {state.warnings.map((warning, i) => (
@@ -531,7 +555,7 @@ export function PluginsSection() {
           </ul>
         </details>
       )}
-      <p className="text-meta text-fg-faint">{tr('codex.extensionInfo')}</p>
+      <p className="text-meta text-fg-faint">{t('codex.extensionInfo')}</p>
     </section>
   )
 }

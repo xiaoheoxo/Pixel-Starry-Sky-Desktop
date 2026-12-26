@@ -4,7 +4,6 @@ import { cn } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 import { commandDescription } from '@/i18n/commandDescriptions'
 import { tr } from '@/i18n/core'
-import { usePluginText } from '@/features/settings/plugins/text'
 import type { PromptCommand } from '@/features/extpacks/prompts/usePromptCommands'
 import type { AppCommand } from '@/features/resume/useResumeCommand'
 
@@ -22,7 +21,6 @@ export function CommandMenu({
   onSettings: () => void
 }) {
   const { locale } = useI18n()
-  const text = usePluginText()
   const listRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -49,7 +47,7 @@ export function CommandMenu({
         ref={listRef}
         id={id}
         role="listbox"
-        aria-label={text('技能与命令')}
+        aria-label={tr('plugins.skillsAndCommands')}
         className="max-h-72 overflow-y-auto overscroll-contain"
       >
         {commands.length === 0 && <div className="px-3 py-2 text-meta text-fg-muted">{tr('commands.menuEmpty')}</div>}
@@ -157,7 +155,7 @@ export function CommandMenu({
         onClick={onSettings}
         className="w-full rounded-md px-3 py-2 text-left text-meta text-accent-fg hover:bg-hover"
       >
-        {text('打开插件配置')}
+        {tr('terminal.openPlugins')}
       </button>
     </div>
   )
