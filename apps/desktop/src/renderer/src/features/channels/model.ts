@@ -278,7 +278,16 @@ export function buildTimeline(
     } else if (m.kind === 'message' && !m.flow) {
       const last = group?.items[group.items.length - 1]
       const task = resultTasks.get(m.id)
-      if (group && last && group.authorId === m.authorId && !task && !m.replyToId && m.at - last.at <= gap)
+      // 流程回执和提醒共用系统作者，后来的提醒不能挂在「流程回执」下面。
+      if (
+        group &&
+        last &&
+        !last.flowReceipt &&
+        group.authorId === m.authorId &&
+        !task &&
+        !m.replyToId &&
+        m.at - last.at <= gap
+      )
         group.items.push(m)
       else {
         group = { kind: 'group', key: m.id, authorId: m.authorId, items: [m] }

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n/I18nProvider'
+import { SYSTEM_AUTHOR } from '../../../../shared/types/channels'
 import { ThemeProvider } from '@/features/appearance/ThemeProvider'
 
 vi.hoisted(() => {
@@ -123,6 +124,51 @@ describe('ChannelTimeline', () => {
         </ThemeProvider>
       </I18nProvider>,
     )
+
+  it('频道消息里直接显示并行画布，完成回执独立出现在流程后面', () => {
+    const plan: ChannelTextMessage = {
+      ...source,
+      id: 'plan',
+      text: '状态文案',
+      flow: {
+        title: '状态文案',
+        planner: { memberId: opus.id, request: source.text, taskId: null },
+        status: 'done',
+        maxRejects: 2,
+        steps: ['等待和执行', '完成和失败'].map((title, i) => ({
+          id: 'step' + i,
+          title,
+          memberId: opus.id,
+          taskId: null,
+          status: 'delivered',
+          kind: 'work',
+          deps: [],
+          rejects: 0,
+          usage: u(100, 0, 100, 0),
+        })),
+      },
+    }
+    const html = render(
+      { scope: 'local', lead: opus.id },
+      plan,
+      {
+        ...source,
+        id: 'receipt',
+        authorId: SYSTEM_AUTHOR,
+        replyToId: plan.id,
+        flowReceipt: true,
+        text: '流程已完成，1 位成员共交付 2 步。',
+      },
+      { ...source, id: 'next', authorId: SYSTEM_AUTHOR, text: '还有一项任务需要处理' },
+    )
+    expect(html).toContain('flow-wires')
+    expect(html).toContain('data-node="step0"')
+    expect(html).toContain('data-node="step1"')
+    expect(html).toContain('400 token')
+    expect(html).toContain('查看详情')
+    expect(html).toContain('aria-haspopup="dialog"')
+    expect(html).toMatch(/<\/article>.*流程回执.*流程已完成.*>提醒<.*还有一项任务需要处理/s)
+  })
 
   it('汇总等待原编号的审查和验证，先交付哪一支都只保留另一项引用', () => {
     const step = (id: string, deps: string[], status: FlowStep['status']): FlowStep => ({

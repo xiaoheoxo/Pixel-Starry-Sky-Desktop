@@ -141,6 +141,7 @@ import {
   type ManualTaskStatus,
 } from '../../../shared/types/project-tools'
 import {
+  excerpt,
   isReservedMentionName,
   mentionsAll,
   parseMentions,
@@ -210,6 +211,7 @@ import {
   resultLength,
   historyLine,
   historyLines,
+  SUMMARY_MAX,
   summaryOf,
   taskTitle,
   withoutCode,
@@ -521,6 +523,13 @@ function toolsOf(raw: unknown): AgentTools | null {
   if (!t || t.mode !== 'only' || !Array.isArray(t.ids)) return null
   const ids = [...new Set(t.ids.filter((id): id is string => typeof id === 'string' && !!id && id.length <= 200))]
   return { mode: 'only', ids: ids.slice(0, AGENT_TOOLS_MAX) }
+}
+
+function flowCheckStatus(checks: ChannelTask['checks']): 'none' | 'running' | 'pass' | 'fail' {
+  if (!checks) return 'none'
+  if (checks.status === 'running') return 'running'
+  const p = checkProblems(checks)
+  return p.failed.length || p.findings.length || p.pages.length ? 'fail' : 'pass'
 }
 
 /** 流程卡上步骤的编号；提示词里步骤状态的说法 */
@@ -5556,8 +5565,50 @@ export class Channels {
     }
   }
 
-  /** 流程做完：汇合在副本里做的先替它提交，再删副本，最后试着合并回主目录 */
+  /** 全部交付后在主时间线回一条。用交付记录，不依赖成员最后有没有再发文字，也不触发接力。 */
+  private postFlowReceipt(channelId: string, messageId: string, flow: ChannelFlow): void {
+    const en = this.deps.locale() === 'en-US'
+    const steps = flow.steps.filter(s => !s.skipped)
+    const skipped = flow.steps.length - steps.length
+    const members = new Set(steps.map(s => s.memberId)).size
+    const lines = [
+      en
+        ? `Flow complete. ${members} ${members === 1 ? 'member' : 'members'} delivered ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}.`
+        : `流程已完成，${members} 位成员共交付 ${steps.length} 步。`,
+    ]
+    if (skipped) lines.push(en ? `Optional reviews skipped: ${skipped}.` : `跳过了 ${skipped} 项可选审查。`)
+    for (const step of steps) {
+      const input = this.flowInput(flow, step)
+      const result = summaryOf(step.result?.headline || input.summary) || input.title
+      lines.push(`${input.no} ${input.member} · ${result}`)
+      if (input.open?.length) {
+        const open = excerpt(input.open.join(en ? ' · ' : '；'), SUMMARY_MAX)
+        lines.push((en ? '   Outstanding: ' : '   仍待处理或验证：') + open)
+      }
+    }
+    const checks = steps.map(s => flowCheckStatus(s.taskId ? this.store.task(s.taskId)?.checks : null))
+    if (checks.includes('fail')) lines.push(en ? 'Some checks found issues.' : '部分检查发现了问题，请查看任务详情。')
+    if (checks.includes('running')) lines.push(en ? 'Checks were still running at delivery.' : '交付时仍有检查在运行。')
+    if (flow.land && flow.land.status !== 'merged')
+      lines.push(en ? 'Merge status is shown on the flow card.' : '合并到主目录的结果请查看流程卡。')
+    const receipt: ChannelTextMessage = {
+      kind: 'message',
+      id: randomUUID(),
+      channelId,
+      at: this.now(),
+      authorId: SYSTEM_AUTHOR,
+      replyToId: messageId,
+      flowReceipt: true,
+      text: lines.join('\n'),
+      format: 'plain',
+    }
+    void this.store.append(receipt).catch(e => this.deps.log?.('保存流程回执失败', e))
+    this.pushMessage(receipt)
+  }
+
+  /** 流程做完：先回报交付，再处理副本和合并 */
   private async flowFinished(channelId: string, messageId: string, flow: ChannelFlow): Promise<void> {
+    this.postFlowReceipt(channelId, messageId, flow)
     if (flow.land && flow.land.status !== 'merged') await this.commitCopies(flow, [flow.land.branch])
     await this.cleanupCopies(flow)
     if (flow.land && flow.land.status !== 'merged') await this.landFlow(channelId, messageId)
@@ -5716,18 +5767,10 @@ export class Channels {
     const target = flow.steps.find(s => s.id === review.target)
     const task = target?.taskId ? this.store.task(target.taskId) : null
     if (!target || !task) return false
-    const checks = task.checks
     return reviewSkippable({
       diff: task.diff ?? null,
       files: target.result?.files ?? [],
-      checks: !checks
-        ? 'none'
-        : checks.status === 'running'
-          ? 'running'
-          : (() => {
-              const p = checkProblems(checks)
-              return p.failed.length || p.findings.length || p.pages.length ? 'fail' : 'pass'
-            })(),
+      checks: flowCheckStatus(task.checks),
     })
   }
 

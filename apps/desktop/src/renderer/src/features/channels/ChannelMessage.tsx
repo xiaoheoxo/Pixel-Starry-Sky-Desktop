@@ -322,9 +322,6 @@ function QuoteBlock({
   )
 }
 
-/** 系统消息（主动提醒、每日简报）的作者：显示成「提醒」 */
-const SYSTEM_MEMBER = (): ChannelMember => ({ id: SYSTEM_AUTHOR, kind: 'human', name: tr('alerts.author') })
-
 /** 提醒上的按钮（docs/ui/channels-collab-v2.md §6）；处理过的只写「已处理」 */
 function AlertButtons({ message, readOnly }: { message: ChannelTextMessage; readOnly: boolean }) {
   useI18n()
@@ -653,7 +650,14 @@ export function MessageGroup({
   useI18n()
   const toast = useToast()
   const system = items[0].authorId === SYSTEM_AUTHOR
-  const author = system ? SYSTEM_MEMBER() : membersById.get(items[0].authorId)
+  // 引用流程卡时沿用卡上显示的拟计划成员，引用系统回执时也保留它的署名。
+  const authorOf = (m: Quotable): ChannelMember | undefined => {
+    if (m.kind === 'task') return membersById.get(m.assigneeId)
+    if (m.authorId === SYSTEM_AUTHOR)
+      return { id: SYSTEM_AUTHOR, kind: 'human', name: tr(m.flowReceipt ? 'channels.receipt.flow' : 'alerts.author') }
+    return membersById.get(m.flow?.planner?.memberId ?? m.authorId)
+  }
+  const author = authorOf(items[0])
   const mine = !system && isSelfAuthor(author, items[0].authorId, selfId)
   const togglePin = (id: string, on: boolean): void =>
     void onPin?.(id, on).catch(e => toast(tr('channels.pinFailed', { error: translateMessage((e as Error).message) })))
@@ -702,7 +706,11 @@ export function MessageGroup({
               {!mine && (
                 <div className="w-8 shrink-0 pt-0.5">
                   {first &&
-                    (system ? (
+                    (system && m.flowReceipt ? (
+                      <span className="inline-flex size-8 items-center justify-center rounded-[10px] bg-success/10 text-success">
+                        <Workflow size={17} strokeWidth={1.75} />
+                      </span>
+                    ) : system ? (
                       <span className="inline-flex size-7 items-center justify-center rounded-md bg-subtle text-warn">
                         <BellRing size={15} strokeWidth={1.5} />
                       </span>
@@ -725,15 +733,7 @@ export function MessageGroup({
                     {taskStatus}
                   </div>
                 )}
-                {m.replyToId && (
-                  <QuoteBlock
-                    quoted={quoted}
-                    author={
-                      quoted ? membersById.get(quoted.kind === 'task' ? quoted.assigneeId : quoted.authorId) : undefined
-                    }
-                    onJump={onJump}
-                  />
-                )}
+                {m.replyToId && <QuoteBlock quoted={quoted} author={quoted && authorOf(quoted)} onJump={onJump} />}
                 {body && (
                   <div
                     className={cn(

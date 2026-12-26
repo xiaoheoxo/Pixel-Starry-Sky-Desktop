@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptySnapshot, type MessageInput } from '@pixelsky/protocol'
+import { SYSTEM_AUTHOR } from '../../../shared/types/channels'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary, UsageRecord } from '@pixelsky/protocol'
 import type {
   AgentInput,
@@ -207,6 +208,43 @@ describe('流程调度', () => {
     expect(card.origin.flow.assignment).toBeUndefined()
     const changed = { snapshot: emptySnapshot(record, [{ ...card, text: '① 旧的目标' }]), seq: 1 }
     expect(c.restoreFlowTurns(changed)).toBe(changed)
+  })
+
+  it('并行步骤逆序交付，等最后的关卡通过才在频道回一次，只有工具交付的结果也能看到', async () => {
+    const { c, a, b, ch } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '登录页',
+      steps: [
+        { id: 'a', title: '贴图', memberId: a, deps: [], kind: 'work', gate: true },
+        { id: 'b', title: '按钮', memberId: b, deps: [], kind: 'work' },
+      ],
+    })
+    const reports = (service: Channels) =>
+      service.messages(ch).messages.filter((m): m is ChannelTextMessage => m.kind === 'message' && !!m.flowReceipt)
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const first = sessionOf(c, ch, 'a')
+    const second = sessionOf(c, ch, 'b')
+    c.toolDone(second, { summary: '按钮就绪', open: ['还没验证窄屏'] })
+    await endTurn(c, second, '请看按钮')
+    expect(reports(c)).toHaveLength(0)
+    c.toolDone(first, { headline: '贴图已导出', summary: '贴图的详细说明' })
+    await endTurn(c, first, '')
+    expect(reports(c)).toHaveLength(0)
+    await c.flowAction(ch, { type: 'gate', messageId, stepId: 'a', decision: 'approve' })
+    await settle()
+    expect(reports(c)).toEqual([
+      expect.objectContaining({
+        authorId: SYSTEM_AUTHOR,
+        replyToId: messageId,
+        text: expect.stringContaining('流程已完成，2 位成员共交付 2 步。'),
+      }),
+    ])
+    expect(reports(c)[0].text).toMatch(/① 画师 · 贴图已导出\n② 程序员 · 按钮就绪\n.*还没验证窄屏/)
+    expect(c.messages(ch).messages.at(-1)?.id).toBe(reports(c)[0].id)
+    expect(sends()).toHaveLength(2)
+    expect(reports(await open())).toEqual(reports(c))
   })
 
   it('① 交付 → ② 带着 ① 的结果开始 → ③ 打回 → ② 第 2 轮 → ③ 再审通过 → ④ 汇总 → 流程完成', async () => {
@@ -541,6 +579,10 @@ describe('流程调度', () => {
     // 这一轮没记到改动：不用审，软件直接跳过，流程结束
     expect(stepOf(c, ch, 's3')).toMatchObject({ status: 'delivered', skipped: true })
     expect(flowOf(c, ch).status).toBe('done')
+    expect(c.messages(ch).messages.at(-1)).toMatchObject({
+      flowReceipt: true,
+      text: expect.stringContaining('2 位成员共交付 2 步。\n跳过了 1 项可选审查。'),
+    })
   })
 
   it('频道把打回上限设成 1：打回一次照常发回，第二次停下；改设置不影响已经建好的流程', async () => {

@@ -421,6 +421,8 @@ export interface ChannelTextMessage extends ChannelMessageBase {
   alert?: ChannelAlert | null
   /** 流程（docs/ui/channels-pipeline.md §4）：这条消息就是流程卡，步骤和状态都在这里 */
   flow?: ChannelFlow | null
+  /** 全部步骤交付后由软件汇总的频道消息，replyToId 指向流程卡。 */
+  flowReceipt?: true
   /** 带的图片和文件：消息里只有说明，图片数据和文件全文另存，按需用 channels:attachments 读 */
   attached?: ChannelAttachedMeta
   /** 频道里云端生图发的（docs/ui/channel-image-gen.md §3.1）：图在 attached 里，正文是提示词 */

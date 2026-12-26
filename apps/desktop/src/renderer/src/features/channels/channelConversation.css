@@ -56,15 +56,8 @@
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 6%, transparent);
   }
 }
-:root:not([data-wallpaper]):not([data-glass]) :is(.channel-composer .composer-card, .channel-flow-summary) {
+:root:not([data-wallpaper]):not([data-glass]) .channel-composer .composer-card {
   background-color: var(--bg-workbench);
-}
-.channel-flow-summary {
-  border-color: var(--border);
-  box-shadow: var(--shadow-float);
-}
-.channel-flow-summary:hover {
-  border-color: var(--accent-border);
 }
 .channel-work-panel .flow-card {
   border: 0;
@@ -134,28 +127,6 @@
 .channel-input [data-plan-toggle] {
   margin-bottom: 0;
 }
-.channel-stages {
-  background-image: radial-gradient(var(--border-card) 0.8px, transparent 1px);
-  background-size: 14px 14px;
-}
-.channel-stage[data-status='running'] {
-  color: var(--accent-text);
-  font-weight: 600;
-}
-.channel-stage[data-link]::before {
-  content: '';
-  position: absolute;
-  right: calc(50% + 58px);
-  width: max(0px, calc(100% - 116px));
-  top: 0.65em;
-  border-top: 1px solid var(--accent-border);
-}
-.channel-stage[data-status='pending']::before {
-  border-top: 1px dashed var(--border-strong);
-}
-.channel-stage > span:first-child {
-  max-width: 102px;
-}
 :is(.channel-work-panel, [data-thread-panel]) .conversation-message:has(> article) {
   margin-top: 4px;
   padding-left: 0;
@@ -202,18 +173,6 @@
 @container channel-chat (width < 640px) {
   .channel-body .conversation-reading {
     padding-inline: 16px;
-  }
-  .channel-stage > span:first-child {
-    flex-direction: column;
-    max-width: 100%;
-  }
-  .channel-stage > span:first-child > .truncate {
-    max-width: 100%;
-  }
-  .channel-stage[data-link]::before {
-    right: calc(50% + 18px);
-    width: calc(100% - 36px);
-    top: 7px;
   }
   .channel-bubble-column {
     max-width: calc(100% - 50px);
