@@ -16,19 +16,19 @@ import { isContributionActive } from '@/features/extpacks/model'
 import { buildConnectors, normalize, type Connector } from '@/features/panel/connectors/connectorsModel'
 import { extensionRows } from '../plugins/useExtensionEntries'
 
-export const statusLabels = {
-  connected: '已连接',
-  passed: '检测通过',
-  idle: '未检测',
-  configured: '已配置',
-  pending: '检测中…',
-  failed: '连接失败',
-  auth: '需要登录',
-  disabled: '已停用',
-  sessionOff: '会话已停用',
-  approval: '等待授权',
+export const statusKeys = {
+  connected: 'connectors.statusConnected',
+  passed: 'mcp.passed',
+  idle: 'mcp.unchecked',
+  configured: 'plugins.configured',
+  pending: 'mcp.checking',
+  failed: 'mcp.failed',
+  auth: 'connectors.statusAuth',
+  disabled: 'plugins.disabled',
+  sessionOff: 'mcp.sessionOff',
+  approval: 'mcp.approval',
 } as const
-export type Status = keyof typeof statusLabels
+export type Status = keyof typeof statusKeys
 export type Range = 'all' | 'global' | 'project'
 export interface Server {
   key: string
