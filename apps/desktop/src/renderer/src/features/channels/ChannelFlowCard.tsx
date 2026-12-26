@@ -32,19 +32,20 @@ import type {
   FlowStepKind,
   FlowStepSettings,
   FlowTemplate,
+  FlowUsage,
 } from '../../../../shared/types/channels'
 import { expandTemplate, FLOW_TEMPLATES } from '../../../../shared/channels/flowTemplate'
 import { formatTokens } from '@/features/usage/format'
 import { MemberAvatar } from './ChannelMessage'
 import { PlannerSwitch, plannerSummary, QuestionsForm } from './PlanParts'
-import { durText, sumUsage, usageText } from './format'
+import { durText, sumUsage, usageBreakdownTitle, usageText, usageTotalTokens } from './format'
 import { GateActions } from './GateActions'
 import { assignSteps, finalSteps } from './startPlan'
 import { scheduleToInput, type FlowPart } from './model'
 import { channelActions, useChannels } from './store'
 import { canWakeup, WakeupRules } from './WakeupParts'
 import { WakeupDialog } from './WakeupDialog'
-import { FlowCanvas, StatusIcon, useRemoveStep, type StepStatusText } from './FlowCanvas'
+import { FlowCanvas, FlowCanvasDialog, StatusIcon, useRemoveStep, type StepStatusText } from './FlowCanvas'
 import { StepNumber } from './StepReferences'
 import { FlowPanelSteps } from './FlowPanelSteps'
 import { RunningTaskStatus } from './ActivityLines'
@@ -238,17 +239,15 @@ const LEDGER_TONE: Record<string, string> = {
 }
 
 /** 卡底的 token 账：按调研 / 汇总 / 修改 / 审查分段；检查、交付报告是软件做的，记 0 */
-function TokenLedger({ flow }: { flow: ChannelFlow }) {
+function TokenLedger({ flow, usage }: { flow: ChannelFlow; usage: FlowUsage }) {
   useI18n()
+  const total = usageTotalTokens(usage)
+  if (!total || !usage.records) return null
   const by = new Map<string, number>()
   for (const s of flow.steps) {
-    const u = s.usage
-    if (!u) continue
     const key = s.kind === 'review' ? 'review' : (s.role ?? 'other')
-    by.set(key, (by.get(key) ?? 0) + u.input + u.cacheRead + u.cacheWrite + u.output)
+    by.set(key, (by.get(key) ?? 0) + usageTotalTokens(s.usage))
   }
-  const total = [...by.values()].reduce((a, b) => a + b, 0)
-  if (!total) return null
   const parts = ['research', 'brief', 'change', 'review', 'other'].filter(k => by.get(k))
   return (
     <div
@@ -257,7 +256,10 @@ function TokenLedger({ flow }: { flow: ChannelFlow }) {
     >
       <span className="text-meta">
         {tr('channels.canvas.ledger')}
-        <b className="font-semibold text-fg tabular-nums">{formatTokens(total)}</b>
+        <b className="font-semibold text-fg tabular-nums">
+          {usage.unrecorded > 0 ? '≥ ' : ''}
+          {formatTokens(total)}
+        </b>
       </span>
       <span className="flex h-2 max-w-[420px] min-w-[160px] flex-1 overflow-hidden rounded bg-subtle">
         {parts.map(k => (
@@ -271,10 +273,15 @@ function TokenLedger({ flow }: { flow: ChannelFlow }) {
       {parts.map(k => (
         <span key={k} className="inline-flex items-center gap-1 tabular-nums">
           <i className="inline-block size-2 rounded-sm" style={{ background: LEDGER_TONE[k] }} />
-          {tr(`channels.canvas.ledger.role.${k}` as 'channels.canvas.ledger.role.other')} {formatTokens(by.get(k)!)}
+          {k === 'other' && !flow.template
+            ? tr('channels.canvas.exec')
+            : tr(`channels.canvas.ledger.role.${k}` as 'channels.canvas.ledger.role.other')}{' '}
+          {formatTokens(by.get(k)!)}
         </span>
       ))}
-      <span className="inline-flex items-center gap-1 text-success">{tr('channels.canvas.ledger.free')}</span>
+      {flow.template && (
+        <span className="inline-flex items-center gap-1 text-success">{tr('channels.canvas.ledger.free')}</span>
+      )}
     </div>
   )
 }
@@ -1532,24 +1539,7 @@ function FlowStrip({ flow, members }: { flow: ChannelFlow; members: Members }) {
 const titleIsRequest = (flow: ChannelFlow): boolean =>
   !!flow.planner && flow.planner.request.replace(/\s+/g, ' ').includes(flow.title)
 
-/**
- * 流程卡（docs/ui/channels-pipeline.md §4.5）：一个计划一张卡。卡头写谁在拟、模型、计划模式和现在的阶段，
- * 换人 / 停止 / 打开会话都在卡头；拟计划的进度、要你定的问题、草稿、开工后的步骤都在卡里换内容
- */
-export function ChannelFlowCard({
-  message,
-  membersById,
-  channelMembers,
-  readOnly = false,
-  highlight = false,
-  attached = false,
-  note,
-  part = 'whole',
-  onDetails,
-  stepRequest,
-  panel = false,
-  onOpenSession,
-}: {
+interface ChannelFlowCardProps {
   message: ChannelTextMessage
   membersById: Members
   channelMembers: readonly ChannelMember[]
@@ -1567,6 +1557,53 @@ export function ChannelFlowCard({
   panel?: boolean
   /** 打开拟计划那项活的会话 */
   onOpenSession?: (sessionId: string) => void
+}
+
+/** 频道进度条和任务详情都打开任务页的完整流程卡。 */
+export function ChannelFlowCard(props: ChannelFlowCardProps) {
+  const [showCanvas, setShowCanvas] = useState(false)
+  const closeCanvas = () => setShowCanvas(false)
+  return (
+    <>
+      <FlowCard {...props} onShowCanvas={() => setShowCanvas(true)} />
+      {showCanvas && (
+        <FlowCanvasDialog onDismiss={closeCanvas}>
+          <FlowCard
+            message={props.message}
+            membersById={props.membersById}
+            channelMembers={props.channelMembers}
+            readOnly={props.readOnly}
+            onOpenSession={props.onOpenSession}
+            onDismiss={closeCanvas}
+          />
+        </FlowCanvasDialog>
+      )}
+    </>
+  )
+}
+
+/**
+ * 流程卡（docs/ui/channels-pipeline.md §4.5）：一个计划一张卡。卡头写谁在拟、模型、计划模式和现在的阶段，
+ * 换人 / 停止 / 打开会话都在卡头；拟计划的进度、要你定的问题、草稿、开工后的步骤都在卡里换内容
+ */
+function FlowCard({
+  message,
+  membersById,
+  channelMembers,
+  readOnly = false,
+  highlight = false,
+  attached = false,
+  note,
+  part = 'whole',
+  onDetails,
+  stepRequest,
+  panel = false,
+  onOpenSession,
+  onShowCanvas,
+  onDismiss,
+}: ChannelFlowCardProps & {
+  onShowCanvas?: () => void
+  onDismiss?: () => void
 }) {
   useI18n()
   const flow = message.flow!
@@ -1582,18 +1619,25 @@ export function ChannelFlowCard({
   const tasks = flow.steps.flatMap(s => (s.taskId && taskOf.get(s.taskId) ? [taskOf.get(s.taskId)!] : []))
   const plannerTask = flow.planner?.taskId ? taskOf.get(flow.planner.taskId) : undefined
   const planning = flow.status === 'planning'
-  const [showCanvas, setShowCanvas] = useState(false)
+  const showStats = !planning && flow.status !== 'draft' && part !== 'questions' && (panel || !onDetails)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    if ((!panel && onDetails && !showCanvas) || flow.status !== 'running') return
+    if (!showStats || flow.status !== 'running') return
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
-  }, [flow.status, onDetails, panel, showCanvas])
-  const total = flow.status === 'draft' || planning ? '' : flowTotal(flow, tasks, now)
-  const flowUsage =
-    flow.status === 'draft' || planning
-      ? null
-      : usageText(sumUsage(flow.steps.flatMap(s => (s.usage ? [s.usage] : []))))
+  }, [flow.status, showStats])
+  const total = showStats ? flowTotal(flow, tasks, now) : ''
+  const usage = showStats ? sumUsage(flow.steps.flatMap(s => (s.usage ? [s.usage] : []))) : null
+  const flowUsage = usageText(usage)
+  const usageLabel = flowUsage && (
+    <span
+      className={cn('tabular-nums', onDismiss && 'text-fg-muted')}
+      title={[usageBreakdownTitle(usage), flowUsage.title, tr('channels.flow.usage.noPlan')].filter(Boolean).join('\n')}
+    >
+      {!panel && !onDismiss && total && '· '}
+      {flowUsage.text}
+    </span>
+  )
   // 计划阶段（拟计划中 / 问你 / 草稿）：卡头写拟计划的成员；开工后写流程标题
   const planPhase = !!flow.planner && (planning || flow.status === 'draft')
   const unanswered = flow.status === 'draft' ? (flow.questions ?? []).filter(q => !q.answer).length : 0
@@ -1759,16 +1803,20 @@ export function ChannelFlowCard({
       </div>
     </header>
   ) : flow.status !== 'draft' ? (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-subtle bg-subtle/60 px-3 py-2 text-meta">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-subtle bg-subtle/60 px-3 py-2 text-meta">
       <Workflow size={14} strokeWidth={1.75} className="shrink-0 text-fg-muted" />
-      <span className="min-w-0 flex-1 truncate text-ui font-semibold text-fg">{flow.title}</span>
+      <span className="min-w-0 flex-1 truncate text-ui font-semibold text-fg" title={flow.title}>
+        {flow.title}
+      </span>
       {flow.planner?.auto && (
         <span className="max-w-40 shrink-0 truncate text-fg-faint">
           {tr('channels.flow.autoPlan', { name: planner?.name ?? '?' })}
         </span>
       )}
+      {onDismiss && usageLabel}
       {pill}
       {controls}
+      {onDismiss && <IconButton autoFocus icon={X} label={tr('channels.canvas.close')} onClick={onDismiss} />}
     </div>
   ) : null
 
@@ -1820,7 +1868,7 @@ export function ChannelFlowCard({
   const flowCanvas = (
     <FlowCanvas
       flow={flow}
-      onDismiss={panel || summaryOnly ? () => setShowCanvas(false) : undefined}
+      onLeave={onDismiss}
       members={membersById}
       taskOf={taskOf}
       now={now}
@@ -1872,12 +1920,11 @@ export function ChannelFlowCard({
           aria-label={tr(draft ? 'channels.work.editDraft' : 'channels.canvas.label')}
           aria-haspopup={draft ? undefined : 'dialog'}
           title={tr(draft ? 'channels.work.editDraft' : 'channels.canvas.label')}
-          onClick={() => (draft ? setEditing(true) : setShowCanvas(true))}
+          onClick={draft ? () => setEditing(true) : onShowCanvas}
           className="block w-full text-left hover:bg-hover"
         >
           <FlowStrip flow={flow} members={membersById} />
         </button>
-        {showCanvas && flowCanvas}
         {((flow.status === 'done' && landing) || (decisions && decisions.some(Boolean))) && (
           <div className="border-t border-line-subtle px-3 pb-3 pt-1">
             {flow.status === 'done' && landing}
@@ -1940,7 +1987,7 @@ export function ChannelFlowCard({
           <p className="mb-1 text-meta text-fg-muted">{tr('channels.flow.wip', { path: flow.wip })}</p>
         ))}
       {landing}
-      {panel && flow.steps.length > 0 && (
+      {panel && onShowCanvas && flow.steps.length > 0 && (
         <FlowPanelSteps
           flow={flow}
           delivered={delivered}
@@ -1951,7 +1998,7 @@ export function ChannelFlowCard({
           onOpenStep={stepId => onDetails?.(message.id, stepId)}
           decisions={decisions}
           onOpenSession={onOpenSession}
-          onShowCanvas={() => setShowCanvas(true)}
+          onShowCanvas={onShowCanvas}
         />
       )}
       {flow.brief && (!panel || flow.brief.facts.length > 0 || flow.brief.open.length > 0) && (
@@ -1975,10 +2022,10 @@ export function ChannelFlowCard({
           />
         </details>
       )}
-      {(!panel || showCanvas) && flowCanvas}
+      {!panel && flowCanvas}
       {!panel && decisions}
-      {/* 卡底一行：用时 · 轮数 · 用量，上限靠右；「不含拟计划那一轮」收进用量的悬停提示 */}
-      {((!panel && total) || flowUsage || (flow.limits && live)) && (
+      {/* 侧栏在卡头显示耗时，画布弹窗在卡头显示用量和费用。 */}
+      {((!panel && total) || (!onDismiss && usageLabel) || (flow.limits && live)) && (
         <div
           className={cn(
             'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-meta',
@@ -1986,15 +2033,7 @@ export function ChannelFlowCard({
           )}
         >
           {!panel && total && <span className="tabular-nums">{total}</span>}
-          {flowUsage && (
-            <span
-              className="tabular-nums"
-              title={[flowUsage.title, tr('channels.flow.usage.noPlan')].filter(Boolean).join('\n')}
-            >
-              {!panel && total && '· '}
-              {flowUsage.text}
-            </span>
-          )}
+          {!onDismiss && usageLabel}
           {flow.limits && live && (
             <span className={cn(!panel && 'ml-auto')}>
               {tr('channels.flow.limitsShown', {
@@ -2005,7 +2044,7 @@ export function ChannelFlowCard({
           )}
         </div>
       )}
-      {flow.template && <TokenLedger flow={flow} />}
+      {(flow.template || onDismiss) && usage && <TokenLedger flow={flow} usage={usage} />}
       <WakeupRules channel={channel} on={message.id} membersById={membersById} flow className="px-1.5" />
     </>
   )
@@ -2018,6 +2057,7 @@ export function ChannelFlowCard({
       className={cn(
         // flow-card：实色底、深一档描边、两层阴影（globals.css），和聊天区、画布分得开
         panel && canvas ? 'text-left' : 'flow-card overflow-hidden rounded-xl border text-left',
+        onDismiss && 'flex min-h-0 flex-col',
         // 开工后是画布，要横着排几列：放宽
         attached ? cn(wide ? 'w-full' : 'w-[620px]', 'max-w-full rounded-tl-md') : !wide && 'max-w-[620px]',
         flow.status === 'paused' && 'border-warn/40',
@@ -2030,7 +2070,17 @@ export function ChannelFlowCard({
         </button>
       )}
       {header}
-      {body && <div className={panel && canvas ? '[overflow-wrap:anywhere]' : 'p-3'}>{body}</div>}
+      {body && (
+        <div
+          className={cn(
+            panel && canvas ? '[overflow-wrap:anywhere]' : 'p-3',
+            onDismiss &&
+              'flex min-h-0 flex-col overflow-y-auto [overflow-wrap:anywhere] [&>:not(.flow-canvas)]:shrink-0',
+          )}
+        >
+          {body}
+        </div>
+      )}
       {waking && (
         <WakeupDialog
           target={{
@@ -2046,7 +2096,7 @@ export function ChannelFlowCard({
       )}
     </article>
   )
-  return attached ? (
+  return attached || onDismiss ? (
     card
   ) : (
     <div className="conversation-message mt-3 pl-10" data-channel-message={message.id}>

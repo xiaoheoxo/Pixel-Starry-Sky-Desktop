@@ -1054,22 +1054,66 @@ export function useRemoveStep(
 }
 
 /** 画布和步骤摘要分层打开，键盘操作留在当前一层。 */
-function flowDialogKey(event: KeyboardEvent<HTMLDivElement>, close: () => void) {
+function flowDialogKey(event: KeyboardEvent<HTMLElement>, close: () => void) {
   if (event.defaultPrevented || event.nativeEvent.isComposing) return
+  if (event.target instanceof Element && !event.currentTarget.contains(event.target)) return
   if (event.key === 'Escape') {
     event.preventDefault()
     close()
   } else if (event.key === 'Tab') {
     const items = [
-      ...event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, summary, [tabindex="0"]'),
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        'button:enabled, input:enabled, textarea:enabled, select:enabled, summary, [tabindex="0"]',
+      ),
     ].filter(item => item.getClientRects().length)
     const first = items[0]
     const last = items.at(-1)
-    if (document.activeElement === (event.shiftKey ? first : last)) {
+    if (document.activeElement === (event.shiftKey ? first : last) || document.activeElement === event.currentTarget) {
       event.preventDefault()
       ;(event.shiftKey ? last : first)?.focus()
     }
   }
+}
+
+/** 弹窗承载整张流程卡，卡头、画布和卡底与任务页共用。 */
+export function FlowCanvasDialog({ children, onDismiss }: { children: ReactNode; onDismiss: () => void }) {
+  useI18n()
+  useRestoreFocus(true)
+  const dialog = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = dialog.current
+    if (!el) return
+    // 审批框收起、运行状态更新时，原来聚焦的控件可能被移除。焦点留在画布，Esc 才能继续关闭它。
+    const keepFocus = (event: FocusEvent) => {
+      if (event.relatedTarget) return
+      queueMicrotask(() => {
+        if (el.isConnected && document.activeElement === document.body) el.focus({ preventScroll: true })
+      })
+    }
+    el.addEventListener('focusout', keepFocus)
+    return () => el.removeEventListener('focusout', keepFocus)
+  }, [])
+  return createPortal(
+    <div
+      className="no-drag fixed inset-0 z-[60] flex items-center justify-center bg-scrim px-6 pb-6 pt-14"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) onDismiss()
+      }}
+    >
+      <section
+        ref={dialog}
+        tabIndex={-1}
+        onKeyDown={e => flowDialogKey(e, onDismiss)}
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr('channels.canvas.label')}
+        className="fade-in flex max-h-full w-full max-w-[1600px] flex-col rounded-xl text-fg shadow-popover outline-none"
+      >
+        {children}
+      </section>
+    </div>,
+    document.body,
+  )
 }
 
 /**
@@ -1084,7 +1128,7 @@ export function FlowCanvas({
   stepStatus,
   edit,
   onOpenSession,
-  onDismiss,
+  onLeave,
 }: {
   flow: ChannelFlow
   members: Members
@@ -1095,11 +1139,10 @@ export function FlowCanvas({
   edit?: CanvasEdit
   /** 摘要卡上「进入对话」：打开这一步（或审它的那一步）的会话 */
   onOpenSession?: (sessionId: string) => void
-  /** 从任务侧栏打开时，把画布放在独立浮层里。 */
-  onDismiss?: () => void
+  /** 从步骤摘要跳到会话或任务时，收起外层画布。 */
+  onLeave?: () => void
 }) {
   useI18n()
-  useRestoreFocus(!!onDismiss)
   const nodes = canvasNodes(flow)
   const stages = canvasStages(nodes)
   const done = flow.status === 'done'
@@ -1188,7 +1231,7 @@ export function FlowCanvas({
     <div
       aria-label={tr('channels.canvas.label')}
       ref={scroller}
-      className={cn('flow-canvas py-8', onDismiss ? 'min-h-0 overflow-auto px-6' : '-mx-3 overflow-x-auto px-3')}
+      className={cn('flow-canvas -mx-3 py-8', onLeave ? 'min-h-40 overflow-auto px-6' : 'overflow-x-auto px-3')}
       onMouseOver={trackNode}
       onFocus={trackNode}
       onBlur={() => setHover(null)}
@@ -1262,32 +1305,7 @@ export function FlowCanvas({
   )
   return (
     <>
-      {onDismiss
-        ? createPortal(
-            <div
-              className="no-drag fixed inset-0 z-[60] flex items-center justify-center bg-scrim px-6 pb-6 pt-14"
-              onMouseDown={e => {
-                if (e.target === e.currentTarget) onDismiss()
-              }}
-              onKeyDown={e => flowDialogKey(e, onDismiss)}
-            >
-              <section
-                role="dialog"
-                aria-modal="true"
-                aria-label={tr('channels.canvas.label')}
-                className="fade-in flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-xl border border-line-card bg-popover text-fg shadow-popover"
-              >
-                <header className="flex h-12 shrink-0 items-center gap-3 pl-5 pr-3">
-                  <h3 className="shrink-0 text-ui font-semibold">{tr('channels.canvas.label')}</h3>
-                  <span className="min-w-0 flex-1 truncate text-list text-fg-muted">{flow.title}</span>
-                  <IconButton autoFocus icon={X} label={tr('channels.canvas.close')} onClick={onDismiss} />
-                </header>
-                {canvas}
-              </section>
-            </div>,
-            document.body,
-          )
-        : canvas}
+      {canvas}
       {removing.dialog}
       {opened && selected && (
         <StepSummary
@@ -1304,7 +1322,7 @@ export function FlowCanvas({
           now={now}
           status={stepStatus(selected)}
           onOpenSession={onOpenSession}
-          onLeave={onDismiss}
+          onLeave={onLeave}
           onClose={() => setOpen(null)}
         />
       )}

@@ -28,7 +28,6 @@ import type { Channel, ChannelMember, ChannelMessage, ChannelTask, ChannelTextMe
 import type { FlowStep, FlowUsage } from '../../../../shared/types/channels'
 import { ChannelFlowCard } from './ChannelFlowCard'
 import { StepText } from './StepReferences'
-import { FlowCanvas } from './FlowCanvas'
 import { FlowReceipt } from './FlowReceipt'
 import { ChannelTimeline } from './ChannelTimeline'
 
@@ -415,8 +414,8 @@ describe('FlowReceipt 一句话版', () => {
   })
 })
 
-describe('FlowCanvas 方案 A（仅行右浅灰分项，去卡头胶囊与卡片内 0 token）', () => {
-  it('卡头不标 token 胶囊，执行行和审核行最右各自标出用量，交付卡和检查行去掉 0 token', () => {
+describe('流程画布用量', () => {
+  it('整张流程卡按角色汇总，执行和折叠的审查各计一次，节点只标行用量', () => {
     const flow = {
       title: '闭环向导',
       status: 'done' as const,
@@ -463,23 +462,37 @@ describe('FlowCanvas 方案 A（仅行右浅灰分项，去卡头胶囊与卡片
           taskId: null,
           status: 'delivered' as const,
           rejects: 0,
-          usage: u(1_000_000, 200_000, 100_000, 0.0001),
+          usage: { ...u(1_000_000, 100_000, 100_000, 0.0001), cacheWrite: 100_000 },
           result: { summary: '复审通过', files: [], verdict: 'pass' as const },
         },
       ],
     }
     const html = renderToStaticMarkup(
       <I18nProvider>
-        <FlowCanvas
-          flow={flow}
-          members={members}
-          taskOf={new Map()}
-          now={0}
-          stepStatus={() => ({ text: '已交付', running: false })}
+        <ChannelFlowCard
+          message={{
+            kind: 'message',
+            id: 'f',
+            channelId: 'c',
+            at: 1,
+            authorId: 'you',
+            format: 'plain',
+            text: '',
+            flow,
+          }}
+          membersById={members}
+          channelMembers={[opus, haiku]}
         />
       </I18nProvider>,
     )
-    // 卡头不放 token 胶囊，不挤标题
+    expect(html).toContain('9.7M token')
+    expect(html).toContain('不含拆流程那一轮')
+    const ledger = html.split('data-flow-ledger')[1]
+    expect(ledger).toContain('>9.7M<')
+    expect(ledger).toContain('调研 2M')
+    expect(ledger).toContain('修改 6.4M')
+    expect(ledger).toContain('审查 1.3M')
+    // 步骤卡头不放 token 胶囊，不挤标题
     expect(html).not.toContain('data-flow-card-tokens')
     expect(html).not.toContain('7.7M')
     // 执行 / 审核分项用量
