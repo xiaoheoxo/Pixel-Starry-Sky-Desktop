@@ -434,8 +434,19 @@ export function addModelUsage(
 }
 
 /** 子进程的启动参数 */
-/** 频道流程按会话认人：子代理调了就算主代理这一步交付或提问，所以只留给主代理 */
-const PARENT_ONLY_TOOLS = ['task_done', 'member_ask', 'user_ask'].map(name => `mcp__pixelsky_channel__${name}`)
+/** 频道工具按会话认人，派活和任务控制只属于主会话：子代理调了就算主代理这一步交付或提问，所以只留给主代理 */
+const PARENT_ONLY_TOOLS = [
+  'task_done',
+  'member_ask',
+  'user_ask',
+  'assign_task',
+  'send_message',
+  'stop',
+  'wait',
+  'get_status',
+  'read_conversation',
+  'update_plan',
+].map(name => `mcp__pixelsky_channel__${name}`)
 
 export function childArgs(options: {
   entry: string

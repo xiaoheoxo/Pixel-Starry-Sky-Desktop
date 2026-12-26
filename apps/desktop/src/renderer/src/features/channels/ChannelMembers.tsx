@@ -882,7 +882,7 @@ export function ChannelMembers({
                   className="h-7 min-w-0 flex-1"
                 />
               </div>
-              {leadShown && (
+              {leadShown && channel.planFirst && (
                 <div className="flex min-w-0 items-center gap-2" title={tr('channels.dialog.leadRouteHint')}>
                   <span className="min-w-0 flex-1 text-list text-fg-secondary">{tr('channels.dialog.leadRoute')}</span>
                   <Switch

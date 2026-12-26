@@ -217,7 +217,7 @@ export function presetFromChannel(
   if (parts.includes('dispatch')) {
     preset.relay = channel.relay === true
     preset.relayRules = relayRulesOf(channel)
-    preset.planFirst = channel.planFirst !== false
+    preset.planFirst = channel.planFirst === true
     preset.leadRoute = channel.leadRoute !== false
     if (channel.leadAutoSet && channel.leadAuto) preset.leadAuto = channel.leadAuto
     // 牵头是带上的成员之一才有意义
@@ -296,7 +296,7 @@ export function formFromPreset(preset: ChannelPreset | null, agents: readonly Ag
     members,
     relay: preset?.relay ?? false,
     rules: preset?.relayRules ?? DEFAULT_RELAY_RULES,
-    planFirst: preset?.planFirst ?? true,
+    planFirst: preset?.planFirst ?? false,
     leadRoute: preset?.leadRoute ?? true,
     leadAuto: preset?.leadAuto ?? null,
     lead: preset?.lead && members.includes(preset.lead) ? preset.lead : '',
@@ -366,7 +366,7 @@ export async function createFromForm(
       ...((Object.keys(DEFAULT_RELAY_RULES) as (keyof RelayRules)[]).some(k => form.rules[k] !== DEFAULT_RELAY_RULES[k])
         ? { relayRules: form.rules }
         : {}),
-      ...(form.planFirst ? {} : { planFirst: false }),
+      ...(form.planFirst ? { planFirst: true } : {}),
       ...(form.leadRoute ? {} : { leadRoute: false }),
       ...(form.notify === 'all' ? {} : { notify: form.notify }),
     })

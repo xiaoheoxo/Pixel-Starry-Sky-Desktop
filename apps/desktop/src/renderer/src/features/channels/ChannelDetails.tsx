@@ -268,10 +268,12 @@ export function contextPreview(
   if (channel.lead)
     lines.push(
       channel.lead === member.id
-        ? tr('channels.detail.previewIsLead')
+        ? tr('channels.detail.previewIsLead', {
+            names: others.map(o => o.name).join(tr('channels.composer.nameSep')) || '—',
+          })
         : tr('channels.detail.previewHasLead', { name: others.find(o => o.id === channel.lead)?.name ?? '' }),
     )
-  if (channel.relay && others.length)
+  if (channel.relay && channel.lead !== member.id && others.length)
     lines.push(
       tr('channels.detail.previewRelay', { names: others.map(o => o.name).join(tr('channels.composer.nameSep')) }),
     )
@@ -816,37 +818,42 @@ export function ChannelDetails({
               </div>
             </div>
           )}
-          <Toggle
-            title={tr('channels.detail.relay')}
-            hint={tr('channels.detail.relayHint')}
-            checked={channel.relay === true}
-            disabled={archived}
-            onChange={on => update({ relay: on })}
-          />
-          <Toggle
-            title={tr('channels.detail.planFirst')}
-            hint={tr(leader ? 'channels.detail.planFirstLeadHint' : 'channels.detail.planFirstHint')}
-            checked={channel.planFirst !== false}
-            disabled={archived}
-            onChange={on => update({ planFirst: on })}
-          />
-          <div className="flex min-h-[50px] items-center gap-3 border-t border-line-subtle py-2">
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-list text-fg">{tr('channels.detail.maxRejects')}</span>
-              <span className="text-meta text-fg-muted">{tr('channels.detail.maxRejectsHint')}</span>
-            </span>
-            <Select
-              label={tr('channels.detail.maxRejects')}
-              value={String(channel.maxRejects ?? DEFAULT_MAX_REJECTS)}
+          <details className="mt-2">
+            <summary className="cursor-pointer py-2 text-list text-fg-secondary">
+              {tr('channels.detail.advanced')}
+            </summary>
+            <Toggle
+              title={tr('channels.detail.relay')}
+              hint={tr('channels.detail.relayHint')}
+              checked={channel.relay === true}
               disabled={archived}
-              options={Array.from({ length: MAX_REJECTS_RANGE[1] - MAX_REJECTS_RANGE[0] + 1 }, (_, i) => {
-                const n = MAX_REJECTS_RANGE[0] + i
-                return { value: String(n), label: tr('channels.detail.times', { n }) }
-              })}
-              onChange={v => update({ maxRejects: Number(v) })}
-              className="h-7 w-[76px]"
+              onChange={on => update({ relay: on })}
             />
-          </div>
+            <Toggle
+              title={tr('channels.detail.planFirst')}
+              hint={tr(leader ? 'channels.detail.planFirstLeadHint' : 'channels.detail.planFirstHint')}
+              checked={channel.planFirst === true}
+              disabled={archived}
+              onChange={on => update({ planFirst: on })}
+            />
+            <div className="flex min-h-[50px] items-center gap-3 border-t border-line-subtle py-2">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-list text-fg">{tr('channels.detail.maxRejects')}</span>
+                <span className="text-meta text-fg-muted">{tr('channels.detail.maxRejectsHint')}</span>
+              </span>
+              <Select
+                label={tr('channels.detail.maxRejects')}
+                value={String(channel.maxRejects ?? DEFAULT_MAX_REJECTS)}
+                disabled={archived}
+                options={Array.from({ length: MAX_REJECTS_RANGE[1] - MAX_REJECTS_RANGE[0] + 1 }, (_, i) => {
+                  const n = MAX_REJECTS_RANGE[0] + i
+                  return { value: String(n), label: tr('channels.detail.times', { n }) }
+                })}
+                onChange={v => update({ maxRejects: Number(v) })}
+                className="h-7 w-[76px]"
+              />
+            </div>
+          </details>
         </Block>
 
         {/* 更多：二级入口 */}
@@ -982,12 +989,14 @@ export function ChannelDetails({
           onCancel={() => setDialog(null)}
           description={
             <div className="flex flex-col gap-1">
-              <Toggle
-                title={tr('channels.dialog.leadRoute')}
-                hint={tr('channels.dialog.leadRouteHint')}
-                checked={channel.leadRoute !== false}
-                onChange={on => update({ leadRoute: on })}
-              />
+              {channel.planFirst && (
+                <Toggle
+                  title={tr('channels.dialog.leadRoute')}
+                  hint={tr('channels.dialog.leadRouteHint')}
+                  checked={channel.leadRoute !== false}
+                  onChange={on => update({ leadRoute: on })}
+                />
+              )}
               <Toggle
                 title={tr('channels.dialog.leadWake')}
                 hint={tr('channels.dialog.leadWakeHint')}

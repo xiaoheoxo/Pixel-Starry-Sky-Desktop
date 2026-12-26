@@ -23,8 +23,8 @@ export const channelWorkspaceMessages = {
   'channels.create.lead': { zh: '牵头', en: 'Lead' },
   'channels.create.leadOf': { zh: '{name} 牵头', en: '{name} leads' },
   'channels.create.leadHint': {
-    zh: '牵头的成员接你的需求、拆活、汇总',
-    en: 'The lead takes your requests, splits the work and sums up',
+    zh: '主 Agent 接收消息，自主决定是否协作或列计划',
+    en: 'The lead decides when to plan or work with others',
   },
   'channels.create.leadNoneHint': { zh: '你 @ 谁谁干活', en: 'Whoever you @ does the work' },
   'channels.create.leadNeedsMembers': { zh: '先选成员', en: 'Pick members first' },
@@ -124,6 +124,7 @@ export const channelWorkspaceMessages = {
   'channels.detail.newAgent': { zh: '新建 AI 成员…', en: 'New AI member…' },
   'channels.detail.flow': { zh: '协作', en: 'Collaboration' },
   'channels.detail.relay': { zh: '允许成员互相转交任务', en: 'Let members hand off tasks' },
+  'channels.detail.advanced': { zh: '高级协作设置', en: 'Advanced collaboration settings' },
   'channels.detail.planFirst': { zh: '第一次先出计划', en: 'Plan first the first time' },
   'channels.detail.maxRejects': { zh: '审查打回上限', en: 'Review rejection limit' },
   'channels.detail.alerts': { zh: '通知', en: 'Notifications' },
@@ -148,8 +149,8 @@ export const channelWorkspaceMessages = {
   },
   'channels.detail.previewLang': { zh: 'zh', en: 'en' },
   'channels.detail.previewIsLead': {
-    zh: '你是这个频道的牵头：用户的需求先交给你，拆活后用 @成员 派下去，汇总回给用户。',
-    en: "You lead this channel: the user's requests come to you first; split them, hand them out with @, and report back.",
+    zh: '你是这个频道的主 Agent。可以独立完成，也可以通过 pixelsky_channel 协作。可用成员有 {names}。',
+    en: 'You lead this channel. Work independently or use pixelsky_channel with {names}.',
   },
   'channels.detail.previewHasLead': {
     zh: '活由 @{name}（牵头）派给你，做完交回给他。',
@@ -170,8 +171,8 @@ export const channelWorkspaceMessages = {
     en: 'A member lists a plan the first time it takes work and starts after confirmation; later work starts directly. Each message can change this with the Plan switch',
   },
   'channels.detail.planFirstLeadHint': {
-    zh: '牵头第一次接活时先列计划，确认后再开始；之后直接做。每条都能在输入框的「拟计划」开关改',
-    en: 'The lead lists a plan the first time it takes work and starts after confirmation; later work starts directly. Each message can change this with the Plan switch',
+    zh: '开启后，首次接活先进入只读计划模式。关闭时主 Agent 自行决定是否展示计划。',
+    en: 'When enabled, the first task starts in read-only planning mode. Otherwise the lead decides whether to show a plan.',
   },
   'channels.detail.maxRejectsHint': { zh: '超过后暂停，等待处理', en: 'Pauses once the limit is exceeded' },
   'channels.detail.times': { zh: '{n} 次', en: '{n}×' },

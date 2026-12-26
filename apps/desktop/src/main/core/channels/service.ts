@@ -26,6 +26,7 @@ import {
   type ProjectRecord,
   type SessionRecord,
   type SessionSummary,
+  type TodoStep,
   type UsagePage,
   type UsageRecord,
 } from '@pixelsky/protocol'
@@ -167,6 +168,7 @@ import {
   fieldNames,
   inputWith,
   memberDetail,
+  roleLine,
   rosterLine,
   type MemberUpdateArgs,
   type RosterEntry,
@@ -400,7 +402,7 @@ export interface ChannelsDeps {
   defaultMode?: (engine: EngineId) => PermissionMode | undefined
   /** 消息通道「聊天里派的活最多用」：edits 时自动改文件的成员也能从聊天派活（docs/ui/im-channel-ease.md §2 B）；没接时只认询问、计划 */
   chatMode?: () => 'ask' | 'edits'
-  /** 频道没设 planFirst 时的默认：@ 一个 AI 派新活先出计划（默认开；测试里关掉沿用直接派活） */
+  /** 频道没设 planFirst 时的默认值，缺省直接进入普通会话 */
   planFirst?: boolean
   /** 产出检查（docs/ui/channels-collab-v2.md §8）：在会话的工作目录跑；项目关了频道检查时返回 null */
   runChecks?: (sessionId: string, files: string[]) => Promise<CheckRun | null>
@@ -416,7 +418,7 @@ export interface ChannelsDeps {
   /** 把文件夹登记成本机项目（跟着频道的成员在频道主目录干活），返回项目 id；没接时不登记，退回成员自己的项目 */
   addProject?: (path: string) => Promise<string>
   /** 读取频道关联的本机对话原文（供 MCP session_read 使用） */
-  readSession?: (sessionId: string, opts: { turn?: number; count?: number }) => Promise<string>
+  readSession?: (sessionId: string, opts: { turn?: number; count?: number; assignment?: string }) => Promise<string>
   /** 流程里并行的步骤用 Git 副本（docs/ui/channels-pipeline.md §6.4）；没接时都在主目录做 */
   copies?: {
     create(
@@ -529,7 +531,7 @@ const USAGE_DEBOUNCE_MS = 2000
 const USAGE_RECENT_MS = 3 * DAY
 const USAGE_PAGES = 10
 
-/** 不带 @ 的消息至少这么长才交给牵头成员（docs/ui/channels-pipeline.md §8.3） */
+/** 只有指定默认成员时才要求最小字数。主 Agent 接收短消息。 */
 const LEAD_MIN_CHARS = 8
 
 /** 频道默认交给的成员（docs/ui/channels-simplify.md §5.2）；不是交给某个成员时 null */
@@ -902,7 +904,7 @@ export class Channels {
         leadDispatchOnly: c.leadDispatchOnly === true,
         leadAuto: leadAutoSaved(c, this.store.leadAutoPolicy),
         leadAutoSet: !!c.leadAuto,
-        planFirst: c.planFirst ?? this.deps.planFirst ?? true,
+        planFirst: c.planFirst ?? this.deps.planFirst ?? false,
         schedules: c.schedules ?? [],
         wakeups: c.wakeups ?? [],
         alerts: alertRulesOf(c),
@@ -1161,6 +1163,7 @@ export class Channels {
 
   /** 退出前：把攒着的运行信息写盘，等写完 */
   async dispose(): Promise<void> {
+    for (const wait of this.assignmentWaits.values()) wait.resolve('频道已关闭')
     for (const t of this.issueTimers.values()) clearTimeout(t)
     this.issueTimers.clear()
     for (const t of this.wakeTimers.values()) clearTimeout(t)
@@ -2186,6 +2189,17 @@ export class Channels {
       attached: source.attached ? { images: source.attached.images.length, files: source.attached.files.length } : null,
       together: relay ? [] : this.together(c, source, member.id),
       handoff: relay?.handoff ?? null,
+      leadWake: c.leadWake,
+      dispatchOnly: c.leadDispatchOnly,
+      leadMembers:
+        tools && c.lead === member.id
+          ? c.memberIds.flatMap(id => {
+              const peer = id !== member.id && this.member(id)
+              if (!peer) return []
+              const role = roleLine(c.roles?.[id]?.duty?.trim() || peer.instructions)
+              return [[peer.name, peer.engine, peer.settings.model, role].filter(Boolean).join(' · ')]
+            })
+          : undefined,
       peers: c.relay ? this.relayPeers(c, member.id) : null,
       tools: tools
         ? {
@@ -2209,12 +2223,7 @@ export class Channels {
     return c.memberIds.flatMap(id => {
       const m = id === selfId ? undefined : this.member(id)
       if (!m) return []
-      const line =
-        m.instructions
-          .split(/\r?\n/)
-          .find(line => line.trim())
-          ?.trim() ?? ''
-      const role = line.length > 80 ? `${line.slice(0, 80)}…` : line
+      const role = roleLine(m.instructions)
       const n = load.get(id) ?? 0
       return [{ name: m.name, role: n ? `${role}${role ? ' ' : ''}(${n} busy)` : role }]
     })
@@ -2230,7 +2239,13 @@ export class Channels {
     task: ChannelTask,
     reply: string,
   ): { target: string; request: string; relay: ChannelRelay }[] {
-    if (!c.relay || c.archivedAt) return []
+    if (!c.relay || c.archivedAt || task.parentTaskId) return []
+    // 主 Agent 用 MCP 明确派活后，回复中的 @ 只用于说明分工，不能再派一遍。
+    if (
+      c.lead === run.memberId &&
+      this.store.messages.get(c.id)?.some(m => m.kind === 'message' && m.proposal?.parentTaskId === task.id)
+    )
+      return []
     const members = this.channelMembers(c)
     const paragraphs = withoutCode(reply)
       .split(/\n\s*\n/)
@@ -2362,7 +2377,9 @@ export class Channels {
     /** 除了来源消息自己的，还要带上哪些消息的附件（交活的成员手上那项活带的） */
     inherit: string[] = [],
     /** 卡片上另外的字段（牵头唤醒卡的标题、wake；事项唤醒卡的标题、挂规则的人、AI 挂的接着算的接力）：开会话前就要在卡上 */
-    fields?: Partial<Pick<ChannelTask, 'title' | 'wake' | 'authorId' | 'relay' | 'routedBy' | 'batch'>>,
+    fields?: Partial<
+      Pick<ChannelTask, 'title' | 'wake' | 'authorId' | 'relay' | 'routedBy' | 'batch' | 'parentTaskId'>
+    >,
     /** 这一轮另外的运行信息（事项唤醒：自己的提示词、wakeup 标记），盖过上面拼好的 */
     runExtra?: Partial<TaskRun>,
   ): string {
@@ -2848,7 +2865,12 @@ export class Channels {
    * 拟计划不和其他类型的任务混跑，团队任务和实际执行的流程步骤仍然排队。
    */
   private parallelOk(member: AgentConfig, sent: TaskRun[], next: TaskRun): boolean {
-    if (member.mode !== 'per-task' || member.bound) return false
+    if (
+      member.mode !== 'per-task' ||
+      member.bound ||
+      (next.sessionId && sent.some(r => r.sessionId === next.sessionId))
+    )
+      return false
     const queue = (member.sameDir ?? 'queue') === 'queue' && !usesTaskCopies(member)
     // 拟计划也有 flow，但 stepId 为空。dirCheck 跳过流程，这里按实际工作目录判断是否要等。
     if (!next.team && next.flow?.stepId === '') {
@@ -3406,6 +3428,7 @@ export class Channels {
 
   /** 这一轮结束：更新任务卡，做完了就把回复发回频道，再开始成员的下一项活 */
   private finish(run: TaskRun, finish: Finish): void {
+    this.assignmentWaits.get(run.taskId)?.resolve('本轮已结束')
     const task = this.taskOf(run)
     // 拟计划那一轮在共用会话里临时切了计划模式：切回去（D368），每轮各切各的，不带到下一轮
     const hold = this.store.runs.get(run.taskId)?.planHold ?? run.planHold
@@ -3483,7 +3506,8 @@ export class Channels {
                 : locale === 'en-US'
                   ? 'No reply text'
                   : '没有回复文字'
-          patch.decision = reply && !silent ? decisionOf(reply) : null
+          patch.decision =
+            !run.flow && run.ask?.to === SELF_ID ? run.ask.question : reply && !silent ? decisionOf(reply) : null
         }
         if (silent) {
           // 不发消息、不接力
@@ -3501,7 +3525,8 @@ export class Channels {
               ? this.relayPlan(c, run, task, reply).filter(r => !run.tools?.handover.includes(r.target))
               : []
           // 没 @ 别人：牵头经手的活叫牵头决定下一步
-          const wake = c ? this.wakePlan(c, run, task, reply, relays.length, patch.decision ?? null) : null
+          const wake =
+            c && !task.parentTaskId ? this.wakePlan(c, run, task, reply, relays.length, patch.decision ?? null) : null
           const result: ChannelTextMessage = {
             kind: 'message',
             id: randomUUID(),
@@ -3550,6 +3575,8 @@ export class Channels {
                 },
                 inherit,
               )
+            if (task.parentTaskId && !run.followUps.length)
+              this.returnAssignment(task, leadWakeMore(locale, handoff, true), result.attached ? [result.id] : [])
             if (wake) this.wakeLeadBatched(latest, task, { result, run, handoff, inherit, relay: wake.relay })
           }
           if (c && images.length) void this.attachRunImages(run, result, images, locale).then(send)
@@ -3558,6 +3585,13 @@ export class Channels {
       }
       if (run.team) this.patchTeam(ended, patch, teamResult)
       else this.patch(run.channelId, run.taskId, patch)
+      if (
+        task.parentTaskId &&
+        (finish.status !== 'done' || (!run.reply?.trim() && !run.images?.length)) &&
+        (!run.followUps.length || finish.status === 'stopped')
+      ) {
+        this.returnAssignment(task, [finish.status, patch.error ?? patch.summary].filter(Boolean).join(' · '))
+      }
       // 这一批最后一项结束了（没交回结果、要你决定的也算）：攒着的结果现在叫牵头
       if (task.batch && !this.batchOpen(run.channelId, task.batch)) this.flushWakes(task.batch)
       // 做完了、后面没有排着的追加要求：跑产出检查。这一轮没记录到改动不跑（只读的活、唤醒没改文件的一轮，§11.6），
@@ -3565,7 +3599,7 @@ export class Channels {
       const unchanged = !changedFiles(run).length && !diffTotal(run)
       if (!run.team && finish.status === 'done' && !run.followUps.length && !unchanged) void this.check(ended)
       // 做的时候追加的要求：接着发
-      if (run.followUps.length && finish.note !== 'cancelled') {
+      if (run.followUps.length && finish.note !== 'cancelled' && finish.status !== 'stopped') {
         if (run.flow) this.flowRoundEnded(ended, finish, true)
         const text = run.followUps.join('\n\n')
         this.nextRound(
@@ -3664,6 +3698,15 @@ export class Channels {
    */
   touchesSession(sessionId: string): boolean {
     return this.store.members.some(m => m.sharedSessionId === sessionId) || this.ownsSession(sessionId)
+  }
+
+  /** 工具清单会被引擎缓存。共用会话可能在不同频道和流程之间切换，保留完整清单，调用时仍按当前任务鉴权。 */
+  toolScope(sessionId: string): 'shared' | 'lead' | 'flow' | 'member' {
+    const caller = this.callerOf(sessionId)
+    if (caller.member.mode === 'shared') return 'shared'
+    if (caller.run?.flow) return 'flow'
+    if (caller.member.id === caller.c.lead && !caller.task?.parentTaskId) return 'lead'
+    return 'member'
   }
 
   /** 这个会话是频道开的（派活开的或共用的，任何机器上）：会话自己的自动检查交给频道 */
@@ -3941,20 +3984,189 @@ export class Channels {
     return used
   }
 
-  /** task_propose：发一张提议卡，你点「派出去」才派；牵头的、频道开着自动放行时直接派出 */
-  async toolPropose(sessionId: string, memberName: string, raw: string): Promise<string> {
-    const before = this.callerOf(sessionId)
+  /** 只有当前正在执行普通任务的本机主 Agent 能管理自己派出的任务。
+   * toolCaller 还能读到会话上次用过的卡，不能用这个兜底授予控制权。 */
+  private leadCaller(sessionId: string) {
+    const { c, member, run, task } = this.callerOf(sessionId)
+    if (
+      c.archivedAt ||
+      c.lead !== member.id ||
+      !c.memberIds.includes(member.id) ||
+      !task ||
+      run?.phase !== 'sent' ||
+      run.sessionId !== sessionId ||
+      run.team ||
+      run.flow ||
+      task.parentTaskId
+    )
+      throw new Error('只有当前频道正在工作的主 Agent 可以管理协作任务')
+    return { c, member, run, task }
+  }
+
+  private assignment(sessionId: string, id: string): ChannelTask {
+    const { c, task } = this.leadCaller(sessionId)
+    const child = this.store.task(id)
+    if (!child || child.channelId !== c.id || child.parentTaskId !== task.id)
+      throw new Error('只能操作当前任务派出的成员任务')
+    return child
+  }
+
+  private assignmentStatus(task: ChannelTask): string {
+    const state =
+      task.status !== 'queued'
+        ? task.status
+        : task.dirWait
+          ? '等待同一目录空闲'
+          : task.autoQueued
+            ? '等待并发名额'
+            : 'queued'
+    const detail = task.error || task.decision || (terminal(task.status) ? task.summary : task.activity?.plan)
+    return [`task_id=${task.id}`, this.nameOf(task.assigneeId), task.title, state, detail].filter(Boolean).join(' · ')
+  }
+
+  toolStatus(sessionId: string, id?: string): string {
+    if (id) return this.assignmentStatus(this.assignment(sessionId, id))
+    const { c, task } = this.leadCaller(sessionId)
+    const children = (this.store.messages.get(c.id) ?? []).flatMap(m =>
+      m.kind === 'task' && m.parentTaskId === task.id ? [this.assignmentStatus(m)] : [],
+    )
+    return children.join('\n') || '当前任务还没有派出的成员任务。'
+  }
+
+  async toolConversation(sessionId: string, id: string, turn?: number, count?: number): Promise<string> {
+    const child = this.assignment(sessionId, id)
+    if (!child.sessionId || !this.deps.readSession || this.deps.machineOf(child.sessionId) !== 'local')
+      return this.toolThread(sessionId, id)
+    const history = await this.deps.readSession(child.sessionId, { turn, count, assignment: id })
+    this.assignment(sessionId, id)
+    return history
+  }
+
+  /** 等到任意一个指定任务回传时直接回答本次 MCP 请求，避免同一结果再唤醒一次。 */
+  private readonly assignmentWaits = new Map<
+    string,
+    {
+      ids: Set<string>
+      resolve: (text: string) => void
+    }
+  >()
+
+  async toolWait(sessionId: string, ids: unknown, seconds = 10, signal?: AbortSignal): Promise<string> {
+    const { task } = this.leadCaller(sessionId)
+    if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => typeof id !== 'string'))
+      throw new Error('task_ids 需要 1 至 50 个任务 ID')
+    const children = ids.map(id => this.assignment(sessionId, id))
+    const ready = children.filter(t => terminal(t.status) || t.status === 'waiting' || t.dirWait)
+    if (ready.length) return ready.map(t => this.assignmentStatus(t)).join('\n')
+    if (this.assignmentWaits.has(task.id)) throw new Error('已在等待成员回传')
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 20) throw new Error('等待时间为 1 至 20 秒')
+    signal?.throwIfAborted()
+    return new Promise(resolve => {
+      const end = (text: string) => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', cancel)
+        this.assignmentWaits.delete(task.id)
+        resolve(text)
+      }
+      const cancel = () => end('等待已取消。')
+      const timer = setTimeout(() => end('成员尚未交回结果。'), seconds * 1000)
+      signal?.addEventListener('abort', cancel, { once: true })
+      this.assignmentWaits.set(task.id, { ids: new Set(ids), resolve: end })
+    })
+  }
+
+  async toolSendMessage(sessionId: string, id: string, raw: string): Promise<string> {
+    const { c, member, run } = this.leadCaller(sessionId)
+    const child = this.assignment(sessionId, id)
+    const target = this.store.runs.get(id)
+    if (!target || target.phase === 'ended') throw new Error('任务已结束，如需继续请重新派活')
+    const text = this.toolRequest(raw)
+    this.countTool(run, 'replies', TOOL_REPLIES_MAX)
+    const more = followUpPrompt({ locale: this.deps.locale(), channel: c.name, author: member.name, text })
+    this.mergeIntoRun(target, more)
+    this.saveRuns()
+    await this.threadNote(c.id, child.id, member.id, text)
+    return target.phase === 'waiting' ? '已补充到排队中的任务。' : '已追加到成员当前轮次之后。'
+  }
+
+  async toolStop(sessionId: string, id: string): Promise<string> {
+    const task = this.assignment(sessionId, id)
+    if (terminal(task.status)) return this.assignmentStatus(task)
+    await this.runAction(id, 'stop')
+    return '已请求停止成员任务。'
+  }
+
+  toolUpdatePlan(sessionId: string, steps: unknown): string {
+    const { task, c } = this.leadCaller(sessionId)
+    if (!Array.isArray(steps) || steps.length > 50) throw new Error('steps 是最多 50 项的数组')
+    const agentPlan = steps.map((step: unknown): TodoStep => {
+      const text =
+        step && typeof step === 'object' && 'text' in step && typeof step.text === 'string' ? step.text.trim() : ''
+      const status = step && typeof step === 'object' && 'status' in step ? step.status : undefined
+      if (!text || text.length > 300 || (status !== 'pending' && status !== 'in_progress' && status !== 'completed'))
+        throw new Error('每项须有 1 至 300 字的 text 和 pending、in_progress 或 completed 状态')
+      return { text, status }
+    })
+    this.patch(c.id, task.id, { agentPlan })
+    return agentPlan.length ? '已更新任务卡上的计划。' : '已清除计划。'
+  }
+
+  /** 成员回传沿用原任务及其会话。用户停止任务、换掉主 Agent 或封存频道后不能自动重开。 */
+  private returnAssignment(task: ChannelTask, text: string, attach: string[] = []): void {
+    const parent = task.parentTaskId && this.store.task(task.parentTaskId)
+    const c = this.store.channels.get(task.channelId)
+    if (
+      !parent ||
+      !c ||
+      c.archivedAt ||
+      parent.channelId !== c.id ||
+      parent.assigneeId !== c.lead ||
+      !c.memberIds.includes(parent.assigneeId) ||
+      parent.status === 'stopped' ||
+      parent.copyRemoved ||
+      this.landLocked(parent)
+    )
+      return
+    const report = `[task_id=${task.id} · ${this.nameOf(task.assigneeId)} · ${task.title}]\n${text}`
+    const wait = this.assignmentWaits.get(parent.id)
+    if (wait?.ids.has(task.id)) {
+      wait.resolve(report)
+      return
+    }
+    const open = this.store.runs.get(parent.id)
+    if (open && open.phase !== 'ended') {
+      this.mergeIntoRun(open, report, attach)
+      this.saveRuns()
+      return
+    }
+    if (c.leadWake === false) return
+    const member = this.member(parent.assigneeId)
+    if (!member) return
+    const source = this.store.messages.get(c.id)?.find(m => m.id === parent.sourceMessageId)
+    const fresh =
+      source?.kind === 'message' ? this.freshPrompt(c, source, member, source.replyToId ?? null, false) : parent.title
+    this.nextRound(parent, open ?? null, report, fresh + '\n\n' + report, undefined, undefined, attach)
+  }
+
+  /** assign_task 与 task_propose 共用审批、去重、附件和预算检查。只有前者绑定派活的原任务。 */
+  async toolPropose(sessionId: string, memberName: string, raw: string, assign = false): Promise<string> {
+    const before = assign ? this.leadCaller(sessionId) : this.callerOf(sessionId)
     if (before.c.archivedAt) throw new Error('频道已归档，不能再派活')
     this.peerByName(before.c, before.member, memberName)
     const id = randomUUID()
     const attached = await this.carrySessionImages(sessionId, id)
     const hourUsed = leadAutoOf(before.c, this.store.leadAutoPolicy).on ? await this.autoHourTokens(before.c.id) : 0
     // 读图、存图、读用量期间状态可能变了：下面都按最新的来（从这里到开卡是同一段同步代码）
-    const { c, task, run, member } = this.callerOf(sessionId)
+    const { c, task, run, member } = assign ? this.leadCaller(sessionId) : this.callerOf(sessionId)
+    if (task?.id !== before.task?.id || run?.round !== before.run?.round || before.c.id !== c.id)
+      throw new Error('派活期间会话已经切换')
     if (c.archivedAt) throw new Error('频道已归档，不能再派活')
     const peer = this.peerByName(c, member, memberName)
     const request = this.toolRequest(raw)
-    const verdict = this.autoVerdict(c, member, task, run, peer, request, hourUsed)
+    const mode =
+      this.deps.sessions().find(s => s.record.id === sessionId)?.record.permissionMode ?? member.settings.permissionMode
+    const verdict =
+      run?.flow || mode === 'plan' ? null : this.autoVerdict(c, member, task, run, peer, request, hourUsed)
     if (verdict?.kind === 'dup')
       return `${peer.name} 手上已经有同样的活（「${verdict.title}」），没有再派。等它做完再看要不要补充。`
     // 牵头开着自动放行：一张卡能提的次数跟着「一次最多派几项」走（提示词里也是这么告诉牵头的）
@@ -3974,10 +4186,13 @@ export class Channels {
       text: request,
       format: 'plain',
       replyToId: task?.id ?? null,
+      // 自动派出已经有了成员任务卡，只在主任务串里保留派活记录。待审批的提议留在主时间线。
+      ...(assign && auto ? { threadId: task?.id } : {}),
       // 等你决定：算 @你；自动派出的不用
       // 「派活不用我确认」开着、已经有一项在问你要不要继续：后面的不再 @
       mentions: auto || (verdict?.kind === 'held' && verdict.why === 'hour' && this.askingHour(c)) ? [] : [SELF_ID],
       proposal: {
+        ...(assign ? { parentTaskId: task?.id } : {}),
         assigneeId: peer.id,
         request,
         state: auto ? 'sent' : 'open',
@@ -3995,8 +4210,9 @@ export class Channels {
         ? `已提议把这项活交给 ${peer.name}。${HELD_NOTE[verdict.why]}，这一项等用户决定派不派。不用等结果，接着做你自己的活。`
         : `已提议把这项活交给 ${peer.name}，等用户决定派不派。不用等结果，接着做你自己的活。`
     }
-    this.sendProposal(c, message, task, run, verdict.batch)
+    const taskId = this.sendProposal(c, message, task, run, verdict.batch)
     this.changed()
+    if (assign) return this.toolStatus(sessionId, taskId)
     return `已派给 ${peer.name}（频道开着牵头派活自动放行），它会在自己的会话里做。不用等结果，接着做你自己的活。`
   }
 
@@ -4039,7 +4255,11 @@ export class Channels {
         relay: { chain, hop: (task?.relay?.hop ?? 0) + 1, held: null },
       },
       attach ?? [],
-      { routedBy: { memberId: message.authorId, note: '', auto: true }, batch },
+      {
+        routedBy: { memberId: message.authorId, note: '', auto: true },
+        batch,
+        parentTaskId: message.proposal?.parentTaskId,
+      },
     )
     const sent: ChannelTextMessage = { ...message, proposal: { ...message.proposal!, taskId } }
     void this.store.append(sent).catch(e => this.deps.log?.('保存频道消息失败', e))
@@ -4479,6 +4699,7 @@ export class Channels {
         m.replyToId ?? null,
         undefined,
         m.proposal.attach,
+        { parentTaskId: m.proposal.parentTaskId },
       )
     }
     const next: ChannelTextMessage = {
@@ -5600,6 +5821,14 @@ export class Channels {
 
   /** user_ask：问用户（要人拍板、又推不出来的）；流程卡上这一步显示问题和回答框，回答来了接着做 */
   async toolUserAsk(sessionId: string, raw: string): Promise<string> {
+    if (!this.callerOf(sessionId).run?.flow) {
+      const { c, member, task, run } = this.leadCaller(sessionId)
+      const question = this.toolRequest(raw)
+      this.store.runs.set(task.id, { ...run, ask: { to: SELF_ID, question, at: this.now() } })
+      this.saveRuns()
+      await this.threadNote(c.id, task.id, member.id, question)
+      return '问题已记在任务卡，结束本轮后用户可以直接回复。'
+    }
     const { run, ref, c, member, step } = this.flowCaller(sessionId)
     if (!step) throw new Error('拆流程时不用问：要用户定的写进 task_done 的 brief.open，提案卡上会让用户回答')
     if (run.answering) throw new Error('这一轮是在回答问题，不能再问；不确定的地方在回答里写明')
@@ -6078,11 +6307,10 @@ export class Channels {
    * 「拟计划」开关的默认和关着时接着哪一件：它在这个频道里第一次接活时开（频道「第一次先出计划」关掉时一律关），
    * 之后关。不按时间算，你点开关改这一条
    */
-  private planSlot(c: StoredChannel, memberId: string, lead = false): RoutePlan {
+  private planSlot(c: StoredChannel, memberId: string): RoutePlan {
     const last = this.lastWork(c, memberId)
     const first = !(this.store.messages.get(c.id) ?? []).some(x => x.kind === 'task' && x.assigneeId === memberId)
-    // deps.planFirst 只管 @ 派活的默认（测试里关掉沿用直接派活）；不 @ 交给牵头只看频道设置
-    const on = first && (c.planFirst ?? (lead ? true : (this.deps.planFirst ?? true)))
+    const on = first && (c.planFirst ?? this.deps.planFirst ?? false)
     return { on, last: last ? { title: last.task.title, running: last.running } : null }
   }
 
@@ -6095,7 +6323,17 @@ export class Channels {
     for (let i = list.length - 1; i >= 0; i--) {
       const t = list[i]
       if (t.kind !== 'task' || t.assigneeId !== memberId || t.flow?.stepId) continue
-      const busy = t.status === 'queued' || t.status === 'running' || t.status === 'approval' || t.status === 'waiting'
+      // 主 Agent 结束了一轮，成员还在工作时，用户的追问仍属于原任务。
+      const delegated =
+        t.assigneeId === c.lead &&
+        t.status === 'done' &&
+        list.some(m => m.kind === 'task' && m.parentTaskId === t.id && !terminal(m.status))
+      const busy =
+        delegated ||
+        t.status === 'queued' ||
+        t.status === 'running' ||
+        t.status === 'approval' ||
+        t.status === 'waiting'
       return { task: t, running: busy && !t.flow && !t.copyRemoved && !this.landLocked(t) }
     }
     return null
@@ -6114,9 +6352,10 @@ export class Channels {
     pick: boolean | null,
     how: 'lead' | 'whole' | 'mention',
   ): string | null {
-    if (pick ?? this.planSlot(c, memberId, how === 'lead').on) {
-      if (how === 'lead') void this.leadPlan(c, m)
-      else void this.mentionPlan(c, m, memberId, how === 'whole')
+    if (pick ?? this.planSlot(c, memberId).on) {
+      // 输入框明确选了拟计划时只出草稿，不因只拆了一步而自动开工。
+      if (how === 'lead' && pick !== true) void this.leadPlan(c, m)
+      else void this.mentionPlan(c, m, memberId, how !== 'mention')
       return null
     }
     const last = this.lastWork(c, memberId)
@@ -6152,7 +6391,7 @@ export class Channels {
 
   /**
    * 不带 @、不是回卡片、不是补充提案的话交给谁（docs/ui/channels-simplify.md §5.2）：频道的「默认谁接」，
-   * 没写是牵头（docs/ui/channels-pipeline.md §8.3）。主时间线、不是斜杠命令、够长才交；note 是这一条选了只记一笔。
+   * 没写是牵头（docs/ui/channels-pipeline.md §8.3）。主时间线、不是斜杠命令才交；note 是这一条选了只记一笔。
    * 牵头正在拆别的、手上有活时也交给它：另开一张卡排在后面，不并进上一份提案（那份只认 refineTarget 的情况）
    */
   private defaultRoute(c: StoredChannel, m: ChannelTextMessage, note: boolean): ChannelRoute {
@@ -6172,8 +6411,9 @@ export class Channels {
       return { kind: 'member', memberId: to.memberId, ...(plan ? { plan } : {}) }
     }
     if (!c.lead || !this.flowMemberCheck(c)(c.lead)?.local) return none('noLead')
-    if (short) return none('short')
-    return { kind: 'lead', memberId: c.lead, plan: this.planSlot(c, c.lead, true) }
+    // 对主 Agent 说「继续」或只发附件也能接上对话。
+    if (!text && !m.attached) return none('short')
+    return { kind: 'lead', memberId: c.lead, plan: this.planSlot(c, c.lead) }
   }
 
   /**
@@ -7508,7 +7748,15 @@ export class Channels {
       this.store.runs.set(run.taskId, tracked.run)
       this.saveRuns(!tracked.finish && tracked.run.started === run.started)
     }
-    if (tracked.patch) this.patch(run.channelId, run.taskId, tracked.patch)
+    if (tracked.patch) {
+      const task = this.patch(run.channelId, run.taskId, tracked.patch)
+      if (task?.parentTaskId && tracked.patch.request && !run.requests.length) {
+        this.returnAssignment(
+          task,
+          this.deps.locale() === 'en-US' ? 'Waiting for user approval.' : '正在等待用户确认。',
+        )
+      }
+    }
     if (tracked.finish) this.finish(tracked.run, tracked.finish)
     else if (tracked.patch?.status) this.changed()
   }
@@ -7576,7 +7824,9 @@ export class Channels {
     // 结束了的不改派（改派走的旧卡已经停下，再派就是同一件事两份）；失败、停下的用重试
     if (terminal(task.status)) throw new Error('这项活已经结束了，不能改派')
     await this.runAction(taskId, task.status === 'queued' ? 'cancel' : 'stop')
-    const id = this.newTask(c, source, memberId, null)
+    const id = this.newTask(c, source, memberId, null, undefined, task.attach, {
+      parentTaskId: memberId === c.lead ? undefined : task.parentTaskId,
+    })
     this.patch(c.id, id, {
       routedBy: { memberId: task.routedBy?.memberId ?? SELF_ID, note: '', moved: true },
       // 接力来的卡，来源消息是上一个成员的回复、没有 chat：沿用，结果才回得到聊天

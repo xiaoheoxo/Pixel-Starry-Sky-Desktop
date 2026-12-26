@@ -5,7 +5,7 @@ import type { Channel, ChannelMember } from '@/data/types'
 import type { ChannelRoute, ChannelRoutePick, RoutePlan } from '../../../../shared/types/channels'
 import { parseMentions } from '../../../../shared/channels/mentions'
 
-/** 不带 @ 的话至少这么长才交给牵头 / 默认成员（和主进程 LEAD_MIN_CHARS 一致） */
+/** 不带 @ 的话至少这么长才交给指定的默认成员，主 Agent 除外（和主进程 LEAD_MIN_CHARS 一致） */
 const MIN_CHARS = 8
 
 export type RouteTone = 'lead' | 'member' | 'none'
@@ -114,6 +114,6 @@ export function demoRoute(
   if (to?.kind === 'mention') return { kind: 'none', why: 'mention' }
   const target = to?.kind === 'member' ? to.memberId : channel.lead
   if (!target) return { kind: 'none', why: 'noLead' }
-  if (t.length < MIN_CHARS) return { kind: 'none', why: 'short' }
+  if (!t || (to?.kind === 'member' && t.length < MIN_CHARS)) return { kind: 'none', why: 'short' }
   return to?.kind === 'member' ? { kind: 'member', memberId: target } : { kind: 'lead', memberId: target }
 }

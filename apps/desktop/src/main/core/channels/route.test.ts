@@ -81,15 +81,15 @@ afterEach(async () => {
 })
 
 describe('交给谁的预演', () => {
-  it('没设牵头、太短、斜杠、@ 成员、只记一笔、改给某个成员', async () => {
+  it('没设牵头、短消息、斜杠、@ 成员、只记一笔、改给某个成员', async () => {
     const c = await open()
     const { ch, lead, fe } = await channel(c)
     const long = '登录页加一个记住我的选项'
     expect(c.route(ch, { text: long })).toEqual({ kind: 'none', why: 'noLead' })
     await c.update(ch, { lead })
-    // 牵头第一次接活：「拟计划」默认开
-    expect(c.route(ch, { text: long })).toEqual({ kind: 'lead', memberId: lead, plan: { on: true, last: null } })
-    expect(c.route(ch, { text: '好的' })).toEqual({ kind: 'none', why: 'short' })
+    // 默认直接交给主 Agent，短消息也一样
+    expect(c.route(ch, { text: long })).toEqual({ kind: 'lead', memberId: lead, plan: { on: false, last: null } })
+    expect(c.route(ch, { text: '继续' })).toMatchObject({ kind: 'lead', memberId: lead, plan: { on: false } })
     expect(c.route(ch, { text: '/compact 现在压缩一下' })).toEqual({ kind: 'none', why: 'slash' })
     // 测试关了 @ 先出计划（deps.planFirst）：开关默认关
     const off = { on: false, last: null }

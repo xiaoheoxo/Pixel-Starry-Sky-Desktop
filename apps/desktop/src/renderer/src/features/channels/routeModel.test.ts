@@ -29,9 +29,7 @@ describe('输入框上方「交给：」（docs/ui/channels-simplify.md §5.1）
       routeText({ kind: 'lead', memberId: 'lead', plan: { on: false, last: { ...last, running: true } } }, nameOf).hint,
     ).toBe('追加到正在做的「统一入口」')
     // 第一次、没有上一件：关掉后写牵头的说明
-    expect(routeText({ kind: 'lead', memberId: 'lead', plan: { on: true } }, nameOf, false).hint).toContain(
-      '派给合适的人',
-    )
+    expect(routeText({ kind: 'lead', memberId: 'lead', plan: { on: true } }, nameOf, false).hint).toContain('自主决定')
     // @ 它时在做：排在后面另开，不追加
     expect(
       routeText({ kind: 'members', memberIds: ['lead'], plan: { on: false, last: { ...last, running: true } } }, nameOf)
@@ -54,7 +52,7 @@ describe('输入框上方「交给：」（docs/ui/channels-simplify.md §5.1）
   it('演示模式粗算；默认谁接的选择器值', () => {
     const ch = { lead: 'lead', replyTo: null }
     expect(demoRoute(ch, members, '登录页加一个记住我的选项', null, false)).toEqual({ kind: 'lead', memberId: 'lead' })
-    expect(demoRoute(ch, members, '好的', null, false)).toEqual({ kind: 'none', why: 'short' })
+    expect(demoRoute(ch, members, '好的', null, false)).toEqual({ kind: 'lead', memberId: 'lead' })
     expect(demoRoute(ch, members, '@阿码 改按钮', null, false)).toMatchObject({ kind: 'members', memberIds: ['fe'] })
     expect(demoRoute(ch, members, '好的', 'fe', false)).toMatchObject({ kind: 'members', picked: true })
     expect(demoRoute({ lead: null, replyTo: { kind: 'mention' } }, members, '登录页加一个记住我', null, false)).toEqual(
