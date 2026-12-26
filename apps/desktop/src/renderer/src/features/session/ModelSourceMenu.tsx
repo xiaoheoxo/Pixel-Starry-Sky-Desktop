@@ -30,6 +30,7 @@ import {
 } from '@pixelsky/protocol'
 import { EngineIcon, Kbd, PlanBadge, Popover, Spinner, cn } from '@/ui'
 import { useAccount } from '@/features/account/useAccount'
+import { useDotMenuAvailable } from '@/features/dot/store'
 import { menuProvider, useProviders } from '@/features/account/providers'
 import {
   billingLabel,
@@ -259,6 +260,7 @@ export function ModelSourceMenu({
   }
   const groups = buildChannelMenu({
     selection,
+    dotAvailable: useDotMenuAvailable(accountLists.chatgpt?.current),
     // 已开始的对话沿用当前引擎，换引擎要在行右边的「谁来执行」里选（会先确认）
     current: live.started ? engineId : null,
     platform: catalog,

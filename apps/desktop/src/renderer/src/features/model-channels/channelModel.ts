@@ -282,6 +282,8 @@ export interface MenuInput {
   selfModels: Record<AuthChannel, Array<{ value: string | null }>>
   providers: Array<Pick<ProviderView, 'id' | 'protocol' | 'models'>>
   engines: Array<Pick<EngineInfo, 'id' | 'status' | 'message' | 'account'>>
+  /** 本机还要按当前账号的 Dot 目录核对，远程机器沿用引擎的检测结果。 */
+  dotAvailable?: boolean
   remembered: Record<string, EngineId>
 }
 
@@ -306,9 +308,7 @@ export function buildChannelMenu(input: MenuInput): ChannelGroupView[] {
       disabled: pick.unavailable ? 'no-executor' : null,
     }
   }
-  // Dot 只给本机登录着 ChatGPT Pro 的用户（引擎报 ready：当前 Codex 账号读得到 Pro 的登录）；没登录、Plus、
-  // 旧版远端没有这个引擎时都不列（docs/ui/dot-optimize.md §2 B1）
-  return CHANNELS.filter(c => c !== 'dot' || input.engines.some(e => e.id === 'dot' && e.status === 'ready')).map(
+  return CHANNELS.filter(c => c !== 'dot' || (input.dotAvailable && channelState(c, input).kind === 'ready')).map(
     channel => {
       const state = channelState(channel, {
         platform: input.platform,

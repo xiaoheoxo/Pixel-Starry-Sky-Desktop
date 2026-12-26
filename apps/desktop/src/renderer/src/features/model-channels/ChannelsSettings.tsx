@@ -39,6 +39,7 @@ import { currentNewTaskChoice, pinNewTask } from './newTaskDefault'
 import { ACCOUNT_ENGINE, openAccountsPage, useAccounts } from './accountsStore'
 import { AccountPickList } from './AccountsUI'
 import { DotChannelSection } from '@/features/dot/DotChannelSection'
+import { useDotMenuAvailable } from '@/features/dot/store'
 
 export function ChannelsSettings() {
   useI18n()
@@ -402,7 +403,7 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
         primary={primary}
         secondary={secondary}
       >
-        {/* ChatGPT Dot 用这里的登录（docs/ui/dot-optimize.md §4）：本机登录着 Pro 才显示，远程机器上不显示 */}
+        {/* ChatGPT Dot 复用本机保存的 ChatGPT 登录。 */}
         {channel === 'chatgpt' && !remote && <DotChannelSection />}
         {canNote && editingNote && (
           <form
@@ -519,9 +520,11 @@ export function NewTaskRow() {
   const claudeCatalog = useEngineCatalog('claude')
   const codexCatalog = useEngineCatalog('codex')
   const agyCatalog = useEngineCatalog('antigravity')
+  const codexAccounts = useAccounts('codex')
   const fixed = prefs.newTask.mode === 'fixed' ? prefs.newTask.choice : null
   const groups = buildChannelMenu({
     selection: fixed,
+    dotAvailable: useDotMenuAvailable(codexAccounts?.current),
     current: null,
     platform: catalog,
     selfModels: {

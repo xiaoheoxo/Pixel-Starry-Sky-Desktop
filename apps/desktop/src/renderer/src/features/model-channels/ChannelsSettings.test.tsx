@@ -13,7 +13,11 @@ const dots = vi.hoisted(() => ({
   errors: [] as string[],
   entries: [{ key: 'k', account: 'default', name: 'Nova', accountName: 'shared@example.com' }],
 }))
-vi.mock('@/features/dot/store', () => ({ useDots: () => dots }))
+vi.mock('@/features/dot/store', () => ({
+  useDots: () => dots,
+  useDotMenuAvailable: () => dots.eligible,
+  refreshDots: vi.fn(),
+}))
 vi.mock('@/features/account/useAccount', () => ({ useAccount: () => ({}) }))
 vi.mock('@/features/account/platform', async original => ({
   ...(await original<typeof import('@/features/account/platform')>()),
@@ -59,27 +63,45 @@ beforeEach(() => {
       version: null,
       path: null,
       auth: { kind: 'login' },
-      account: { email: 'shared@example.com', plan: 'pro' },
+      account: { email: 'shared@example.com', plan: 'team' },
     },
     { ...ENGINES.dot, status: 'ready', message: null, version: null, path: null },
   ]
 })
 
 describe('model channel settings Dot entry', () => {
-  it('lists Dots inside the ChatGPT card for signed-in Pro users, marked experimental', () => {
+  it('lists authorized Team Dots inside the ChatGPT card, marked experimental', () => {
     const html = render()
     expect(html).not.toContain('data-channel-card="dot"')
     const chatgpt = card(html, 'chatgpt')
     expect(chatgpt).toContain('data-dot-channel')
     expect(chatgpt).toContain('Nova')
     expect(chatgpt).toContain('实验')
+    expect(chatgpt).toContain('刷新 Dot 列表')
+    expect(chatgpt).not.toContain('只对 Pro 档显示')
     expect(chatgpt).toContain('和 Codex 共用这里的登录')
     expect(html).not.toContain('DOT_ACCESS_TOKEN')
   })
 
-  it('shows nothing about Dot unless this computer is signed in to ChatGPT Pro', () => {
+  it('hides Dot when no signed-in account has catalog access', () => {
     dots.eligible = false
     expect(render()).not.toContain('data-dot-channel')
     expect(render()).not.toContain('ChatGPT Dot')
+  })
+
+  it('offers a retry instead of a creation prompt when the initial catalog request fails', () => {
+    dots.eligible = false
+    const entries = dots.entries
+    dots.entries = []
+    dots.errors = ['Dot HTTP 503']
+    try {
+      const chatgpt = card(render(), 'chatgpt')
+      expect(chatgpt).toContain('503')
+      expect(chatgpt).toContain('aria-label="刷新 Dot 列表"')
+      expect(chatgpt).not.toContain('请在 ChatGPT 中创建')
+    } finally {
+      dots.entries = entries
+      dots.errors = []
+    }
   })
 })

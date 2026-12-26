@@ -41,7 +41,7 @@ describe('Dot sidebar group', () => {
     state.entries[1] = { ...state.entries[1], account: 'b', accountName: 'two@example.com' }
     expect(render()).toContain('>two@example.com<')
   })
-  it('renders nothing unless this computer is signed in to ChatGPT Pro', () => {
+  it('hides the group if no account has catalog access', () => {
     state.eligible = false
     expect(render()).toBe('')
     state.eligible = true

@@ -180,7 +180,6 @@ export const modelChannelMessages = {
     zh: '还没有可用的 Dot，请在 ChatGPT 中创建后刷新。',
     en: 'No Dots available. Create one in ChatGPT, then refresh.',
   },
-  'dot.proOnly': { zh: '只对 Pro 档显示', en: 'Pro plans only' },
   'dot.loading': { zh: '正在读取 Dot…', en: 'Loading Dots…' },
   'dot.boundAccount': { zh: '固定使用此 Dot 所属的已保存账号', en: 'Connected using this Dot’s saved account' },
   'dot.openWeb': { zh: '在 ChatGPT 查看', en: 'View in ChatGPT' },

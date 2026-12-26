@@ -98,7 +98,7 @@ export const dotMessages = {
   'dot.suggest.lookup.fill': { zh: '帮我查一下', en: 'Look up ' },
   'dot.error.generic': { zh: 'Dot 出错了，请重试', en: 'Something went wrong with Dot. Please retry.' },
   'dot.error.signIn': {
-    zh: '在 Codex 里登录 ChatGPT Pro 账号后才能用 Dot',
+    zh: '请先在 Codex 里登录 ChatGPT 账号，再使用 Dot',
     en: 'Sign in to ChatGPT with Codex to use Dot',
   },
   'dot.error.accountChanged': {

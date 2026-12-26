@@ -11,6 +11,7 @@ import {
 } from './channelModel'
 
 const input: MenuInput = {
+  dotAvailable: true,
   selection: null,
   current: null,
   platform: { email: null, loaded: true, loading: false, groups: [], hiddenModels: [] },
@@ -33,7 +34,8 @@ describe('Dot native channel', () => {
     expect(sourceOfChannel('dot')).toBe('self')
   })
 
-  it('hides Dot unless this computer is signed in to ChatGPT Pro, and on older remote hosts', () => {
+  it('hides Dot if the current account has no active Dot or the engine is unavailable', () => {
+    expect(buildChannelMenu({ ...input, dotAvailable: false }).some(g => g.channel === 'dot')).toBe(false)
     expect(buildChannelMenu({ ...input, engines: [] }).some(g => g.channel === 'dot')).toBe(false)
     for (const status of ['unauthenticated', 'missing', 'error'] as const)
       expect(
