@@ -30,7 +30,7 @@ import { relativeTime } from '@/features/engine/labels'
 import { pickFolders } from '@/features/engine/store'
 import type { AgentMember, Channel, ChannelMember } from '@/data/types'
 import type { AgentConfig, ChannelFolder, ChannelNotify, ChannelRole } from '../../../../shared/types/channels'
-import { DEFAULT_LEAD_AUTO, followsChannel } from '../../../../shared/types/channels'
+import { DEFAULT_LEAD_AUTO, followsChannel, usesTaskCopies } from '../../../../shared/types/channels'
 import { folderName, FOLDERS_MAX, samePath, withMainFolder, workspaceText } from '../../../../shared/channels/workspace'
 import {
   DEFAULT_MAX_REJECTS,
@@ -262,18 +262,22 @@ export function contextPreview(
   if (role) lines.push(tr('channels.detail.previewRole', { text: role }))
   const duty = channel.roles?.[member.id]?.duty?.trim()
   if (duty) lines.push(tr('channels.detail.previewDuty', { text: duty }))
-  const ws = workspaceText(channel.folders ?? [], dir, en)
+  const local = member.machineId === 'local'
+  const ws = workspaceText(
+    channel.folders ?? [],
+    dir,
+    en,
+    local && !member.config?.copyId && !(member.config && usesTaskCopies(member.config)),
+  )
   if (ws) lines.push(ws)
   if (channel.notes?.trim()) lines.push(tr('channels.detail.previewNotes', { text: channel.notes.trim() }))
   if (channel.lead)
     lines.push(
       channel.lead === member.id
-        ? tr('channels.detail.previewIsLead', {
-            names: others.map(o => o.name).join(tr('channels.composer.nameSep')) || '—',
-          })
+        ? tr('channels.detail.previewIsLead')
         : tr('channels.detail.previewHasLead', { name: others.find(o => o.id === channel.lead)?.name ?? '' }),
     )
-  if (channel.relay && channel.lead !== member.id && others.length)
+  if (!local && channel.relay && channel.lead !== member.id && others.length)
     lines.push(
       tr('channels.detail.previewRelay', { names: others.map(o => o.name).join(tr('channels.composer.nameSep')) }),
     )

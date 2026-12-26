@@ -65,6 +65,7 @@ export function quotaLine(q: AccountQuota | null, now: number): string {
 }
 
 export interface RosterEntry {
+  duty?: string
   route?: MemberRoute
   sharedWith?: string[]
   approval?: boolean
@@ -85,7 +86,7 @@ export function rosterLine(e: RosterEntry): string {
   const tags = [e.self && '你自己', e.lead && '牵头', m.bound && '跟着用户自己的会话'].filter(Boolean)
   const f = fieldsOf(m)
   const work = [e.running && `在做 ${e.running} 项`, e.queued && `排队 ${e.queued} 项`].filter(Boolean)
-  const role = roleLine(m.instructions)
+  const role = roleLine(e.duty?.trim() || m.instructions)
   return [
     `- ${m.name}（AI${tags.length ? `，${tags.join('，')}` : ''}）`,
     m.engine,

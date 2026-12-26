@@ -4,6 +4,7 @@ import { searchQuery, type EngineHost } from '@pixelsky/engine'
 import type {
   ApprovalDecision,
   InterruptOptions,
+  OpenedSession,
   QueueMove,
   RewindOptions,
   SessionRecord,
@@ -46,6 +47,7 @@ export interface EngineOpContext {
   searches: SearchRegistry
   scans: SearchRegistry
   tools: ToolsHost
+  restoreFlowTurns?(opened: OpenedSession): OpenedSession
   /** 新会话绑定到副本时取副本路径；项目工具还没初始化时返回 undefined */
   copyPath(projectId: string, copyId: string): Promise<string | undefined>
   /** 项目工具（开分支建副本、合并后删副本）；还没初始化时返回 undefined */
@@ -264,7 +266,8 @@ export const ENGINE_OPS = {
   'engine:openSession': async (c, id) => {
     const sid = str(id, 'id')
     await c.host.prepare(sid)
-    return c.host.openSession(sid)
+    const opened = c.host.openSession(sid)
+    return c.restoreFlowTurns?.(opened) ?? opened
   },
   // 手机端（docs/mobile-remote.md §5.2）：只取最后一段条目，点开某一条时再取完整内容
   'engine:openSessionTail': async (c, id, opts) => {

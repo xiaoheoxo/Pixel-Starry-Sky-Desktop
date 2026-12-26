@@ -330,6 +330,7 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     searches,
     scans,
     tools: workspaceToolsHost(ctx),
+    restoreFlowTurns: opened => ctx.channels?.restoreFlowTurns(opened) ?? opened,
     copyPath: async (projectId, copyId) => ctx.projectTools?.copyPath(projectId, copyId),
     projectTools: () => ctx.projectTools ?? undefined,
   }

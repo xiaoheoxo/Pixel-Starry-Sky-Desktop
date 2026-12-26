@@ -136,8 +136,8 @@ export const channelWorkspaceMessages = {
   'channels.detail.pinned': { zh: '置顶资料', en: 'Pinned' },
   'channels.detail.preview': { zh: '预览派活提示词', en: 'Preview task prompt' },
   'channels.detail.previewHint': {
-    zh: '成员接活时会收到下面这些关于频道的说明（加上这次的要求和最近的讨论）。',
-    en: 'When a member gets a task it receives this about the channel, plus the request and recent discussion.',
+    zh: '以下背景会随任务提供给助手。正文保留原话，本机助手按需查阅讨论和成员，远程助手随任务接收最近的讨论。',
+    en: 'The assistant receives this context separately from the original message. Local assistants look up members and discussions as needed. Remote assistants receive recent discussion with the task.',
   },
   'channels.detail.previewChannel': { zh: '频道 #{name}', en: 'Channel #{name}' },
   'channels.detail.previewChannelTopic': { zh: '频道 #{name}（{topic}）', en: 'Channel #{name} ({topic})' },
@@ -149,8 +149,8 @@ export const channelWorkspaceMessages = {
   },
   'channels.detail.previewLang': { zh: 'zh', en: 'en' },
   'channels.detail.previewIsLead': {
-    zh: '你是这个频道的主 Agent。可以独立完成，也可以通过 pixelsky_channel 协作。可用成员有 {names}。',
-    en: 'You lead this channel. Work independently or use pixelsky_channel with {names}.',
+    zh: '你是频道主 Agent，按需通过 pixelsky_channel 查阅讨论或与成员协作。',
+    en: 'You are the channel lead. Use pixelsky_channel for discussion and collaboration as needed.',
   },
   'channels.detail.previewHasLead': {
     zh: '活由 @{name}（牵头）派给你，做完交回给他。',

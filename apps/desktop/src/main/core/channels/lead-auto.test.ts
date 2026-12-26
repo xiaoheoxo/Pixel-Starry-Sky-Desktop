@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { MessageInput } from '@pixelsky/protocol'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary, UsageRecord } from '@pixelsky/protocol'
 import type { AgentInput, ChannelTask, ChannelTextMessage } from '../../../shared/types/channels'
 import { DEFAULT_LEAD_AUTO, cleanLeadAuto, cleanLeadAutoPolicy, leadAutoOf } from '../../../shared/types/channels'
@@ -92,7 +93,7 @@ const agent = (name: string, patch: Partial<AgentInput> = {}): AgentInput => ({
 const sends = () =>
   calls
     .filter(c => c.channel === 'engine:send')
-    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as { text: string; clientMessageId: string }) }))
+    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as MessageInput) }))
 const created = () => calls.filter(c => c.channel === 'engine:createSession').length
 const tasks = (c: Channels, id: string) => c.messages(id).messages.filter((m): m is ChannelTask => m.kind === 'task')
 const texts = (c: Channels, id: string) =>
@@ -323,18 +324,28 @@ describe('主 Agent 自主协作', () => {
     expect(sends()).toHaveLength(2)
   })
 
-  it('普通消息直接开工，互派关着也有名单；更新计划不会进入只读流程或触发派活', async () => {
+  it('普通消息直接开工，成员信息按需读取；更新计划不会进入只读流程或触发派活', async () => {
     const c = await open({ planFirst: undefined })
     const lead = await c.saveMember(null, agent('主理人'))
     const peer = await c.saveMember(null, agent('同事', { instructions: '检查兼容性' }))
     const ch = await c.create({ name: 'web', memberIds: [lead, peer] })
-    await c.update(ch, { lead })
+    await c.update(ch, { lead, roles: { [peer]: { duty: '审核补丁' } } })
     await c.post(ch, { text: '继续', clientId: 'short' })
     await settle()
     const [s] = sends()
     expect(c.toolScope(s.sessionId)).toBe('lead')
-    expect(s.text).toContain('同事 · claude · 检查兼容性')
-    expect(s.text).not.toMatch(/task_done|模板|计划模式|task_propose/)
+    expect(s.text).toBe('继续')
+    expect(s.origin).toMatchObject({
+      channelId: ch,
+      lead: true,
+      round: 1,
+      assigneeId: lead,
+      sources: [{ authorName: '林夏', kind: 'proposal' }],
+    })
+    expect(s.channelPrompt).toContain('主 Agent')
+    expect(s.channelPrompt).not.toMatch(/同事|检查兼容性|可用成员|get_quota|task_done|模板|计划模式|task_propose/)
+    expect(await c.toolMembers(s.sessionId)).toContain('职责：审核补丁')
+    expect(s.channelPrompt).not.toContain('审核补丁')
     expect(records[s.sessionId].permissionMode).not.toBe('plan')
     const steps = [{ text: '收集信息', status: 'in_progress' }]
     c.toolUpdatePlan(s.sessionId, steps)
@@ -504,8 +515,8 @@ describe('牵头派活自动放行', () => {
     await settle()
     // 牵头被叫醒（回到原来的对话），在唤醒卡上接着派：第 2 轮
     expect(tasks(c, ch).filter(t => t.wake)).toHaveLength(1)
-    // 回复里 @ 不会派活：叫醒时让牵头用 task_propose 接着派
-    expect(sends().at(-1)!.text).toContain('用 task_propose 派给对应的成员')
+    // 回复里 @ 不会派活：叫醒时让牵头用 assign_task 接着派
+    expect(sends().at(-1)!.channelPrompt).toContain('用 assign_task 派给对应的成员')
     expect(await c.toolPropose(s.sessionId, '后端', '加日志')).toContain('派活的轮数')
     const held = texts(c, ch).at(-1)!
     expect(held.proposal).toMatchObject({ state: 'open', held: 'rounds' })
@@ -655,9 +666,10 @@ describe('牵头派活自动放行', () => {
     await settle()
     const report = texts(c, ch).find(m => m.authorId === fe && m.text.includes('结尾'))!
     const wake = sends().at(-1)!
-    expect(wake.text).toContain('你是这个频道的牵头')
+    expect(wake.channelPrompt).toContain('你是这个频道的牵头')
+    expect(wake.origin?.sources[0]).toMatchObject({ kind: 'result', authorId: fe, sourceMessageId: report.id })
     expect(wake.text).not.toContain('结尾')
-    expect(wake.text).toContain(`（全文 ${report.text.length} 字，用 thread_read(id="${report.id}") 读）`)
+    expect(wake.channelPrompt).toContain(`（全文 ${report.text.length} 字，用 thread_read(id="${report.id}") 读）`)
     const first = c.toolThread(wake.sessionId, report.id)
     expect(Buffer.byteLength(first)).toBeLessThan(10_000)
     const offset = Number(first.match(/offset=(\d+)/)?.[1])
@@ -798,7 +810,16 @@ describe('牵头派活自动放行', () => {
     const wakes = tasks(c, ch).filter(t => t.wake)
     expect(wakes).toHaveLength(1)
     expect(wakes[0]).toMatchObject({ assigneeId: lead, wake: { from: ['前端', '后端'] }, reused: { context: 5 } })
-    expect(sends().at(-1)!.sessionId).toBe(s.sessionId)
+    expect(sends().at(-1)!).toMatchObject({
+      sessionId: s.sessionId,
+      text: '登录页改好了\n\n接口加好了',
+      origin: {
+        sources: [
+          { kind: 'result', authorName: '前端', end: 6 },
+          { kind: 'result', authorName: '后端', end: 13 },
+        ],
+      },
+    })
   })
 })
 

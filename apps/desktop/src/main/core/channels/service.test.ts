@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MessageInput } from '@pixelsky/protocol'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSnapshot, SessionSummary } from '@pixelsky/protocol'
 import {
   RELAY_PRESETS,
@@ -56,7 +57,7 @@ function fakeEngine() {
   const sends = () =>
     calls
       .filter(c => c.channel === 'engine:send')
-      .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as { text: string; clientMessageId: string }) }))
+      .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as MessageInput) }))
   return { calls, sessions, snapshots, call, sends, fail, images }
 }
 
@@ -1916,9 +1917,10 @@ describe('协作频道：关联已有对话（session_read）与绑定会话在�
     await c.post(channelId, { text: '@前端助手 按关联对话写拦截器', clientId: 'k1' })
     await settle()
     const send = engine.sends().at(-1)!
-    expect(send.text).toContain('频道里关联的对话')
-    expect(send.text).toContain('[sess-ref] 鉴权方案讨论')
-    expect(send.text).toContain('session_read')
+    expect(send.text).toBe('@前端助手 按关联对话写拦截器')
+    expect(send.channelPrompt).toContain('频道里关联的对话')
+    expect(send.channelPrompt).toContain('[sess-ref] 鉴权方案讨论')
+    expect(send.channelPrompt).toContain('session_read')
 
     expect(await c.toolSessionRead(send.sessionId, 'sess-ref', { turn: 1, count: 2 })).toBe('对话 sess-ref 原文')
     expect(readCalls).toEqual([{ id: 'sess-ref', turn: 1, count: 2 }])

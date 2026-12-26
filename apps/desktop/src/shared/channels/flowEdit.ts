@@ -1,7 +1,23 @@
 // 删流程里的一步（草稿编辑和开工后都用）：依赖它的步骤改接它的上游，审它的步骤一起删掉。纯函数，主进程和界面共用
 
+import type { FlowStep } from '../types/channels'
+
 /** 一个流程最多几步（审查也算一步） */
 export const FLOW_MAX_STEPS = 9
+
+/** 按原计划序号解析直接依赖，保留审查步骤。只有未交付的依赖才会阻塞下游。 */
+export function flowDependencies(
+  steps: readonly FlowStep[],
+  step: FlowStep,
+  memberName: (id: string) => string,
+  waitingOnly = false,
+) {
+  return steps.flatMap((s, i) =>
+    step.deps.includes(s.id) && (!waitingOnly || s.status !== 'delivered')
+      ? [{ id: s.id, number: i + 1, title: s.title, memberName: memberName(s.memberId) }]
+      : [],
+  )
+}
 
 /** 只用到的字段：草稿步骤（FlowStepInput）和运行中的步骤（FlowStep）都能传 */
 export interface EditableStep {

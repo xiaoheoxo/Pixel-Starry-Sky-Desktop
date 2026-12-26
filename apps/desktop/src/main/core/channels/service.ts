@@ -129,7 +129,7 @@ import { countsUnread, threadMessages, threadRootOf } from '../../../shared/chan
 import { cleanAvatar } from '../../../shared/channels/avatar'
 import { cleanMemberLimits, dailyState, dayKey } from '../../../shared/channels/memberLimits'
 import { cleanFolders, cleanRoles, folderName, samePath, workspaceText } from '../../../shared/channels/workspace'
-import { addFlowReviewer, removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
+import { addFlowReviewer, flowDependencies, removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
 import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
 import { normalizeDecisions, parseDecideItem } from '../../../shared/channels/decisions'
@@ -205,7 +205,6 @@ import {
   missingNote,
   followUpPrompt,
   resolvePrompt,
-  HISTORY_WITH_TOOLS,
   RESULT_MAX,
   fullNote,
   resultLength,
@@ -264,7 +263,9 @@ import {
 } from './flow'
 import {
   changedFiles,
+  channelInput,
   clientMessageId,
+  type ChannelPost,
   CHANNEL_TOOLS,
   AUTO_SENT,
   isChannelSent,
@@ -397,7 +398,7 @@ export interface ChannelsDeps {
   teamTiming?: { progressMs?: number; statusMs?: number }
   /** 生成的图放进频道前整理（主进程的 fitImage：补宽高、超限转 JPEG，docs/ui/channel-image-gen.md）；没接时只收放得下的 */
   fitImage?: FitImage
-  /** 本机会话挂了频道工具（main/channels/channel-mcp.ts）：派活提示词只带最近几条、说明怎么用工具 */
+  /** 本机桌面注册频道工具，成员和讨论由会话按需读取。 */
   channelTools?: boolean
   /**
    * 成员能换的模型（docs/ui/channels-member-tools.md §1.2）：自有账号是引擎目录，平台是线路的，自定义接口是接口里列的；
@@ -640,9 +641,9 @@ export class Channels {
             this.saveRuns()
             void this.pump(run.memberId)
           },
-          nextRound: (card, run, prompt, fresh, ref, memberId, wakeup, attach) =>
-            this.nextRound(card, run, prompt, fresh, ref, memberId, attach, wakeup ? { wakeup } : undefined),
-          addFollowUp: (taskId, text, ref, attach) => this.addTeamFollowUp(taskId, text, ref, attach),
+          nextRound: (card, run, prompt, fresh, ref, memberId, wakeup, attach, posts) =>
+            this.nextRound(card, run, prompt, fresh, ref, memberId, attach, { wakeup, posts }),
+          addFollowUp: (taskId, text, ref, attach, post) => this.addTeamFollowUp(taskId, text, ref, attach, post),
           action: (taskId, action) => this.runAction(taskId, action),
           setFinal: (taskId, final) => {
             const run = this.store.runs.get(taskId)
@@ -708,9 +709,14 @@ export class Channels {
   }
 
   /** 派活提示词里的工作区一段和成员在这个频道的职责 */
-  private workspaceOf(c: StoredChannel, member: AgentConfig): { workspace: string; duty: string } {
+  private workspaceOf(c: StoredChannel, member: AgentConfig, compact = false): { workspace: string; duty: string } {
     return {
-      workspace: workspaceText(this.foldersOf(c), this.workDirOf(c, member).path, this.deps.locale() === 'en-US'),
+      workspace: workspaceText(
+        this.foldersOf(c),
+        this.workDirOf(c, member).path,
+        this.deps.locale() === 'en-US',
+        compact && !member.copyId && !usesTaskCopies(member),
+      ),
       duty: c.roles?.[member.id]?.duty ?? '',
     }
   }
@@ -718,11 +724,9 @@ export class Channels {
   /** 拟计划提示词里的工作区一段：拟计划的成员不在了就只列文件夹 */
   private planWorkspace(c: StoredChannel, memberId: string): { workspace?: string } {
     const member = this.member(memberId)
-    const workspace = workspaceText(
-      this.foldersOf(c),
-      member ? this.workDirOf(c, member).path : null,
-      this.deps.locale() === 'en-US',
-    )
+    const workspace = member
+      ? this.workspaceOf(c, member, true).workspace
+      : workspaceText(this.foldersOf(c), null, this.deps.locale() === 'en-US')
     return workspace ? { workspace } : {}
   }
 
@@ -2155,7 +2159,7 @@ export class Channels {
     }
   }
 
-  /** 第一次派给成员的提示词：带最近的讨论和被引用的消息；relay 是别的 AI 成员交过来的（谁交的、要求、交接内容） */
+  /** 第一次派给成员的提示词：保留引用和必要约束；relay 是别的 AI 成员交过来的（谁交的、要求、交接内容） */
   private freshPrompt(
     c: StoredChannel,
     source: ChannelTextMessage,
@@ -2166,9 +2170,10 @@ export class Channels {
   ): string {
     const list = this.store.messages.get(c.id) ?? []
     const locale = this.deps.locale()
-    // 一直用同一个会话：只补上次派给它之后的消息
+    // 有频道工具时讨论按需读取；没有工具时随任务带上可用的最近讨论。
+    const tools = this.hasChannelTools(member)
     let since: number | null = null
-    if (shared && member.sharedSessionId)
+    if (!tools && shared && member.sharedSessionId)
       for (const m of list)
         if (
           m.kind === 'task' &&
@@ -2178,8 +2183,6 @@ export class Channels {
         )
           since = m.at
     const quoted = replyToId ? list.find(m => m.id === replyToId) : undefined
-    // 本机会话挂频道工具（docs/ui/channels-collab-v2.md §1）：能自己往前翻，只带最近几条
-    const tools = this.hasChannelTools(member)
     let quotedText = quoted?.kind === 'task' ? quoted.title : null
     if (quoted?.kind === 'message') {
       // 本机结果保存全文后，引用时仍限制带进提示词的长度。
@@ -2198,15 +2201,16 @@ export class Channels {
       linkedSessions: this.linkedSessionRefs(c),
       author: relay ? relay.author : this.nameOf(SELF_ID),
       instructions: member.instructions,
-      ...this.workspaceOf(c, member),
-      history: historyLines(list, {
-        beforeId: source.id,
-        since,
-        skip: replyToId,
-        ...(tools ? { limit: HISTORY_WITH_TOOLS } : {}),
-        nameOf: this.nameOf,
-        locale,
-      }),
+      ...this.workspaceOf(c, member, tools),
+      history: tools
+        ? []
+        : historyLines(list, {
+            beforeId: source.id,
+            since,
+            skip: replyToId,
+            nameOf: this.nameOf,
+            locale,
+          }),
       quoted: quotedText,
       request: relay ? relay.request : source.text,
       attached: source.attached ? { images: source.attached.images.length, files: source.attached.files.length } : null,
@@ -2214,25 +2218,8 @@ export class Channels {
       handoff: relay?.handoff ?? null,
       leadWake: c.leadWake,
       dispatchOnly: c.leadDispatchOnly,
-      leadMembers:
-        tools && c.lead === member.id
-          ? c.memberIds.flatMap(id => {
-              const peer = id !== member.id && this.member(id)
-              if (!peer) return []
-              const role = roleLine(c.roles?.[id]?.duty?.trim() || peer.instructions)
-              return [[peer.name, peer.engine, peer.settings.model, role].filter(Boolean).join(' · ')]
-            })
-          : undefined,
-      peers: c.relay ? this.relayPeers(c, member.id) : null,
-      tools: tools
-        ? {
-            relay: !!c.relay,
-            auto: (() => {
-              const rules = leadAutoOf(c, this.store.leadAutoPolicy)
-              return rules.on && c.lead === member.id ? { perBatch: leadAutoBatch(rules) } : null
-            })(),
-          }
-        : null,
+      peers: !tools && c.relay ? this.relayPeers(c, member.id) : null,
+      tools: tools ? { relay: !!c.relay, lead: c.lead === member.id } : null,
     })
   }
 
@@ -2440,7 +2427,18 @@ export class Channels {
     if (chat) task.chat = chat
     void this.store.append(task).catch(e => this.deps.log?.('保存频道消息失败', e))
     this.pushMessage(task)
-    const prompt = this.freshPrompt(c, source, member, replyToId, member.mode === 'shared', relay)
+    // 确认提议的人是派活人，气泡仍标明最初写下提议的成员。
+    const authorId = relay?.from ?? source.authorId
+    const post: ChannelPost = {
+      kind: task.wake ? 'result' : 'proposal',
+      authorId,
+      authorName: relay?.author ?? this.nameOf(authorId),
+      sourceMessageId: source.id,
+      text: task.wake && relay?.handoff ? relay.handoff.reply : text.trim(),
+      ...(task.wake ? { title: relay?.handoff?.title, taskId: source.taskId ?? undefined } : {}),
+    }
+    const partial = member.mode === 'shared' && !this.hasChannelTools(member)
+    const prompt = this.freshPrompt(c, source, member, replyToId, partial, relay)
     const attach = [...new Set([...(source.attached ? [source.id] : []), ...inherit])]
     const run: TaskRun = {
       taskId: task.id,
@@ -2452,8 +2450,9 @@ export class Channels {
       sessionId: null,
       clientMessageId: null,
       prompt,
+      posts: [post],
       // 共用会话被删了、要新开时，带完整的讨论
-      freshPrompt: member.mode === 'shared' ? this.freshPrompt(c, source, member, replyToId, false, relay) : prompt,
+      freshPrompt: partial ? this.freshPrompt(c, source, member, replyToId, false, relay) : prompt,
       started: false,
       turnId: null,
       requests: [],
@@ -2467,7 +2466,9 @@ export class Channels {
     }
     this.store.runs.set(task.id, run)
     this.saveRuns()
-    void this.pump(memberId)
+    // flushWakes 在同一调用栈逐项并入结果。先收齐再派发，避免第一项就把卡片置为 sent。
+    if (task.wake) queueMicrotask(() => void this.pump(memberId))
+    else void this.pump(memberId)
     return task.id
   }
 
@@ -2588,7 +2589,15 @@ export class Channels {
     const open = this.openWake(c.id, lead, relay.chain)
     const openTask = open && this.taskOf(open)
     if (open && openTask?.wake) {
-      this.mergeIntoRun(open, leadWakeMore(locale, handoff, this.hasChannelTools(leader)), inherit)
+      this.mergeIntoRun(open, leadWakeMore(locale, handoff, this.hasChannelTools(leader)), inherit, {
+        kind: 'result',
+        authorId: run.memberId,
+        authorName: from,
+        sourceMessageId: result.id,
+        taskId: run.taskId,
+        title: handoff.title,
+        text: handoff.reply,
+      })
       if (inherit.length)
         this.patch(c.id, openTask.id, { attach: [...new Set([...(openTask.attach ?? []), ...inherit])] })
       this.patch(c.id, openTask.id, { wake: { from: [...openTask.wake.from, from].slice(-20) } })
@@ -2615,12 +2624,13 @@ export class Channels {
   }
 
   /** 并进一项还没做完的活：排着的拼进这一轮的提示词，在做的记成追加要求（做完接着发）；带的附件跟着走 */
-  private mergeIntoRun(open: TaskRun, more: string, inherit: string[] = []): void {
+  private mergeIntoRun(open: TaskRun, more: string, inherit: string[] = [], post?: ChannelPost): void {
     this.store.runs.set(
       open.taskId,
       open.phase === 'waiting'
         ? {
             ...open,
+            ...(post && open.posts ? { posts: [...open.posts, post] } : {}),
             prompt: `${open.prompt}\n\n${more}`,
             freshPrompt: `${open.freshPrompt}\n\n${more}`,
             ...(inherit.length ? { attach: [...new Set([...(open.attach ?? []), ...inherit])] } : {}),
@@ -2628,6 +2638,7 @@ export class Channels {
         : {
             ...open,
             followUps: [...open.followUps, more],
+            ...(post ? { followUpPosts: [...(open.followUpPosts ?? []), post] } : {}),
             ...(inherit.length ? { followUpAttach: [...(open.followUpAttach ?? []), ...inherit] } : {}),
           },
     )
@@ -2648,12 +2659,20 @@ export class Channels {
       text: [source.text, note].filter(Boolean).join('\n'),
     })
     const run = this.store.runs.get(task.id)
+    const post: ChannelPost = {
+      kind: 'followUp',
+      authorId: source.authorId,
+      authorName: this.nameOf(source.authorId),
+      sourceMessageId: source.id,
+      text: source.text.trim(),
+    }
     const attach = source.attached ? [source.id] : []
     if (attach.length) this.patch(c.id, task.id, { attach: [...(task.attach ?? []), ...attach] })
     if (run && run.phase !== 'ended') {
       this.store.runs.set(task.id, {
         ...run,
         followUps: [...run.followUps, text],
+        followUpPosts: [...(run.followUpPosts ?? []), post],
         ...(attach.length ? { followUpAttach: [...(run.followUpAttach ?? []), ...attach] } : {}),
       })
       this.saveRuns()
@@ -2667,6 +2686,7 @@ export class Channels {
       undefined,
       undefined,
       attach,
+      { posts: [post] },
     )
   }
 
@@ -3353,15 +3373,95 @@ export class Channels {
       ]
         .filter(Boolean)
         .join('\n')
-      await this.deps.call('engine:send', [
-        sessionId,
-        { text: lost ? `${text}\n\n${lost}` : text, clientMessageId: cmid, ...extra.input },
-      ])
+      const input = this.taskInput(task, member, current, lost ? `${text}\n\n${lost}` : text)
+      // 只有附件且全部带不上时，仍需把原因送达。
+      if (!input.text && !extra.input.attachments?.length && !extra.input.files?.length) {
+        input.text = lost || task.title
+        const last = input.origin?.sources.at(-1)
+        if (last) last.end = input.text.length
+      }
+      await this.deps.call('engine:send', [sessionId, { ...input, ...extra.input }])
     } catch (error) {
       const latest = this.store.runs.get(run.taskId)
       if (latest && latest.phase === 'sent' && !latest.started)
         this.finish(latest, { status: 'failed', error: message(error) })
     }
+  }
+
+  private taskInput(
+    task: ChannelTask,
+    member: AgentConfig,
+    run: Pick<TaskRun, 'taskId' | 'channelId' | 'round' | 'posts' | 'wakeup' | 'team'>,
+    prompt: string,
+  ): MessageInput {
+    const local = !run.team && this.store.channels.get(run.channelId)
+    const channel = run.team ? this.team?.channelInfo(run.channelId) : local
+    if (!channel || !this.hasChannelTools(member)) return channelInput(run, prompt, null)
+    const ref = task.flow
+    const message = ref && this.flowMessage(run.channelId, ref.messageId)
+    let posts = run.posts
+    let assignment
+    if (!posts?.length && message && ref) {
+      const { planner, steps } = message.flow
+      const step = steps.find(s => s.id === ref.stepId)
+      if (step) {
+        const title = `${this.stepNo(message.flow, step.id)} ${step.title}`
+        assignment = {
+          number: steps.indexOf(step) + 1,
+          titleLength: step.title.length,
+          deps: flowDependencies(steps, step, id => this.nameOf(id)),
+        }
+        const text = step.goal && step.goal !== step.title ? `${title}\n${step.goal}` : title
+        posts = [this.flowPost('step', planner?.memberId ?? message.authorId, text, message.id)]
+      } else if (!ref.stepId && planner) {
+        posts = [this.flowPost('proposal', message.authorId, planner.request, planner.sourceId ?? message.id)]
+      }
+    }
+    return channelInput({ ...run, posts }, prompt, {
+      channelName: channel.name,
+      taskAt: task.at,
+      assigneeId: run.team?.agentId ?? member.id,
+      assigneeName: member.name,
+      lead: !!local && local.lead === member.id && !task.parentTaskId,
+      tools: !run.team,
+      ...(ref && message ? { flow: { ...ref, at: message.at, title: message.flow.title, assignment } } : {}),
+    })
+  }
+
+  /** 旧版流程首轮只存了提示词。仅在任务、会话和步骤都吻合时补显示信息，不改引擎历史。 */
+  restoreFlowTurns(opened: OpenedSession): OpenedSession {
+    const { snapshot } = opened
+    let items: Item[] | undefined
+    for (const [i, item] of snapshot.items.entries()) {
+      if (item.kind !== 'user' || !isChannelSent(item.id) || !item.id.endsWith('-1')) continue
+      const prior = item.origin
+      if (prior && (!prior.flow?.stepId || prior.flow.assignment || prior.sources[0]?.kind !== 'step')) continue
+      const task = this.store.task(item.id.slice(3, -2))
+      if (!task?.flow?.stepId || task.sessionId !== snapshot.record.id || item.id !== clientMessageId(task.id, 1))
+        continue
+      const member = this.member(task.assigneeId)
+      const message = this.flowMessage(task.channelId, task.flow.messageId)
+      if (!member || !message?.flow.steps.some(s => s.id === task.flow?.stepId && s.taskId === task.id)) continue
+      const run = { taskId: task.id, channelId: task.channelId, round: 1 }
+      const { origin, text } = this.taskInput(task, member, run, item.text)
+      if (!origin) continue
+      if (prior?.flow) {
+        // 已有卡片只补同一条分派的引用。计划改过、序号或原文对不上时保留旧快照。
+        if (
+          prior.flow.messageId !== task.flow.messageId ||
+          prior.flow.stepId !== task.flow.stepId ||
+          item.text !== text ||
+          !origin.flow?.assignment
+        )
+          continue
+        items ??= snapshot.items.slice()
+        items[i] = { ...item, origin: { ...prior, flow: { ...prior.flow, assignment: origin.flow.assignment } } }
+        continue
+      }
+      items ??= snapshot.items.slice()
+      items[i] = { ...item, text, origin: { ...origin, cwd: snapshot.record.cwd } }
+    }
+    return items ? { ...opened, snapshot: { ...snapshot, items } } : opened
   }
 
   /**
@@ -3606,7 +3706,10 @@ export class Channels {
                 inherit,
               )
             if (task.parentTaskId && !run.followUps.length)
-              this.returnAssignment(task, leadWakeMore(locale, handoff, true), result.attached ? [result.id] : [])
+              this.returnAssignment(task, leadWakeMore(locale, handoff, true), result.attached ? [result.id] : [], {
+                id: result.id,
+                text: handoff.reply,
+              })
             if (wake) this.wakeLeadBatched(latest, task, { result, run, handoff, inherit, relay: wake.relay })
           }
           if (c && images.length) void this.attachRunImages(run, result, images, locale).then(send)
@@ -3652,7 +3755,10 @@ export class Channels {
           run.memberId,
           run.followUpAttach,
           // 这一轮因为有追加要求没跑检查：改过的文件带到下一轮，那一轮只回答、没再改时也照样检查它们
-          run.files ? { files: run.files } : undefined,
+          {
+            ...(run.files ? { files: run.files } : {}),
+            ...(run.flow || run.followUpPosts?.length === run.followUps.length ? { posts: run.followUpPosts } : {}),
+          },
         )
         return
       }
@@ -3871,6 +3977,10 @@ export class Channels {
       if (next < whole.length) head += `\n…${fullNote(this.deps.locale(), root.id, resultLength(whole), next)}`
       if (offset) return head
     } else head = this.toolLine(root.kind === 'message' ? { ...root, threadId: null } : root, items.length) ?? root.id
+    if (replyOffset === undefined && root.kind === 'task' && root.flow) {
+      const flow = this.flowMessage(c.id, root.flow.messageId)?.flow
+      if (flow) head += `\n${flow.title}\n${this.flowLines(flow).join('\n')}`
+    }
     if (replyOffset !== undefined && (replyOffset < 0 || replyOffset >= items.length))
       throw new Error(`串里只有 ${items.length} 条回复`)
     if (!items.length) return `${head}\n串里没有其他回复。`
@@ -4194,9 +4304,16 @@ export class Channels {
     const text = this.toolRequest(raw)
     this.countTool(run, 'replies', TOOL_REPLIES_MAX)
     const more = followUpPrompt({ locale: this.deps.locale(), channel: c.name, author: member.name, text })
-    this.mergeIntoRun(target, more)
+    const sourceMessageId = randomUUID()
+    this.mergeIntoRun(target, more, [], {
+      kind: 'followUp',
+      authorId: member.id,
+      authorName: member.name,
+      sourceMessageId,
+      text,
+    })
     this.saveRuns()
-    await this.threadNote(c.id, child.id, member.id, text)
+    await this.threadNote(c.id, child.id, member.id, text, sourceMessageId)
     return target.phase === 'waiting' ? '已补充到排队中的任务。' : '已追加到成员当前轮次之后。'
   }
 
@@ -4223,10 +4340,23 @@ export class Channels {
   }
 
   /** 成员回传沿用原任务及其会话。用户停止任务、换掉主 Agent 或封存频道后不能自动重开。 */
-  private returnAssignment(task: ChannelTask, text: string, attach: string[] = []): void {
+  private returnAssignment(
+    task: ChannelTask,
+    text: string,
+    attach: string[] = [],
+    result?: { id: string; text: string },
+  ): void {
     if (!task.parentTaskId) return
     const report = `[task_id=${task.id} · ${this.nameOf(task.assigneeId)} · ${task.title}]\n${text}`
-    this.deliverAssignment(task.channelId, task.parentTaskId, task.id, report, attach)
+    this.deliverAssignment(task.channelId, task.parentTaskId, task.id, report, attach, {
+      kind: 'result',
+      authorId: task.assigneeId,
+      authorName: this.nameOf(task.assigneeId),
+      sourceMessageId: result?.id,
+      text: result?.text || text,
+      taskId: task.id,
+      title: task.title,
+    })
   }
 
   private deliverAssignment(
@@ -4235,6 +4365,7 @@ export class Channels {
     id: string,
     report: string,
     attach: string[] = [],
+    post?: ChannelPost,
   ): void {
     const parent = this.store.task(parentId)
     const c = this.store.channels.get(channelId)
@@ -4257,7 +4388,7 @@ export class Channels {
     }
     const open = this.store.runs.get(parent.id)
     if (open && open.phase !== 'ended') {
-      this.mergeIntoRun(open, report, attach)
+      this.mergeIntoRun(open, report, attach, post)
       this.saveRuns()
       return
     }
@@ -4267,7 +4398,16 @@ export class Channels {
     const source = this.store.messages.get(c.id)?.find(m => m.id === parent.sourceMessageId)
     const fresh =
       source?.kind === 'message' ? this.freshPrompt(c, source, member, source.replyToId ?? null, false) : parent.title
-    this.nextRound(parent, open ?? null, report, fresh + '\n\n' + report, undefined, undefined, attach)
+    this.nextRound(
+      parent,
+      open ?? null,
+      report,
+      fresh + '\n\n' + report,
+      undefined,
+      undefined,
+      attach,
+      post ? { posts: [post] } : undefined,
+    )
   }
 
   /** assign_task 与 task_propose 共用审批、去重、附件和预算检查。只有前者绑定派活的原任务。 */
@@ -4577,6 +4717,7 @@ export class Channels {
     return {
       name: m.name,
       member: m,
+      duty: c.roles?.[id]?.duty ?? undefined,
       self: m.id === selfId,
       lead: c.lead === m.id,
       route,
@@ -4931,7 +5072,7 @@ export class Channels {
     if (!target || !c.memberIds.includes(target.id)) throw new Error('成员已经不在这个频道里了')
     const taskId = this.newTask(
       c,
-      { ...m, authorId: SELF_ID, text: m.proposal.request },
+      { ...m, text: m.proposal.request },
       target.id,
       m.replyToId ?? null,
       undefined,
@@ -5026,7 +5167,18 @@ export class Channels {
     }
   }
 
-  /** 一步的提示词：整个流程、依赖步骤交上来的、审查的目标；汇总步骤带上所有交付了的 */
+  /** 完整分工和进度只在查阅任务串、唤醒时需要。 */
+  private flowLines(flow: ChannelFlow, summaries = false): string[] {
+    const en = this.deps.locale() === 'en-US'
+    const status = STEP_STATUS[en ? 'en' : 'zh']
+    return flow.steps.map(
+      s =>
+        `${this.stepNo(flow, s.id)} ${s.title} · ${this.nameOf(s.memberId)} · ${status[s.status]}` +
+        (summaries && s.result?.summary ? `${en ? ': ' : '：'}${s.result.summary}` : ''),
+    )
+  }
+
+  /** 只带当前步骤依赖的交付和审查目标。汇总步骤需要所有交付。 */
   private stepPrompt(
     c: StoredChannel,
     flow: ChannelFlow,
@@ -5050,7 +5202,6 @@ export class Channels {
         })
       : []
     const locale = this.deps.locale()
-    const status = STEP_STATUS[locale === 'en-US' ? 'en' : 'zh']
     const delivered = flow.steps.filter(s => s.status === 'delivered' && s.id !== step.id && s.id !== step.target)
     // 修改步骤：调研和改动说明都给它（调研交的「文件:行号」就是它的阅读清单）
     const inputs =
@@ -5067,17 +5218,11 @@ export class Channels {
       notes: c.notes ?? null,
       pinned: this.pinnedLines(c),
       linkedSessions: this.linkedSessionRefs(c),
-      instructions: this.member(step.memberId)?.instructions ?? '',
-      ...(stepMember ? this.workspaceOf(c, stepMember) : {}),
+      instructions: stepMember?.instructions ?? '',
+      ...(stepMember ? this.workspaceOf(c, stepMember, true) : {}),
+      attached: !!flow.attach?.length,
       flow: flow.title,
       brief: flow.brief ?? null,
-      lines: flow.steps.map(s => ({
-        no: this.stepNo(flow, s.id),
-        title: s.title,
-        member: this.nameOf(s.memberId),
-        status: status[s.id === step.id ? 'running' : s.status],
-        self: s.id === step.id,
-      })),
       step: {
         no: this.stepNo(flow, step.id),
         title: step.title,
@@ -5087,7 +5232,6 @@ export class Channels {
       },
       inputs: inputs.map(s => this.flowInput(flow, s)),
       target: target ? this.flowInput(flow, target) : null,
-      peers: [...new Set(flow.steps.map(s => s.memberId))].filter(id => id !== step.memberId).map(this.nameOf),
       copy,
       merge,
       overlap: (overlap ?? []).map(o => ({ path: o.path, steps: o.steps.map(id => this.stepNo(flow, id)) })),
@@ -5153,13 +5297,33 @@ export class Channels {
     return task.id
   }
 
+  private flowPost(kind: ChannelPost['kind'], authorId: string, text: string, sourceMessageId?: string): ChannelPost {
+    return { kind, authorId, authorName: this.nameOf(authorId), text, sourceMessageId }
+  }
+
+  private flowAnswer(taskId: string, from: string, text: string): void {
+    this.flowRound(taskId, flowAnswerPrompt(this.deps.locale(), this.nameOf(from), text), {
+      posts: [this.flowPost('result', from, text)],
+      ask: undefined,
+      answer: undefined,
+      reminded: false,
+    })
+  }
+
   /** 给流程里的一张卡再来一轮；它还在做（或排着）时排在这一轮后面 */
   private flowRound(taskId: string, text: string, extra: Partial<TaskRun> = {}): void {
     const task = this.store.task(taskId)
     if (!task?.flow) return
     const run = this.store.runs.get(taskId)
+    const posts = extra.answering
+      ? [this.flowPost('question', extra.answering.from, extra.answering.question)]
+      : (extra.posts ?? [this.flowPost(extra.reminded ? 'reminder' : 'resume', task.assigneeId, task.title)])
     if (run && run.phase !== 'ended') {
-      this.store.runs.set(taskId, { ...run, followUps: [...run.followUps, text] })
+      this.store.runs.set(taskId, {
+        ...run,
+        followUps: [...run.followUps, text],
+        followUpPosts: [...(run.followUpPosts ?? []), ...posts],
+      })
       this.saveRuns()
       return
     }
@@ -5168,7 +5332,11 @@ export class Channels {
     const step = m?.flow.steps.find(s => s.id === task.flow!.stepId)
     const c = this.store.channels.get(task.channelId)
     const fresh = m && step && c ? `${this.stepPrompt(c, m.flow, step)}\n\n${text}` : text
-    this.nextRound(task, run ?? null, text, fresh, undefined, undefined, undefined, { flow: task.flow, ...extra })
+    this.nextRound(task, run ?? null, text, fresh, undefined, undefined, undefined, {
+      flow: task.flow,
+      ...extra,
+      posts,
+    })
   }
 
   /** 失败 / 停下的一步在卡片上点了重试（或继续流程）：步骤回到进行中 */
@@ -5571,6 +5739,7 @@ export class Channels {
         this.updateFlow(channelId, messageId, f => withStep(f, id, { status: 'running' }))
         if (target)
           this.flowRound(step.taskId, flowReviewAgainPrompt(this.deps.locale(), this.flowInput(flow, target)), {
+            posts: [this.flowPost('reviewAgain', target.memberId, target.result?.summary || target.title)],
             reminded: false,
           })
         continue
@@ -5691,11 +5860,7 @@ export class Channels {
       this.flowRound(run.taskId, flowAskPrompt(locale, this.nameOf(q.from), q.question), { answering: q, inbox: rest })
     else if (s.status === 'asking' && r.answer) {
       this.updateFlow(run.channelId, messageId, f => withStep(f, stepId, { status: 'running' }))
-      this.flowRound(run.taskId, flowAnswerPrompt(locale, this.nameOf(r.answer.from), r.answer.text), {
-        ask: undefined,
-        answer: undefined,
-        reminded: false,
-      })
+      this.flowAnswer(run.taskId, r.answer.from, r.answer.text)
     } else if (s.status === 'running' && flow.status === 'running') {
       if (r.reminded) this.pauseFlow(run.channelId, messageId, 'no-delivery', stepId)
       else if (!this.overLimit(run.channelId, messageId, stepId))
@@ -5770,7 +5935,12 @@ export class Channels {
         rejects,
         next?.maxRejects ?? rejects,
       ),
-      { reminded: false },
+      {
+        reminded: false,
+        posts: round.rejecting.map(r =>
+          this.flowPost('revision', r.memberId, r.result?.issues?.join('\n') || r.result?.summary || r.title),
+        ),
+      },
     )
   }
 
@@ -5791,11 +5961,7 @@ export class Channels {
     // 提问的人没等、已经交付了：回答只留在频道里
     if (step.status !== 'asking') return
     this.updateFlow(asker.channelId, asker.flow!.messageId, f => withStep(f, step.id, { status: 'running' }))
-    this.flowRound(q.fromTaskId, flowAnswerPrompt(locale, this.nameOf(run.memberId), text), {
-      ask: undefined,
-      answer: undefined,
-      reminded: false,
-    })
+    this.flowAnswer(q.fromTaskId, run.memberId, text)
   }
 
   /** 调 task_done / member_ask 的会话：只认正在做的、流程里的那一轮（不兜底到最近的卡，免得迟到的调用记错） */
@@ -6096,10 +6262,16 @@ export class Channels {
   }
 
   /** 在一张任务卡的讨论串里记一句（问题、回答），频道里看得到 */
-  private async threadNote(channelId: string, taskId: string, authorId: string, text: string): Promise<void> {
+  private async threadNote(
+    channelId: string,
+    taskId: string,
+    authorId: string,
+    text: string,
+    id = randomUUID(),
+  ): Promise<void> {
     const note: ChannelTextMessage = {
       kind: 'message',
-      id: randomUUID(),
+      id,
       channelId,
       at: this.now(),
       authorId,
@@ -6523,6 +6695,7 @@ export class Channels {
         brief: f.brief ?? null,
         attached: !!(m.attached?.images.length || m.attached?.files.length),
       }),
+      { posts: [this.flowPost('followUp', m.authorId, m.text, m.id)] },
     )
     return { ...draft, chat }
   }
@@ -6962,7 +7135,11 @@ export class Channels {
           ...(x.since ? { since: { ...x.since, at: this.now() } } : {}),
         }))
         if (a.decision === 'approve') this.advance(channelId, messageId)
-        else this.flowRound(step.taskId, flowGatePrompt(locale, note), { reminded: false })
+        else
+          this.flowRound(step.taskId, flowGatePrompt(locale, note), {
+            reminded: false,
+            posts: [this.flowPost('revision', SELF_ID, note)],
+          })
         break
       }
       case 'answers': {
@@ -7001,6 +7178,7 @@ export class Channels {
             locale,
             qs.map((q, i) => ({ q: q.q, a: answers[i] })),
           ),
+          { posts: [this.flowPost('result', SELF_ID, reply.text, reply.id)] },
         )
         break
       }
@@ -7087,11 +7265,7 @@ export class Channels {
           this.saveRuns()
         } else {
           this.updateFlow(channelId, messageId, x => withStep(x, step.id, { status: 'running' }))
-          this.flowRound(step.taskId, flowAnswerPrompt(locale, this.nameOf(SELF_ID), text), {
-            ask: undefined,
-            answer: undefined,
-            reminded: false,
-          })
+          this.flowAnswer(step.taskId, SELF_ID, text)
         }
         await this.threadNote(c.id, step.taskId, SELF_ID, text)
         break
@@ -7706,18 +7880,13 @@ export class Channels {
   private wakeupTarget(c: StoredChannel, on: string, tools: boolean): WakeupTarget {
     const list = this.store.messages.get(c.id) ?? []
     const m = list.find(x => x.id === on)
-    const en = this.deps.locale() === 'en-US'
     if (m?.kind === 'message' && m.flow) {
       const f = m.flow
       return {
         kind: 'flow',
         title: f.title,
         status: f.status,
-        steps: f.steps.map(
-          s =>
-            `${this.stepNo(f, s.id)} ${s.title} · ${this.nameOf(s.memberId)} · ${STEP_STATUS[en ? 'en' : 'zh'][s.status]}` +
-            (s.result?.summary ? `${en ? ': ' : '：'}${s.result.summary}` : ''),
-        ),
+        steps: this.flowLines(f, true),
       }
     }
     if (m?.kind !== 'task') throw new Error('盯的卡不在了')
@@ -8152,7 +8321,12 @@ export class Channels {
         ? undefined
         : (run?.attach ?? (source?.kind === 'message' && source.attached ? [source.id] : undefined))
       // 重试唤醒的一轮还算唤醒轮（§11.6）：回 [silent] 照样静默、不清要你决定的事
-      const extra = run?.wakeup ? { wakeup: run.wakeup } : undefined
+      // 接着原会话重试只发「继续」。重开会话才重发原提议，不能把那次的作者误标成这次的发起人。
+      const posts: ChannelPost[] | undefined =
+        run?.started && this.sessionExists(run.sessionId)
+          ? [{ kind: 'followUp', authorId: SELF_ID, authorName: this.nameOf(SELF_ID), text: prompt }]
+          : run?.posts
+      const extra = run?.wakeup ? { wakeup: run.wakeup } : { posts }
       this.nextRound(task, run ?? null, prompt, fresh, undefined, undefined, attach, extra)
       return
     }
@@ -8535,12 +8709,13 @@ export class Channels {
   }
 
   /** 这一轮还没做完时又有人追加要求：攒着，做完接着发；云端卡片已回到排队，把现在的状态写回去 */
-  private addTeamFollowUp(taskId: string, text: string, team: TeamRunRef, attach?: string[]): void {
+  private addTeamFollowUp(taskId: string, text: string, team: TeamRunRef, attach?: string[], post?: ChannelPost): void {
     const run = this.store.runs.get(taskId)
     if (!run) return
     const next: TaskRun = {
       ...run,
       followUps: [...run.followUps, text],
+      ...(post ? { followUpPosts: [...(run.followUpPosts ?? []), post] } : {}),
       ...(attach?.length ? { followUpAttach: [...new Set([...(run.followUpAttach ?? []), ...attach])] } : {}),
       team: { ...(run.team ?? team), follow: team.follow },
     }

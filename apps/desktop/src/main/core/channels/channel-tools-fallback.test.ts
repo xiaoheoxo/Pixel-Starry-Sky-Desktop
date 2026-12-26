@@ -3,7 +3,15 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { EngineEvent, HostEvent, Item, OpenedSession, ProjectRecord, SessionSummary } from '@pixelsky/protocol'
+import type {
+  EngineEvent,
+  HostEvent,
+  Item,
+  MessageInput,
+  OpenedSession,
+  ProjectRecord,
+  SessionSummary,
+} from '@pixelsky/protocol'
 import type { AgentInput, ChannelFlow, ChannelTask, ChannelTextMessage } from '../../../shared/types/channels'
 import { ChannelStore } from './store'
 import { sessionTail, tailOptions } from '../engine/tail'
@@ -83,7 +91,7 @@ const settle = async () => {
     for (const c of opened) await (c as unknown as { store: ChannelStore }).store.flush()
   }
 }
-type Sent = { sessionId: string; text: string; clientMessageId: string; attachments?: { id: string }[] }
+type Sent = MessageInput & { sessionId: string }
 const sends = (): Sent[] =>
   calls
     .filter(c => c.channel === 'engine:send')
@@ -141,7 +149,8 @@ describe('没有 task_done 工具时写在回复里交付', () => {
   it('带 task_done: true 的 JSON 算交付，流程往下走，不再提醒', async () => {
     const c = await open()
     const { ch, s1 } = await oneStepFlow(c)
-    expect(lastTo(s1).text).toContain('"task_done": true')
+    expect(lastTo(s1).channelPrompt).toMatch(/"task_done":\s*true/)
+    expect(lastTo(s1).text).not.toContain('task_done')
     await endTurn(c, s1, '画好了\n```json\n{"task_done": true, "summary": "贴图画好了", "files": ["a.png"]}\n```')
     expect(sends()).toHaveLength(1)
     expect(flowOf(c, ch).steps[0]).toMatchObject({ status: 'delivered', result: { summary: '贴图画好了' } })
@@ -152,7 +161,7 @@ describe('没有 task_done 工具时写在回复里交付', () => {
     const c = await open()
     const { ch, s1 } = await oneStepFlow(c)
     await endTurn(c, s1, '```json\n{"summary": "只是举个例子"}\n```')
-    expect(lastTo(s1).text).toContain('还没有调用 task_done')
+    expect(lastTo(s1).channelPrompt).toContain('还没有调用 task_done')
     expect(flowOf(c, ch).steps[0].status).toBe('running')
     await endTurn(c, s1, '```json\n{"task_done": true}\n```')
     expect(flowOf(c, ch)).toMatchObject({ status: 'paused', paused: { reason: 'no-delivery' } })
@@ -189,9 +198,10 @@ describe('带图', () => {
     await settle()
     const s = tasks(c, ch).find(t => t.flow?.stepId && t.flow.stepId !== '')!.sessionId!
     expect(lastTo(s).attachments?.map(i => i.id)).toEqual(['i'])
-    expect(lastTo(s).text).toContain('attachment_read')
+    expect(lastTo(s).channelPrompt).toContain('attachment_read')
+    expect(lastTo(s).text).not.toContain('attachment_read')
     await endTurn(c, s, '做好了')
-    expect(lastTo(s).text).toContain('还没有调用 task_done')
+    expect(lastTo(s).channelPrompt).toContain('还没有调用 task_done')
     expect(lastTo(s).attachments ?? []).toHaveLength(0)
     // 第二轮不重发，但工具还读得到
     const read = await c.toolAttachments(s)
@@ -266,7 +276,7 @@ describe('修过的回归', () => {
     const { ch, s1 } = await oneStepFlow(c)
     await endTurn(c, s1, '还没做完，做完后会写 {"task_done": true, "summary": "...", "files": ["..."]} 交付')
     expect(flowOf(c, ch).steps[0].status).toBe('running')
-    expect(lastTo(s1).text).toContain('还没有调用 task_done')
+    expect(lastTo(s1).channelPrompt).toContain('还没有调用 task_done')
   })
 
   it('继承的图第二轮还在；追加要求带的图第三轮还在，再交接也带上', async () => {
@@ -319,7 +329,8 @@ describe('修过的回归', () => {
     await endTurn(c, planner, '```json\n{"summary": "计划", "steps": [{"title": "改", "member": "画师"}]}\n```')
     await c.post(ch, { text: '按这张图改', clientId: 'r', attachments: [image('new')] })
     await settle()
-    expect(lastTo(planner).text).toContain('attachment_read')
+    expect(lastTo(planner).text).toBe('按这张图改')
+    expect(lastTo(planner).channelPrompt).toContain('attachment_read')
     expect((await c.toolAttachments(planner)).images.map(i => i.id)).toEqual(['new'])
     await endTurn(c, planner, '```json\n{"summary": "计划", "steps": [{"title": "改", "member": "画师"}]}\n```')
     await c.flowAction(ch, { type: 'start', messageId })

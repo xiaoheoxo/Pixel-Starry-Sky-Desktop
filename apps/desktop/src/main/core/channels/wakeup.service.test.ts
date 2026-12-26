@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MessageInput } from '@pixelsky/protocol'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary } from '@pixelsky/protocol'
 import type {
   AgentInput,
@@ -83,7 +84,7 @@ const agent = (name: string): AgentInput => ({
 const sends = () =>
   calls
     .filter(c => c.channel === 'engine:send')
-    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as { text: string; clientMessageId: string }) }))
+    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as MessageInput) }))
 const lastTo = (s: string) =>
   sends()
     .filter(x => x.sessionId === s)
@@ -304,7 +305,8 @@ describe('到某个时间、定期检查', () => {
     expect(rule(c, ch, id)).toMatchObject({ fired: 4, next: at(18, 15) })
     await endTurn(c, y.sessionId!, '测试都过了')
     // 排着的追加要求开始了：带着一份唤醒指令，不带「只回 [silent]」（这一轮不算唤醒，要照常回复）
-    const third = lastTo(w.sessionId!).text
+    expect(lastTo(w.sessionId!).text).toBe('@测试 顺便看下日志')
+    const third = lastTo(w.sessionId!).channelPrompt!
     expect(third).toContain('顺便看下日志')
     expect(third.split('查一下 CI')).toHaveLength(2)
     expect(third).not.toContain('[silent]')

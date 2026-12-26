@@ -7,7 +7,7 @@ import type { AgentConfig, ChannelMessage, ChannelTask, ChannelWakeupTag } from 
 import { mentionsAll } from '../../../../shared/channels/mentions'
 import { MAX_RUNS, runReasonOf } from '../../../../shared/channels/runReason'
 import { attachedNote, continuePrompt, dispatchPrompt, followUpPrompt, historyLines, wakeupRequest } from '../prompt'
-import { newTaskRun, type TaskRun, type TeamRunRef } from '../tracker'
+import { newTaskRun, type ChannelPost, type TaskRun, type TeamRunRef } from '../tracker'
 import { TeamError, isRunnerId, type TaskPatch, type TeamMessage, type TeamTaskData } from './api'
 import type { TeamSync } from './sync'
 
@@ -54,9 +54,10 @@ export interface ExecutorHost {
     wakeup?: ChannelWakeupTag,
     /** 这一轮要带的附件（云端附件 id） */
     attach?: string[],
+    posts?: ChannelPost[],
   ): void
   /** 这一轮还没做完时追加的要求（attach：那条消息带的附件） */
-  addFollowUp(taskId: string, text: string, team: TeamRunRef, attach?: string[]): void
+  addFollowUp(taskId: string, text: string, team: TeamRunRef, attach?: string[], post?: ChannelPost): void
   /** Phase B 的取消 / 停止 */
   action(taskId: string, action: 'cancel' | 'stop'): Promise<void>
   /** 记下 / 清掉「这一轮的收尾还没写回云端」 */
@@ -266,7 +267,7 @@ export class TeamExecutor {
     // 认领过却没有本机记录（runs.json 丢了）：没法接着做
     if (lost) return this.fail(teamId, claimed, LOST_ERROR)
     const follow = t.round > 1 ? t.followupMessage : null
-    const { prompt, attach } = await this.fresh(teamId, claimed, member, follow)
+    const { prompt, attach, posts } = await this.fresh(teamId, claimed, member, follow)
     const team: TeamRunRef = {
       teamId,
       channelId: claimed.channelId,
@@ -285,6 +286,7 @@ export class TeamExecutor {
         round: t.round,
         prompt,
         freshPrompt: prompt,
+        posts,
         team,
         ...(attach.length ? { attach } : {}),
         // 事项唤醒派来的唤醒卡（docs/multica-learn.md §11.6）：回 [silent] 不发结果、不覆盖摘要
@@ -321,14 +323,36 @@ export class TeamExecutor {
     const team: TeamRunRef = { ...(run.team ?? this.refOf(teamId, claimed)), follow }
     // 追加要求那条消息带的图片和文件也交给成员（唤醒的一轮不带）
     const attach = msg && wake === null ? attachIds(list, msg) : []
+    const post = msg && wake === null ? this.post(teamId, msg, true) : undefined
     if (!ended) {
-      this.host.addFollowUp(run.taskId, text, team, attach)
+      this.host.addFollowUp(run.taskId, text, team, attach, post)
       return
     }
     const member = this.host.member(run.memberId)
     const fresh = member ? (await this.fresh(teamId, claimed, member, follow)).prompt : text
     const card = this.sync.taskOf(claimed.id)
-    if (card) this.host.nextRound(card, run, text, fresh, team, run.memberId, t.wake ?? undefined, attach)
+    if (card)
+      this.host.nextRound(
+        card,
+        run,
+        text,
+        fresh,
+        team,
+        run.memberId,
+        t.wake ?? undefined,
+        attach,
+        post ? [post] : undefined,
+      )
+  }
+
+  private post(teamId: string, source: TeamMessage, follow: boolean): ChannelPost {
+    return {
+      kind: follow ? 'followUp' : 'proposal',
+      sourceMessageId: source.id,
+      authorId: source.author,
+      authorName: this.sync.nameOf(teamId, source.author),
+      text: source.text.trim(),
+    }
   }
 
   private refOf(teamId: string, tm: TeamMessage): TeamRunRef {
@@ -400,7 +424,7 @@ export class TeamExecutor {
     tm: TeamMessage,
     member: AgentConfig,
     follow: string | null,
-  ): Promise<{ prompt: string; attach: string[] }> {
+  ): Promise<{ prompt: string; attach: string[]; posts?: ChannelPost[] }> {
     const t = tm.task!
     const locale = this.host.locale()
     const nameOf = (id: string): string => this.sync.nameOf(teamId, id)
@@ -463,7 +487,9 @@ export class TeamExecutor {
       attached: source && wake === null ? attachedCount(source) : null,
       together: source && !follow && !wake ? this.together(tm.channelId, source, t.assignee) : [],
     })
-    return { prompt, attach: source && wake === null ? attachIds(list, source) : [] }
+    return source && wake === null
+      ? { prompt, attach: attachIds(list, source), posts: [this.post(teamId, source, !!follow)] }
+      : { prompt, attach: [] }
   }
 
   /** 源消息 @全体 时，同时收到这项活的其他 AI 成员的名字 */
@@ -532,6 +558,7 @@ export class TeamExecutor {
         wake,
         // 还没开始就失败的，附件原样再带；做到一半的会话里已经有了（同本机）
         run.started ? undefined : run.attach,
+        run.posts,
       )
       return
     }
@@ -540,8 +567,8 @@ export class TeamExecutor {
     const agent = this.sync.agentById(claimed.task.assignee)
     const member = agent && agent.owner === this.sync.getMe()?.id ? this.host.member(agent.localId) : undefined
     if (!member) return this.fail(teamId, claimed, NOT_DEPLOYED_ERROR)
-    const { prompt, attach } = await this.fresh(teamId, claimed, member, null)
-    this.host.nextRound(card, null, prompt, prompt, this.refOf(teamId, claimed), member.id, wake, attach)
+    const { prompt, attach, posts } = await this.fresh(teamId, claimed, member, null)
+    this.host.nextRound(card, null, prompt, prompt, this.refOf(teamId, claimed), member.id, wake, attach, posts)
   }
 
   // -------------------------------------------------------------------------

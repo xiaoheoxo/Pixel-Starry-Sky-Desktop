@@ -47,6 +47,13 @@ describe('workspaceText', () => {
     expect(workspaceText(folders, 'F:\\app', true)).toContain('- F:\\app (main folder; you work here): 桌面端')
     expect(workspaceText([], null, false)).toBe('')
   })
+  it('精简模式只省略已经设置的单个可写目录，保留只读约束、用途和外部位置', () => {
+    const path = 'F:/app'
+    expect(workspaceText([{ path }], path, false, true)).toBe('')
+    expect(workspaceText([{ path, readOnly: true }], path, false, true)).toContain('只读')
+    expect(workspaceText([folders[0]], path, false, true)).toContain('桌面端')
+    expect(workspaceText([{ path }], 'D:/other', false, true)).toContain(path)
+  })
 })
 
 it('withMainFolder：已有的挪到最前并改成可改，没有的加进来，原来的主目录留着', () => {
