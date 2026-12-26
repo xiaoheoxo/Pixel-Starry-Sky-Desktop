@@ -7,6 +7,7 @@ import type { ChannelMember, ChannelMessage, ChannelTask } from '@/data/types'
 import type { ChannelTextMessage, FlowStep } from '../../../../shared/types/channels'
 import { MemberAvatar } from './ChannelMessage'
 import { canvasNodes, type CanvasStatus } from './flowCanvasModel'
+import { StepNumber } from './StepReferences'
 import { useChannels } from './store'
 
 const NO_MESSAGES: readonly ChannelMessage[] = []
@@ -31,6 +32,8 @@ interface Row {
 
 interface Group {
   key: string
+  number: number
+  status: CanvasStatus
   title: string
   rows: Row[]
 }
@@ -46,7 +49,7 @@ export function flowSessionGroups(
   return messages.flatMap(m => {
     const flow = m.kind === 'message' ? (m as ChannelTextMessage).flow : undefined
     if (!flow || (flow.status !== 'running' && flow.status !== 'paused')) return []
-    return canvasNodes(flow).flatMap((n, i) => {
+    return canvasNodes(flow).flatMap(n => {
       const people = [
         { s: n.step, role: tr('channels.canvas.exec'), status: n.status === 'reviewing' ? 'delivered' : n.status },
         ...n.reviews.map(r => ({ s: r, role: tr('channels.canvas.reviewer'), status: r.status as CanvasStatus })),
@@ -55,7 +58,8 @@ export function flowSessionGroups(
         const sessionId = sessionOf(s)
         return sessionId ? [{ key: s.id, sessionId, member: members.get(s.memberId), role, status }] : []
       })
-      return rows.length ? [{ key: `${m.id}:${n.step.id}`, title: `${i + 1} · ${n.step.title}`, rows }] : []
+      const number = flow.steps.findIndex(s => s.id === n.step.id) + 1
+      return rows.length ? [{ key: `${m.id}:${n.step.id}`, number, status: n.status, title: n.step.title, rows }] : []
     })
   })
 }
@@ -81,8 +85,12 @@ export function FlowSessions({
       </h3>
       {groups.map(g => (
         <div key={g.key} className="flex flex-col gap-px">
-          <div className="truncate px-2 pt-1.5 pb-0.5 text-label text-fg-faint" title={g.title}>
-            {g.title}
+          <div
+            className="flex items-center gap-1.5 px-2 pt-1.5 pb-0.5 text-label text-fg-faint [--step-size:15px]"
+            title={g.title}
+          >
+            <StepNumber n={g.number} status={g.status} />
+            <span className="truncate">{g.title}</span>
           </div>
           {g.rows.map(r => (
             <button

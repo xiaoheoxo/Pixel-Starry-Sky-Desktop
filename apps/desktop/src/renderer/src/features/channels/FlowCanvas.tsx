@@ -23,11 +23,11 @@ import {
 } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
-import { cn, DiffStat, IconButton, Popover, Spinner } from '@/ui'
+import { cn, DiffStat, IconButton, Popover, Spinner, useRestoreFocus } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import type { ChannelMember, ChannelTask } from '@/data/types'
 import type { ChannelFlow, FlowStep } from '../../../../shared/types/channels'
-import { FLOW_MAX_STEPS, removePlan } from '../../../../shared/channels/flowEdit'
+import { FLOW_MAX_STEPS, flowDependencies, removePlan } from '../../../../shared/channels/flowEdit'
 import { MemberAvatar } from './ChannelMessage'
 import { ActivityLines } from './ActivityLines'
 import { TaskChanges } from './TaskChanges'
@@ -36,6 +36,7 @@ import { durText, usageBreakdownTitle, usageText, usageTotalTokens } from './for
 import { formatTokens } from '@/features/usage/format'
 import { channelActions } from './store'
 import { stepStats } from './ChannelFlowCard'
+import { StepNumber, StepReference, StepText, StepWait } from './StepReferences'
 import {
   byWireZ,
   canvasNodes,
@@ -55,7 +56,11 @@ import {
 type Members = ReadonlyMap<string, ChannelMember>
 
 /** 步骤状态的文字（流程卡原来那一套，带等谁、问谁、打回几次） */
-export type StepStatusText = (step: FlowStep) => { text: string; running: boolean }
+export type StepStatusText = (step: FlowStep) => {
+  text: string
+  running: boolean
+  waiting?: ReturnType<typeof flowDependencies>
+}
 
 /**
  * 画布上能改什么。草稿：换执行、设 / 留空审核、删一步；开工后：只能删还没开始的一步（removable 判断）。
@@ -104,7 +109,7 @@ const WIRE: Record<WireState, string> = {
   bad: 'stroke-danger [stroke-dasharray:3_3]',
 }
 
-function StatusIcon({ status }: { status: CanvasStatus }) {
+export function StatusIcon({ status }: { status: CanvasStatus }) {
   if (status === 'running') return <Spinner size={13} />
   const s = ICON[status]
   return <s.icon size={14} strokeWidth={1.75} className={cn('shrink-0', s.className)} />
@@ -571,11 +576,19 @@ function CheckRow({ task }: { task: ChannelTask | undefined }) {
 }
 
 /** 这一步要交付什么（模板拆的步骤才有） */
-function Goal({ goal }: { goal: string }) {
+function Goal({
+  goal,
+  deps,
+  onOpen,
+}: {
+  goal: string
+  deps: ReturnType<typeof flowDependencies>
+  onOpen: (id: string) => void
+}) {
   return (
     <p className="line-clamp-2 text-meta leading-relaxed text-fg-body" title={goal}>
       <span className="mr-1 text-fg-faint">{tr('channels.canvas.goal')}</span>
-      {goal}
+      <StepText text={goal} deps={deps} onOpen={onOpen} />
     </p>
   )
 }
@@ -730,8 +743,9 @@ function Node({
   full,
   onOpen,
   onRemove,
-  statusOf,
-  stepIndex,
+  steps,
+  onOpenStep,
+  linked,
   readList,
 }: {
   node: CanvasNode
@@ -747,9 +761,9 @@ function Node({
   full: boolean
   onOpen: () => void
   onRemove: (() => void) | null
-  /** 别的步骤现在的状态（算「等第几步」） */
-  statusOf: (id: string) => FlowStep['status'] | undefined
-  stepIndex: (id: string) => number | undefined
+  steps: readonly FlowStep[]
+  onOpenStep: (id: string) => void
+  linked: boolean
   /** 修改步骤：调研交上来的文件（阅读清单）有几个 */
   readList: number
 }) {
@@ -769,11 +783,11 @@ function Node({
         : status.text
   const agents = edit?.agents
   const exec = members.get(step.memberId)
-  // 还在等上游：卡头一个小虚线标签「等 1·2」，正文不再写「第几步交付后开始」
-  const waiting =
-    node.status === 'pending'
-      ? step.deps.filter(d => statusOf(d) !== 'delivered').map(d => (stepIndex(d) ?? 0) + 1)
-      : []
+  // 审查在画布里折叠，但等待的是原计划里的审查步骤，不能拿执行步骤的交付代替。
+  const original = steps[index]
+  const name = (id: string) => members.get(id)?.name ?? ''
+  const waiting = node.status === 'pending' ? flowDependencies(steps, original, name, true) : []
+  const deps = flowDependencies(steps, original, name)
   const tone =
     node.status === 'reviewing' || node.status === 'gated' || node.status === 'asking'
       ? 'warn'
@@ -783,10 +797,11 @@ function Node({
   return (
     <div
       data-node={step.id}
+      data-linked={linked || undefined}
       data-status={node.status}
       data-tone={tone}
       className={cn(
-        'group/node flow-node relative z-[1] w-full rounded-xl border text-left transition-[box-shadow,border-color]',
+        'group/node flow-node relative z-[1] w-full rounded-xl border text-left transition-[box-shadow,border-color] data-linked:ring-1 data-linked:ring-accent',
         tone === 'warn' ? 'border-warn/55' : tone === 'danger' && 'border-danger/55',
       )}
     >
@@ -797,17 +812,22 @@ function Node({
         )}
       >
         <StatusIcon status={node.status} />
-        <span className="shrink-0 font-mono text-label text-fg-muted">{index + 1}</span>
+        <StepNumber n={index + 1} status={node.status} />
         <span className="min-w-0 flex-1 truncate text-list font-medium text-fg" title={step.title}>
           {step.title || <span className="text-fg-faint">{tr('channels.flow.stepTitle')}</span>}
         </span>
         <RoleTag step={step} />
         {waiting.length > 0 && !corner && (
           <span
-            title={tr('channels.canvas.waitHint', { steps: waiting.join(tr('channels.composer.nameSep')) })}
-            className="shrink-0 rounded-full border border-dashed border-line-strong px-1.5 text-label whitespace-nowrap text-fg-faint"
+            title={tr('channels.canvas.waitHint', {
+              steps: waiting.map(s => s.number).join(tr('channels.composer.nameSep')),
+            })}
+            className="flex max-w-[45%] shrink-0 items-center overflow-x-auto text-label whitespace-nowrap text-fg-muted"
           >
-            {tr('channels.canvas.wait', { steps: waiting.join('·') })}
+            {tr('channels.canvas.wait', { steps: '' })}
+            {waiting.map(dep => (
+              <StepReference key={dep.id} compact step={dep} onOpen={onOpenStep} />
+            ))}
           </span>
         )}
         {corner && (
@@ -865,7 +885,7 @@ function Node({
         ) : node.status === 'running' && step.goal ? (
           // 模板拆的：交付什么 + 阶段条 + 此刻在干的事
           <div className="flex flex-col gap-1.5">
-            <Goal goal={step.goal} />
+            <Goal goal={step.goal} deps={deps} onOpen={onOpenStep} />
             <PhaseBar task={task} role={step.role} />
             <NowLine task={task} fallback={status.text} actOnly />
           </div>
@@ -874,7 +894,7 @@ function Node({
         ) : node.status === 'failed' || node.status === 'stopped' ? (
           <p className="line-clamp-2 text-meta leading-relaxed text-danger">{status.text}</p>
         ) : step.goal ? (
-          <Goal goal={step.goal} />
+          <Goal goal={step.goal} deps={deps} onOpen={onOpenStep} />
         ) : waiting.length && step.title ? null : (
           <p className="line-clamp-2 text-meta leading-relaxed text-fg-muted">{status.text}</p>
         )}
@@ -1033,6 +1053,25 @@ export function useRemoveStep(
   return { ask, dialog }
 }
 
+/** 画布和步骤摘要分层打开，键盘操作留在当前一层。 */
+function flowDialogKey(event: KeyboardEvent<HTMLDivElement>, close: () => void) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    close()
+  } else if (event.key === 'Tab') {
+    const items = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, summary, [tabindex="0"]'),
+    ].filter(item => item.getClientRects().length)
+    const first = items[0]
+    const last = items.at(-1)
+    if (document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault()
+      ;(event.shiftKey ? last : first)?.focus()
+    }
+  }
+}
+
 /**
  * 流程画布（点阵底）：步骤按依赖分阶段排成列，同列并行，依赖画成连线。草稿时能在卡片上换人、设审核、删一步。
  * 位置固定、不能拖：连线只在状态变化、尺寸变化时按端口位置重算一次
@@ -1045,6 +1084,7 @@ export function FlowCanvas({
   stepStatus,
   edit,
   onOpenSession,
+  onDismiss,
 }: {
   flow: ChannelFlow
   members: Members
@@ -1055,8 +1095,11 @@ export function FlowCanvas({
   edit?: CanvasEdit
   /** 摘要卡上「进入对话」：打开这一步（或审它的那一步）的会话 */
   onOpenSession?: (sessionId: string) => void
+  /** 从任务侧栏打开时，把画布放在独立浮层里。 */
+  onDismiss?: () => void
 }) {
   useI18n()
+  useRestoreFocus(!!onDismiss)
   const nodes = canvasNodes(flow)
   const stages = canvasStages(nodes)
   const done = flow.status === 'done'
@@ -1117,6 +1160,7 @@ export function FlowCanvas({
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      if (el.scrollHeight > el.clientHeight && !e.shiftKey) return
       const max = el.scrollWidth - el.clientWidth
       if (max <= 0) return
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientWidth : e.deltaY
@@ -1129,98 +1173,138 @@ export function FlowCanvas({
   }, [])
 
   const index = new Map(flow.steps.map((s, i) => [s.id, i]))
-  const opened = open ? nodes.find(n => n.step.id === open) : undefined
+  const nodeOf = (id: string) => nodes.find(n => n.step.id === id || n.reviews.some(r => r.id === id))
+  const selected = flow.steps.find(s => s.id === open)
+  const opened = selected && nodeOf(selected.id)
+  // 摘要里连续跳转时保留最初的画布入口，关闭后仍能按 Esc 退出画布。
+  useRestoreFocus(!!opened)
+  const trackNode = ({ target }: { target: EventTarget }) => {
+    const el = target instanceof Element ? target.closest<HTMLElement>('[data-step-ref],[data-node]') : null
+    const id = el?.dataset.stepRef ?? el?.dataset.node
+    setHover(id ? (nodeOf(id)?.step.id ?? null) : null)
+  }
   const full = flow.steps.length >= FLOW_MAX_STEPS
-  return (
-    <>
-      <div
-        aria-label={tr('channels.canvas.label')}
-        ref={scroller}
-        className="flow-canvas -mx-3 overflow-x-auto px-3 py-8"
-        onMouseOver={e => {
-          const id = (e.target as HTMLElement).closest<HTMLElement>('[data-node]')?.dataset.node ?? null
-          if (id !== hover) setHover(id === IN || id === OUT ? null : id)
-        }}
-        onMouseLeave={() => setHover(null)}
-      >
-        <div ref={box} className="relative flex items-center justify-center-safe">
-          <svg
-            aria-hidden
-            data-hl={hover ? '' : undefined}
-            className="flow-wires pointer-events-none absolute inset-0 size-full overflow-visible"
+  const canvas = (
+    <div
+      aria-label={tr('channels.canvas.label')}
+      ref={scroller}
+      className={cn('flow-canvas py-8', onDismiss ? 'min-h-0 overflow-auto px-6' : '-mx-3 overflow-x-auto px-3')}
+      onMouseOver={trackNode}
+      onFocus={trackNode}
+      onBlur={() => setHover(null)}
+      onMouseLeave={() => setHover(null)}
+    >
+      <div ref={box} className="relative flex items-center justify-center-safe">
+        <svg
+          aria-hidden
+          data-hl={hover ? '' : undefined}
+          className="flow-wires pointer-events-none absolute inset-0 size-full overflow-visible"
+        >
+          {paths.map((p, i) => (
+            <path
+              key={i}
+              d={p.d}
+              data-on={hover && (p.from === hover || p.to === hover) ? '' : undefined}
+              className={cn('fill-none [stroke-width:1.5] transition-opacity', WIRE[p.state])}
+            />
+          ))}
+        </svg>
+        <Terminal id={IN} done />
+        {stages.map((col, i) => (
+          <div
+            key={i}
+            className={cn(
+              'flex flex-col gap-[22px]',
+              // 按模板拆的：步骤卡固定 330px，多了就横着滚，不压窄
+              flow.template ? 'w-[330px] shrink-0' : 'min-w-[240px] flex-[0_1_340px]',
+            )}
+            style={{ marginLeft: gaps[i] }}
           >
-            {paths.map((p, i) => (
-              <path
-                key={i}
-                d={p.d}
-                data-on={hover && (p.from === hover || p.to === hover) ? '' : undefined}
-                className={cn('fill-none [stroke-width:1.5] transition-opacity', WIRE[p.state])}
+            {col.map(n => (
+              <Node
+                key={n.step.id}
+                node={n}
+                index={index.get(n.step.id) ?? 0}
+                members={members}
+                task={n.step.taskId ? taskOf.get(n.step.taskId) : undefined}
+                status={stepStatus(flow.steps[index.get(n.step.id)!])}
+                stepStatus={stepStatus}
+                now={now}
+                edit={edit}
+                full={full}
+                onOpen={() => setOpen(n.step.id)}
+                onRemove={edit?.onRemove && edit.removable?.(n) ? () => removing.ask(n.step.id) : null}
+                steps={flow.steps}
+                linked={hover === n.step.id}
+                onOpenStep={setOpen}
+                readList={
+                  n.step.role === 'change'
+                    ? new Set(
+                        flow.steps
+                          .filter(s => s.role === 'research' || s.role === 'brief')
+                          .flatMap(s => s.result?.files ?? []),
+                      ).size
+                    : 0
+                }
               />
             ))}
-          </svg>
-          <Terminal id={IN} done />
-          {stages.map((col, i) => (
-            <div
-              key={i}
-              className={cn(
-                'flex flex-col gap-[22px]',
-                // 按模板拆的：步骤卡固定 330px，多了就横着滚，不压窄
-                flow.template ? 'w-[330px] shrink-0' : 'min-w-[240px] flex-[0_1_340px]',
-              )}
-              style={{ marginLeft: gaps[i] }}
-            >
-              {col.map(n => (
-                <Node
-                  key={n.step.id}
-                  node={n}
-                  index={index.get(n.step.id) ?? 0}
-                  members={members}
-                  task={n.step.taskId ? taskOf.get(n.step.taskId) : undefined}
-                  status={stepStatus(n.step)}
-                  stepStatus={stepStatus}
-                  now={now}
-                  edit={edit}
-                  full={full}
-                  onOpen={() => setOpen(n.step.id)}
-                  onRemove={edit?.onRemove && edit.removable?.(n) ? () => removing.ask(n.step.id) : null}
-                  statusOf={id => flow.steps.find(s => s.id === id)?.status}
-                  stepIndex={id => index.get(id)}
-                  readList={
-                    n.step.role === 'change'
-                      ? new Set(
-                          flow.steps
-                            .filter(s => s.role === 'research' || s.role === 'brief')
-                            .flatMap(s => s.result?.files ?? []),
-                        ).size
-                      : 0
-                  }
-                />
-              ))}
-            </div>
-          ))}
-          <div className="shrink-0" style={{ marginLeft: gaps[stages.length] }}>
-            {flow.template ? (
-              <DeliverCard flow={flow} taskOf={taskOf} members={members} done={done} />
-            ) : (
-              <Terminal id={OUT} done={done} />
-            )}
           </div>
+        ))}
+        <div className="shrink-0" style={{ marginLeft: gaps[stages.length] }}>
+          {flow.template ? (
+            <DeliverCard flow={flow} taskOf={taskOf} members={members} done={done} />
+          ) : (
+            <Terminal id={OUT} done={done} />
+          )}
         </div>
       </div>
+    </div>
+  )
+  return (
+    <>
+      {onDismiss
+        ? createPortal(
+            <div
+              className="no-drag fixed inset-0 z-[60] flex items-center justify-center bg-scrim px-6 pb-6 pt-14"
+              onMouseDown={e => {
+                if (e.target === e.currentTarget) onDismiss()
+              }}
+              onKeyDown={e => flowDialogKey(e, onDismiss)}
+            >
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-label={tr('channels.canvas.label')}
+                className="fade-in flex max-h-full w-full max-w-[1600px] flex-col overflow-hidden rounded-xl border border-line-card bg-popover text-fg shadow-popover"
+              >
+                <header className="flex h-12 shrink-0 items-center gap-3 pl-5 pr-3">
+                  <h3 className="shrink-0 text-ui font-semibold">{tr('channels.canvas.label')}</h3>
+                  <span className="min-w-0 flex-1 truncate text-list text-fg-muted">{flow.title}</span>
+                  <IconButton autoFocus icon={X} label={tr('channels.canvas.close')} onClick={onDismiss} />
+                </header>
+                {canvas}
+              </section>
+            </div>,
+            document.body,
+          )
+        : canvas}
       {removing.dialog}
-      {opened && (
+      {opened && selected && (
         <StepSummary
+          key={selected.id}
           node={opened}
-          nodes={nodes}
+          step={selected}
           stage={stages.findIndex(col => col.includes(opened))}
           stages={stages.length}
-          index={index.get(opened.step.id) ?? 0}
           stepIndex={index}
+          steps={flow.steps}
+          onOpenStep={setOpen}
           members={members}
           taskOf={taskOf}
           now={now}
-          status={stepStatus(opened.step)}
+          status={stepStatus(selected)}
           onOpenSession={onOpenSession}
+          onLeave={onDismiss}
           onClose={() => setOpen(null)}
         />
       )}
@@ -1279,38 +1363,43 @@ function Person({
 /** 步骤摘要卡：只读这一步已经有的数据（状态、交付、审查结论、用量），不调用模型 */
 function StepSummary({
   node,
-  nodes,
+  step,
   stage,
   stages,
-  index,
   stepIndex,
+  steps,
+  onOpenStep,
   members,
   taskOf,
   now,
   status,
   onOpenSession,
+  onLeave,
   onClose,
 }: {
   node: CanvasNode
-  nodes: readonly CanvasNode[]
+  step: FlowStep
   stage: number
   stages: number
-  index: number
   stepIndex: ReadonlyMap<string, number>
+  steps: readonly FlowStep[]
+  onOpenStep: (id: string) => void
   members: Members
   taskOf: ReadonlyMap<string, ChannelTask>
   now: number
-  status: { text: string; running: boolean }
+  status: ReturnType<StepStatusText>
   onOpenSession?: (sessionId: string) => void
+  onLeave?: () => void
   onClose: () => void
 }) {
   useI18n()
-  const { step, reviews } = node
+  const { reviews } = node
+  const state = step.id === node.step.id ? node.status : step.status
   const task = step.taskId ? taskOf.get(step.taskId) : undefined
   const [showChanges, setShowChanges] = useState(false)
   const canShowChanges = !!(task?.copy && task.sessionId && !task.copyRemoved)
   const view = task ? activityView(task) : null
-  const { up, down } = neighbours(nodes, step.id)
+  const { up, down } = neighbours(steps, step)
   const result = step.result
   const verdicts = reviews.flatMap(r => (r.result ? [{ r, res: r.result }] : []))
   const usage = usageText(step.usage)
@@ -1324,12 +1413,13 @@ function StepSummary({
     return sessionId && onOpenSession
       ? () => {
           onClose()
+          onLeave?.()
           onOpenSession(sessionId)
         }
       : null
   }
   const people = [
-    { s: step, role: tr('channels.canvas.exec') },
+    { s: node.step, role: tr('channels.canvas.exec') },
     ...reviews.map(r => ({ s: r, role: tr('channels.canvas.reviewer') })),
   ]
   const entries = people.flatMap(p => {
@@ -1343,7 +1433,7 @@ function StepSummary({
         onMouseDown={e => {
           if (e.target === e.currentTarget) onClose()
         }}
-        onKeyDown={e => e.key === 'Escape' && onClose()}
+        onKeyDown={e => flowDialogKey(e, onClose)}
       >
         <aside
           role="dialog"
@@ -1353,7 +1443,7 @@ function StepSummary({
           className="pop-in no-drag absolute top-[56px] right-3 bottom-3 flex w-[480px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-line-card bg-popover text-fg shadow-popover"
         >
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line-subtle pr-2 pl-4">
-            <span className="shrink-0 font-mono text-label text-fg-muted">{index + 1}</span>
+            <StepNumber n={stepIndex.get(step.id)! + 1} status={state} />
             <h3 className="min-w-0 flex-1 truncate text-ui font-semibold">{step.title}</h3>
             <IconButton
               icon={X}
@@ -1367,9 +1457,15 @@ function StepSummary({
           <div className="selectable min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
             <div className="rounded-xl border border-line-subtle bg-app px-3 py-2.5">
               <div className="flex items-center gap-2 text-list">
-                <StatusIcon status={node.status} />
-                <b className="font-semibold">
-                  {node.status === 'reviewing' ? tr('channels.canvas.reviewing') : status.text}
+                <StatusIcon status={state} />
+                <b className="min-w-0 font-semibold">
+                  {status.waiting?.length ? (
+                    <StepWait deps={status.waiting} text={tr('channels.canvas.waitStart')} onOpen={onOpenStep} />
+                  ) : state === 'reviewing' ? (
+                    tr('channels.canvas.reviewing')
+                  ) : (
+                    status.text
+                  )}
                 </b>
                 <span className="text-fg-faint">{tr('channels.canvas.stageOf', { n: stage + 1, total: stages })}</span>
                 <span className="flex-1" />
@@ -1385,13 +1481,13 @@ function StepSummary({
                   aria-hidden
                   className={cn(
                     'absolute inset-0',
-                    node.status === 'running'
+                    state === 'running'
                       ? 'flow-sweep'
-                      : node.status === 'reviewing' || node.status === 'gated' || node.status === 'asking'
+                      : state === 'reviewing' || state === 'gated' || state === 'asking'
                         ? 'animate-pulse bg-warn'
-                        : node.status === 'failed'
+                        : state === 'failed'
                           ? 'bg-danger'
-                          : node.status === 'delivered'
+                          : state === 'delivered'
                             ? 'bg-success'
                             : '',
                   )}
@@ -1418,6 +1514,15 @@ function StepSummary({
 
             <Section title={tr('channels.canvas.task')}>
               <p className="text-list leading-relaxed text-fg-body">{step.title}</p>
+              {step.goal && step.goal !== step.title && (
+                <p className="mt-1 text-list leading-[1.9] whitespace-pre-wrap text-fg-secondary">
+                  <StepText
+                    text={step.goal}
+                    deps={flowDependencies(steps, step, id => members.get(id)?.name ?? '')}
+                    onOpen={onOpenStep}
+                  />
+                </p>
+              )}
             </Section>
 
             <Section title={tr('channels.canvas.result')}>
@@ -1500,16 +1605,17 @@ function StepSummary({
                       <span className="whitespace-nowrap pt-1 text-fg-faint">{tr(`channels.canvas.${dir}`)}</span>
                       {list.length ? (
                         <ul className="flex min-w-0 flex-col gap-1.5">
-                          {list.map(n => (
-                            <li
-                              key={n.step.id}
-                              title={n.step.title}
-                              className="flex min-w-0 items-start gap-2 rounded-md border border-line-subtle bg-app px-2 py-1.5 text-fg-secondary"
-                            >
-                              <span className="shrink-0 font-mono text-label text-fg-muted">
-                                {(stepIndex.get(n.step.id) ?? 0) + 1}
-                              </span>
-                              <span className="line-clamp-2 min-w-0 break-words">{n.step.title}</span>
+                          {list.map(s => (
+                            <li key={s.id}>
+                              <button
+                                type="button"
+                                title={s.title}
+                                onClick={() => onOpenStep(s.id)}
+                                className="flex w-full min-w-0 items-start gap-2 rounded-md border border-line-subtle bg-app px-2 py-1.5 text-left text-fg-secondary hover:bg-hover"
+                              >
+                                <StepNumber n={stepIndex.get(s.id)! + 1} status={s.status} />
+                                <span className="line-clamp-2 min-w-0 break-words">{s.title}</span>
+                              </button>
                             </li>
                           ))}
                         </ul>
@@ -1540,6 +1646,7 @@ function StepSummary({
                     onClick={() => {
                       jump(step.taskId)
                       onClose()
+                      onLeave?.()
                     }}
                     className="press inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta text-accent-fg hover:bg-hover"
                   >

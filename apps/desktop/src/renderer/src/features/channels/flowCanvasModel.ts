@@ -4,6 +4,12 @@ import type { ChannelFlow, ChannelStepBody, FlowStep } from '../../../../shared/
 /** 节点状态：步骤状态之外多一个「审核中」——干活的那一步交付了、审它的步骤还没给结论 */
 export type CanvasStatus = FlowStep['status'] | 'reviewing'
 
+/** 汇报和引用里的步骤名只取第一句，完整标题仍留在提示中。 */
+export function shortTitle(title: string, max = 18): string {
+  const head = title.split(/[：:；;，,（(\n]/)[0].trim() || title.trim()
+  return head.length > max ? `${head.slice(0, max)}…` : head
+}
+
 export interface CanvasNode {
   /** 干活的那一步 */
   step: FlowStep
@@ -113,12 +119,11 @@ export function canvasWires(nodes: readonly CanvasNode[], flowDone: boolean): Ca
   return wires
 }
 
-/** 上游、下游各是哪几个节点（摘要卡用） */
-export function neighbours(nodes: readonly CanvasNode[], id: string): { up: CanvasNode[]; down: CanvasNode[] } {
-  const self = nodes.find(n => n.step.id === id)
+/** 摘要卡按原计划跳转，只有画布连线才将审查折叠到执行节点。 */
+export function neighbours(steps: readonly FlowStep[], step: FlowStep) {
   return {
-    up: nodes.filter(n => self?.step.deps.includes(n.step.id)),
-    down: nodes.filter(n => n.step.deps.includes(id)),
+    up: steps.filter(s => step.deps.includes(s.id)),
+    down: steps.filter(s => s.deps.includes(step.id)),
   }
 }
 

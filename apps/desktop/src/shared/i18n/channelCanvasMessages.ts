@@ -1,5 +1,17 @@
 // 流程画布（草稿和开工后的流程卡）和步骤摘要卡
 export const channelCanvasMessages = {
+  'channels.work.title': { zh: '任务详情', en: 'Task details' },
+  'channels.work.steps': { zh: '执行步骤', en: 'Steps' },
+  'channels.work.wip': {
+    zh: '副本基于最近一次提交，不含未提交的改动',
+    en: 'The copy uses the latest commit and excludes uncommitted changes.',
+  },
+  'channels.work.activity': { zh: '执行记录', en: 'Activity log' },
+  'channels.work.look': { zh: '正在排查', en: 'Investigating' },
+  'channels.work.edit': { zh: '正在修改', en: 'Editing' },
+  'channels.work.verify': { zh: '正在验证', en: 'Verifying' },
+  'channels.work.deliver': { zh: '正在交付', en: 'Delivering' },
+  'channels.work.editDraft': { zh: '编辑并运行', en: 'Edit and run' },
   'channels.canvas.label': { zh: '流程画布', en: 'Flow canvas' },
   'channels.canvas.stage': { zh: '阶段 {n}', en: 'Stage {n}' },
   'channels.canvas.parallel': { zh: '并行 {n}', en: '{n} in parallel' },
@@ -109,6 +121,10 @@ export const channelCanvasMessages = {
   'channels.canvas.goal': { zh: '交付', en: 'Delivers' },
   'channels.canvas.wait': { zh: '等 {steps}', en: 'After {steps}' },
   'channels.canvas.waitHint': { zh: '第 {steps} 步交付后开始', en: 'Starts after step {steps}' },
+  'channels.canvas.waitStart': { zh: '等{steps}交付后开始', en: 'Starts after {steps} deliver' },
+  'channels.canvas.and': { zh: '和', en: ' and ' },
+  'channels.canvas.showNames': { zh: '显示步骤名称', en: 'Show step names' },
+  'channels.canvas.hideNames': { zh: '仅显示步骤序号', en: 'Show step numbers only' },
   'channels.canvas.phase.look': { zh: '调查', en: 'Look' },
   'channels.canvas.phase.edit': { zh: '修改', en: 'Edit' },
   'channels.canvas.phase.verify': { zh: '验证', en: 'Verify' },

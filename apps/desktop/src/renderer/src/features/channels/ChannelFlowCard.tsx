@@ -2,7 +2,22 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FeatureTip } from '@/features/tips/FeatureTip'
-import { Check, ChevronRight, Pencil, Play, Plus, Settings2, Sparkles, Workflow, X } from 'lucide-react'
+import {
+  AlarmClock,
+  Check,
+  ChevronRight,
+  CircleStop,
+  FileText,
+  GitBranch,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Settings2,
+  Sparkles,
+  Workflow,
+  X,
+} from 'lucide-react'
 import type { Effort } from '@pixelsky/protocol'
 import { Button, cn, IconButton, Popover, Segmented, Select, Spinner, useToast, type SelectOption } from '@/ui'
 import { useEngineState } from '@/features/engine'
@@ -22,20 +37,25 @@ import { expandTemplate, FLOW_TEMPLATES } from '../../../../shared/channels/flow
 import { formatTokens } from '@/features/usage/format'
 import { MemberAvatar } from './ChannelMessage'
 import { PlannerSwitch, plannerSummary, QuestionsForm } from './PlanParts'
-import { taskActivity } from './taskActivity'
 import { durText, sumUsage, usageText } from './format'
-import { agentActivity, RECENT_STEPS } from '@/features/session/live/agentActivity'
 import { GateActions } from './GateActions'
 import { assignSteps, finalSteps } from './startPlan'
 import { scheduleToInput, type FlowPart } from './model'
 import { channelActions, useChannels } from './store'
 import { canWakeup, WakeupRules } from './WakeupParts'
 import { WakeupDialog } from './WakeupDialog'
-import { FlowCanvas, useRemoveStep } from './FlowCanvas'
-import { addFlowReviewer, clearFlowReviewer, removeFlowStep } from '../../../../shared/channels/flowEdit'
+import { FlowCanvas, StatusIcon, useRemoveStep, type StepStatusText } from './FlowCanvas'
+import { StepNumber } from './StepReferences'
+import { FlowPanelSteps } from './FlowPanelSteps'
+import { RunningTaskStatus } from './ActivityLines'
+import { canvasNodes, canvasStages, shortTitle } from './flowCanvasModel'
+import {
+  addFlowReviewer,
+  clearFlowReviewer,
+  flowDependencies,
+  removeFlowStep,
+} from '../../../../shared/channels/flowEdit'
 
-const NUMBERS = '①②③④⑤⑥⑦⑧⑨'
-const num = (i: number): string => NUMBERS[i] ?? String(i + 1)
 const AUTOSAVE_MS = 600
 
 type Members = ReadonlyMap<string, ChannelMember>
@@ -326,12 +346,6 @@ const toDraftStep = (s: FlowStepInput): FlowStep => ({
 })
 const NO_TASKS: ReadonlyMap<string, ChannelTask> = new Map()
 
-/** 汇报里的步骤名：拟计划的成员常把整段要求写进标题，只取第一句（到冒号、逗号、括号为止），再长就截断 */
-export function shortTitle(title: string, max = 18): string {
-  const head = title.split(/[：:；;，,（(\n]/)[0].trim() || title.trim()
-  return head.length > max ? `${head.slice(0, max)}…` : head
-}
-
 /** 汇报的一行：第几步、谁、做什么，和它跟别的步骤的关系（同时开始 / 第几步之后 / 审第几步）、谁审 */
 interface ReportRow {
   no: number
@@ -445,9 +459,7 @@ function DraftReport({ steps, membersById }: { steps: readonly FlowStepInput[]; 
               title={r.full || undefined}
               className="grid grid-cols-[20px_minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-2 text-list [&+&]:border-t [&+&]:border-line-subtle"
             >
-              <span className="grid size-5 place-items-center rounded-full bg-subtle text-label font-semibold text-fg-secondary">
-                {r.no}
-              </span>
+              <StepNumber n={r.no} />
               <span className="flex min-w-0 items-center gap-1.5 font-medium text-fg">
                 <MemberAvatar member={who} size={18} />
                 <span className="truncate">{who?.name ?? '?'}</span>
@@ -1005,7 +1017,7 @@ function DraftEditor({
                 data-flow-draft-step={s.id}
               >
                 <div className="flex items-center gap-2">
-                  <span className="w-5 shrink-0 text-center text-ui text-fg-muted">{num(i)}</span>
+                  <StepNumber n={i + 1} />
                   <input
                     aria-label={tr('channels.flow.stepTitle')}
                     placeholder={tr('channels.flow.stepTitle')}
@@ -1055,7 +1067,9 @@ function DraftEditor({
                         value={s.target ?? ''}
                         placeholder={tr('channels.flow.target')}
                         options={steps.flatMap((x, j) =>
-                          x.id === s.id ? [] : [{ value: x.id, label: `${num(j)} ${x.title}` }],
+                          x.id === s.id
+                            ? []
+                            : [{ value: x.id, label: `${tr('channels.receipt.step', { n: j + 1 })} · ${x.title}` }],
                         )}
                         disabled={readOnly}
                         onChange={v =>
@@ -1065,7 +1079,11 @@ function DraftEditor({
                     </div>
                   )}
                   {steps.length > 1 && (
-                    <span className="flex items-center gap-1" role="group" aria-label={tr('channels.flow.deps')}>
+                    <span
+                      className="flex flex-wrap items-center gap-1"
+                      role="group"
+                      aria-label={tr('channels.flow.deps')}
+                    >
                       <span className="text-meta text-fg-faint">{tr('channels.flow.deps')}</span>
                       {steps.map((x, j) =>
                         x.id === s.id ? null : (
@@ -1073,16 +1091,17 @@ function DraftEditor({
                             key={x.id}
                             type="button"
                             aria-pressed={s.deps.includes(x.id)}
+                            title={x.title}
                             disabled={readOnly}
                             onClick={() => toggleDep(s, x.id)}
                             className={cn(
-                              'h-6 min-w-6 rounded-md px-1.5 text-meta',
+                              'grid size-6 place-items-center rounded-md text-meta [--step-size:18px]',
                               s.deps.includes(x.id)
                                 ? 'bg-accent-soft text-accent-fg'
                                 : 'bg-subtle text-fg-muted hover:bg-hover',
                             )}
                           >
-                            {num(j)}
+                            <StepNumber n={j + 1} status={s.deps.includes(x.id) ? 'running' : 'pending'} />
                           </button>
                         ),
                       )}
@@ -1162,11 +1181,13 @@ function BriefSection({
   brief,
   membersById,
   editable,
+  expanded = false,
 }: {
   message: ChannelTextMessage
   brief: FlowBrief
   membersById: Members
   editable: boolean
+  expanded?: boolean
 }) {
   useI18n()
   const { run, busy } = useFlowRun(message.channelId)
@@ -1192,6 +1213,16 @@ function BriefSection({
   const seen = picked.every(isSeen)
   const [changing, setChanging] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  const facts = (
+    <dl className="mt-1.5 grid grid-cols-[fit-content(38%)_minmax(0,1fr)] gap-x-3 gap-y-1 pl-5 text-meta [overflow-wrap:anywhere]">
+      {brief.facts.map((f, i) => (
+        <Fragment key={`${i}:${f.k}`}>
+          <dt className="text-fg-muted">{f.k}</dt>
+          <dd className="text-fg-secondary">{f.v}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  )
   const ok = (f: { k: string; v: string }) => {
     localStorage.setItem(seenKey(f.k), f.v)
     setSeenV(m => ({ ...m, [f.k]: f.v }))
@@ -1275,26 +1306,22 @@ function BriefSection({
             ))}
           </div>
         ))}
-      {brief.facts.length > 0 && (
-        <details className="group/memo px-1 text-meta text-fg-muted">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded px-1 select-none hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              size={12}
-              strokeWidth={1.75}
-              className="shrink-0 transition-transform group-open/memo:rotate-90"
-            />
-            {tr('channels.report.memo', { n: brief.facts.length, mine })}
-          </summary>
-          <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 pl-5">
-            {brief.facts.map((f, i) => (
-              <Fragment key={`${i}:${f.k}`}>
-                <dt className="text-fg-faint">{f.k}</dt>
-                <dd className="min-w-0 break-words text-fg-secondary">{f.v}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        </details>
-      )}
+      {brief.facts.length > 0 &&
+        (expanded ? (
+          facts
+        ) : (
+          <details className="group/memo px-1 text-meta text-fg-muted">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded px-1 select-none hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                size={12}
+                strokeWidth={1.75}
+                className="shrink-0 transition-transform group-open/memo:rotate-90"
+              />
+              {tr('channels.report.memo', { n: brief.facts.length, mine })}
+            </summary>
+            {facts}
+          </details>
+        ))}
       {brief.open.length > 0 && (
         <div className="flex flex-col gap-1">
           <span className="text-meta text-fg-muted">{tr('channels.flow.brief.open')}</span>
@@ -1349,7 +1376,7 @@ function AnswerBox({
   onAnswer,
 }: {
   question: string
-  asker: string
+  asker?: string
   disabled: boolean
   onAnswer: (text: string) => void
 }) {
@@ -1359,8 +1386,8 @@ function AnswerBox({
     if (text.trim()) onAnswer(text.trim())
   }
   return (
-    <div className="mr-1.5 mb-1.5 ml-8 flex flex-col gap-1.5 rounded-md bg-subtle px-2.5 py-2">
-      <span className="text-meta text-fg-muted">{tr('channels.flow.ask.label', { name: asker })}</span>
+    <div className={cn('flex flex-col gap-1.5', asker && 'mr-1.5 mb-1.5 ml-8 rounded-md bg-subtle px-2.5 py-2')}>
+      {asker && <span className="text-meta text-fg-muted">{tr('channels.flow.ask.label', { name: asker })}</span>}
       <p className="text-ui whitespace-pre-wrap text-fg">{question}</p>
       <div className="flex items-start gap-1.5">
         <textarea
@@ -1389,22 +1416,19 @@ const limitText = (kind: 'Rounds' | 'Minutes' | 'Cost', n: number | null): strin
   n == null ? tr('channels.flow.limitsNone') : tr(`channels.flow.limitsShown${kind}`, { n })
 
 /** 一步现在的状态文字 */
-function stepStatus(flow: ChannelFlow, step: FlowStep, membersById: Members): { text: string; running: boolean } {
-  const byId = new Map(flow.steps.map((s, i) => [s.id, { s, i }]))
-  const target = step.target ? byId.get(step.target)?.s : undefined
+function stepStatus(flow: ChannelFlow, step: FlowStep, membersById: Members): ReturnType<StepStatusText> {
+  const target = step.target ? flow.steps.find(s => s.id === step.target) : undefined
   const rejected = step.kind === 'review' && target && target.rejects > 0
   const rejectText = () => tr('channels.flow.step.rejected', { count: target?.rejects ?? 0, max: flow.maxRejects })
   switch (step.status) {
     case 'pending': {
-      const waiting = step.deps.flatMap(d => {
-        const dep = byId.get(d)
-        return dep && dep.s.status !== 'delivered' ? [num(dep.i)] : []
-      })
+      const waiting = flowDependencies(flow.steps, step, id => membersById.get(id)?.name ?? '', true)
       if (rejected) return { text: rejectText(), running: false }
       return {
         text: waiting.length
-          ? tr('channels.flow.step.waitDeps', { steps: waiting.join('') })
+          ? tr('channels.canvas.waitHint', { steps: waiting.map(s => s.number).join(tr('channels.composer.nameSep')) })
           : tr('channels.flow.step.notStarted'),
+        waiting,
         running: false,
       }
     }
@@ -1451,19 +1475,57 @@ function Pill({ tone, spin, children }: { tone: string; spin?: boolean; children
 
 const LINK = 'shrink-0 rounded px-1 text-meta text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50'
 
-/** 拟计划的成员在干什么：前面几步打勾，最新的一行在转圈（和任务卡「正在做什么」同一套说法） */
-function plannerTrace(task: ChannelTask | undefined): { done: string[]; now: string | null } {
-  const activity = task ? taskActivity(task) : null
-  if (!activity) return { done: [], now: null }
-  const current = activity.line.kind === 'step' ? activity.line.stepId : undefined
-  const done = activity.steps
-    .filter(s => s.id !== current)
-    .slice(-RECENT_STEPS)
-    .flatMap(s => {
-      const text = agentActivity({ state: 'running' }, [s])?.text
-      return text ? [text] : []
-    })
-  return { done, now: activity.line.text }
+/** 与完整画布按同一套依赖分列。长流程只看当前阶段附近，平行任务不串成前后依赖。 */
+function FlowStrip({ flow, members }: { flow: ChannelFlow; members: Members }) {
+  const stages = canvasStages(canvasNodes(flow))
+  if (!stages.length) return null
+  const current = stages.findIndex(stage => stage.some(n => n.status !== 'delivered'))
+  const start = Math.max(0, Math.min(stages.length - 3, current < 0 ? stages.length - 3 : current - 1))
+  return (
+    <span className="channel-stages flex border-t border-line-subtle bg-subtle/40 px-2 py-4">
+      {stages.slice(start, start + 3).map((stage, i) => {
+        const node =
+          stage.find(n => n.status === 'gated' || n.status === 'failed' || n.status === 'asking') ??
+          stage.find(n => n.status === 'running' || n.status === 'reviewing') ??
+          stage[0]
+        const reviewer = node.reviews.find(s => s.status === 'running' || s.status === 'gated' || s.status === 'asking')
+        const name = members.get(reviewer?.memberId ?? node.step.memberId)?.name
+        const title =
+          stage.length > 1
+            ? tr('channels.canvas.parallel', { n: stage.length })
+            : node.step.title || tr('channels.flow.stepTitle')
+        const status =
+          node.status === 'reviewing'
+            ? tr('channels.canvas.reviewing')
+            : stepStatus(flow, reviewer ?? flow.steps.find(s => s.id === node.step.id)!, members).text
+        const previous = stages[start + i - 1]
+        const link =
+          i > 0 && stage.length === 1 && previous.length === 1 && node.step.deps.includes(previous[0].step.id)
+        return (
+          <span
+            key={node.step.id}
+            className="channel-stage relative flex min-w-0 flex-1 flex-col items-center gap-1 px-2"
+            data-status={node.status}
+            data-link={link || undefined}
+            title={stage.map(n => n.step.title).join(' · ') + ' · ' + status}
+          >
+            <span className="flex max-w-full items-center gap-1.5 text-ui font-medium">
+              <StatusIcon status={node.status} />
+              <span className="truncate">{title}</span>
+            </span>
+            <span className="max-w-full truncate text-meta text-fg-muted">
+              {stage.length > 1
+                ? tr('channels.task.progress', {
+                    done: stage.filter(n => n.status === 'delivered').length,
+                    total: stage.length,
+                  })
+                : (name ?? status)}
+            </span>
+          </span>
+        )
+      })}
+    </span>
+  )
 }
 
 /** 流程标题就是你刚发的那句（还没由拟计划的成员起短标题）：卡头不抄这句，写谁在拟 */
@@ -1483,6 +1545,9 @@ export function ChannelFlowCard({
   attached = false,
   note,
   part = 'whole',
+  onDetails,
+  stepRequest,
+  panel = false,
   onOpenSession,
 }: {
   message: ChannelTextMessage
@@ -1497,6 +1562,9 @@ export function ChannelFlowCard({
   note?: string
   /** 你回答了问题时时间线拆成两行：questions 只显示问过的问题（只读、能收起），plan 是之后的计划 / 进度 */
   part?: FlowPart
+  onDetails?: (id: string, stepId?: string) => void
+  stepRequest?: { stepId?: string }
+  panel?: boolean
   /** 打开拟计划那项活的会话 */
   onOpenSession?: (sessionId: string) => void
 }) {
@@ -1514,12 +1582,13 @@ export function ChannelFlowCard({
   const tasks = flow.steps.flatMap(s => (s.taskId && taskOf.get(s.taskId) ? [taskOf.get(s.taskId)!] : []))
   const plannerTask = flow.planner?.taskId ? taskOf.get(flow.planner.taskId) : undefined
   const planning = flow.status === 'planning'
+  const [showCanvas, setShowCanvas] = useState(false)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    if (flow.status !== 'running') return
+    if ((!panel && onDetails && !showCanvas) || flow.status !== 'running') return
     const t = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(t)
-  }, [flow.status])
+  }, [flow.status, onDetails, panel, showCanvas])
   const total = flow.status === 'draft' || planning ? '' : flowTotal(flow, tasks, now)
   const flowUsage =
     flow.status === 'draft' || planning
@@ -1531,27 +1600,74 @@ export function ChannelFlowCard({
   const delivered = flow.steps.filter(s => s.status === 'delivered').length
   const sessionId = plannerTask?.sessionId
   const openSession = sessionId && onOpenSession ? () => onOpenSession(sessionId) : null
-  const trace = planning ? plannerTrace(plannerTask) : { done: [], now: null }
   const showTitle = !titleIsRequest(flow)
   const summary = plannerSummary(flow)
   const questionsPart = part === 'questions'
   const canvas = !questionsPart && !planning && unanswered === 0 && flow.status !== 'draft'
   // 画成画布的（开工后，或已经有步骤的草稿）占满对话栏宽度
   const wide = canvas || (!questionsPart && !planning && unanswered === 0 && flow.steps.length > 0)
-  // 回答过的问题默认展开，能收起
-  const [collapsed, setCollapsed] = useState(false)
+  // 已经回答过的问题默认收起。
+  const [collapsed, setCollapsed] = useState(true)
+  const [editing, setEditing] = useState(false)
   // 事项唤醒（docs/multica-learn.md §11.6）：开工后的流程卡能挂（停了的不能）；交付完了只能按时间叫
   const channel = useChannels(s => s.channels.find(c => c.id === message.channelId) ?? null)
   const [waking, setWaking] = useState(false)
-  const canWake =
-    !readOnly &&
-    !questionsPart &&
-    canWakeup(channel) &&
-    (flow.status === 'running' || flow.status === 'paused' || flow.status === 'done')
-  const wakeButton = canWake && (
-    <button type="button" className={LINK} onClick={() => setWaking(true)}>
-      {tr('wakeup.open')}
-    </button>
+  const running = flow.status === 'running'
+  const live = running || flow.status === 'paused'
+  const canControl = !readOnly && live
+  const canWake = !readOnly && !questionsPart && canWakeup(channel) && (live || flow.status === 'done')
+  const wakeButton =
+    canWake &&
+    (panel ? (
+      <IconButton
+        icon={AlarmClock}
+        className={!canControl ? 'ml-auto' : undefined}
+        label={tr('wakeup.open')}
+        onClick={() => setWaking(true)}
+      />
+    ) : (
+      <button type="button" className={LINK} onClick={() => setWaking(true)}>
+        {tr('wakeup.open')}
+      </button>
+    ))
+  const controls = canControl ? (
+    <span className={cn('flex max-w-full flex-wrap items-center justify-end', panel ? 'ml-auto gap-1' : 'gap-0.5')}>
+      {wakeButton}
+      <button
+        type="button"
+        className={
+          panel
+            ? 'press inline-flex items-center gap-1.5 rounded-md bg-subtle px-2.5 py-1.5 font-medium text-fg hover:bg-selected disabled:opacity-50'
+            : cn(LINK, !running && 'font-medium text-accent-fg')
+        }
+        disabled={busy}
+        onClick={() => act(running ? 'pause' : 'resume')}
+      >
+        {panel && (running ? <Pause size={14} /> : <Play size={14} />)}
+        {tr(
+          running
+            ? 'channels.flow.pause'
+            : flow.paused?.reason === 'limit'
+              ? 'channels.flow.resumeLimit'
+              : 'channels.flow.resume',
+        )}
+      </button>
+      {panel ? (
+        <IconButton
+          icon={CircleStop}
+          label={tr('channels.flow.stop')}
+          className="hover:bg-danger/10 hover:text-danger"
+          disabled={busy}
+          onClick={() => act('stop')}
+        />
+      ) : (
+        <button type="button" className={LINK} disabled={busy} onClick={() => act('stop')}>
+          {tr('channels.flow.stop')}
+        </button>
+      )}
+    </span>
+  ) : (
+    wakeButton
   )
   const headTitle = (
     <span className="min-w-0 truncate text-ui font-semibold text-fg">
@@ -1567,6 +1683,8 @@ export function ChannelFlowCard({
     <Pill tone="bg-warn/12 text-warn">{tr('channels.plan.phase.asking', { n: unanswered })}</Pill>
   ) : flow.status === 'draft' ? (
     <Pill tone="bg-accent-soft text-accent-fg">{tr('channels.plan.phase.draft', { n: flow.rev ?? 1 })}</Pill>
+  ) : flow.status === 'running' && panel ? (
+    <RunningTaskStatus lead={false} phase={tr('channels.flow.status.running')} />
   ) : flow.status === 'running' ? (
     <Pill tone="bg-accent-soft text-accent-fg" spin>
       {tr('channels.plan.phase.running', { done: delivered, total: flow.steps.length })}
@@ -1631,6 +1749,15 @@ export function ChannelFlowCard({
         )}
       </span>
     </div>
+  ) : panel && flow.status !== 'draft' ? (
+    <header className="pb-3 pt-1">
+      <h3 className="text-section font-semibold text-fg [overflow-wrap:anywhere]">{flow.title}</h3>
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta">
+        {pill}
+        {total && <span className="text-fg-muted tabular-nums">{total}</span>}
+        {controls}
+      </div>
+    </header>
   ) : flow.status !== 'draft' ? (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-subtle bg-subtle/60 px-3 py-2 text-meta">
       <Workflow size={14} strokeWidth={1.75} className="shrink-0 text-fg-muted" />
@@ -1641,66 +1768,130 @@ export function ChannelFlowCard({
         </span>
       )}
       {pill}
-      {flow.status === 'done' && wakeButton}
-      {!readOnly && (flow.status === 'running' || flow.status === 'paused') && (
-        <span className="flex items-center gap-0.5">
-          {wakeButton}
-          {flow.status === 'running' ? (
-            <button type="button" className={LINK} disabled={busy} onClick={() => act('pause')}>
-              {tr('channels.flow.pause')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={cn(LINK, 'font-medium text-accent-fg')}
-              disabled={busy}
-              onClick={() => act('resume')}
-            >
-              {tr(flow.paused?.reason === 'limit' ? 'channels.flow.resumeLimit' : 'channels.flow.resume')}
-            </button>
-          )}
-          <button type="button" className={LINK} disabled={busy} onClick={() => act('stop')}>
-            {tr('channels.flow.stop')}
-          </button>
-        </span>
-      )}
+      {controls}
     </div>
   ) : null
 
+  const decisions =
+    canControl &&
+    flow.steps.map((s, i) => {
+      const member = membersById.get(s.memberId)
+      if (!s.question && s.status !== 'gated') return null
+      return (
+        <div key={s.id} className={panel ? 'pb-3 pl-10 pr-3' : 'mt-2 rounded-md border border-warn/40 px-2 py-1.5'}>
+          {!panel && (
+            <div className="flex min-w-0 items-center gap-2 text-meta">
+              <StepNumber n={i + 1} status={s.status} />
+              <span className="min-w-0 flex-1 truncate text-fg">{s.title}</span>
+              <MemberAvatar member={member} size={16} />
+              <span className="max-w-24 shrink-0 truncate text-fg-muted">{member?.name ?? '?'}</span>
+            </div>
+          )}
+          {s.question && (
+            <AnswerBox
+              question={s.question.text}
+              asker={panel ? undefined : (member?.name ?? '?')}
+              disabled={busy}
+              onAnswer={text => void run({ type: 'answer', messageId: message.id, stepId: s.id, text })}
+            />
+          )}
+          {s.status === 'gated' && (
+            <div className="flex items-center justify-end gap-1.5 pt-1" data-flow-gate={s.id}>
+              <GateActions
+                disabled={busy}
+                onApprove={() => gate(s.id, 'approve')}
+                onReject={note => gate(s.id, 'reject', note)}
+              />
+            </div>
+          )}
+        </div>
+      )
+    })
+  const landing = flow.land && (
+    <FlowLandLine
+      flow={flow}
+      busy={busy}
+      readOnly={readOnly}
+      onLand={() => void run({ type: 'land', messageId: message.id })}
+    />
+  )
+  const draft = flow.status === 'draft'
+  const summaryOnly = !panel && onDetails && !questionsPart && !planning && !unanswered && !(draft && editing)
+  const flowCanvas = (
+    <FlowCanvas
+      flow={flow}
+      onDismiss={panel || summaryOnly ? () => setShowCanvas(false) : undefined}
+      members={membersById}
+      taskOf={taskOf}
+      now={now}
+      stepStatus={s => stepStatus(flow, s, membersById)}
+      onOpenSession={onOpenSession}
+      edit={
+        canControl
+          ? {
+              // 开工后只能删还没开始的；审它的步骤也得都没开始（一起删掉）
+              removable: n =>
+                flow.steps.length > 1 && [n.step, ...n.reviews].every(s => s.status === 'pending' && !s.taskId),
+              onRemove: stepId => void run({ type: 'removeStep', messageId: message.id, stepId }),
+            }
+          : undefined
+      }
+    />
+  )
+  if (summaryOnly) {
+    const title = showTitle ? flow.title : tr('channels.plan.planner', { name: planner?.name ?? '?' })
+    return (
+      <article
+        data-flow-status={flow.status}
+        data-channel-message={message.id}
+        className={cn(
+          'channel-flow-summary w-[565px] max-w-full overflow-hidden rounded-2xl border border-line-card bg-surface shadow-sm',
+          highlight && 'search-hit',
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2 px-4 py-3.5">
+          <Workflow size={18} className="shrink-0 text-accent-fg" />
+          <button
+            type="button"
+            data-flow-summary=""
+            onClick={() => (draft ? setEditing(true) : onDetails(message.id))}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-accent-fg"
+          >
+            <span className="min-w-0 flex-1 truncate text-prose font-semibold" title={title}>
+              {title}
+            </span>
+            {(flow.status !== 'running' || flow.steps.length > 3) && pill}
+            <span className="flex shrink-0 items-center gap-1 text-meta text-fg-muted">
+              {tr(draft && !readOnly ? 'channels.work.editDraft' : 'channels.attach.showDetails')}
+              <ChevronRight size={13} />
+            </span>
+          </button>
+        </div>
+        <button
+          type="button"
+          aria-label={tr(draft ? 'channels.work.editDraft' : 'channels.canvas.label')}
+          aria-haspopup={draft ? undefined : 'dialog'}
+          title={tr(draft ? 'channels.work.editDraft' : 'channels.canvas.label')}
+          onClick={() => (draft ? setEditing(true) : setShowCanvas(true))}
+          className="block w-full text-left hover:bg-hover"
+        >
+          <FlowStrip flow={flow} members={membersById} />
+        </button>
+        {showCanvas && flowCanvas}
+        {((flow.status === 'done' && landing) || (decisions && decisions.some(Boolean))) && (
+          <div className="border-t border-line-subtle px-3 pb-3 pt-1">
+            {flow.status === 'done' && landing}
+            {decisions}
+          </div>
+        )}
+      </article>
+    )
+  }
   const body = questionsPart ? (
     collapsed ? null : (
       <QuestionsForm key={flow.questions?.length ?? 0} message={message} flow={flow} readOnly />
     )
-  ) : planning ? (
-    <div className="flex flex-col gap-2">
-      {flow.brief && <BriefSection message={message} brief={flow.brief} membersById={membersById} editable={false} />}
-      <div className="flex flex-col gap-0.5 text-meta text-fg-muted" data-flow-trace>
-        {trace.done.map((t, i) => (
-          <span key={i} className="flex min-w-0 items-center gap-2">
-            <Check size={12} strokeWidth={2} className="shrink-0 text-success" />
-            <span className="min-w-0 truncate">{t}</span>
-          </span>
-        ))}
-        <span className="flex min-w-0 items-center gap-2 text-fg">
-          <Spinner size={11} />
-          <span className="min-w-0 truncate">
-            {trace.now ??
-              (plannerTask?.status === 'queued'
-                ? tr('channels.task.queued')
-                : tr(flow.steps.length ? 'channels.flow.refining' : 'channels.plan.reading', {
-                    name: planner?.name ?? '?',
-                  }))}
-          </span>
-          {plannerTask?.progress && (
-            <span className="shrink-0 text-fg-faint tabular-nums">
-              {tr('channels.task.progress', { done: plannerTask.progress.done, total: plannerTask.progress.total })}
-            </span>
-          )}
-        </span>
-      </div>
-      <p className="text-meta text-fg-faint">{tr('channels.plan.note')}</p>
-    </div>
-  ) : unanswered > 0 ? (
+  ) : planning ? null : unanswered > 0 ? (
     <QuestionsForm key={flow.questions!.length} message={message} flow={flow} readOnly={readOnly} />
   ) : flow.status === 'draft' ? (
     <DraftEditor
@@ -1733,92 +1924,79 @@ export function ChannelFlowCard({
             : tr('channels.flow.planFailed')}
         </p>
       )}
-      {flow.wip && flow.status !== 'done' && flow.status !== 'stopped' && (
-        <p className="mb-1 text-meta text-fg-muted">{tr('channels.flow.wip', { path: flow.wip })}</p>
-      )}
-      {flow.land && (
-        <FlowLandLine
+      {flow.wip &&
+        flow.status !== 'done' &&
+        flow.status !== 'stopped' &&
+        (panel ? (
+          <details className="group/copy mb-3 rounded-lg bg-subtle px-2.5 py-2 text-meta text-fg-secondary">
+            <summary className="flex cursor-pointer list-none items-center gap-2">
+              <GitBranch size={14} className="shrink-0 text-fg-muted" />
+              <span className="flex-1">{tr('channels.work.wip')}</span>
+              <ChevronRight size={13} className="shrink-0 text-fg-muted group-open/copy:rotate-90" />
+            </summary>
+            <p className="mt-1 pl-[22px] font-mono text-label text-fg-muted [overflow-wrap:anywhere]">{flow.wip}</p>
+          </details>
+        ) : (
+          <p className="mb-1 text-meta text-fg-muted">{tr('channels.flow.wip', { path: flow.wip })}</p>
+        ))}
+      {landing}
+      {panel && flow.steps.length > 0 && (
+        <FlowPanelSteps
           flow={flow}
-          busy={busy}
-          readOnly={readOnly}
-          onLand={() => void run({ type: 'land', messageId: message.id })}
+          delivered={delivered}
+          members={membersById}
+          taskOf={taskOf}
+          stepStatus={s => stepStatus(flow, s, membersById)}
+          stepRequest={stepRequest}
+          onOpenStep={stepId => onDetails?.(message.id, stepId)}
+          decisions={decisions}
+          onOpenSession={onOpenSession}
+          onShowCanvas={() => setShowCanvas(true)}
         />
       )}
-      {flow.brief && (
-        <details className="mb-1 text-meta text-fg-muted">
-          <summary className="cursor-pointer select-none">
+      {flow.brief && (!panel || flow.brief.facts.length > 0 || flow.brief.open.length > 0) && (
+        <details className={cn('mb-1 text-meta text-fg-muted', panel && 'group/brief border-t border-fg/8 py-2.5')}>
+          <summary
+            className={cn(
+              'cursor-pointer select-none',
+              panel && 'flex list-none items-center gap-2 py-1 text-list font-medium text-fg-secondary hover:text-fg',
+            )}
+          >
+            {panel && <FileText size={15} />}
             {tr('channels.flow.brief.show', { n: flow.brief.facts.length })}
+            {panel && <ChevronRight size={14} className="ml-auto group-open/brief:rotate-90" />}
           </summary>
-          <BriefSection message={message} brief={flow.brief} membersById={membersById} editable={false} />
+          <BriefSection
+            message={message}
+            brief={flow.brief}
+            membersById={membersById}
+            editable={false}
+            expanded={panel}
+          />
         </details>
       )}
-      {/* 开工后的步骤画成画布（按依赖分阶段、连线）；要你回答、要你确认的步骤在画布下面单独列出 */}
-      <FlowCanvas
-        flow={flow}
-        members={membersById}
-        taskOf={taskOf}
-        now={now}
-        stepStatus={s => stepStatus(flow, s, membersById)}
-        onOpenSession={onOpenSession}
-        edit={
-          !readOnly && (flow.status === 'running' || flow.status === 'paused')
-            ? {
-                // 开工后只能删还没开始的；审它的步骤也得都没开始（一起删掉）
-                removable: n =>
-                  flow.steps.length > 1 && [n.step, ...n.reviews].every(s => s.status === 'pending' && !s.taskId),
-                onRemove: stepId => void run({ type: 'removeStep', messageId: message.id, stepId }),
-              }
-            : undefined
-        }
-      />
-      {!readOnly &&
-        (flow.status === 'running' || flow.status === 'paused') &&
-        flow.steps.map((s, i) => {
-          const member = membersById.get(s.memberId)
-          if (!s.question && s.status !== 'gated') return null
-          return (
-            <div key={s.id} className="mt-2 rounded-md border border-warn/40 px-2 py-1.5">
-              <div className="flex min-w-0 items-center gap-2 text-meta">
-                <span className="w-5 shrink-0 text-center text-ui text-fg-muted">{num(i)}</span>
-                <span className="min-w-0 flex-1 truncate text-fg">{s.title}</span>
-                <MemberAvatar member={member} size={16} />
-                <span className="max-w-24 shrink-0 truncate text-fg-muted">{member?.name ?? '?'}</span>
-              </div>
-              {s.question && (
-                <AnswerBox
-                  question={s.question.text}
-                  asker={member?.name ?? '?'}
-                  disabled={busy}
-                  onAnswer={text => void run({ type: 'answer', messageId: message.id, stepId: s.id, text })}
-                />
-              )}
-              {s.status === 'gated' && (
-                <div className="flex items-center justify-end gap-1.5 pt-1" data-flow-gate={s.id}>
-                  <GateActions
-                    disabled={busy}
-                    onApprove={() => gate(s.id, 'approve')}
-                    onReject={note => gate(s.id, 'reject', note)}
-                  />
-                </div>
-              )}
-            </div>
-          )
-        })}
+      {(!panel || showCanvas) && flowCanvas}
+      {!panel && decisions}
       {/* 卡底一行：用时 · 轮数 · 用量，上限靠右；「不含拟计划那一轮」收进用量的悬停提示 */}
-      {(total || flowUsage || flow.limits) && (
-        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 px-1.5 text-meta text-fg-faint">
-          {total && <span className="tabular-nums">{total}</span>}
+      {((!panel && total) || flowUsage || (flow.limits && live)) && (
+        <div
+          className={cn(
+            'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-meta',
+            panel ? 'border-t border-fg/8 pt-3 text-fg-muted' : 'mt-1.5 px-1.5 text-fg-faint',
+          )}
+        >
+          {!panel && total && <span className="tabular-nums">{total}</span>}
           {flowUsage && (
             <span
               className="tabular-nums"
               title={[flowUsage.title, tr('channels.flow.usage.noPlan')].filter(Boolean).join('\n')}
             >
-              {total && '· '}
+              {!panel && total && '· '}
               {flowUsage.text}
             </span>
           )}
-          {flow.limits && (flow.status === 'running' || flow.status === 'paused') && (
-            <span className="ml-auto">
+          {flow.limits && live && (
+            <span className={cn(!panel && 'ml-auto')}>
               {tr('channels.flow.limitsShown', {
                 rounds: limitText('Rounds', flow.limits.rounds),
                 minutes: limitText('Minutes', flow.limits.minutes),
@@ -1839,15 +2017,20 @@ export function ChannelFlowCard({
       data-channel-message={attached ? (questionsPart ? `${message.id}:questions` : message.id) : undefined}
       className={cn(
         // flow-card：实色底、深一档描边、两层阴影（globals.css），和聊天区、画布分得开
-        'flow-card overflow-hidden rounded-xl border text-left',
+        panel && canvas ? 'text-left' : 'flow-card overflow-hidden rounded-xl border text-left',
         // 开工后是画布，要横着排几列：放宽
         attached ? cn(wide ? 'w-full' : 'w-[620px]', 'max-w-full rounded-tl-md') : !wide && 'max-w-[620px]',
         flow.status === 'paused' && 'border-warn/40',
         highlight && 'search-hit',
       )}
     >
+      {draft && editing && (
+        <button type="button" className={cn(LINK, 'float-right m-2 text-meta')} onClick={() => setEditing(false)}>
+          {tr('channels.plan.collapse')}
+        </button>
+      )}
       {header}
-      {body && <div className="p-3">{body}</div>}
+      {body && <div className={panel && canvas ? '[overflow-wrap:anywhere]' : 'p-3'}>{body}</div>}
       {waking && (
         <WakeupDialog
           target={{

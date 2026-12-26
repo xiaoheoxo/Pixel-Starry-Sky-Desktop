@@ -122,7 +122,8 @@ export interface ChannelsState {
   memberDirty: boolean
   memberLeave: (() => void) | null
   /** 要时间线跳到并高亮的消息（置顶列表、提醒点进来）；时间线处理完清掉 */
-  focus: { channelId: string; messageId: string } | null
+  focus: { channelId: string; messageId: string; stepId?: string } | null
+  compactStepRefs: boolean
   /** 要打开频道详情栏（新建频道后、点频道开头的快捷入口）：每次加一，频道页看到变了就打开；section 是要滚到哪一段 */
   detailsRequest: { n: number; section: DetailsSection | null }
 }
@@ -163,6 +164,7 @@ let state: ChannelsState = {
   memberDirty: false,
   memberLeave: null,
   focus: null,
+  compactStepRefs: false,
   detailsRequest: { n: 0, section: null },
 }
 const listeners = new Set<() => void>()
@@ -832,7 +834,7 @@ export const channelActions = {
    * 切到这个频道，时间线跳到这条消息并高亮一下。
    * at（搜索结果带的消息时间）：消息太早、还没读进来时，先往前一页页读到它，再让时间线跳
    */
-  async focusMessage(channelId: string, messageId: string, at?: number): Promise<void> {
+  async focusMessage(channelId: string, messageId: string, at?: number, stepId?: string): Promise<void> {
     if (at != null && channelsBridge) {
       set({ selectedId: channelId })
       for (let page = 0; page < FOCUS_PAGES; page++) {
@@ -842,7 +844,10 @@ export const channelActions = {
         await loadMessages(channelId, !!list).catch(() => undefined)
       }
     }
-    set({ selectedId: channelId, focus: { channelId, messageId }, needsOpen: false })
+    set({ selectedId: channelId, focus: { channelId, messageId, stepId }, needsOpen: false })
+  },
+  toggleStepRefs(): void {
+    set({ compactStepRefs: !state.compactStepRefs })
   },
   /** 打开频道详情栏，可以指定滚到哪一段 */
   requestDetails(section: DetailsSection | null = null): void {
