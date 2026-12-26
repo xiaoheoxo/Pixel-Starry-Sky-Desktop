@@ -35,6 +35,45 @@ describe('管理配置与凭据', () => {
     expect(service.upsert({ ...cli, id: e.id, description: '改了说明' }).enabled).toBe(false)
     expect(service.upsert({ ...cli, id: e.id, enabled: true }).enabled).toBe(true)
   })
+  it('测试草稿不写配置，不能复用遮掩的凭据向新地址发请求', async () => {
+    const original = service.upsert({
+      kind: 'mcp',
+      name: 'docs',
+      scope: global,
+      mcp: { type: 'http', url: 'https://example.invalid/mcp', headers: { Authorization: 'private' } },
+    })
+    const before = service.state(null)
+    const other = { ...original.mcp, url: 'http://127.0.0.1:1/mcp' }
+    await expect(service.checkMcpDraft(other, null, original.id)).rejects.toThrow('重新填写凭据')
+    await expect(service.checkMcpDraft({ type: 'stdio', command: '' }, null)).rejects.toThrow('命令')
+    expect(service.state(null)).toEqual(before)
+  })
+
+  it('从其他应用导入 SSE 时保留兼容引擎，编辑也不能把它传给 Codex', async () => {
+    const config = { type: 'sse' as const, url: 'https://example.invalid/events' }
+    const result = await service.importFromApp(
+      [
+        {
+          key: 'events',
+          kind: 'mcp',
+          name: 'events',
+          detail: config.url,
+          config,
+          enabled: true,
+          project: false,
+          secrets: [],
+          needsInput: false,
+        },
+      ],
+      global,
+      { name: 'Cursor', own: null },
+    )
+    expect(result.imported).toBe(1)
+    const entry = service.state(null).entries.find(e => e.name === 'events')!
+    expect(entry.engines).toContain('claude')
+    expect(entry.engines).not.toContain('codex')
+    expect(() => service.upsert({ ...entry, engines: ['codex'] })).toThrow('Codex')
+  })
   it('MCP 名字只差符号（Pixel 命令行会当成同一个）：保存时拦下；不同项目的不算', () => {
     const mcp = { type: 'stdio' as const, command: process.execPath, args: [] }
     for (const dir of ['a', 'b']) mkdirSync(join(root, dir))

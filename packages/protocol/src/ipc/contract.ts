@@ -710,6 +710,7 @@ export const IPC_CONTRACT = {
   'export:save': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:changed': { kind: 'push', route: 'push', trust: 'none' },
   'extensions:check': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'extensions:checkMcpDraft': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:choose': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:commands': { kind: 'invoke', route: 'local', trust: 'sender' },
   'extensions:import': { kind: 'invoke', route: 'local', trust: 'sender' },

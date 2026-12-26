@@ -1,3 +1,4 @@
+import { ENGINE_ORDER } from './engines'
 export type ExtensionKind = 'plugin' | 'mcp' | 'cli' | 'skill'
 export type ExtensionScope = { kind: 'global' } | { kind: 'project'; path: string }
 /** 扩展适用的引擎；Antigravity 只接 MCP 连接器（技能没有可指定的目录，docs/antigravity-engine.md §12） */
@@ -9,6 +10,11 @@ export interface McpConfig {
   env?: Record<string, string>
   url?: string
   headers?: Record<string, string>
+}
+/** Dot 的工具由 ChatGPT 管理，不接收应用传给本地引擎的 MCP。 */
+export const MCP_ENGINES: readonly ExtensionEngine[] = ENGINE_ORDER.filter(id => id !== 'dot')
+export function supportsMcpTransport(engine: ExtensionEngine, type: McpConfig['type']): boolean {
+  return engine !== 'codex' || type !== 'sse'
 }
 export interface ExtensionComponent {
   kind: ExtensionKind
