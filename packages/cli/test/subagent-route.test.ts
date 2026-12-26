@@ -356,6 +356,7 @@ describe('子智能体类型', () => {
       'stop',
       'wait',
       'get_status',
+      'get_quota',
       'read_conversation',
       'update_plan',
     ])

@@ -84,6 +84,7 @@ import { firstTab, pickBlocked, sessionCandidates, type SessionCandidate } from 
 import { PROMPT_CONTEXT_LIMIT, type AiMemberDraft, type MemberDraftField } from '../../../../shared/types/ai'
 import { usePlatformCatalog } from '@/features/account/platform'
 import { useProviders } from '@/features/account/providers'
+import { useAccounts } from '@/features/model-channels/accountsStore'
 import {
   applyDraft,
   memberDraftContext,
@@ -877,6 +878,7 @@ export function AgentDialog({
   const [pinDir, setPinDir] = useState(seed?.pinDir === true)
   const [model, setModel] = useState<string>(seed?.settings.model ?? '')
   const [source, setSource] = useState<SourceKey>(sourceKeyOf(seed?.settings))
+  const [binding, setBinding] = useState(seed?.settings.subscription ?? null)
   // 平台线路：记的是用户选的那条，实际用哪条按模型对齐（resolveRoute）
   const [groupId, setGroupId] = useState<string | null>(seed?.settings.platform?.groupId ?? null)
   const [permission, setPermission] = useState<PermissionMode | ''>(seed?.settings.permissionMode ?? '')
@@ -923,6 +925,7 @@ export function AgentDialog({
   const runnerMachine = useMachines().machines.find(m => m.id === runner?.machineId)?.name ?? ''
   const dirty =
     drafted ||
+    binding?.id !== seed?.settings.subscription?.id ||
     name !== initial.name ||
     instructions !== initial.instructions ||
     JSON.stringify(avatar) !== JSON.stringify(seed?.avatar ?? null) ||
@@ -956,19 +959,25 @@ export function AgentDialog({
   const pickBound = picked?.tag?.kind === 'bound'
   const canJoin = !!picked && (pickBound || !!pickName.trim())
   const copies = useCopies(projectId)
-  const catalog = useEngineCatalog(engine)
   const platform = usePlatformCatalog()
   const { providers } = useProviders()
   const sourceCtx: SourceContext = { email: platform.email, groups: platform.groups, providers }
+  const canBind = !editing?.bound && machineOf(projectId) === 'local'
+  const accountEngine = canBind && source === 'self' && (engine === 'codex' || engine === 'claude') ? engine : undefined
+  const accounts = useAccounts(accountEngine)
+  const subscription = accountEngine && binding?.engine === accountEngine ? binding : null
+  const catalog = useEngineCatalog(engine, true, subscription?.id)
   const ownModels = (catalog?.models ?? []).map(m => ({ id: m.id, label: m.label }))
-  const engineLoggedIn = loggedIn(engine)
+  const selectedAccount = accounts?.accounts.find(a => a.id === subscription?.id)
+  const invalidBinding = !!subscription && !!accounts && (!selectedAccount || selectedAccount.status === 'expired')
+  const engineLoggedIn = loggedIn(engine) || (!!selectedAccount && selectedAccount.status !== 'expired')
   const engineName = engines.find(e => e.id === engine)?.name ?? engine
   // 没登录的引擎用不了自有账号：新建时换成平台或第一个能用的自定义接口。平台目录、接口列表是后加载的，加载出来再换；
   // 引擎下面写着它没登录、只能用平台或自定义接口。编辑已有成员不自动改，只提示
   // 登录了像素星空就等平台目录加载完（或出错）再换，免得先换成自定义接口、错过平台
   const platformKnown = !platform.email || platform.loaded || !!platform.error
   const autoSource =
-    !editing && !engineLoggedIn && source === 'self' && platformKnown
+    !editing && !subscription && !engineLoggedIn && source === 'self' && platformKnown
       ? usableSource(engine, 'self', sourceCtx, false)
       : null
   const autoModel = autoSource ? modelForSource(engine, autoSource, '', sourceCtx, []) : ''
@@ -1003,6 +1012,7 @@ export function AgentDialog({
   const [modelMenu, setModelMenu] = useState(false)
   const pickChoice = (c: ChannelChoice): void => {
     const next = memberOfChoice(c)
+    if (c.subscription !== undefined) setBinding(c.subscription)
     if (next.engine !== engine) changeEngine(next.engine)
     unmark('engine', 'source', 'model')
     setSource(next.source)
@@ -1011,6 +1021,7 @@ export function AgentDialog({
   }
   const memberSource = memberSourceController({
     engine,
+    subscription: canBind ? subscription : undefined,
     source,
     model,
     groupId: routeId,
@@ -1119,6 +1130,7 @@ export function AgentDialog({
     setName(initial.name)
     setInstructions(initial.instructions)
     setAvatar(seed ? (seed.avatar ?? null) : null)
+    setBinding(seed?.settings.subscription ?? null)
     setEffort(seed?.settings.effort ?? '')
     setPermission(seed?.settings.permissionMode ?? '')
     setFast(toggleOf(seed?.settings.fast))
@@ -1127,6 +1139,7 @@ export function AgentDialog({
     setTools(seed?.tools ?? null)
   }
   const canSave =
+    !invalidBinding &&
     !!name.trim() &&
     !!projectId &&
     (ready.some(e => e.id === engine) || !!editing) &&
@@ -1164,6 +1177,7 @@ export function AgentDialog({
         copyId: copyId || null,
         settings: {
           ...settingsForSource(engine, source, model, sourceCtx, routeId),
+          ...(subscription ? { subscription } : {}),
           ...(effortValue ? { effort: effortValue } : {}),
           ...(hasFast && toggleValue(fast) !== undefined ? { fast: toggleValue(fast) } : {}),
           ...(hasUltracode && toggleValue(ultracode) !== undefined ? { ultracode: toggleValue(ultracode) } : {}),
@@ -1529,6 +1543,7 @@ export function AgentDialog({
     pinDir,
     model,
     source,
+    subscription,
     groupId,
     permission,
     effort,

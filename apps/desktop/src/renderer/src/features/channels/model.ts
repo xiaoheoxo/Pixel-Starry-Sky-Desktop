@@ -79,7 +79,7 @@ const bubbleMessage = (m: ChannelMessage): boolean => m.kind === 'message' && !m
 
 /** 拟计划的活要你处理（等你确认、等主人同意）或失败了：照常显示任务卡，其余时候都在流程卡里 */
 const plannerChipShown = (t: ChannelTask): boolean =>
-  t.status === 'waiting' || t.status === 'approval' || t.status === 'failed'
+  (t.status === 'waiting' && t.assignmentWait !== 'results') || t.status === 'approval' || t.status === 'failed'
 
 /** 拟计划的流程问过的问题都答了、记着你回答的那条消息：时间线上可以拆成问题、计划两行 */
 const splitFlow = (m: ChannelTextMessage): boolean => {

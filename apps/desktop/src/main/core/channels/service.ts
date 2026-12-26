@@ -2,6 +2,7 @@
 // 不依赖 Electron：引擎调用、推送、机器 / 项目 / 会话列表都由 main/channels/ipc.ts 注入，
 // 引擎调用和窗口走同一层路由（含 SSH 机器），所以派到远程会话的活和本机一样。
 import { randomUUID } from 'node:crypto'
+import { accountId } from '../args'
 import { cut, wellFormed } from '@pixelsky/engine'
 import {
   ENGINES as ENGINE_INFO,
@@ -13,6 +14,9 @@ import {
   searchTerms,
   validateFiles,
   validateImages,
+  type AccountEngine,
+  type AccountQuota,
+  type QuotaProvider,
   type ApprovalDecision,
   type ApprovalRequest,
   type HostEvent,
@@ -171,6 +175,8 @@ import {
   roleLine,
   rosterLine,
   type MemberUpdateArgs,
+  type MemberRoute,
+  quotaLine,
   type RosterEntry,
 } from './member-tools'
 import {
@@ -398,6 +404,8 @@ export interface ChannelsDeps {
    * 读不到时 null（member_update 只查长度）。没接时都是 null
    */
   memberModels?: (member: AgentConfig) => Promise<string[] | null>
+  currentAccountId?: (engine: AccountEngine) => string | undefined
+  memberQuota?: (provider: QuotaProvider, account?: string) => Promise<AccountQuota | null>
   /** 新会话的默认权限模式（本机）：成员没单独设时，聊天派活按它判断（消息通道） */
   defaultMode?: (engine: EngineId) => PermissionMode | undefined
   /** 消息通道「聊天里派的活最多用」：edits 时自动改文件的成员也能从聊天派活（docs/ui/im-channel-ease.md §2 B）；没接时只认询问、计划 */
@@ -493,6 +501,17 @@ function creditOf(raw: AgentInput['settings']): Pick<AgentConfig['settings'], 'p
   if ((p && !platform) || (v && !provider)) throw new Error('额度来源无效')
   if (platform && provider) throw new Error('额度来源无效')
   return platform ? { platform } : provider ? { provider } : {}
+}
+
+/** 复用会话和更改成员时都要检查取消绑定、切换账号以及切换接口。 */
+function sameCredit(a: AgentConfig['settings'], b: AgentConfig['settings']): boolean {
+  return (
+    a.subscription?.id === b.subscription?.id &&
+    a.subscription?.engine === b.subscription?.engine &&
+    a.platform?.groupId === b.platform?.groupId &&
+    a.platform?.account === b.platform?.account &&
+    a.provider?.id === b.provider?.id
+  )
 }
 
 /** 成员的扩展设置（docs/ui/channels-collab-v2.md §5）：只认 { mode: 'only', ids }，其余都当跟随全局（null） */
@@ -776,17 +795,10 @@ export class Channels {
     const now = this.now()
     const runs = [...this.store.runs.values()].filter(r => r.memberId === config.id)
     const tasks = runs.map(r => this.taskOf(r)).filter((t): t is ChannelTask => !!t)
-    const active =
-      tasks.find(t => t.status === 'waiting') ??
-      tasks.find(t => !terminal(t.status) && this.store.runs.get(t.id)?.phase === 'sent')
+    const waiting = tasks.find(t => t.status === 'waiting' && t.assignmentWait !== 'results')
+    const active = waiting ?? tasks.find(t => !terminal(t.status) && this.store.runs.get(t.id)?.phase === 'sent')
     const online = this.machineOnline(config.machineId)
-    const status = !online
-      ? 'offline'
-      : tasks.some(t => t.status === 'waiting')
-        ? 'waiting'
-        : active
-          ? 'running'
-          : 'idle'
+    const status = !online ? 'offline' : waiting ? 'waiting' : active ? 'running' : 'idle'
     let total = 0,
       done = 0,
       failed = 0,
@@ -1450,13 +1462,24 @@ export class Channels {
     if (typeof raw.settings?.ultracode === 'boolean') settings.ultracode = raw.settings.ultracode
     Object.assign(settings, creditOf(raw.settings))
     const machineId = this.deps.machineOf(raw.projectId)
-    const credit = (x: AgentConfig['settings']) => JSON.stringify([x.platform ?? null, x.provider ?? null])
+    const binding = raw.settings?.subscription
+    if (binding != null) {
+      if (
+        machineId !== 'local' ||
+        settings.platform ||
+        settings.provider ||
+        (binding.engine !== 'codex' && binding.engine !== 'claude') ||
+        binding.engine !== raw.engine
+      )
+        throw new Error('订阅账号与成员的引擎或额度来源不匹配')
+      settings.subscription = { engine: binding.engine, id: accountId(binding.id) }
+    }
     const moved =
       existing &&
       (existing.engine !== raw.engine ||
         existing.projectId !== raw.projectId ||
         existing.copyId !== (raw.copyId ?? null) ||
-        credit(existing.settings) !== credit(settings))
+        !sameCredit(existing.settings, settings))
     // 没带头像（编辑对话框、预设）沿用原来的；null 或校验不过就清掉，回到引擎图标
     const avatar = raw.avatar === undefined ? existing?.avatar : cleanAvatar(raw.avatar)
     const limits = cleanMemberLimits(raw.limits)
@@ -2701,10 +2724,16 @@ export class Channels {
         : {}),
       ...extra,
     }
+    // 等审批或回传期间可能重新绑定了账号。继续原任务，但不能把结果交给旧账号。
+    if (task.assignmentWait && next.sessionId) {
+      const member = this.member(next.memberId)
+      if (member && !member.bound) next.sessionId = this.followSession(next.sessionId, member)
+    }
     this.store.runs.set(task.id, next)
     if (next.flow?.stepId) this.stepRetried(next)
     this.patch(task.channelId, task.id, {
       status: 'queued',
+      assignmentWait: null,
       round,
       error: null,
       reason: null,
@@ -2920,6 +2949,7 @@ export class Channels {
     // 会话按开的时候的成员设置跑：成员改过引擎、模型、权限、强度、线路的，或会话里被改过权限的，不接着用
     const record = snapshot.record
     if (record.projectId !== this.runProject(run, member) || record.engine !== member.engine) return null
+    if (!sameCredit(record, member.settings)) return null
     const want = {
       ...member.settings,
       permissionMode: member.settings.permissionMode ?? this.deps.defaultMode?.(member.engine),
@@ -3583,6 +3613,14 @@ export class Channels {
           else if (c) send()
         }
       }
+      if (finish.status === 'done' && !run.team && !run.flow && !task.parentTaskId && !run.followUps.length) {
+        const waiting = this.pendingAssignments(task)
+        if (waiting) {
+          patch.status = 'waiting'
+          patch.assignmentWait = waiting
+          patch.endedAt = null
+        }
+      }
       if (run.team) this.patchTeam(ended, patch, teamResult)
       else this.patch(run.channelId, run.taskId, patch)
       if (
@@ -3592,6 +3630,8 @@ export class Channels {
       ) {
         this.returnAssignment(task, [finish.status, patch.error ?? patch.summary].filter(Boolean).join(' · '))
       }
+      if (task.parentTaskId && !run.followUps.length) this.refreshAssignmentWait(task.parentTaskId)
+      if (finish.status === 'stopped' && !run.team && !run.flow && !task.parentTaskId) this.dismissAssignments(task)
       // 这一批最后一项结束了（没交回结果、要你决定的也算）：攒着的结果现在叫牵头
       if (task.batch && !this.batchOpen(run.channelId, task.batch)) this.flushWakes(task.batch)
       // 做完了、后面没有排着的追加要求：跑产出检查。这一轮没记录到改动不跑（只读的活、唤醒没改文件的一轮，§11.6），
@@ -4024,12 +4064,79 @@ export class Channels {
     return [`task_id=${task.id}`, this.nameOf(task.assigneeId), task.title, state, detail].filter(Boolean).join(' · ')
   }
 
+  private pendingAssignments(task: ChannelTask): ChannelTask['assignmentWait'] {
+    const messages = this.store.messages.get(task.channelId) ?? []
+    if (messages.some(m => m.kind === 'message' && m.proposal?.parentTaskId === task.id && m.proposal.state === 'open'))
+      return 'approval'
+    return messages.some(m => m.kind === 'task' && m.parentTaskId === task.id && !terminal(m.status)) ? 'results' : null
+  }
+
+  private refreshAssignmentWait(parentId: string): void {
+    const parent = this.store.task(parentId)
+    if (!parent?.assignmentWait || parent.status !== 'waiting') return
+    const waiting = this.pendingAssignments(parent)
+    if (waiting !== parent.assignmentWait)
+      this.patch(parent.channelId, parentId, {
+        assignmentWait: waiting,
+        status: waiting ? 'waiting' : 'done',
+        endedAt: waiting ? null : this.now(),
+      })
+  }
+
+  /** 停止主任务时同步撤回还没放行的提议，不能再从旧卡派出，也不用唤醒主会话。 */
+  private dismissAssignments(task: ChannelTask): void {
+    for (const item of this.store.messages.get(task.channelId) ?? []) {
+      if (item.kind !== 'message' || item.proposal?.parentTaskId !== task.id || item.proposal.state !== 'open') continue
+      void this.dismissProposal(item, item.proposal).catch(e => this.deps.log?.('保存频道消息失败', e))
+    }
+  }
+
+  private dismissProposal(message: ChannelTextMessage, proposal: ChannelProposal): Promise<void> {
+    const next: ChannelTextMessage = { ...message, proposal: { ...proposal, state: 'dismissed', taskId: null } }
+    const saved = this.store.append(next)
+    this.pushMessage(next)
+    this.proposalDecided(next)
+    return saved
+  }
+
+  private proposalDecided(message: ChannelTextMessage): void {
+    const p = message.proposal
+    if (!p?.parentTaskId) return
+    const receipt = this.proposalStatus(message.id, p)
+    if (p.state === 'dismissed') {
+      this.deliverAssignment(message.channelId, p.parentTaskId, message.id, receipt)
+    } else {
+      const wait = this.assignmentWaits.get(p.parentTaskId)
+      if (wait?.ids.has(message.id)) wait.resolve(receipt)
+    }
+    this.refreshAssignmentWait(p.parentTaskId)
+  }
+
+  private proposalStatus(id: string, proposal: ChannelProposal): string {
+    const ref = `proposal_id=${id} · ${this.nameOf(proposal.assigneeId)} · ${summaryOf(proposal.request)}`
+    if (proposal.state === 'sent') return `${ref} · approved · 已派出 · task_id=${proposal.taskId}`
+    if (proposal.state === 'dismissed') return `${ref} · rejected · 用户已拒绝，未派出`
+    const reason = proposal.held ? HELD_NOTE[proposal.held] : '需用户确认'
+    return `${ref} · pending_approval · ${reason} · 等用户决定，尚未派出。可以结束本轮，不必轮询。`
+  }
+
+  private assignmentProposal(task: ChannelTask, id: string): ChannelProposal | undefined {
+    const item = this.store.messages.get(task.channelId)?.find(m => m.id === id)
+    return item?.kind === 'message' && item.proposal?.parentTaskId === task.id ? item.proposal : undefined
+  }
+
   toolStatus(sessionId: string, id?: string): string {
-    if (id) return this.assignmentStatus(this.assignment(sessionId, id))
     const { c, task } = this.leadCaller(sessionId)
-    const children = (this.store.messages.get(c.id) ?? []).flatMap(m =>
-      m.kind === 'task' && m.parentTaskId === task.id ? [this.assignmentStatus(m)] : [],
-    )
+    if (id) {
+      const proposal = this.assignmentProposal(task, id)
+      return proposal ? this.proposalStatus(id, proposal) : this.assignmentStatus(this.assignment(sessionId, id))
+    }
+    const children = (this.store.messages.get(c.id) ?? []).flatMap(m => {
+      if (m.kind === 'task' && m.parentTaskId === task.id) return [this.assignmentStatus(m)]
+      if (m.kind === 'message' && m.proposal?.parentTaskId === task.id && m.proposal.state !== 'sent')
+        return [this.proposalStatus(m.id, m.proposal)]
+      return []
+    })
     return children.join('\n') || '当前任务还没有派出的成员任务。'
   }
 
@@ -4055,9 +4162,13 @@ export class Channels {
     const { task } = this.leadCaller(sessionId)
     if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => typeof id !== 'string'))
       throw new Error('task_ids 需要 1 至 50 个任务 ID')
-    const children = ids.map(id => this.assignment(sessionId, id))
-    const ready = children.filter(t => terminal(t.status) || t.status === 'waiting' || t.dirWait)
-    if (ready.length) return ready.map(t => this.assignmentStatus(t)).join('\n')
+    const ready = ids.flatMap(id => {
+      const p = this.assignmentProposal(task, id)
+      if (p) return p.state === 'open' ? [] : [this.proposalStatus(id, p)]
+      const child = this.assignment(sessionId, id)
+      return terminal(child.status) || child.status === 'waiting' || child.dirWait ? [this.assignmentStatus(child)] : []
+    })
+    if (ready.length) return ready.join('\n')
     if (this.assignmentWaits.has(task.id)) throw new Error('已在等待成员回传')
     if (!Number.isInteger(seconds) || seconds < 1 || seconds > 20) throw new Error('等待时间为 1 至 20 秒')
     signal?.throwIfAborted()
@@ -4069,7 +4180,7 @@ export class Channels {
         resolve(text)
       }
       const cancel = () => end('等待已取消。')
-      const timer = setTimeout(() => end('成员尚未交回结果。'), seconds * 1000)
+      const timer = setTimeout(() => end('状态未变化，可以结束本轮，不必轮询。'), seconds * 1000)
       signal?.addEventListener('abort', cancel, { once: true })
       this.assignmentWaits.set(task.id, { ids: new Set(ids), resolve: end })
     })
@@ -4113,8 +4224,20 @@ export class Channels {
 
   /** 成员回传沿用原任务及其会话。用户停止任务、换掉主 Agent 或封存频道后不能自动重开。 */
   private returnAssignment(task: ChannelTask, text: string, attach: string[] = []): void {
-    const parent = task.parentTaskId && this.store.task(task.parentTaskId)
-    const c = this.store.channels.get(task.channelId)
+    if (!task.parentTaskId) return
+    const report = `[task_id=${task.id} · ${this.nameOf(task.assigneeId)} · ${task.title}]\n${text}`
+    this.deliverAssignment(task.channelId, task.parentTaskId, task.id, report, attach)
+  }
+
+  private deliverAssignment(
+    channelId: string,
+    parentId: string,
+    id: string,
+    report: string,
+    attach: string[] = [],
+  ): void {
+    const parent = this.store.task(parentId)
+    const c = this.store.channels.get(channelId)
     if (
       !parent ||
       !c ||
@@ -4127,9 +4250,8 @@ export class Channels {
       this.landLocked(parent)
     )
       return
-    const report = `[task_id=${task.id} · ${this.nameOf(task.assigneeId)} · ${task.title}]\n${text}`
     const wait = this.assignmentWaits.get(parent.id)
-    if (wait?.ids.has(task.id)) {
+    if (wait?.ids.has(id)) {
       wait.resolve(report)
       return
     }
@@ -4167,6 +4289,19 @@ export class Channels {
       this.deps.sessions().find(s => s.record.id === sessionId)?.record.permissionMode ?? member.settings.permissionMode
     const verdict =
       run?.flow || mode === 'plan' ? null : this.autoVerdict(c, member, task, run, peer, request, hourUsed)
+    if (assign && task) {
+      const pending = this.store.messages
+        .get(c.id)
+        ?.find(
+          m =>
+            m.kind === 'message' &&
+            m.proposal?.parentTaskId === task.id &&
+            m.proposal.state === 'open' &&
+            m.proposal.assigneeId === peer.id &&
+            sameRequest(m.proposal.request) === sameRequest(request),
+        )
+      if (pending?.kind === 'message' && pending.proposal) return this.proposalStatus(pending.id, pending.proposal)
+    }
     if (verdict?.kind === 'dup')
       return `${peer.name} 手上已经有同样的活（「${verdict.title}」），没有再派。等它做完再看要不要补充。`
     // 牵头开着自动放行：一张卡能提的次数跟着「一次最多派几项」走（提示词里也是这么告诉牵头的）
@@ -4206,6 +4341,7 @@ export class Channels {
       await this.store.append(message)
       this.pushMessage(message)
       this.changed()
+      if (assign) return this.proposalStatus(message.id, message.proposal!)
       return verdict?.kind === 'held'
         ? `已提议把这项活交给 ${peer.name}。${HELD_NOTE[verdict.why]}，这一项等用户决定派不派。不用等结果，接着做你自己的活。`
         : `已提议把这项活交给 ${peer.name}，等用户决定派不派。不用等结果，接着做你自己的活。`
@@ -4264,6 +4400,7 @@ export class Channels {
     const sent: ChannelTextMessage = { ...message, proposal: { ...message.proposal!, taskId } }
     void this.store.append(sent).catch(e => this.deps.log?.('保存频道消息失败', e))
     this.pushMessage(sent)
+    this.proposalDecided(sent)
     return taskId
   }
 
@@ -4301,9 +4438,7 @@ export class Channels {
         const next = { ...m, mentions: [], proposal: { ...proposal, state: 'sent' as const, auto: true } }
         this.sendProposal(c, next, task, task ? (this.store.runs.get(task.id) ?? null) : null, `release:${messageId}`)
       } else {
-        const next: ChannelTextMessage = { ...m, proposal: { ...m.proposal, state: 'dismissed', taskId: null } }
-        writes.push(this.store.append(next))
-        this.pushMessage(next)
+        writes.push(this.dismissProposal(m, m.proposal))
       }
     }
     this.changed()
@@ -4347,17 +4482,116 @@ export class Channels {
     })
   }
 
-  private rosterEntry(c: StoredChannel, id: string, selfId: string): RosterEntry {
+  /** 正在执行的会话以实际路由为准，空闲的独立成员按下一项任务的配置展示。 */
+  private memberRoutes(c: StoredChannel, callerSessionId: string): Map<string, MemberRoute> {
+    const routes = new Map<string, MemberRoute>()
+    const sessions = new Map(this.deps.sessions().map(s => [s.record.id, s]))
+    const active = new Map<string, string>()
+    for (const r of this.store.runs.values()) {
+      if (r.channelId !== c.id || r.phase !== 'sent' || !r.sessionId) continue
+      if (active.get(r.memberId) !== callerSessionId) active.set(r.memberId, r.sessionId)
+    }
+    for (const id of c.memberIds) {
+      const m = this.member(id)
+      if (!m) continue
+      const sid = active.get(id) ?? (m.mode === 'shared' ? m.sharedSessionId : null)
+      const session = sid ? sessions.get(sid) : undefined
+      const live = session?.activeRoute
+      const settings = live ?? session?.record ?? m.settings
+      const engine = live?.engine ?? session?.record.engine ?? m.engine
+      const local = m.machineId === 'local'
+      const permission =
+        session?.record.permissionMode ??
+        m.settings.permissionMode ??
+        (local ? this.deps.defaultMode?.(engine) : undefined)
+      let route: MemberRoute
+      if (!local) route = { source: '远程机器，无法读取额度' }
+      else if (m.bound && !session) route = { source: '绑定会话不可用' }
+      else if (settings.provider) route = { source: '自定义接口，无法读取额度' }
+      else if (settings.platform)
+        route = { source: '像素星空平台', provider: 'platform', account: settings.platform.account }
+      else if (engine === 'antigravity') route = { source: 'Google 订阅', provider: 'google' }
+      else if (engine === 'codex' || engine === 'claude') {
+        const fixed = settings.subscription?.engine === engine ? settings.subscription.id : undefined
+        const account = live?.accountId ?? fixed ?? this.deps.currentAccountId?.(engine)
+        const source = `${engine === 'codex' ? 'ChatGPT' : 'Claude'} 订阅（${fixed ? '固定账号' : '跟随全局账号'}）`
+        route = account
+          ? { provider: engine === 'codex' ? 'chatgpt' : 'claude', account, source }
+          : { source: source + '，账号未知' }
+      } else route = { source: '此引擎不支持读取额度' }
+      if (route.provider) route.key = JSON.stringify([route.provider, route.account])
+      routes.set(id, { ...route, permission })
+    }
+    return routes
+  }
+
+  /** 只按当前频道中的成员取数，同一个订阅只读一次。 */
+  async toolQuota(sessionId: string, name?: string): Promise<string> {
+    const { c, task, run } = this.leadCaller(sessionId)
+    const routes = this.memberRoutes(c, sessionId)
+    const selected = name?.trim() ? this.memberByName(c, name).id : null
+    const groups = new Map<string, string[]>()
+    for (const [id, route] of routes) {
+      if (selected && id !== selected && (!route.key || route.key !== routes.get(selected)?.key)) continue
+      const key = route.key ?? id
+      const members = groups.get(key) ?? []
+      members.push(id)
+      groups.set(key, members)
+    }
+    const rows = await Promise.all(
+      [...groups.values()].map(async ids => {
+        const { source, provider, account } = routes.get(ids[0])!
+        const names = ids.map(id => this.nameOf(id)).join('、')
+        const label = `${names}${ids.length > 1 ? '（共用额度）' : ''}`
+        if (!provider) return `${label} · ${source}`
+        const quota = await this.deps.memberQuota?.(provider, account).catch(() => null)
+        return `${label} · ${provider} · ${quotaLine(quota ?? null, this.now())}`
+      }),
+    )
+    const after = this.leadCaller(sessionId)
+    const current = this.memberRoutes(after.c, sessionId)
+    if (
+      after.task.id !== task.id ||
+      after.run.round !== run.round ||
+      current.size !== routes.size ||
+      [...routes].some(([id, route]) => !current.has(id) || current.get(id)?.key !== route.key)
+    )
+      throw new Error('查询期间成员或额度来源发生变化，请重新查询')
+    return rows.join('\n')
+  }
+
+  private rosterEntry(c: StoredChannel, id: string, selfId: string, routes: Map<string, MemberRoute>): RosterEntry {
     const m = this.member(id)
     if (!m) return { human: true, name: this.nameOf(id) }
-    return { name: m.name, member: m, self: m.id === selfId, lead: c.lead === m.id, ...this.memberLoad(c.id, m.id) }
+    const route = routes.get(id)
+    const sharedWith = route?.key
+      ? c.memberIds
+          .filter(other => id !== other && routes.get(other)?.key === route.key)
+          .map(other => this.nameOf(other))
+      : []
+    const rules = leadAutoOf(c, this.store.leadAutoPolicy)
+    const approval =
+      id !== selfId &&
+      selfId === c.lead &&
+      (!rules.on || (!rules.free && rules.guardFull && route?.permission === 'full'))
+    return {
+      name: m.name,
+      member: m,
+      self: m.id === selfId,
+      lead: c.lead === m.id,
+      route,
+      sharedWith,
+      approval,
+      ...this.memberLoad(c.id, m.id),
+    }
   }
 
   /** member_list：不给名字列出频道里的成员；给名字时多列能换的模型、能选的强度、还在哪些频道 */
   async toolMembers(sessionId: string, name?: string): Promise<string> {
     const before = this.callerOf(sessionId)
     if (!name?.trim()) {
-      const lines = before.c.memberIds.map(id => rosterLine(this.rosterEntry(before.c, id, before.member.id)))
+      const routes = this.memberRoutes(before.c, sessionId)
+      const lines = before.c.memberIds.map(id => rosterLine(this.rosterEntry(before.c, id, before.member.id, routes)))
       return `频道「${before.c.name}」有 ${lines.length} 个成员：\n${lines.join('\n')}`
     }
     const first = this.memberByName(before.c, name)
@@ -4368,7 +4602,7 @@ export class Channels {
     const elsewhere = [...this.store.channels.values()]
       .filter(x => x.id !== c.id && !x.archivedAt && x.memberIds.includes(m.id))
       .map(x => x.name)
-    return `${rosterLine(this.rosterEntry(c, m.id, member.id))}\n${memberDetail(m, m.id === first.id ? models : null, elsewhere)}`
+    return `${rosterLine(this.rosterEntry(c, m.id, member.id, this.memberRoutes(c, sessionId)))}\n${memberDetail(m, m.id === first.id ? models : null, elsewhere)}`
   }
 
   /** member_update：发一张「改成员」卡，你点「改」才改 */
@@ -4688,31 +4922,34 @@ export class Channels {
     const m = this.store.messages.get(channelId)?.find(x => x.id === messageId)
     if (m?.kind !== 'message' || !m.proposal) throw new Error('提议不存在')
     if (m.proposal.state !== 'open') return m.proposal.taskId ?? null
-    let taskId: string | null = null
-    if (accept) {
-      const target = this.member(m.proposal.assigneeId)
-      if (!target || !c.memberIds.includes(target.id)) throw new Error('成员已经不在这个频道里了')
-      taskId = this.newTask(
-        c,
-        { ...m, authorId: SELF_ID, text: m.proposal.request },
-        target.id,
-        m.replyToId ?? null,
-        undefined,
-        m.proposal.attach,
-        { parentTaskId: m.proposal.parentTaskId },
-      )
+    if (!accept) {
+      await this.dismissProposal(m, m.proposal)
+      this.changed()
+      return null
     }
+    const target = this.member(m.proposal.assigneeId)
+    if (!target || !c.memberIds.includes(target.id)) throw new Error('成员已经不在这个频道里了')
+    const taskId = this.newTask(
+      c,
+      { ...m, authorId: SELF_ID, text: m.proposal.request },
+      target.id,
+      m.replyToId ?? null,
+      undefined,
+      m.proposal.attach,
+      { parentTaskId: m.proposal.parentTaskId },
+    )
     const next: ChannelTextMessage = {
       ...m,
-      proposal: { ...m.proposal, state: accept ? 'sent' : 'dismissed', taskId },
+      proposal: { ...m.proposal, state: 'sent', taskId },
     }
     // 放行因为牵头连续派活轮数停下的提议：你看过了，自动放行的轮数从现在重新数（docs/ui/channels-lead-auto-approve.md §2.1）
-    if (accept && m.proposal.held === 'rounds') {
+    if (m.proposal.held === 'rounds') {
       const latest = this.store.channels.get(channelId)
       if (latest) await this.store.saveChannel({ ...latest, relayResetAt: this.now() })
     }
     await this.store.append(next)
     this.pushMessage(next)
+    this.proposalDecided(next)
     this.changed()
     return taskId
   }
@@ -6324,10 +6561,7 @@ export class Channels {
       const t = list[i]
       if (t.kind !== 'task' || t.assigneeId !== memberId || t.flow?.stepId) continue
       // 主 Agent 结束了一轮，成员还在工作时，用户的追问仍属于原任务。
-      const delegated =
-        t.assigneeId === c.lead &&
-        t.status === 'done' &&
-        list.some(m => m.kind === 'task' && m.parentTaskId === t.id && !terminal(m.status))
+      const delegated = t.assigneeId === c.lead && t.status === 'done' && !!this.pendingAssignments(t)
       const busy =
         delegated ||
         t.status === 'queued' ||
@@ -6369,7 +6603,7 @@ export class Channels {
     }
     const member = this.member(memberId)!
     // 一直用同一个会话的成员本来就接着共用会话；每项活新开的接着用上一件的对话（还在、不在计划模式、没被占着、不在副本里）
-    const sid = member.mode === 'shared' || last?.task.copy ? null : this.followSession(last?.task.sessionId)
+    const sid = member.mode === 'shared' || last?.task.copy ? null : this.followSession(last?.task.sessionId, member)
     const extra = sid ? { sessionId: sid, prompt: this.freshPrompt(c, m, member, null, true) } : undefined
     return this.newTask(c, m, memberId, null, undefined, [], undefined, extra)
   }
@@ -6471,9 +6705,11 @@ export class Channels {
   }
 
   /** 接着用的会话：还在、不在计划模式（每项活新开的拟计划会话一直是计划模式）、不是别的活正在用 */
-  private followSession(id: string | null | undefined): string | null {
-    if (!id || !this.sessionExists(id)) return null
-    const mode = this.planRestoring.get(id) ?? this.deps.sessions().find(x => x.record.id === id)?.record.permissionMode
+  private followSession(id: string | null | undefined, member: AgentConfig): string | null {
+    if (!id) return null
+    const record = this.deps.sessions().find(x => x.record.id === id)?.record
+    if (!record || !sameCredit(record, member.settings)) return null
+    const mode = this.planRestoring.get(id) ?? record.permissionMode
     if (mode === 'plan') return null
     const taken = [...this.store.runs.values()].some(r => r.sessionId === id && r.phase !== 'ended')
     return taken ? null : id
@@ -7722,7 +7958,7 @@ export class Channels {
         continue
       }
       const task = this.store.task(id)
-      if (!task || (task.endedAt ?? task.at) < cutoff) this.store.runs.delete(id)
+      if (!task || (!task.assignmentWait && (task.endedAt ?? task.at) < cutoff)) this.store.runs.delete(id)
     }
   }
 
@@ -7918,6 +8154,12 @@ export class Channels {
       // 重试唤醒的一轮还算唤醒轮（§11.6）：回 [silent] 照样静默、不清要你决定的事
       const extra = run?.wakeup ? { wakeup: run.wakeup } : undefined
       this.nextRound(task, run ?? null, prompt, fresh, undefined, undefined, attach, extra)
+      return
+    }
+    if (action === 'stop' && task.assignmentWait && task.status === 'waiting') {
+      this.patch(task.channelId, task.id, { status: 'stopped', assignmentWait: null, endedAt: this.now() })
+      this.dismissAssignments(task)
+      this.changed()
       return
     }
     if (!run || run.phase === 'ended') return
@@ -8198,10 +8440,18 @@ export class Channels {
    */
   private stopOrphans(): void {
     const now = this.now()
-    for (const [channelId, list] of this.store.messages)
-      for (const m of list)
+    for (const [channelId, list] of this.store.messages) {
+      for (const m of list) {
         if (m.kind === 'task' && !terminal(m.status) && !this.store.runs.has(m.id))
-          this.store.patchTask(channelId, m.id, { status: 'stopped', endedAt: now })
+          this.store.patchTask(channelId, m.id, { status: 'stopped', assignmentWait: null, endedAt: now })
+        // 旧版本在主会话退出时就标了完成，已有待批准的提议仍应挂在原任务下。
+        if (m.kind === 'message' && m.proposal?.state === 'open' && m.proposal.parentTaskId) {
+          const parent = this.store.task(m.proposal.parentTaskId)
+          if (parent?.channelId === channelId && parent.status === 'done' && this.store.runs.has(parent.id))
+            this.store.patchTask(channelId, parent.id, { status: 'waiting', assignmentWait: 'approval', endedAt: null })
+        }
+      }
+    }
   }
 
   // -------------------------------------------------------------------------

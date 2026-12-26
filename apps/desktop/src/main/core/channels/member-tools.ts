@@ -1,6 +1,6 @@
 // 频道成员工具（docs/ui/channels-member-tools.md）：member_list / member_update / member_remove 的纯函数。
 // 发卡、点卡在 service.ts（toolMembers 等、memberChange），这里只管文字、校验和比对
-import { ENGINES, type Effort } from '@pixelsky/protocol'
+import { ENGINES, type AccountQuota, type Effort, type QuotaProvider, type PermissionMode } from '@pixelsky/protocol'
 import type { AgentConfig, ChannelMemberChange, MemberChangeFields } from '../../../shared/types/channels'
 
 export { inputWith } from '../../../shared/channels/memberInput'
@@ -35,7 +35,39 @@ export function roleLine(instructions: string): string {
   return line.length > 80 ? `${line.slice(0, 80)}…` : line
 }
 
+/** key 只在本机分组，不写入 MCP 回复。 */
+export interface MemberRoute {
+  key?: string
+  provider?: QuotaProvider
+  account?: string
+  source: string
+  permission?: PermissionMode
+}
+
+export function quotaLine(q: AccountQuota | null, now: number): string {
+  if (!q || q.pending || q.status !== 'ok') return q?.status === 'unsupported' ? '该来源不支持查询' : '暂无可用额度数据'
+  const parts: string[] = []
+  if (q.blocked) parts.push('账号受限')
+  for (const w of [...q.windows, ...(q.extras.models ?? [])]) {
+    const n = w.durationMins
+    const period = !n ? '额度' : n % 1440 === 0 ? `${n / 1440}d` : n % 60 === 0 ? `${n / 60}h` : `${n}min`
+    const label = 'name' in w ? `${w.name} ${period}` : period
+    const left = w.rejected ? 0 : Math.max(0, 100 - w.usedPercent)
+    parts.push(w.resetsAt && w.resetsAt <= now ? `${label} 已过重置时间，待刷新` : `${label} 剩余 ${+left.toFixed(2)}%`)
+  }
+  const { balance, credits } = q.extras
+  if (balance) parts.push(`余额 ${balance.amount} ${balance.currency}`)
+  if (credits?.unlimited) parts.push('点数不限')
+  else if (credits?.balance != null) parts.push(`剩余点数 ${credits.balance}`)
+  if (!parts.length) return '暂无可用额度数据'
+  if (q.observedAt) parts.push(`观测时间 ${new Date(q.observedAt).toISOString()}`)
+  return parts.join(' · ')
+}
+
 export interface RosterEntry {
+  route?: MemberRoute
+  sharedWith?: string[]
+  approval?: boolean
   /** 本机频道里只有「你」一个真人 */
   human?: boolean
   name: string
@@ -61,6 +93,11 @@ export function rosterLine(e: RosterEntry): string {
     m.mode === 'shared' ? '一直用同一个会话' : '每项活新开会话',
     ...work,
     ...(role ? [`职责：${role}`] : []),
+    ...(e.route ? [e.route.source] : []),
+    ...(e.sharedWith?.length ? [`与 ${e.sharedWith.join('、')} 共用额度`] : []),
+    ...(e.route?.permission ? [`权限 ${e.route.permission}`] : []),
+    ...(e.approval ? ['派活需用户确认'] : []),
+    ...(m.tools?.mode === 'only' ? [`仅启用 ${m.tools.ids.length} 个扩展`] : []),
   ].join(' · ')
 }
 

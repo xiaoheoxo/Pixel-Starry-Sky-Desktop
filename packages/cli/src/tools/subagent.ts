@@ -444,6 +444,7 @@ const PARENT_ONLY_TOOLS = [
   'stop',
   'wait',
   'get_status',
+  'get_quota',
   'read_conversation',
   'update_plan',
 ].map(name => `mcp__pixelsky_channel__${name}`)

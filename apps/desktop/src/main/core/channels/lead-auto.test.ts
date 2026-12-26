@@ -40,8 +40,9 @@ async function open(extra: Partial<ChannelsDeps> = {}): Promise<Channels> {
       if (channel === 'engine:createSession') {
         const id = `s${++n}`
         // 会话记录按开的时候的设置存（引擎、成员设置）
-        records[id] = { model: null, ...(args[0] as Record<string, unknown>), id }
-        sessions.push({ record: { id, projectId: 'p1' }, state: 'idle' } as SessionSummary)
+        const record = { model: null, ...(args[0] as Record<string, unknown>), id }
+        records[id] = record
+        sessions.push({ record, state: 'idle' } as SessionSummary)
         return { id }
       }
       if (channel === 'engine:openSession') {
@@ -144,6 +145,184 @@ afterEach(async () => {
 })
 
 describe('主 Agent 自主协作', () => {
+  it('只读比较三名成员的额度，共用订阅只取一次，绑定账号用于实际派活且不泄露身份', async () => {
+    const current = 'a_000000000001'
+    const other = 'a_000000000002'
+    const reads: string[] = []
+    const c = await open({
+      currentAccountId: () => current,
+      memberQuota: async (provider, account) => {
+        reads.push(`${provider}/${account}`)
+        return {
+          provider,
+          accountId: account,
+          account: 'private@example.com',
+          plan: null,
+          status: 'ok',
+          windows: [
+            { id: '5h', durationMins: 300, usedPercent: account === current ? 99 : 40, resetsAt: null },
+            { id: '7d', durationMins: 10080, usedPercent: 86, resetsAt: null },
+          ],
+          extras: {},
+          blocked: null,
+          source: 'usage',
+          observedAt: now,
+          fetchedAt: now,
+          refreshable: true,
+          error: null,
+        }
+      },
+    })
+    const [lead, peer, last] = await Promise.all(
+      ['Team1', 'Team2', 'Team3'].map(name => c.saveMember(null, agent(name, { engine: 'codex' }))),
+    )
+    const ch = await c.create({ name: '测试', memberIds: [lead, peer, last] })
+    await c.update(ch, { lead })
+    await c.post(ch, { text: '帮我看看谁的额度最多', clientId: 'quota' })
+    await settle()
+    const [{ sessionId }] = sends()
+    const result = await c.toolQuota(sessionId)
+    expect(result).toContain('Team1、Team2、Team3（共用额度）')
+    expect(result).toContain('5h 剩余 1% · 7d 剩余 14%')
+    expect(reads).toEqual([`chatgpt/${current}`])
+    expect(result).not.toMatch(/a_0000|private@/)
+    expect(created()).toBe(1)
+    expect(texts(c, ch).some(t => t.proposal)).toBe(false)
+    const subscription = { engine: 'codex', id: other } as const
+    await c.saveMember(null, agent('Team3', { id: last, engine: 'codex', settings: { subscription } }))
+    const roster = await c.toolMembers(sessionId, 'Team1')
+    expect(roster).toContain('与 Team2 共用额度')
+    expect(roster).not.toMatch(/Team3|a_0000|private@/)
+    expect(await c.toolQuota(sessionId, 'Team3')).toContain('Team3 · chatgpt · 5h 剩余 60%')
+    expect(reads.at(-1)).toBe(`chatgpt/${other}`)
+    await c.toolPropose(sessionId, 'Team3', '检查文档', true)
+    await settle()
+    const child = sends()[1].sessionId
+    expect(records[child].subscription).toEqual(subscription)
+    await expect(c.toolQuota(child)).rejects.toThrow('主 Agent')
+    await expect(c.toolQuota(sessionId, '频道外')).rejects.toThrow('频道里没有')
+    await expect(c.saveMember(null, agent('Team3', { id: last, settings: { subscription } }))).rejects.toThrow('不匹配')
+  })
+
+  it('按主会话实际运行账号读取，查询中途更换全局账号时丢弃旧结果', async () => {
+    let current = 'a_000000000001'
+    const reads: (string | undefined)[] = []
+    const c = await open({
+      currentAccountId: () => current,
+      memberQuota: async (_, account) => {
+        reads.push(account)
+        return null
+      },
+    })
+    const { s } = await withLead(c)
+    const active = sessions.find(x => x.record.id === s.sessionId)!
+    active.activeRoute = { engine: 'claude', accountId: 'a_000000000002', platform: null, model: null, effort: null }
+    const pending = c.toolQuota(s.sessionId)
+    current = 'a_000000000003'
+    await expect(pending).rejects.toThrow('额度来源发生变化')
+    expect(reads).toEqual(['a_000000000002', 'a_000000000001'])
+    expect(await c.toolQuota(s.sessionId, '牵头')).toContain('暂无可用额度数据')
+    expect(reads.at(-1)).toBe('a_000000000002')
+  })
+
+  it('切换和解除主成员的固定订阅后，新需求不再复用原账号会话', async () => {
+    const c = await open()
+    const { ch, lead, s } = await withLead(c)
+    finish(c, s, '已完成')
+    const subscription = { engine: 'claude', id: 'a_000000000002' } as const
+    await c.saveMember(null, agent('牵头', { id: lead, settings: { subscription } }))
+    await c.post(ch, { text: '新需求', clientId: 'bound' })
+    await settle()
+    const bound = sends()[1]
+    expect(bound.sessionId).not.toBe(s.sessionId)
+    expect(records[bound.sessionId].subscription).toEqual(subscription)
+    finish(c, bound, '已完成')
+    await c.saveMember(null, agent('牵头', { id: lead }))
+    await c.post(ch, { text: '另一项需求', clientId: 'follow' })
+    await settle()
+    expect(sends()[2].sessionId).not.toBe(bound.sessionId)
+    expect(records[sends()[2].sessionId].subscription).toBeUndefined()
+  })
+
+  it('待确认提议能查、能等待、不会重复创建，批准后只显示真实任务，回传唤醒同一主会话', async () => {
+    const c = await open({ defaultMode: () => 'full' })
+    const { ch, s } = await withLead(c)
+    const receipt = await c.toolPropose(s.sessionId, '前端', '检查页面', true)
+    const proposal = texts(c, ch).at(-1)!
+    expect(receipt).toContain(`proposal_id=${proposal.id}`)
+    expect(receipt).toContain('pending_approval')
+    expect(c.toolStatus(s.sessionId)).toBe(receipt)
+    expect(await c.toolPropose(s.sessionId, '前端', '检查页面', true)).toBe(receipt)
+    expect(texts(c, ch).filter(t => t.proposal)).toHaveLength(1)
+    const waiting = c.toolWait(s.sessionId, [proposal.id])
+    await c.proposalAll(ch, proposal.id, true)
+    const child = tasks(c, ch)[1]
+    expect(await waiting).toContain(`task_id=${child.id}`)
+    expect(c.toolStatus(s.sessionId, proposal.id)).toContain('approved')
+    expect(c.toolStatus(s.sessionId)).not.toContain('proposal_id')
+    finish(c, s, '等待结果')
+    await settle()
+    expect(tasks(c, ch)[0]).toMatchObject({ status: 'waiting', assignmentWait: 'results' })
+    finish(c, sends()[1], '页面正常')
+    await settle()
+    expect(sends()[2]).toMatchObject({ sessionId: s.sessionId, text: expect.stringContaining('页面正常') })
+    finish(c, sends()[2], '已汇总')
+    expect(tasks(c, ch)[0]).toMatchObject({ status: 'done', assignmentWait: null })
+  })
+
+  it('两项提议分批放行，等回传时改绑主账号，仍在原任务汇总且不再使用旧订阅', async () => {
+    const c = await open({ defaultMode: () => 'full' })
+    const { ch, s, lead } = await withLead(c)
+    await c.toolPropose(s.sessionId, '前端', '检查页面', true)
+    await c.toolPropose(s.sessionId, '后端', '核对接口', true)
+    const [a, b] = texts(c, ch).filter(t => t.proposal)
+    finish(c, s, '等待放行')
+    const parent = tasks(c, ch)[0]
+    await c.proposal(ch, a.id, true)
+    expect(tasks(c, ch)[0].assignmentWait).toBe('approval')
+    await c.proposalAll(ch, b.id, true)
+    await settle()
+    expect(tasks(c, ch)[0].assignmentWait).toBe('results')
+    const subscription = { engine: 'claude', id: 'a_000000000002' } as const
+    await c.saveMember(null, agent('牵头', { id: lead, settings: { subscription } }))
+    finish(c, sends()[1], '页面正常')
+    await settle()
+    const resume = sends()[3]
+    expect(resume.sessionId).not.toBe(s.sessionId)
+    expect(records[resume.sessionId].subscription).toEqual(subscription)
+    expect(resume.text).toContain('页面正常')
+    expect(tasks(c, ch)[0]).toMatchObject({ id: parent.id, sessionId: resume.sessionId, assignmentWait: null })
+    finish(c, resume, '等待后端')
+    expect(tasks(c, ch)[0].assignmentWait).toBe('results')
+    finish(c, sends()[2], '接口正常')
+    await settle()
+    expect(sends()[4].sessionId).toBe(resume.sessionId)
+    finish(c, sends()[4], '汇总完成')
+    expect(tasks(c, ch)[0].status).toBe('done')
+  })
+
+  it('主会话退出后保留待审批状态，拒绝会唤醒原会话，停止后不再唤醒', async () => {
+    const c = await open({ defaultMode: () => 'full' })
+    const { ch, s } = await withLead(c)
+    await c.toolPropose(s.sessionId, '前端', '检查页面', true)
+    const proposal = texts(c, ch).at(-1)!
+    finish(c, s, '等待批准')
+    await settle()
+    const parent = tasks(c, ch)[0]
+    expect(parent).toMatchObject({ status: 'waiting', assignmentWait: 'approval', endedAt: null })
+    await c.proposal(ch, proposal.id, false)
+    await settle()
+    expect(sends()[1]).toMatchObject({ sessionId: s.sessionId, text: expect.stringContaining('rejected') })
+    expect(c.toolStatus(s.sessionId)).toContain('用户已拒绝')
+    await c.toolPropose(s.sessionId, '后端', '检查接口', true)
+    finish(c, sends()[1], '等待确认')
+    await c.taskAction(parent.id, 'stop')
+    await settle()
+    expect(tasks(c, ch)[0].status).toBe('stopped')
+    expect(texts(c, ch).some(m => m.proposal?.state === 'open')).toBe(false)
+    expect(sends()).toHaveLength(2)
+  })
+
   it('普通消息直接开工，互派关着也有名单；更新计划不会进入只读流程或触发派活', async () => {
     const c = await open({ planFirst: undefined })
     const lead = await c.saveMember(null, agent('主理人'))

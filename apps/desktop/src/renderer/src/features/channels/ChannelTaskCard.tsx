@@ -77,6 +77,10 @@ export interface TaskCardActions {
 
 /** 状态文字：团队频道里等同意、等别人确认时要写明是谁 */
 function statusText(task: ChannelTask, owner: string, mine: boolean): string {
+  if (task.status === 'waiting' && task.assignmentWait)
+    return tr(
+      task.assignmentWait === 'approval' ? 'channels.task.assignmentApproval' : 'channels.task.assignmentResults',
+    )
   if (task.status === 'queued' && task.relay?.held) return tr('channels.task.heldStatus')
   if (task.status === 'approval') return tr('team.task.approval', { owner })
   if (task.status === 'waiting' && !mine) return tr('team.task.waitingOwner', { owner })
@@ -623,7 +627,7 @@ export function ChannelTaskCard({
               {tr('channels.task.cancel')}
             </Button>
           )}
-          {live && task.status === 'running' && control && !pending && (
+          {live && (task.status === 'running' || !!task.assignmentWait) && control && !pending && (
             <Button
               variant="ghost"
               className="h-7 px-2.5 text-meta"
@@ -654,7 +658,7 @@ export function ChannelTaskCard({
               )}
             </>
           )}
-          {live && task.status === 'waiting' && mine && !inline && open && (
+          {live && task.status === 'waiting' && !task.assignmentWait && mine && !inline && open && (
             <Button variant="primary" className="h-7 px-2.5 text-meta" onClick={open}>
               {tr('channels.task.answer')}
             </Button>

@@ -12,7 +12,16 @@ import * as ipc from '../ipc/guard'
 import type { AppContext } from '../app/context'
 import { windowLocale } from '../app/ui-language'
 import { machineOf } from '../machines/identity'
-import { bridgeTokenSource, wsTargets, onAccountChange, signedInEmail, teamsFetch } from '../account/account'
+import { platformQuota } from '../../shared/platformQuota'
+import {
+  accountSnapshot,
+  refreshAccountIfStale,
+  bridgeTokenSource,
+  wsTargets,
+  onAccountChange,
+  signedInEmail,
+  teamsFetch,
+} from '../account/account'
 import { TeamApi } from '../core/channels/team/api'
 import { loadDeviceId } from '../core/channels/team/device'
 import { TeamRealtime, teamsWsUrl, type SocketLike } from '../core/channels/team/realtime'
@@ -199,11 +208,25 @@ export async function initChannels(ctx: AppContext): Promise<void> {
           null
         )
       if (!ctx.engineCall) return null
-      const catalog = (await ctx.engineCall('engine:catalog', [member.engine], 'channels')) as EngineCatalog | null
+      const catalog = (await ctx.engineCall(
+        'engine:catalog',
+        [member.engine, false, s.subscription?.id],
+        'channels',
+      )) as EngineCatalog | null
       return catalog?.models?.map(m => m.id) ?? null
     },
     fitImage,
     defaultMode: engine => ctx.engine?.engineDefaults(engine).permissionMode,
+    currentAccountId: engine => ctx.engine?.currentAccountId(engine),
+    memberQuota: async (provider, account) => {
+      if (provider === 'platform') {
+        if (!account || signedInEmail() !== account) return null
+        await refreshAccountIfStale()
+        const snapshot = accountSnapshot()
+        return snapshot?.email === account ? platformQuota(snapshot) : null
+      }
+      return ctx.engine?.refreshAccountQuota(provider, {}, account) ?? null
+    },
     chatMode: () => ctx.imChatMode?.() ?? 'ask',
     // 产出检查走项目工具的操作表，和窗口一样按会话路由到所在的机器（docs/ui/channels-collab-v2.md §8）
     runChecks: async (sessionId, files) => {

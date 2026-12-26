@@ -201,8 +201,12 @@ export function ModelSourceMenu({
   const quickAnchor = useRef<HTMLButtonElement>(null)
   const currentList = live.channel === 'chatgpt' || live.channel === 'claude' ? accountLists[live.channel] : null
   const activeAccount = currentList?.accounts.find(a => a.id === (boundId(engineId) ?? currentList.current))
+  // 本机成员和对话一样可以固定订阅。模板和绑定已有会话的成员不单独选账号。
+  const canSelectAccount = !embedded || live.subscription !== undefined
   const accountLabel =
-    activeAccount?.label || (activeAccount?.email ? maskEmail(activeAccount.email) : tr('accounts.unavailable'))
+    embedded && !boundId(engineId)
+      ? tr('accounts.follow')
+      : activeAccount?.label || (activeAccount?.email ? maskEmail(activeAccount.email) : tr('accounts.unavailable'))
   const accountAnchor = useRef<HTMLButtonElement>(null)
   // 菜单向上弹出，最高只到裁剪它的容器（窗格）顶部，不能按窗口顶部算：
   // 窗格在顶栏下面（分屏时可能更低），按窗口算时长菜单的上半截会被窗格裁掉。
@@ -409,7 +413,8 @@ export function ModelSourceMenu({
     <AccountPickList
       engine={AUTH_ENGINE[channel]}
       selected={boundId(AUTH_ENGINE[channel])}
-      onSelect={embedded ? undefined : id => selectAccount(channel, id)}
+      heading={embedded && canSelectAccount ? tr('channels.agent.subscription') : undefined}
+      onSelect={canSelectAccount ? id => selectAccount(channel, id) : undefined}
       onDone={done}
       onManage={() => {
         done()
@@ -1372,8 +1377,8 @@ export function ModelSourceMenu({
 
   return (
     // min-w-0 / max-w-full：输入框窄时工具行不换行，模型名截短让出位置，右边的强度、上下文才不会被挤出去
-    <div className="relative flex min-w-0 items-center">
-      {!embedded &&
+    <div className={cn('relative flex min-w-0 items-center', embedded && 'w-full')}>
+      {canSelectAccount &&
         currentList &&
         (activeAccount || boundId(engineId)) &&
         (live.channel === 'chatgpt' || live.channel === 'claude') && (
@@ -1407,7 +1412,7 @@ export function ModelSourceMenu({
               open={quickOpen}
               onClose={() => setQuickOpen(false)}
               anchor={quickAnchor}
-              layer="page"
+              layer={embedded ? 'dialog' : 'page'}
               side="top"
               align="end"
               offset={8}
