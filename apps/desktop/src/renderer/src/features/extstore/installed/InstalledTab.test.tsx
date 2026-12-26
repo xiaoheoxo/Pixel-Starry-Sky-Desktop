@@ -23,14 +23,14 @@ function render(packs: ExtPackInfo[], over: Partial<InstalledTabProps> = {}, upd
         site={SITE}
         blocklistAt={null}
         now={NOW}
-        checking={false}
         installingIds={new Set()}
         busy={false}
         summary={null}
-        error={null}
+        installErrors={{}}
         onOpen={noop}
         onToggle={noop}
-        onCheckUpdates={noop}
+        onReload={noop}
+        onPlugins={noop}
         onUpdateAll={noop}
         onUpdate={noop}
         onRollback={noop}
@@ -48,7 +48,7 @@ const rowOf = (html: string, key: string): string => {
   return html.slice(start, html.indexOf('</li>', start))
 }
 
-describe('InstalledTab 顶上的停用名单', () => {
+describe('InstalledTab 停用名单', () => {
   it('正常：停用名单：MM-DD HH:mm 更新', () => {
     const html = render([], { blocklistAt: new Date(NOW - 2 * 24 * 3600_000).toISOString() })
     expect(html).toMatch(/停用名单：\d\d-\d\d \d\d:\d\d 更新/)
@@ -68,16 +68,20 @@ describe('InstalledTab 行', () => {
     fakePack({ key: 's', id: 's.one', source: 'store', store: receipt(), addedAt: 2 }),
     fakePack({ key: 'b', id: 'b.one', source: 'builtin', addedAt: 3 }),
   ]
-  it('三种来源小标，顺序内置 → 商店 → 开发中；内置没有卸载', () => {
+  it('本地、商店、内置依次分组，开关和更多菜单始终在同一列', () => {
     const html = render(packs)
-    expect(html.indexOf('data-pack-key="b"')).toBeLessThan(html.indexOf('data-pack-key="s"'))
-    expect(html.indexOf('data-pack-key="s"')).toBeLessThan(html.indexOf('data-pack-key="f"'))
-    expect(rowOf(html, 'b')).toContain('内置')
-    expect(rowOf(html, 'b')).not.toContain('卸载')
-    expect(rowOf(html, 's')).toContain('商店')
-    expect(rowOf(html, 's')).toContain('卸载')
-    expect(rowOf(html, 'f')).toContain('开发中')
-    expect(rowOf(html, 'f')).toContain('text-warn')
+    expect(html.match(/data-installed-group="[^"]+"/g)).toEqual([
+      'data-installed-group="folder"',
+      'data-installed-group="store"',
+      'data-installed-group="builtin"',
+    ])
+    for (const title of ['本地扩展', '商店扩展', '内置扩展']) expect(html).toContain(title)
+    for (const key of ['f', 's', 'b']) {
+      const row = rowOf(html, key)
+      expect(row).toContain('aria-haspopup="menu"')
+      expect(row).toContain('role="switch"')
+      expect(row).not.toContain('卸载')
+    }
   })
   it('有新版本：v1.0.0 → 有新版本 2.5.0 + 更新按钮 + 全部更新', () => {
     const html = render(packs, {}, { 's.one': { latest: '2.5.0', engineOk: true } })
@@ -107,7 +111,7 @@ describe('InstalledTab 行', () => {
     expect(row).toMatch(/role="switch"[^>]*disabled=""/)
     expect(row).toMatch(/已被平台停用：上传文件内容（10-1[34]）/)
     expect(row).toContain('换回 0.9.0')
-    expect(row).toContain('卸载')
+    expect(row).toContain('aria-haspopup="menu"')
   })
   it('被停用但没有更早版本：不显示换回，只能卸载', () => {
     const blocked = fakePack({
@@ -120,7 +124,7 @@ describe('InstalledTab 行', () => {
     })
     const row = rowOf(render([blocked]), 'x')
     expect(row).not.toContain('换回')
-    expect(row).toContain('卸载')
+    expect(row).toContain('aria-haspopup="menu"')
   })
   it('被替代：灰显，写被谁替代，开关保留', () => {
     const shadowed = fakePack({
@@ -143,9 +147,10 @@ describe('InstalledTab 行', () => {
     expect(rowOf(html, 'x')).toContain('来自 https://other.test，不检查更新')
     expect(rowOf(html, 'x')).not.toContain('>更新<')
   })
-  it('筛选数量写在按钮上', () => {
+  it('更新通知显示可更新数量，筛选默认收起', () => {
     const html = render(packs, {}, { 's.one': { latest: '2.5.0', engineOk: true } })
-    expect(html).toContain('有更新 1')
-    expect(html).toContain('已停用 0')
+    expect(html).toContain('1 个扩展有更新')
+    expect(html).toContain('aria-haspopup="dialog"')
+    expect(html).not.toContain('已停用 0')
   })
 })

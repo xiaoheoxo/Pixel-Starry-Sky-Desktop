@@ -1,6 +1,19 @@
 // 扩展中心（docs/ui/extension-center.md）：设置 › 扩展页、外观里的入口和主进程的错误代码
 export const extensionCenterMessages = {
   'extensions.title': { zh: '扩展', en: 'Extensions' },
+  'extensions.settingsTitle': { zh: 'MCP与插件', en: 'MCP & Plugins' },
+  'extensions.enginePlugins': { zh: '引擎插件', en: 'Engine plugins' },
+  'extensions.managePlugins': { zh: '管理引擎插件', en: 'Manage engine plugins' },
+  'extensions.more': { zh: '更多扩展操作', en: 'More extension actions' },
+  'extensions.moreFor': { zh: '{name} 更多操作', en: 'More actions for {name}' },
+  'extensions.viewDetails': { zh: '查看详情', en: 'View details' },
+  'extensions.group.folder': { zh: '本地扩展', en: 'Local extensions' },
+  'extensions.group.store': { zh: '商店扩展', en: 'Store extensions' },
+  'extensions.group.builtin': { zh: '内置扩展', en: 'Built-in extensions' },
+  'extensions.languageSupport': { zh: '语言支持', en: 'Language support' },
+  'extensions.statusFilter': { zh: '扩展状态', en: 'Status' },
+  'extensions.updatesAvailable': { zh: '{n} 个扩展有更新', en: 'Updates available ({n})' },
+  'extensions.removeTitle': { zh: '移除「{name}」？', en: 'Remove "{name}"?' },
   'extensions.keywords': {
     zh: '扩展 插件 扩展包 语法 高亮 主题 图标 代码片段 任务 提示词 开发者',
     en: 'extensions plugins packs grammar highlight theme icons snippets tasks prompts developer',

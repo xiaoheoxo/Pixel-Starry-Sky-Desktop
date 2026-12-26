@@ -1,17 +1,26 @@
 import { createContext, useContext, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { cn, Switch } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 
 interface SettingsPane {
   jump?: { title: string } | null
+  actions?: HTMLElement | null
 }
 
 const SettingsPaneContext = createContext<SettingsPane | null>(null)
 const SettingGroupContext = createContext(false)
 
 /** 包裹在 SettingsContent 右栏外，使吸顶页头已经展示过标题的页面不重复渲染大标题，单测独立挂载各 Section 时仍可见 */
-export function SettingsPaneProvider({ children, jump }: SettingsPane & { children: ReactNode }) {
-  return <SettingsPaneContext.Provider value={{ jump }}>{children}</SettingsPaneContext.Provider>
+export function SettingsPaneProvider({ children, jump, actions }: SettingsPane & { children: ReactNode }) {
+  return <SettingsPaneContext.Provider value={{ jump, actions }}>{children}</SettingsPaneContext.Provider>
+}
+
+/** 操作仍由各页管理，和标题一起固定在设置窗口顶部。 */
+export function SettingsActions({ children }: { children: ReactNode }) {
+  const pane = useContext(SettingsPaneContext)
+  if (!pane) return children
+  return pane.actions ? createPortal(children, pane.actions) : null
 }
 
 export function useSettingsJump() {

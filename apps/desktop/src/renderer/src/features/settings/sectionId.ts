@@ -12,9 +12,10 @@ export type SectionId =
   | 'about'
   | 'editor'
   | 'projects'
+  /** MCP 与插件页的 MCP 页签，连接器和设置搜索可直达 */
   | 'mcp'
   | 'extensions'
-  /** 旧名：以前的「插件配置」，现在是扩展页的 AI 引擎分组；老入口（输入框里的链接）仍用它 */
+  /** 直接打开扩展里的引擎插件管理 */
   | 'plugins'
   | 'terminal'
   | 'machines'

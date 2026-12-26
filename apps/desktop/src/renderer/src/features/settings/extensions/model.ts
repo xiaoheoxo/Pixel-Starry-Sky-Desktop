@@ -5,8 +5,6 @@ import { grammarBuiltinConflicts, grammarOverrideKey } from '@/features/editor/c
 
 // 设置 › 扩展页的纯函数：分类、筛选、贡献清单、语法冲突、问题文字。不碰 window
 
-export type PackGroup = 'all' | 'code' | 'ai'
-
 const CODE_KINDS: ExtPackContributionKind[] = ['grammars', 'themes', 'snippets', 'iconThemes', 'taskTemplates']
 const AI_KINDS: ExtPackContributionKind[] = ['skills', 'prompts', 'mcpServers']
 /** 「包含什么」里的显示顺序 */

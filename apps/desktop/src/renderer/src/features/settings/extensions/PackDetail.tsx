@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, FolderOpen } from 'lucide-react'
+import { FolderOpen } from 'lucide-react'
 import type { ExtPackInfo, ExtPackIssue } from '@pixelsky/protocol'
 import { forSource, packDescription } from '@pixelsky/protocol'
 import { Button, Switch } from '@/ui'
@@ -10,7 +10,7 @@ import { contributionRows, grammarConflicts, issueText, packTitle, type Contribu
 import { SourceBadge } from '@/features/extstore/installed/InstalledBadges'
 import { StoreReadme } from '@/features/extstore/detail/StoreReadme'
 import { PackBadge } from './PackBadge'
-import { PackIcon, PackStatus } from './PackList'
+import { PackIcon, PackStatus, PackThemePreview } from './PackList'
 import { McpServers } from '@/features/extpacks/McpServers'
 import { ScriptPermissions } from '@/features/extpacks/commands/ScriptPermissions'
 
@@ -115,16 +115,7 @@ export function PackDetail({ pack, all, onClose }: { pack: ExtPackInfo; all: Ext
   )
 
   return (
-    <div data-pack-detail={pack.key}>
-      <button
-        type="button"
-        onClick={onClose}
-        className="press no-drag mb-3 inline-flex items-center gap-1 text-ui text-fg-muted hover:text-fg"
-      >
-        <ArrowLeft size={14} strokeWidth={1.5} />
-        {t('extensions.detail.close')}
-      </button>
-
+    <div data-pack-detail={pack.key} className="[overflow-wrap:anywhere]">
       <div className="flex items-start gap-3">
         <PackIcon pack={pack} size={48} />
         <div className="min-w-0 flex-1">
@@ -158,6 +149,7 @@ export function PackDetail({ pack, all, onClose }: { pack: ExtPackInfo; all: Ext
         </div>
       </div>
 
+      {!!pack.manifest?.contributes.uiThemes?.length && <PackThemePreview pack={pack} />}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button disabled={busy} onClick={() => void run(() => bridge?.reload(pack.key))}>
           {t('extensions.detail.reload')}
@@ -170,7 +162,7 @@ export function PackDetail({ pack, all, onClose }: { pack: ExtPackInfo; all: Ext
         </Button>
         {pack.source !== 'builtin' &&
           (confirming ? (
-            <span className="inline-flex items-center gap-2 text-ui text-fg-muted">
+            <span className="inline-flex flex-wrap items-center gap-2 text-ui text-fg-muted">
               {folder ? t('extensions.detail.removeConfirm') : t('extstore.installed.uninstallConfirm')}
               <Button
                 disabled={busy}

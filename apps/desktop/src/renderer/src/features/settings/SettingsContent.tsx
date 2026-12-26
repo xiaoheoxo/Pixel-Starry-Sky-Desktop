@@ -59,6 +59,7 @@ import { openEngineDetail, useEngineDetail } from './engines/nav'
 import { openExtTab } from '@/features/extstore/nav'
 import { EditorSection } from '../editor/settings/EditorSection'
 import { McpSection } from './mcp/McpSection'
+import { SettingsTabs } from './SettingsTabs'
 import { ExtensionsSection } from './extensions/ExtensionsSection'
 import { searchSettings, type SearchEntry } from './searchIndex'
 import { SectionTitle, SettingGroup, SettingsPaneProvider } from './SettingRow'
@@ -114,21 +115,21 @@ const SECTIONS: Array<{ id: SectionId; label: string; nav?: string; icon: Lucide
   {
     id: 'mcp',
     get label() {
-      return tr('connectors.settingsTitle')
+      return tr('extensions.settingsTitle')
     },
     icon: Plug,
   },
   {
     id: 'extensions',
     get label() {
-      return tr('extensions.title')
+      return tr('extensions.settingsTitle')
     },
     icon: Puzzle,
   },
   {
     id: 'plugins',
     get label() {
-      return tr('extensions.title')
+      return tr('extensions.settingsTitle')
     },
     icon: Puzzle,
   },
@@ -310,14 +311,14 @@ const MAIN_NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
     get label() {
       return tr('settingsNav.group.connect')
     },
-    ids: ['mcp', 'extensions', 'mobile', 'im'],
+    ids: ['extensions', 'mobile', 'im'],
   },
 ]
 
 const FOOTER_NAV_IDS: readonly SectionId[] = ['logs', 'feedback', 'about']
 
 /** 需要宽容器展示图表、多列表格、商店网格或双栏预览的页面；其余表单页限制在 920px × 字号的阅读宽度内 */
-const WIDE_SECTIONS = new Set<SectionId>(['projects', 'models', 'subagents', 'extensions', 'plugins', 'logs'])
+const WIDE_SECTIONS = new Set<SectionId>(['projects', 'models', 'subagents', 'logs'])
 
 const sectionInfo = (id: SectionId) => SECTIONS.find(s => s.id === id)!
 const sectionLabel = (id: SectionId): string => sectionInfo(id)?.label ?? id
@@ -381,6 +382,8 @@ export function SettingsContent({
   const [compact, setNarrow] = useState(false)
   const [usageWide, setUsageWide] = useState(false)
   const hasChartTools = section === 'usage' || section === 'route'
+  const extensions = section === 'extensions' || section === 'mcp' || section === 'plugins'
+  const [actions, setActions] = useState<HTMLDivElement | null>(null)
   const narrow = compact || (hasChartTools && usageWide)
   const [navOpen, setNavOpen] = useState(false)
   useLayoutEffect(() => {
@@ -454,9 +457,10 @@ export function SettingsContent({
     if (!jump) return
     const timer = setTimeout(() => {
       const root = contentRef.current
-      const el = root && findSettingRow(root, jump.title)
+      const el = (root && findSettingRow(root, jump.title)) ?? (actions && findSettingRow(actions, jump.title))
       const target = el ?? root?.querySelector<HTMLElement>('section')
-      if (target) scrollInPane(target, 'center', { behavior: 'smooth' })
+      if (extensions && (!el || el.matches('section') || actions?.contains(el))) root?.scrollTo({ top: 0 })
+      else if (target) scrollInPane(target, 'center', { behavior: 'smooth' })
       el?.animate([{ boxShadow: '0 0 0 2px var(--color-accent)' }, { boxShadow: '0 0 0 2px transparent' }], {
         duration: 1600,
         easing: 'ease-out',
@@ -465,7 +469,7 @@ export function SettingsContent({
       setJump(null)
     }, 60)
     return () => clearTimeout(timer)
-  }, [jump, section])
+  }, [jump, section, actions, extensions])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -533,13 +537,25 @@ export function SettingsContent({
     runMainAction({ kind: 'openSession', sessionId })
     if (!standalone) onClose()
   }
+  const extensionTabs = extensions && (
+    <SettingsTabs<'mcp' | 'extensions'>
+      items={[
+        { id: 'mcp', label: 'MCP', icon: Plug },
+        { id: 'extensions', label: t('extensions.title'), icon: Puzzle },
+      ]}
+      active={section === 'mcp' ? 'mcp' : 'extensions'}
+      select={setSection}
+    />
+  )
   // 阅读宽度跟着字号放大（docs/ui/settings-page-templates.md §2）：100% 时和原来一样，150% 时不会被挤成窄栏
   const contentWidthClass =
     hasChartTools && !searching
       ? 'max-w-[1790px]'
-      : WIDE_SECTIONS.has(section) && !searching
-        ? 'max-w-[calc(1160px*var(--font-scale,1))]'
-        : 'max-w-[calc(920px*var(--font-scale,1))]'
+      : extensions && !searching
+        ? 'max-w-[calc(956px*var(--font-scale,1))]'
+        : WIDE_SECTIONS.has(section) && !searching
+          ? 'max-w-[calc(1160px*var(--font-scale,1))]'
+          : 'max-w-[calc(920px*var(--font-scale,1))]'
 
   return (
     <div ref={containerRef} className={cn('relative flex min-h-0 flex-1', narrow && 'flex-col')}>
@@ -616,7 +632,7 @@ export function SettingsContent({
               )}
               {g.ids.map(id => {
                 const { label, nav, icon: Icon } = sectionInfo(id)
-                const active = !searching && (id === section || (id === 'extensions' && section === 'plugins'))
+                const active = !searching && (id === section || (id === 'extensions' && extensions))
                 return (
                   <button
                     key={id}
@@ -693,13 +709,22 @@ export function SettingsContent({
           className={cn(
             // 右边多留滚动区的滚动条宽（10px），标题和内容按同一个宽度居中
             'relative z-10 flex shrink-0 items-center border-b bg-app pr-[42px] pl-8 transition-[border-color,box-shadow] select-none @max-[640px]/pane:pr-[30px] @max-[640px]/pane:pl-5',
-            standalone ? 'h-[calc(28px+16px*var(--font-scale,1))]' : 'h-[calc(32px+16px*var(--font-scale,1))]',
+            extensions && !searching
+              ? 'py-1 @min-[641px]/pane:pt-[clamp(12px,3vh,30px)]'
+              : standalone
+                ? 'h-[calc(28px+16px*var(--font-scale,1))]'
+                : 'h-[calc(32px+16px*var(--font-scale,1))]',
             scrolled ? 'border-line-layout shadow-xs' : 'border-transparent',
             onStartMove && 'cursor-grab active:cursor-grabbing',
           )}
         >
           <div
-            className={cn('mx-auto flex w-full min-w-0 items-center gap-3', contentWidthClass, !standalone && 'pr-16')}
+            className={cn(
+              'mx-auto flex w-full min-w-0 items-center gap-3',
+              contentWidthClass,
+              !standalone && 'pr-16',
+              extensions && !searching && 'flex-wrap gap-y-2 py-1 @max-[640px]/pane:pr-0',
+            )}
           >
             {narrow && !searching && (
               <IconButton
@@ -741,11 +766,31 @@ export function SettingsContent({
                 <h2 className="truncate text-section font-semibold text-fg">{modelsSubTitle}</h2>
               </div>
             ) : (
-              <h2 className="truncate text-section font-semibold text-fg">{text(sectionLabel(section))}</h2>
+              <h2
+                className={cn(
+                  'truncate font-semibold text-fg',
+                  extensions
+                    ? 'flex-auto text-[length:calc(23px*var(--font-scale,1))] leading-snug tracking-tight @max-[640px]/pane:text-section'
+                    : 'text-section',
+                )}
+              >
+                {text(sectionLabel(section))}
+              </h2>
+            )}
+            {extensions && !searching && (
+              <div
+                ref={setActions}
+                className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 empty:hidden @max-[640px]/pane:basis-full @max-[640px]/pane:justify-start @max-[480px]/pane:[&>button]:flex-1 @max-[480px]/pane:[&>button]:justify-center"
+              />
             )}
           </div>
 
-          <div className="absolute right-2.5 flex shrink-0 items-center gap-1">
+          <div
+            className={cn(
+              'absolute right-2.5 flex shrink-0 items-center gap-1',
+              extensions && !searching && '@max-[640px]/pane:top-2',
+            )}
+          >
             {hasChartTools && !searching && (
               <UsageTools
                 pane={contentRef}
@@ -767,7 +812,7 @@ export function SettingsContent({
           </div>
         </header>
 
-        <SettingsPaneProvider jump={jump}>
+        <SettingsPaneProvider jump={jump} actions={actions}>
           <div
             ref={contentRef}
             data-settings-pane=""
@@ -805,7 +850,7 @@ export function SettingsContent({
                           key={`${h.section}-${h.title}-${h.engine ?? ''}-${h.extTab ?? ''}`}
                           type="button"
                           data-hit-selected={selected || undefined}
-                          onMouseEnter={() => setSelectedHitIdx(idx)}
+                          onMouseMove={() => setSelectedHitIdx(idx)}
                           onClick={() => openHit(h)}
                           className={cn(
                             'relative flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left transition-colors first:[&>.search-hit-divider]:hidden',
@@ -834,7 +879,7 @@ export function SettingsContent({
                 </SettingGroup>
               )}
               {/* 搜索时分区页只藏起来、不卸载：卸载会把没保存的改动（子智能体、自定义接口……）丢掉，也不会问 */}
-              <div className={searching ? 'hidden' : undefined}>
+              <div className={cn(searching && 'hidden', extensions && '[--density:1]')}>
                 {section === 'account' ? (
                   <AccountSection />
                 ) : section === 'editor' ? (
@@ -860,10 +905,19 @@ export function SettingsContent({
                   <AgentsSection />
                 ) : section === 'subagents' ? (
                   <SubagentsSection openChannels={() => setSection('models')} />
-                ) : section === 'mcp' ? (
-                  <McpSection />
-                ) : section === 'extensions' || section === 'plugins' ? (
-                  <ExtensionsSection key={section} initialGroup={section === 'plugins' ? 'ai' : 'all'} />
+                ) : extensions ? (
+                  section === 'mcp' ? (
+                    <>
+                      {extensionTabs}
+                      <McpSection />
+                    </>
+                  ) : (
+                    <ExtensionsSection
+                      navigation={extensionTabs}
+                      pluginsOpen={section === 'plugins'}
+                      onPluginsChange={open => setSection(open ? 'plugins' : 'extensions')}
+                    />
+                  )
                 ) : section === 'machines' ? (
                   <section>
                     <SectionTitle>{t('machines.title')}</SectionTitle>
