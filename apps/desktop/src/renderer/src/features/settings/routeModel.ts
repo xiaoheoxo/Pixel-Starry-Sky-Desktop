@@ -8,25 +8,33 @@ import {
   type RouteProgress,
 } from '@pixelsky/protocol'
 import type { AccountUser } from '@/features/account/useAccount'
+import { tr } from '@/i18n/core'
 import { busy } from '@/features/engine/sidebarData'
 import { accountName } from '@/features/model-channels/accountsStore'
 
 export const agents = ['codex', 'claude', 'pixel', 'antigravity', 'dot', 'omp'] as const
 export function agentName(engine: EngineId) {
-  if (engine === 'pixel') return '像素星空'
+  if (engine === 'pixel') return tr('modelChannels.short.platform')
   if (engine === 'antigravity') return 'Gemini'
   return ENGINES[engine].name
 }
 
 export type RouteAccount = {
   key: string
-  group: string
+  group: EngineId | 'custom'
   icon: EngineId
   name: string
   plan?: string | null
   quota?: QuotaProvider
   email?: string | null
   accountId?: string
+}
+
+export function groupName(group: RouteAccount['group']) {
+  if (group === 'custom') return tr('modelChannels.channel.custom')
+  if (group === 'codex') return 'ChatGPT'
+  if (group === 'claude') return 'Claude'
+  return agentName(group)
 }
 
 export type RoutePath = {
@@ -52,6 +60,7 @@ interface Sources {
   plan?: string
   providers: readonly { id: string; name: string }[]
   local: boolean
+  t: typeof tr
 }
 
 function subscription(
@@ -65,7 +74,7 @@ function subscription(
   return {
     key: engine + ':' + account.id,
     icon: engine,
-    group: engine === 'codex' ? 'ChatGPT' : 'Claude',
+    group: engine,
     name: accountName(account),
     plan: account.plan,
     quota: engine === 'codex' ? 'chatgpt' : 'claude',
@@ -75,15 +84,15 @@ function subscription(
   }
 }
 
-function platformAccount({ platform, plan }: Sources): RouteAccount | undefined {
+function platformAccount({ platform, plan, t }: Sources): RouteAccount | undefined {
   if (!platform) return
   return {
     key: 'platform:' + platform.email,
     icon: 'pixel',
-    group: '像素星空',
+    group: 'pixel',
     name: platform.name || platform.email,
     email: platform.email,
-    plan: plan || '平台账号',
+    plan: plan || t('sidebar.SidebarFooter.platformAccount'),
     quota: 'platform',
   }
 }
@@ -95,7 +104,7 @@ function googleAccount(sources: Sources): RouteAccount | undefined {
   return {
     key: 'google:' + (account?.email ?? 'default'),
     icon: 'antigravity',
-    group: 'Gemini',
+    group: 'antigravity',
     name: account?.email ?? 'Antigravity',
     email: account?.email,
     plan: account?.plan,
@@ -104,6 +113,7 @@ function googleAccount(sources: Sources): RouteAccount | undefined {
 }
 
 function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sources): RouteAccount {
+  const { t } = sources
   const settings = session.activeRoute ?? session.record
   // 平台和自定义接口可以借用 Codex / Claude 执行，不能把它们连到本机订阅。
   if (settings.platform) {
@@ -113,8 +123,8 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
     return {
       key: 'platform:' + email,
       icon: 'pixel',
-      group: '像素星空',
-      name: email || '平台账号',
+      group: 'pixel',
+      name: email || t('sidebar.SidebarFooter.platformAccount'),
       email,
       quota: 'platform',
     }
@@ -122,14 +132,14 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
   if (settings.provider) {
     const { id } = settings.provider
     const api = sources.providers.find(p => p.id === id)
-    return { key: 'provider:' + id, icon: engine, group: '自定义接口', name: api?.name || '自定义 API' }
+    return { key: 'provider:' + id, icon: engine, group: 'custom', name: api?.name || t('customApi.route') }
   }
   const info = sources.engines.find(e => e.id === engine)
   if (engine === 'codex' || engine === 'claude') {
     const bound = settings.subscription?.engine === engine ? settings.subscription.id : undefined
     const id = session.activeRoute?.accountId ?? bound
     if (!bound && (!id || id === sources[engine]?.current) && info?.auth && info.auth.kind !== 'login') {
-      return { key: engine + ':api', icon: engine, group: '自定义接口', name: info.auth.provider || 'API Key' }
+      return { key: engine + ':api', icon: engine, group: 'custom', name: info.auth.provider || 'API Key' }
     }
     const selected = subscription(engine, sources[engine], id, !!bound)
     if (selected) return selected
@@ -138,8 +148,8 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
       return {
         key: engine + ':' + id,
         icon: engine,
-        group: engine === 'codex' ? 'ChatGPT' : 'Claude',
-        name: '未识别账号',
+        group: engine,
+        name: t('route.unknownAccount'),
       }
   }
   if (engine === 'antigravity') {
@@ -149,8 +159,8 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
   return {
     key: engine,
     icon: engine,
-    group: engine === 'codex' ? 'ChatGPT' : engine === 'claude' ? 'Claude' : agentName(engine),
-    name: info?.account?.email || (sources.local ? '本机通道' : '远程通道'),
+    group: engine,
+    name: info?.account?.email || (sources.local ? t('route.local') : t('route.remote')),
     plan: info?.account?.plan,
   }
 }
@@ -165,6 +175,7 @@ const tones: Record<EngineId, string> = {
 }
 
 export function routePaths(sessions: SessionSummary[], sources: Sources): RoutePath[] {
+  const { t } = sources
   const paths: RoutePath[] = []
   for (const session of sessions) {
     if (!busy(session)) continue
@@ -175,7 +186,7 @@ export function routePaths(sessions: SessionSummary[], sources: Sources): RouteP
       id: session.record.id,
       engine,
       account,
-      task: session.record.title || '未命名会话',
+      task: session.record.title || t('settings.usage.RecordsTable.untitledConversation'),
       model: settings.model,
       effort: settings.effort,
       startedAt: session.activeRoute?.startedAt,
@@ -200,7 +211,7 @@ export function routePaths(sessions: SessionSummary[], sources: Sources): RouteP
         id: 'idle:' + account.key,
         engine: account.icon,
         account,
-        task: '等待下一次调用',
+        task: t('route.waiting'),
         model: null,
         live: false,
         tone: tones[account.icon],
@@ -224,10 +235,10 @@ export function routePaths(sessions: SessionSummary[], sources: Sources): RouteP
 }
 
 export function routePhase(path: RoutePath, progress?: RouteProgress): string {
-  if (path.waiting) return '等待确认'
-  if (progress?.phase === 'retrying') return '正在重试'
-  if (progress?.phase === 'tool') return '执行工具中'
-  if (progress?.phase === 'generating') return '正在生成'
-  if (progress?.phase === 'reported') return '已收到回复'
-  return path.turnId && path.engine !== 'dot' ? '等待响应' : '进行中'
+  if (path.waiting) return tr('route.confirmation')
+  if (progress?.phase === 'retrying') return tr('route.retrying')
+  if (progress?.phase === 'tool') return tr('route.tool')
+  if (progress?.phase === 'generating') return tr('route.generating')
+  if (progress?.phase === 'reported') return tr('route.reported')
+  return path.turnId && path.engine !== 'dot' ? tr('route.pending') : tr('settings.usage.UsageChart.inProgress')
 }

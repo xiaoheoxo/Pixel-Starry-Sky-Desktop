@@ -1,6 +1,6 @@
 // Token 速度和首字（docs/ui/usage-learn.md §1.1）：只量模型真正在输出的时间，不含等待和跑工具。
 // 一轮里可能有很多次请求，每次请求一段；同一个模型的累加起来。
-import { SPEED_MIN_GEN_MS, type ModelTurnUsage } from '@pixelsky/protocol'
+import { outputSpeed, SPEED_MIN_GEN_MS, type ModelTurnUsage } from '@pixelsky/protocol'
 import type { LiveOutput } from './liveOutput'
 
 const baseModel = (model: string): string => model.replace(/\[[^\]]*\]$/, '')
@@ -70,13 +70,24 @@ export class GenTimer {
       return
     }
     const ms = span.lastAt - span.startedAt
-    span.live?.finish(learn ? span.model : '', span.output, ms, turnOutput)
-    if (span.output <= 0 || !span.model) return
-    if (ms < SPEED_MIN_GEN_MS) return
-    const sum = this.spans.get(span.model) ?? { ms: 0, output: 0 }
-    sum.ms += ms
-    sum.output += span.output
-    this.spans.set(span.model, sum)
+    if (span.output > 0 && span.model && ms >= SPEED_MIN_GEN_MS) {
+      const sum = this.spans.get(span.model) ?? { ms: 0, output: 0 }
+      sum.ms += ms
+      sum.output += span.output
+      this.spans.set(span.model, sum)
+    }
+    span.live?.finish(learn ? span.model : '', span.output, ms, turnOutput, this.turnSpeed())
+  }
+
+  /** 复用结算时的计时段。没有计时的纯工具请求只校准输出量，不参与均速。 */
+  private turnSpeed(): number | null {
+    let genMs = 0
+    let genOutput = 0
+    for (const span of this.spans.values()) {
+      genMs += span.ms
+      genOutput += span.output
+    }
+    return outputSpeed({ genMs, genOutput })
   }
 
   /** 把量到的写进这一轮的用量 */

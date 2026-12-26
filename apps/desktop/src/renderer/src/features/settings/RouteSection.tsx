@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Activity, ArrowRight, ChevronRight, CircleCheck, CirclePause, CircleX, Pause, Play, Split } from 'lucide-react'
 import { outputSpeed, type EngineId, type UsageRecord } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
-import { tr } from '@/i18n/core'
+import { getLocale, tr } from '@/i18n/core'
 import { EngineIcon, Segmented, Select, type SegmentedOption } from '@/ui'
 import { useAccount } from '@/features/account'
 import { useProviders } from '@/features/account/providers'
@@ -21,20 +21,11 @@ import { LiveOutputCells, LiveQuotaChanges, RouteBoard, RouteDetails } from './R
 import { agentName, agents, routePaths, type RoutePath } from './routeModel'
 import './route.css'
 
-const modes: SegmentedOption<'parallel' | 'single'>[] = [
-  { value: 'parallel', label: '并行调用', icon: Split },
-  { value: 'single', label: '单路调用', icon: ArrowRight },
-]
-const statuses: SegmentedOption<'all' | 'live' | 'completed' | 'failed'>[] = [
-  { value: 'all', label: '全部' },
-  { value: 'live', label: '进行中' },
-  { value: 'completed', label: '已完成' },
-  { value: 'failed', label: '失败' },
-]
 type OnOpen = (sessionId: string) => void
 const noRecords: UsageRecord[] = []
 
 function usePaths() {
+  const i18n = useI18n()
   const sessions = useEngineState(s => s.sessions)
   const engines = useEngineState(s => s.engines)
   const codex = useAccounts('codex')
@@ -54,9 +45,10 @@ function usePaths() {
           platform: status === 'signed-in' ? user : null,
           plan: account?.plan?.name,
           local: currentId === 'local',
+          t: i18n.t,
         },
       ),
-    [sessions, engines, codex, claude, status, user, account, providers, currentId],
+    [sessions, engines, codex, claude, status, user, account, providers, currentId, i18n],
   )
 }
 
@@ -76,6 +68,12 @@ function History({
   onOpenSession: OnOpen
   message: string | null
 }) {
+  const statuses: SegmentedOption<'all' | 'live' | 'completed' | 'failed'>[] = [
+    { value: 'all', label: tr('usageCalls.all') },
+    { value: 'live', label: tr('settings.usage.UsageChart.inProgress') },
+    { value: 'completed', label: tr('session.live.agentTrace.completed') },
+    { value: 'failed', label: tr('session.live.agentTrace.failed') },
+  ]
   const [filter, setFilter] = useState<(typeof statuses)[number]['value']>('all')
   const [picked, setPicked] = useState('')
   const live = paths.filter(p => p.live && (filter === 'all' || filter === 'live'))
@@ -83,20 +81,20 @@ function History({
   return (
     <section className="rt-history" data-usage-details="" data-call-table="">
       <div className="rt-history-head">
-        <h3 title={`本机近 30 天内的最近 ${PAGE_SIZE} 条记录`}>{tr('usageCalls.details')}</h3>
-        <Segmented label="调用状态" value={filter} options={statuses} onChange={setFilter} size="sm" />
+        <h3 title={tr('route.recent', { count: PAGE_SIZE })}>{tr('usageCalls.details')}</h3>
+        <Segmented label={tr('route.callStatus')} value={filter} options={statuses} onChange={setFilter} size="sm" />
       </div>
       <div className="rt-list" role="list">
         <div className="rt-line rt-labels">
-          <span>开始时间</span>
-          <span>会话</span>
-          <span>智能体</span>
-          <span>模型</span>
-          <span>账号</span>
-          <span>耗时</span>
-          <span>输出 Token</span>
-          <span className="rt-rate">输出速度</span>
-          <span>状态</span>
+          <span>{tr('route.started')}</span>
+          <span>{tr('settings.usage.RecordsTable.conversation')}</span>
+          <span>{tr('route.agent')}</span>
+          <span>{tr('session.ModelSourceMenu.model')}</span>
+          <span>{tr('usage.dim.account')}</span>
+          <span>{tr('session.live.AgentTracePanel.duration')}</span>
+          <span>{tr('session.turnStatsData.outputTokens')}</span>
+          <span className="rt-rate">{tr('route.outputSpeed')}</span>
+          <span>{tr('usageCalls.status')}</span>
           <span />
         </div>
         {[...live, ...past].map(row => {
@@ -120,7 +118,7 @@ function History({
                 onClick={() => setPicked(open ? '' : row.id)}
                 aria-expanded={open}
               >
-                <span title={row.startedAt ? new Date(row.startedAt).toLocaleString() : undefined}>
+                <span title={row.startedAt ? new Date(row.startedAt).toLocaleString(getLocale()) : undefined}>
                   {row.startedAt ? formatTime(row.startedAt) : '—'}
                 </span>
                 <span title={task}>{task}</span>
@@ -128,7 +126,9 @@ function History({
                   {engine && <EngineIcon engine={engine} size={16} />}
                   {engine ? agentName(engine) : row.engine}
                 </span>
-                <span title={row.model ?? undefined}>{row.model ? prettyModelName(row.model) : '默认模型'}</span>
+                <span title={row.model ?? undefined}>
+                  {row.model ? prettyModelName(row.model) : tr('route.defaultModel')}
+                </span>
                 <span className="rt-identity" title={name}>
                   <span>{name}</span>
                   {'outcome' in row ? <RecordQuotaChanges record={row} /> : <LiveQuotaChanges path={row} />}
@@ -148,7 +148,7 @@ function History({
                 )}
                 <span className={!r ? 'rt-live' : r.outcome === 'failed' ? 'rt-failed' : undefined}>
                   <State size={14} />
-                  {r ? tr(outcomes[r.outcome]) : '进行中'}
+                  {r ? tr(outcomes[r.outcome]) : tr('settings.usage.UsageChart.inProgress')}
                 </span>
                 <ChevronRight size={14} />
               </button>
@@ -166,7 +166,7 @@ function History({
         })}
         {message && filter !== 'live' && <div className="rt-empty">{message}</div>}
         {!live.length && !past.length && (!message || filter === 'live') && (
-          <div className="rt-empty">没有符合条件的调用记录</div>
+          <div className="rt-empty">{tr('usageCalls.noRows')}</div>
         )}
       </div>
     </section>
@@ -174,7 +174,10 @@ function History({
 }
 
 export function RouteSection({ onOpenSession }: { onOpenSession: OnOpen }) {
-  useI18n()
+  const modes: SegmentedOption<'parallel' | 'single'>[] = [
+    { value: 'parallel', label: tr('route.parallel'), icon: Split },
+    { value: 'single', label: tr('route.single'), icon: ArrowRight },
+  ]
   const paths = usePaths()
   const [mode, setMode] = useState<'parallel' | 'single'>('parallel')
   const [scope, setScope] = useState<EngineId | 'all'>('all')
@@ -202,10 +205,10 @@ export function RouteSection({ onOpenSession }: { onOpenSession: OnOpen }) {
   )
   const live = visible.filter(p => p.live)
   return (
-    <section className="rt" data-paused={paused} data-setting-title="路由">
+    <section className="rt" data-paused={paused} data-setting-title={tr('projectTools.pick.route')}>
       <div className="rt-tools">
         <Segmented
-          label="调用方式"
+          label={tr('route.mode')}
           value={mode}
           options={modes}
           onChange={value => {
@@ -216,7 +219,7 @@ export function RouteSection({ onOpenSession }: { onOpenSession: OnOpen }) {
         />
         {single ? (
           <Select
-            label="调用路径"
+            label={tr('route.path')}
             className="rt-scope"
             options={paths.map(p => ({
               value: p.id,
@@ -231,9 +234,12 @@ export function RouteSection({ onOpenSession }: { onOpenSession: OnOpen }) {
           />
         ) : (
           <Select<EngineId | 'all'>
-            label="智能体"
+            label={tr('route.agent')}
             className="rt-scope"
-            options={[{ value: 'all', label: '全部智能体' }, ...choices.map(e => ({ value: e, label: agentName(e) }))]}
+            options={[
+              { value: 'all', label: tr('route.allAgents') },
+              ...choices.map(e => ({ value: e, label: agentName(e) })),
+            ]}
             value={scope}
             onChange={setScope}
             fitContent
@@ -241,22 +247,22 @@ export function RouteSection({ onOpenSession }: { onOpenSession: OnOpen }) {
         )}
         <QuotaChangeSwitch />
         <div className="rt-updates">
-          <span>{live.length ? '实时调用' : '当前通道'}</span>
+          <span>{live.length ? tr('route.live') : tr('modelChannels.menu.current')}</span>
           <button type="button" onClick={() => setPaused(!paused)} aria-pressed={paused}>
-            {paused ? <Play size={14} /> : <Pause size={14} />} {paused ? '继续动画' : '暂停动画'}
+            {paused ? <Play size={14} /> : <Pause size={14} />} {paused ? tr('route.resume') : tr('route.pause')}
           </button>
         </div>
       </div>
       {visible.length ? (
         <RouteBoard paths={visible} onOpenSession={onOpenSession} />
       ) : (
-        <div className="rt-stage rt-empty">暂无正在使用的账号</div>
+        <div className="rt-stage rt-empty">{tr('route.noAccounts')}</div>
       )}
       <History
         paths={visible}
         records={engine === 'all' ? records : records.filter(r => r.engine === engine)}
         onOpenSession={onOpenSession}
-        message={error ? '调用记录读取失败' : loading && !page ? '正在加载调用记录…' : null}
+        message={error ? tr('route.loadFailed') : loading && !page ? tr('usageCalls.loading') : null}
       />
     </section>
   )
