@@ -30,29 +30,37 @@ export function UsageHeatmap({
   days: allDays,
   metric,
   account = false,
+  custom = false,
 }: {
   days: UsageBucket[]
   metric: UsageMetric
   account?: boolean
+  custom?: boolean
 }) {
   useI18n()
   const [hover, setHover] = useState<{ i: number; x: number; y: number; flip: boolean } | null>(null)
-  const from = compactStart(allDays)
-  const compact = from > 0
-  const days = compact ? allDays.slice(from) : allDays
-  const columns = Math.ceil(days.length / 7)
+  const from = custom ? 0 : compactStart(allDays)
+  const days = from > 0 ? allDays.slice(from) : allDays
+  const offset = custom && days.length ? (new Date(days[0].start).getDay() + 6) % 7 : 0
+  const columns = Math.ceil((days.length + offset) / 7)
+  const compact = custom ? columns <= COMPACT_WEEKS : from > 0
   const gridColumns = {
     gridTemplateColumns: compact ? `repeat(${columns}, ${COMPACT_CELL}px)` : `repeat(${columns}, minmax(0, 1fr))`,
   }
   const levels = heatLevels(days.map(d => metricValue(metric, d)))
   const locale = getLocale()
-  const months = monthLabels(days, start => new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(start)))
+  const months = monthLabels(
+    days,
+    start => new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(start)),
+    offset,
+  )
   const sum = emptyTotals()
   for (const d of days) mergeTotals(sum, d)
   const firstUsed = days.findIndex(d => d.records > 0)
   const speedHint =
     !account && firstUsed >= 0 && metric === 'speed' && days.some(d => d.records > 0 && outputSpeed(d) === null)
-  const retentionHint = !account && firstUsed >= 0 && !speedHint && allDays.length - (from + firstUsed) <= 100
+  const retentionHint =
+    !custom && !account && firstUsed >= 0 && !speedHint && allDays.length - (from + firstUsed) <= 100
   // 只画最近几周时「慢慢攒满」那句放到右边的统计下面，不单独占一行
   const hint = speedHint
     ? tr('usageColumns.heatSpeed')
@@ -88,9 +96,11 @@ export function UsageHeatmap({
       <div className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h4 className="text-ui font-medium text-fg">{tr('usageColumns.heatTitle')}</h4>
         <span className="text-meta text-fg-muted">
-          {compact
-            ? tr('usageColumns.heatNoteWeeks', { p0: COMPACT_WEEKS })
-            : tr(account ? 'usageColumns.heatNoteAccount' : 'usageColumns.heatNote')}{' '}
+          {custom
+            ? dayText(days[0].start) + ' → ' + dayText(days[days.length - 1].start)
+            : compact
+              ? tr('usageColumns.heatNoteWeeks', { p0: COMPACT_WEEKS })
+              : tr(account ? 'usageColumns.heatNoteAccount' : 'usageColumns.heatNote')}{' '}
           · {metricLabel(metric, account)}
         </span>
       </div>
@@ -133,7 +143,7 @@ export function UsageHeatmap({
                   key={d.start}
                   data-heat-day={i}
                   className="aspect-square rounded-[2px]"
-                  style={{ background: LEVEL_BG[levels[i]] }}
+                  style={{ background: LEVEL_BG[levels[i]], gridRowStart: i === 0 && offset ? offset + 1 : undefined }}
                 />
               ))}
             </div>

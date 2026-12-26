@@ -5686,9 +5686,15 @@ export const catalog = {
     en: 'Custom',
   },
   'usage.range.customTitle': {
-    zh: '自定义日期',
-    en: 'Custom dates',
+    zh: '自定义筛选',
+    en: 'Custom filters',
   },
+  'usage.range.channel': { zh: '渠道', en: 'Channel' },
+  'usage.range.model': { zh: '使用模型', en: 'Model' },
+  'usage.range.reset': { zh: '重置', en: 'Reset' },
+  'usage.range.invalidTime': { zh: '请检查起止时间', en: 'Check the start and end times' },
+  'usage.range.ended': { zh: '按调用结束时间统计', en: 'By call end time' },
+  'usage.range.optionsFailed': { zh: '暂时无法读取筛选选项', en: 'Unable to load filter options' },
   'usage.range.from': {
     zh: '开始',
     en: 'From',

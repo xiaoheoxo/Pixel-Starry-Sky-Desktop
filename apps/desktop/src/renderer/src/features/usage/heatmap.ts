@@ -46,11 +46,11 @@ export function heatLevels(values: Array<number | null>): number[] {
 }
 
 /** 每一列的月份标签：一列里有 1 号就标；第一列太靠近下一个标签时不标 */
-export function monthLabels(days: UsageBucket[], format: (start: number) => string): Array<string | null> {
-  const columns = Math.ceil(days.length / 7)
+export function monthLabels(days: UsageBucket[], format: (start: number) => string, offset = 0): Array<string | null> {
+  const columns = Math.ceil((days.length + offset) / 7)
   const labels: Array<string | null> = new Array(columns).fill(null)
   days.forEach((d, i) => {
-    if (new Date(d.start).getDate() === 1) labels[Math.floor(i / 7)] = format(d.start)
+    if (new Date(d.start).getDate() === 1) labels[Math.floor((i + offset) / 7)] = format(d.start)
   })
   if (days.length && !labels.slice(0, 3).some(Boolean)) labels[0] = format(days[0].start)
   return labels

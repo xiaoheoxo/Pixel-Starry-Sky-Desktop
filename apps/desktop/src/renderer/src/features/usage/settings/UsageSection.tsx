@@ -7,7 +7,7 @@ import { ChartColumn, Download, Ellipsis, Trash2, X } from 'lucide-react'
 import { Button, IconButton, Popover, PopoverItem, Segmented, type SegmentedOption } from '@/ui'
 import { SessionUsagePopover } from '@/features/session/SessionUsage'
 import { useAccount } from '@/features/account'
-import { PAGE_SIZE, useUsage, useUsageActions, useUsageDaily } from '@/features/usage/source'
+import { PAGE_SIZE, useUsage, useUsageActions, useUsageDaily, type UsageQuery } from '@/features/usage/source'
 import {
   remoteCallsAvailable,
   useRemoteCallTiming,
@@ -20,7 +20,14 @@ import { USAGE_METRICS, type UsageMetric } from '@/features/usage/chartGeometry'
 import { setChartMetric, useChartPrefs } from '@/features/usage/chartStyle'
 import { COST_MISSING, type UsageRecordView } from '@pixelsky/protocol'
 import { DIMENSION_LABEL, dimLabel } from '@/features/usage/format'
-import type { UsageBucket, UsageDimension, UsageFilter, UsageRange, UsageRangeId } from '@/features/usage/types'
+import type {
+  UsageBucket,
+  UsageDimension,
+  UsageFilter,
+  UsageRange,
+  UsageRangeId,
+  UsageSummary,
+} from '@/features/usage/types'
 import { CustomRangeButton } from './CustomRange'
 import { SectionTitle } from '../../settings/SettingRow'
 import { UsageChart, metricLabel } from './UsageChart'
@@ -88,8 +95,8 @@ const RANGE_OPTIONS: Array<SegmentedOption<UsageRangeId>> = [
  */
 export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: string) => void }) {
   useI18n()
-  const [range, setRange] = useState<UsageRange>('7d')
-  const [filter, setFilter] = useState<UsageFilter>({})
+  const [local, setLocal] = useState<UsageQuery>({ range: '7d', filter: {} })
+  const [account, setAccount] = useState<UsageQuery>({ range: '7d', filter: {} })
   const [dim, setDim] = useState<UsageDimension>('model')
   /** 费用明细「按模型分布 ›」滚到分布表 */
   const distRef = useRef<HTMLDivElement>(null)
@@ -107,25 +114,29 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const [busy, setBusy] = useState(false)
   /** 导出 / 清空没做成的原因（清空失败时记录还在，不能看起来像清掉了） */
   const [actionError, setActionError] = useState<string | null>(null)
-  const { summary, page, error, loading, models } = useUsage({ range, filter }, offset, localView)
+  const { summary, page, error, loading, models } = useUsage(local, offset, localView)
   const { exportCsv, clear } = useUsageActions()
   const acc = useAccount()
   const signedIn = acc.status === 'signed-in' || (acc.status === 'signing-in' && acc.user !== null)
   const mode = chosenMode ?? (signedIn && remoteCallsAvailable() ? 'account' : 'local')
-  const remoteQuery = { range, model: filter.model ?? null, offset: accountOffset, limit: PAGE_SIZE }
+  const query = mode === 'local' ? local : account
+  const setQuery = mode === 'local' ? setLocal : setAccount
+  const { range, filter } = query
+  const remoteQuery = { range: account.range, model: account.filter.model ?? null }
   const rm = useRemoteCalls(
-    remoteQuery,
+    { ...remoteQuery, offset: accountOffset, limit: PAGE_SIZE },
     needsCallRange(view),
     mode === 'account' && signedIn ? acc.user?.email || 'signed-in' : undefined,
   )
-  const rs = useRemoteSummary({ range, model: filter.model ?? null })
+  const rs = useRemoteSummary(remoteQuery)
   const [modelChoices, setModelChoices] = useState<string[]>([])
   useEffect(() => {
-    if (rs.status === 'ready' && rs.summary && !filter.model) setModelChoices(rs.summary.groups.model.map(r => r.key))
-  }, [rs, filter.model])
-  const localDays = useUsageDaily(filter, mode === 'local')
-  const accountDays = useRemoteDaily(filter.model ?? null, mode === 'account')
-  const timing = useRemoteCallTiming({ range, model: filter.model ?? null }, mode === 'account')
+    if (rs.status === 'ready' && rs.summary && !account.filter.model)
+      setModelChoices(rs.summary.groups.model.map(r => r.key))
+  }, [rs, account.filter.model])
+  const localDays = useUsageDaily(local.filter, mode === 'local' && typeof range === 'string')
+  const accountDays = useRemoteDaily(remoteQuery.model, mode === 'account' && typeof range === 'string')
+  const timing = useRemoteCallTiming(remoteQuery, mode === 'account')
   const { metric: savedMetric } = useChartPrefs()
   // 账号调用没有按天的速度：看不了这一项时不改保存的选择，切回本机记录还在
   const metric: UsageMetric = mode === 'account' && savedMetric === 'speed' ? 'tokens' : savedMetric
@@ -139,15 +150,16 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
     </div>
   )
 
-  const changeRange = (r: UsageRange) => {
+  const changeQuery = (next: UsageQuery) => {
     setLocalView(defaultCallView)
-    setRange(r)
+    setQuery(next)
     setOffset(0)
     setAccountOffset(0)
     setView(defaultCallView)
   }
+  const changeRange = (range: UsageRange) => changeQuery({ range, filter })
   const changeFilter = (next: UsageFilter) => {
-    setFilter(next)
+    setQuery({ range, filter: next })
     setOffset(0)
     setAccountOffset(0)
   }
@@ -160,9 +172,8 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
     setConfirmClear(false)
   }
 
-  // 账号调用只认模型筛选，别的圆片先不显示（切回本机记录还在）
   const chips = (Object.entries(filter) as Array<[UsageDimension, string | undefined]>).filter(
-    (e): e is [UsageDimension, string] => e[1] !== undefined && (mode === 'local' || e[0] === 'model'),
+    (e): e is [UsageDimension, string] => e[1] !== undefined,
   )
   const empty = mode === 'local' && summary !== null && summary.totals.records === 0
   const accountEmpty = mode === 'account' && rm.page !== null && rm.page.total === 0
@@ -184,29 +195,15 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
             value={typeof range === 'string' ? range : ('' as UsageRangeId)}
             onChange={changeRange}
           />
-          <CustomRangeButton value={typeof range === 'string' ? null : range} onChange={changeRange} />
-          {chips.map(([d, v]) => (
-            <span
-              key={d}
-              className="inline-flex h-7 items-center gap-1 rounded-full border border-accent-line bg-accent-soft pr-1 pl-2.5 text-meta text-accent-fg"
-            >
-              {DIMENSION_LABEL[d]}：
-              {(d === 'session' && summary?.groups.session?.find(r => r.key === v)?.title) || dimLabel(d, v)}
-              <button
-                type="button"
-                aria-label={tr('settings.usage.UsageSection.removeFilter', { p0: DIMENSION_LABEL[d] })}
-                onClick={() => changeFilter({ ...filter, [d]: undefined })}
-                className="inline-flex size-5 items-center justify-center rounded-full hover:bg-hover"
-              >
-                <X size={12} strokeWidth={2} />
-              </button>
-            </span>
-          ))}
-          {chips.length > 1 && (
-            <button type="button" onClick={() => changeFilter({})} className="text-meta text-fg-muted hover:text-fg">
-              {tr('settings.usage.UsageSection.clearFilters')}{' '}
-            </button>
-          )}
+          <CustomRangeButton
+            key={mode}
+            query={query}
+            summary={mode === 'local' ? summary : rs.summary}
+            accountModels={
+              mode === 'account' ? [...modelChoices, ...(rm.page?.calls.map(c => c.model) ?? [])] : undefined
+            }
+            onChange={changeQuery}
+          />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button
@@ -216,7 +213,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
               setBusy(true)
               setActionError(null)
               try {
-                await exportCsv({ range, filter })
+                await exportCsv(query)
               } catch (e) {
                 setActionError(tr('settings.usage.UsageSection.exportFailed', { p0: errorText(e) }))
               } finally {
@@ -279,6 +276,34 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
             </>
           )}
         </div>
+        {chips.length > 0 && (
+          <div className="flex w-full flex-wrap items-center gap-2">
+            {chips.map(([d, v]) => (
+              <span
+                key={d}
+                className="inline-flex h-7 max-w-full items-center gap-1 rounded-full border border-accent-line bg-accent-soft pr-1 pl-2.5 text-meta text-accent-fg"
+              >
+                {DIMENSION_LABEL[d]}：
+                <span className="max-w-56 truncate" title={dimLabel(d, v)}>
+                  {(d === 'session' && summary?.groups.session?.find(r => r.key === v)?.title) || dimLabel(d, v)}
+                </span>
+                <button
+                  type="button"
+                  aria-label={tr('settings.usage.UsageSection.removeFilter', { p0: DIMENSION_LABEL[d] })}
+                  onClick={() => changeFilter({ ...filter, [d]: undefined })}
+                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-hover"
+                >
+                  <X size={12} strokeWidth={2} />
+                </button>
+              </span>
+            ))}
+            {chips.length > 1 && (
+              <button type="button" onClick={() => changeFilter({})} className="text-meta text-fg-muted hover:text-fg">
+                {tr('settings.usage.UsageSection.clearFilters')}{' '}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {actionError && <ErrorLine>{actionError}</ErrorLine>}
@@ -316,7 +341,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
         summary &&
         page &&
         (empty ? (
-          <EmptyState filtered={chips.length > 0} />
+          <EmptyState filtered={chips.length > 0 || typeof range !== 'string'} />
         ) : (
           <div className="flex flex-col gap-4">
             <KpiCards
@@ -341,11 +366,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
               }
             />
             {metricRow}
-            {localDays && (
-              <Panel>
-                <UsageHeatmap days={localDays} metric={metric} />
-              </Panel>
-            )}
+            <DailyUsage days={localDays} range={range} summary={summary} metric={metric} />
             <Panel>
               <UsageChart buckets={summary.buckets} bucket={summary.bucket} metric={metric} />
             </Panel>
@@ -482,7 +503,7 @@ function AccountModeBody({
     )
   }
   if (empty) {
-    return <EmptyState filtered={false} />
+    return <EmptyState filtered={model !== undefined || typeof range !== 'string'} />
   }
   // 和本机记录同样的卡片、图表、分布表；合计读不到时只显示明细
   const summary = rs.summary && timing ? withCallTiming(rs.summary, timing) : rs.summary
@@ -499,11 +520,7 @@ function AccountModeBody({
             bucket={summary.bucket}
           />
           {metricRow}
-          {days && (
-            <Panel>
-              <UsageHeatmap days={days} metric={metric} account />
-            </Panel>
-          )}
+          <DailyUsage days={days} range={range} summary={summary} metric={metric} account />
           <Panel>
             <UsageChart buckets={summary.buckets} bucket={summary.bucket} metric={metric} account />
           </Panel>
@@ -540,6 +557,30 @@ function AccountModeBody({
       </div>
       <p className="text-meta text-fg-faint">{tr('settings.usage.UsageSection.accountRecordsNote')}</p>
     </div>
+  )
+}
+
+/** 快捷范围保留全年概览。自定义时直接用已筛选的每日合计，单日看小时趋势。 */
+function DailyUsage({
+  days,
+  range,
+  summary,
+  metric,
+  account,
+}: {
+  days: UsageBucket[] | null
+  range: UsageRange
+  summary: UsageSummary
+  metric: UsageMetric
+  account?: boolean
+}) {
+  const custom = typeof range !== 'string'
+  const data = custom ? (summary.bucket === 'day' ? summary.buckets : null) : days
+  if (!data?.length) return null
+  return (
+    <Panel>
+      <UsageHeatmap days={data} custom={custom} metric={metric} account={account} />
+    </Panel>
   )
 }
 

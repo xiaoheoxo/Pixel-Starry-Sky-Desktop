@@ -72,8 +72,7 @@ const fast = (c: CallRow) => (local(c) ? c.tier?.endsWith('+fast') : c.fast)
 const engines = Object.values(ENGINES)
 const engineInfo = (c: CallRow) => engines.find(e => e.id === c.engine)
 const agent = (c: CallRow) => {
-  if (c.engine === 'pixel') return dimLabel('engine', c.engine)
-  if (c.engine) return engineInfo(c)?.name ?? c.engine
+  if (c.engine) return dimLabel('engine', c.engine)
   return local(c) ? CLIENT_LABEL.unknown : (CLIENT_LABEL[c.client] ?? CLIENT_LABEL.unknown)
 }
 const requested = (c: CallRow) => (local(c) ? c.model : c.requestedModel || c.model)

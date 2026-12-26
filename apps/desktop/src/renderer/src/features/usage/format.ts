@@ -1,6 +1,6 @@
 import { tr, getLocale, type TranslationKey } from '../../i18n/core'
 // 用量相关的数字格式（docs/ui/usage.md）：「不知道」显示「—」，估算加「≈」，有缺失加「≥」
-import { USAGE_ACCOUNT_PIXELSKY, costState, type CostState, type Effort } from '@pixelsky/protocol'
+import { ENGINES, USAGE_ACCOUNT_PIXELSKY, costState, type CostState, type Effort } from '@pixelsky/protocol'
 import { EFFORT_LABEL } from '@/features/engine/labels'
 import type { UsageDimension, UsageGroupRow, UsageRecord, UsageRoute, UsageTotals } from './types'
 
@@ -182,10 +182,10 @@ export const DIMENSION_LABEL: Record<UsageDimension, string> = {
     return tr('sidebar.Sidebar.projects')
   },
   get engine() {
-    return tr('session.ModelSourceMenu.engine')
+    return 'Agent'
   },
   get route() {
-    return tr('session.ModelSourceMenu.route')
+    return tr('usage.range.channel')
   },
   get cost() {
     return tr('usageCost.dimension')
@@ -223,13 +223,7 @@ const ROUTE_LABEL: Record<UsageRoute, string> = {
   },
 }
 
-const ENGINE_LABEL: Record<string, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  get pixel() {
-    return tr('engine.pixel.name')
-  },
-}
+const engines = Object.values(ENGINES)
 
 /** 会话 ID 的前 8 位（去掉远端机器前缀） */
 export function shortId(id: string): string {
@@ -239,7 +233,8 @@ export function shortId(id: string): string {
 /** 分布表、筛选圆片里显示的名称 */
 export function dimLabel(dim: UsageDimension, key: string): string {
   if (dim === 'route') return ROUTE_LABEL[key as UsageRoute] ?? key
-  if (dim === 'engine') return ENGINE_LABEL[key] ?? key
+  if (dim === 'engine')
+    return key === 'pixel' ? tr('engine.pixel.name') : (engines.find(e => e.id === key)?.name ?? key)
   if (dim === 'project') return key || tr('usage.format.noProject')
   if (dim === 'session') return shortId(key)
   // 旧记录没存账号、档位：「未知」

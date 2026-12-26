@@ -168,6 +168,9 @@ describe('热力图', () => {
     expect(labels.filter(Boolean).length).toBeGreaterThanOrEqual(12)
     expect(labels).toContain('11')
     expect(labels[0]).toBeTruthy()
+    // 周日开始的两天，次日正好是新月份的周一，应在第二列显示月份。
+    const span = [new Date(2026, 4, 31), new Date(2026, 5, 1)].map(d => bucket({ start: d.getTime() }))
+    expect(monthLabels(span, () => '6', 6)).toEqual([null, '6'])
   })
 
   it('最早的记录在最近 18 周里只画这 18 周，还是周一开头；更早有记录或一条都没有时画全部', () => {

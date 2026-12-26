@@ -38,6 +38,16 @@ const notify = () => listeners.forEach(l => l())
 
 export const PAGE_SIZE = 50
 
+export async function readUsageSummary(
+  range: UsageRange,
+  filter: UsageFilter = {},
+  now = Date.now(),
+): Promise<UsageSummary> {
+  const b = bridge()
+  if (!b?.usageSummary) return summarize(localRecords, range, filter, now)
+  return b.usageSummary({ range, filter, now, tzOffset: new Date().getTimezoneOffset() })
+}
+
 /** 读取汇总和一页明细；记录变化（新的一轮结束、清空）时自动刷新 */
 export function useUsage(query: UsageQuery, offset: number, view: UsageRecordView) {
   const [summary, setSummary] = useState<UsageSummary | null>(null)
@@ -77,7 +87,7 @@ export function useUsage(query: UsageQuery, offset: number, view: UsageRecordVie
     if (b?.usageSummary && b.usageList) {
       setLoading(true)
       Promise.all([
-        b.usageSummary({ range, filter, now, tzOffset: new Date().getTimezoneOffset() }),
+        readUsageSummary(range, filter, now),
         b.usageList({ range, filter, now, offset, limit: PAGE_SIZE, view }),
       ])
         .then(([s, p]) => finish(s, p))
@@ -149,11 +159,8 @@ export function useUsageDaily(filter: UsageFilter, enabled: boolean): UsageBucke
 
 /** 今天的合计（悬停用量图标时读一次）；读不到时为 null */
 export async function readTodayUsage(): Promise<UsageTotals | null> {
-  const now = Date.now()
-  const b = bridge()
   try {
-    if (!b?.usageSummary) return summarize(localRecords, 'today', {}, now).totals
-    return (await b.usageSummary({ range: 'today', filter: {}, now, tzOffset: new Date().getTimezoneOffset() })).totals
+    return (await readUsageSummary('today')).totals
   } catch {
     return null
   }
@@ -190,10 +197,7 @@ export function useUsageActions() {
 
 /** 本机 API 等价值只读 30 天模型汇总，不再为额度节奏逐页拉取历史记录。 */
 export async function readQuotaMonth(filter: UsageFilter): Promise<UsageSummary['groups']['model']> {
-  const now = Date.now()
-  const b = bridge()
-  if (!b?.usageSummary) return summarize(localRecords, '30d', filter, now).groups.model
-  return (await b.usageSummary({ range: '30d', filter, now, tzOffset: new Date().getTimezoneOffset() })).groups.model
+  return (await readUsageSummary('30d', filter)).groups.model
 }
 
 /** 新的一轮记下来、清空后回调 */
