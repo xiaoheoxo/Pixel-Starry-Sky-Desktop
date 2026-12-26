@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import {
   DEFAULT_ACCOUNT,
+  QUOTA_WINDOW_MINS,
   type AccountAutoSwitch,
   type AccountEngine,
   type AccountPatch,
@@ -182,13 +183,13 @@ export function demoAddAccount(engine: AccountEngine): void {
 export const accountName = (a: Pick<EngineAccount, 'label' | 'email' | 'id'>): string =>
   a.label || a.email || (a.id === DEFAULT_ACCOUNT ? '—' : a.id)
 
-/** 5 小时 / 本周窗口（按时长挑，没有就按顺序） */
+/** 按窗口本身识别，不能把单独的周额度或其他时长当作 5 小时额度。 */
 export function quotaWindows(q: EngineAccountQuota | undefined): {
   short: QuotaWindow | null
   week: QuotaWindow | null
 } {
   const windows = q?.windows ?? []
-  const short = windows.find(w => w.id === 'five_hour') ?? windows.find(w => (w.durationMins ?? 0) <= 24 * 60) ?? null
-  const week = windows.find(w => w.id === 'seven_day') ?? windows.find(w => w !== short) ?? null
+  const short = windows.find(w => w.id === 'five_hour' || w.durationMins === QUOTA_WINDOW_MINS.fiveHour) ?? null
+  const week = windows.find(w => w.id === 'seven_day' || w.durationMins === QUOTA_WINDOW_MINS.week) ?? null
   return { short, week }
 }

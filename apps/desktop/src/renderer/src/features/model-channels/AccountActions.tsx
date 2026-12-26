@@ -5,9 +5,10 @@ import { EngineIcon, useToast } from '@/ui'
 import { tr, translateMessage } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { bridge } from '@/features/engine/store'
+import type { MagpieAccount } from '../../../../shared/types/engine'
 import { closeAuthDialog, openAuthDialog, type AuthDialogRequest } from './authDialogStore'
-import { accountName, useAccounts, loadAccounts } from './accountsStore'
-import { AccountAvatar, PlanTag } from './AccountsUI'
+import { useAccounts, loadAccounts } from './accountsStore'
+import { AccountAvatar, AccountIdentity, PlanTag } from './AccountsUI'
 
 const actions = [
   ['browser', CirclePlus],
@@ -23,14 +24,22 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
   const list = useAccounts('codex')
   const [useNew, setUseNew] = useState(true)
   const [exporting, setExporting] = useState(false)
-  const [magpie, setMagpie] = useState<string[] | null>(null)
+  const [magpie, setMagpie] = useState<MagpieAccount[] | null>(null)
   const [readingMagpie, setReadingMagpie] = useState(false)
-  const [importingMagpie, setImportingMagpie] = useState<string | null>(null)
+  const [importingEmail, setImportingEmail] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>(list?.current ? [list.current] : [])
   const [error, setError] = useState<string | null>(null)
   const [transferring, setTransferring] = useState(false)
-  const busy = readingMagpie || transferring || importingMagpie !== null
+  const busy = readingMagpie || transferring
   const accounts = list?.accounts ?? []
+  const local = new Map(accounts.map(a => [a.email?.trim().toLowerCase(), a]))
+  const magpieRows = magpie?.map(account => {
+    const existing = local.get(account.email)
+    const action = !existing ? 'import' : account.label && !existing.label ? 'rename' : 'added'
+    return { account, action }
+  })
+  const pendingMagpie = magpieRows?.filter(row => row.action !== 'added') ?? []
+  const namesOnly = pendingMagpie.every(row => row.action === 'rename')
   const selectFirst = async (id?: string) => {
     if (id && useNew && onUse) await onUse(id)
   }
@@ -46,8 +55,8 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
     setReadingMagpie(true)
     setError(null)
     try {
-      const emails = await bridge.magpieAccounts()
-      if (emails) setMagpie(emails)
+      const rows = await bridge.magpieAccounts()
+      if (rows) setMagpie(rows)
       else setError(tr('accounts.magpieError'))
     } catch {
       setError(tr('accounts.magpieError'))
@@ -55,28 +64,41 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
       setReadingMagpie(false)
     }
   }
-  const transfer = async (save: boolean) => {
+  const transfer = async (action: 'export' | 'import' | 'magpie', email?: string) => {
     if (!bridge || busy) return
+    if (action === 'magpie' && (!list || !pendingMagpie.length)) return
     setTransferring(true)
+    setImportingEmail(email ?? null)
     setError(null)
     try {
-      if (save) {
+      if (action === 'export') {
         if (!(await bridge.exportCodexAccounts(selected))) return
         toast(tr('accounts.exported'))
       } else {
-        const result = await bridge.importCodexAccounts()
+        const selectedRows = email ? pendingMagpie.filter(row => row.account.email === email) : pendingMagpie
+        const result =
+          action === 'magpie'
+            ? await bridge.importMagpieAccounts(
+                selectedRows.map(row => row.account.email),
+                selectedRows.filter(row => row.action === 'rename').map(row => row.account.email),
+              )
+            : await bridge.importCodexAccounts()
         if (!result) return
-        const summary = tr('accounts.imported', {
+        const renamed = 'renamed' in result ? Number(result.renamed) : 0
+        const counts = tr('accounts.imported', {
           added: result.added.length,
           duplicate: result.duplicate,
           failed: result.failed,
         })
-        if (result.added.length) {
-          await loadAccounts('codex')
-          await selectFirst(result.added[0])
-        }
-        if (result.failed || !result.added.length) {
-          setError(summary + (result.failed ? '。' + tr('accounts.importFailed') : ''))
+        const summary = renamed
+          ? (result.added.length || result.failed || result.duplicate ? counts + ' ' : '') +
+            tr('accounts.magpieRenamed', { n: renamed })
+          : counts
+        if (result.added.length || result.duplicate || renamed) await loadAccounts('codex')
+        await selectFirst(result.added[0])
+        if (result.failed || (!result.added.length && !renamed)) {
+          const hint = action === 'magpie' ? 'accounts.magpieImportFailed' : 'accounts.importFailed'
+          setError(result.failed ? summary + ' ' + tr(hint) : summary)
           return
         }
         toast(summary)
@@ -86,59 +108,40 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
       setError(translateMessage((err as Error).message))
     } finally {
       setTransferring(false)
+      setImportingEmail(null)
     }
   }
-  const importMagpie = async (email: string) => {
-    if (!bridge || busy) return
-    setImportingMagpie(email)
-    setError(null)
-    try {
-      const result = await bridge.importMagpieAccounts([email])
-      if (!result) return
-      const summary = tr('accounts.imported', {
-        added: result.added.length,
-        duplicate: result.duplicate,
-        failed: result.failed,
-      })
-      if (result.added.length) {
-        await loadAccounts('codex')
-        await selectFirst(result.added[0])
-      }
-      if (result.failed || !result.added.length) {
-        setError(summary + (result.failed ? '。' + tr('accounts.importFailed') : ''))
-        return
-      }
-      toast(summary)
-      closeAuthDialog()
-    } catch (err) {
-      setError(translateMessage((err as Error).message))
-    } finally {
-      setImportingMagpie(null)
-    }
-  }
-  const content = magpie ? (
+  const magpieLabel =
+    transferring && !importingEmail
+      ? tr('accounts.magpieImporting')
+      : list && !pendingMagpie.length
+        ? tr('accounts.magpieAllAdded')
+        : tr(namesOnly ? 'accounts.magpieRenameAll' : 'accounts.magpieImportAll', { n: pendingMagpie.length })
+  const content = magpieRows ? (
     <>
-      <p className="mb-3 text-meta text-warn">{tr('accounts.magpieImportWarning')}</p>
-      {!magpie.length && <p>{tr('accounts.magpieEmpty')}</p>}
-      {magpie.map(email => {
-        const added = accounts.some(a => a.email?.trim().toLowerCase() === email)
+      {namesOnly ? (
+        !!pendingMagpie.length && <p className="mb-3 text-meta text-fg-muted">{tr('accounts.magpieRenameHint')}</p>
+      ) : (
+        <p className="mb-3 text-meta text-warn">{tr('accounts.magpieImportWarning')}</p>
+      )}
+      {!magpieRows.length && <p>{tr('accounts.magpieEmpty')}</p>}
+      {magpieRows.map(({ account, action }) => {
+        const { email } = account
         return (
           <button
             type="button"
             key={email}
-            disabled={added || busy}
+            disabled={!list || action === 'added' || busy}
             className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-hover disabled:opacity-60"
-            onClick={() => void importMagpie(email)}
+            onClick={() => void transfer('magpie', email)}
           >
-            <span className="min-w-0 flex-1 truncate" title={email}>
-              {email}
-            </span>
-            <span className="text-meta">
-              {added
+            <AccountIdentity account={account} />
+            <span className="shrink-0 text-meta">
+              {action === 'added'
                 ? tr('accounts.added')
-                : importingMagpie === email
+                : importingEmail === email
                   ? tr('accounts.magpieImporting')
-                  : tr('accounts.magpieImport')}
+                  : tr(action === 'rename' ? 'accounts.magpieRename' : 'accounts.magpieImport')}
             </span>
           </button>
         )
@@ -155,9 +158,7 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
             onChange={e => setSelected(e.target.checked ? [...selected, a.id] : selected.filter(id => id !== a.id))}
           />
           <AccountAvatar account={a} small />
-          <span className="min-w-0 flex-1 truncate" title={a.email ?? undefined}>
-            {accountName(a)}
-          </span>
+          <AccountIdentity account={a} />
           <PlanTag engine="codex" plan={a.plan} />
         </label>
       ))}
@@ -180,7 +181,7 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
               if (action === 'export') {
                 setError(null)
                 setExporting(true)
-              } else if (action === 'import') void transfer(false)
+              } else if (action === 'import') void transfer(action)
               else if (action === 'magpie') void readMagpie()
               else signIn(action)
             }}
@@ -206,6 +207,7 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
   )
   return (
     <ConfirmDialog
+      key={magpie ? 'magpie' : 'actions'}
       title={
         <span className="flex items-center gap-2">
           <EngineIcon engine="codex" size={18} />
@@ -219,11 +221,11 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
       description={content}
       busy={busy}
       error={error}
-      confirmLabel={tr('accounts.export')}
+      confirmLabel={magpie ? magpieLabel : tr('accounts.export')}
       cancelLabel={tr('accounts.cancel')}
-      confirmDisabled={exporting && !selected.length}
-      hideConfirm={!exporting}
-      onConfirm={() => void transfer(exporting)}
+      confirmDisabled={magpie ? !list || !pendingMagpie.length : !selected.length}
+      hideConfirm={!exporting && !magpie?.length}
+      onConfirm={() => void transfer(magpie ? 'magpie' : 'export')}
       onCancel={() => {
         if (exporting || magpie) {
           setMagpie(null)

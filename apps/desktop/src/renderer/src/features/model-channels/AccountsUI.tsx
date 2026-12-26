@@ -2,7 +2,8 @@
 // 账号选择列表（授权卡片的「切换账号」下拉、模型菜单的子菜单共用）、添加 / 重新登录的进度行
 import { useEffect, useState } from 'react'
 import { Check, Plus, Users, Pencil } from 'lucide-react'
-import type { AccountEngine, EngineAccount, EngineAccountQuota } from '@pixelsky/protocol'
+import type { AccountEngine, EngineAccount, QuotaWindow } from '@pixelsky/protocol'
+import type { MagpieAccount } from '../../../../shared/types/engine'
 import { openAuthDialog } from './authDialogStore'
 import { maskEmail } from './channelLabels'
 import { cn, PlanBadge, Spinner, useToast } from '@/ui'
@@ -36,11 +37,50 @@ export function AccountAvatar({ account, small }: { account: EngineAccount; smal
   )
 }
 
+/** 名称独占第一行的主位置，邮箱始终可见；没有备注时只占一行。 */
+export function AccountIdentity({
+  account,
+  masked,
+  children,
+}: {
+  account: EngineAccount | MagpieAccount
+  masked?: boolean
+  children?: React.ReactNode
+}) {
+  const { label, email } = account
+  const address = email && masked ? maskEmail(email) : email
+  const name = label || address || ('id' in account ? accountName(account) : '')
+  return (
+    <span className="min-w-0 flex-1 text-left">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span
+          data-private="account"
+          className={cn('truncate', label && 'font-medium')}
+          title={label || email || undefined}
+        >
+          {name}
+        </span>
+        {children}
+      </span>
+      {label && email && (
+        <span data-private="account" className="block truncate text-label text-fg-muted" title={email}>
+          {address}
+        </span>
+      )}
+    </span>
+  )
+}
+
 /** 细额度条：用到 80% 变黄，用完变红 */
-export function QuotaBar({ percent }: { percent: number }) {
+export function QuotaBar({ percent, compact }: { percent: number; compact?: boolean }) {
   const p = Math.max(0, Math.min(100, percent))
   return (
-    <span className="inline-block h-1 w-10 shrink-0 overflow-hidden rounded-full bg-selected align-middle">
+    <span
+      className={cn(
+        'inline-block h-1 shrink-0 overflow-hidden rounded-full bg-selected align-middle',
+        compact ? 'w-6 @[232px]:w-8 @[292px]:w-10' : 'w-10',
+      )}
+    >
       <span
         className={cn('block h-full rounded-full', p >= 100 ? 'bg-danger' : p >= 80 ? 'bg-warn' : 'bg-success')}
         style={{ width: `${p}%` }}
@@ -55,15 +95,20 @@ export function PlanTag({ engine, plan }: { engine: AccountEngine; plan: string 
   return info ? <PlanBadge label={info.label} tone={info.tone} /> : null
 }
 
-/** 一行额度简写「5 小时 39% · 周 61%」；读不到为 null */
-export function quotaSummary(q: EngineAccountQuota | undefined): { text: string; used: number } | null {
-  const { short, week } = quotaWindows(q)
-  if (!short && !week) return null
-  const parts: string[] = []
-  if (short) parts.push(tr('accounts.shortPct', { p: Math.round(short.usedPercent) }))
-  if (week) parts.push(tr('accounts.weekPct', { p: Math.round(week.usedPercent) }))
-  const used = Math.max(short?.usedPercent ?? 0, week?.usedPercent ?? 0, q?.blocked ? 100 : 0)
-  return { text: parts.join(' · '), used }
+function AccountQuotaBar({ period, window }: { period: '5h' | '7d'; window: QuotaWindow }) {
+  const used = window.rejected ? 100 : window.usedPercent
+  const percent = Math.round(used)
+  return (
+    <span
+      data-account-quota={period}
+      className="flex items-center gap-1"
+      title={tr(period === '5h' ? 'accounts.shortPct' : 'accounts.weekPct', { p: percent })}
+    >
+      <span className="w-[1.4em]">{period}</span>
+      <QuotaBar percent={used} compact />
+      <span className="w-[3em] text-right">{percent}%</span>
+    </span>
+  )
 }
 
 /**
@@ -110,12 +155,12 @@ export function AccountPickList({
       .finally(() => setBusy(null))
   }
   return (
-    <div data-account-list={engine}>
+    <div data-account-list={engine} className="@container">
       <p className="px-2 pt-1 pb-1.5 text-label text-fg-faint">
         {tr(onSelect ? 'accounts.forSession' : 'accounts.pickHint')}
       </p>
       {list.accounts.map(a => {
-        const q = quotaSummary(quota.find(x => x.id === a.id))
+        const { short, week } = quotaWindows(quota.find(x => x.id === a.id))
         const current = a.id === (selected ?? list.current)
         const expired = a.status === 'expired'
         return (
@@ -123,7 +168,7 @@ export function AccountPickList({
             key={a.id}
             data-account={a.id}
             className={cn(
-              'group/account flex min-h-[42px] items-center gap-1 rounded-md px-2 py-1',
+              'group/account relative flex min-h-[42px] items-center gap-1 rounded-md px-2 py-1',
               current ? 'bg-accent/10' : 'hover:bg-hover',
             )}
           >
@@ -131,6 +176,7 @@ export function AccountPickList({
               <input
                 autoFocus
                 data-own-escape
+                data-private="account"
                 maxLength={40}
                 defaultValue={a.label ?? ''}
                 placeholder={tr('accounts.renamePlaceholder')}
@@ -153,31 +199,44 @@ export function AccountPickList({
                 data-menu-item
                 disabled={expired}
                 onClick={() => pick(a.id)}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left text-ui text-fg disabled:cursor-default disabled:text-fg-muted"
                 title={a.email ?? undefined}
               >
-                <AccountAvatar account={a} small />
-                <span className="min-w-0 flex-1">
-                  <span className={cn('flex items-center gap-1.5 text-ui', expired ? 'text-fg-muted' : 'text-fg')}>
-                    <span className="truncate">{a.label || (a.email ? maskEmail(a.email) : accountName(a))}</span>
+                <span className="hidden @[312px]:contents">
+                  <AccountAvatar account={a} small />
+                </span>
+                <AccountIdentity account={a} masked={engine !== 'codex'}>
+                  <span
+                    className={cn(
+                      'contents',
+                      (expired || short || week) && (a.label ? '@max-[232px]:hidden' : '@max-[292px]:hidden'),
+                    )}
+                  >
                     <PlanTag engine={engine} plan={a.plan} />
                   </span>
-                  <span className="flex items-center gap-1.5 text-label text-fg-muted tabular-nums">
-                    {expired ? (
-                      <span className="rounded-full bg-warn/15 px-1.5 text-warn">{tr('accounts.expired')}</span>
-                    ) : q ? (
-                      <>
-                        {!onSelect && <QuotaBar percent={q.used} />}
-                        <span className="truncate" title={q.text}>
-                          {q.text}
-                        </span>
-                      </>
-                    ) : a.email && a.label ? (
-                      <span className="truncate">{maskEmail(a.email)}</span>
-                    ) : null}
+                  {expired ? (
+                    <span className="shrink-0 rounded-full bg-warn/15 px-1.5 text-label text-warn">
+                      {tr('accounts.expired')}
+                    </span>
+                  ) : null}
+                </AccountIdentity>
+                {!expired && (short || week) && (
+                  <span className="flex shrink-0 flex-col gap-0.5 text-[10px] leading-[14px] text-fg-muted tabular-nums @[292px]:text-label">
+                    {short && <AccountQuotaBar period="5h" window={short} />}
+                    {week && <AccountQuotaBar period="7d" window={week} />}
                   </span>
-                </span>
-                {busy === a.id ? <Spinner /> : current && <Check size={14} className="shrink-0 text-accent-fg" />}
+                )}
+                {!expired && (
+                  <span
+                    className={cn(
+                      'flex w-3.5 shrink-0 justify-center text-accent-fg',
+                      onSelect &&
+                        'pointer-events-none absolute right-[11px] group-hover/account:hidden group-focus-within/account:hidden',
+                    )}
+                  >
+                    {busy === a.id ? <Spinner /> : current && <Check size={14} />}
+                  </span>
+                )}
               </button>
             )}
             {onSelect && !expired && !renaming && (
