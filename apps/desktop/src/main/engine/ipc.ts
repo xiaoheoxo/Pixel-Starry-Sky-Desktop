@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { app, BrowserWindow, dialog, net, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { accountId } from '../core/args'
-import { magpieAccounts, magpieQuota } from './magpie'
+import { magpieAccounts, magpieQuota, withMagpieCodexExport } from './magpie'
 import { dataRoot, localRoot } from '../app/data-dir'
 import * as ipc from '../ipc/guard'
 import { nativeText, windowLocale } from '../app/ui-language'
@@ -206,6 +206,10 @@ export async function initEngine(ctx: AppContext): Promise<void> {
   // 自定义接口的模型资料：启动后查一次公开模型目录（docs/magpie-learn.md 第 1 条），别和启动抢网络
   setTimeout(() => refreshModelInfo(ctx), 20_000).unref()
   ipc.handle('engine:magpieAccounts', () => magpieAccounts())
+  ipc.handle('engine:magpieImport', async (_event, value: unknown) => {
+    if (!Array.isArray(value) || !value.length || !value.every(email => typeof email === 'string')) return null
+    return withMagpieCodexExport(value, files => h.importCodexAccounts(files))
+  })
   // 账号文件由本机原生窗口选择，渲染进程只收发账号 id 和结果计数。
   ipc.handle('engine:accountImport', async event => {
     const win = BrowserWindow.fromWebContents(event.sender)

@@ -128,6 +128,7 @@ const engine: EngineBridge = {
   accounts: engine => call('engine:accounts', engine),
   accountsQuota: (engine, force) => call('engine:accountsQuota', engine, force),
   magpieAccounts: () => call('engine:magpieAccounts'),
+  importMagpieAccounts: emails => call('engine:magpieImport', emails),
   importCodexAccounts: () => call('engine:accountImport'),
   exportCodexAccounts: ids => call('engine:accountExport', ids),
   addAccount: (engine, method) => call('engine:accountAdd', engine, method),

@@ -10,8 +10,8 @@ export const accountMessages = {
   'accounts.deviceHint': { zh: '使用一次性设备码授权', en: 'Enter a one-time device code' },
   'accounts.magpie': { zh: '从 Magpie 读取账号', en: 'Read accounts from Magpie' },
   'accounts.magpieHint': {
-    zh: '查看本机账号，选择邮箱后在浏览器中登录',
-    en: 'Choose a local account and sign in in your browser',
+    zh: '读取本机已登录的账号，直接导入到像素星空',
+    en: 'Read signed-in local accounts and import them into PixelSky',
   },
   'accounts.magpieLoading': { zh: '正在读取 Magpie 账号…', en: 'Reading Magpie accounts…' },
   'accounts.magpieEmpty': { zh: 'Magpie 中没有 ChatGPT 账号', en: 'No ChatGPT accounts in Magpie' },
@@ -22,6 +22,12 @@ export const accountMessages = {
   'accounts.magpieLogin': {
     zh: '请在浏览器中选择 {email}，实际添加的账号以浏览器授权为准。',
     en: 'Choose {email} in the browser. The account you authorize will be added.',
+  },
+  'accounts.magpieImport': { zh: '直接导入', en: 'Import directly' },
+  'accounts.magpieImporting': { zh: '正在导入…', en: 'Importing…' },
+  'accounts.magpieImportWarning': {
+    zh: '导入会复制登录凭据到像素星空。两个软件共用同一登录时，刷新凭据可能使另一处登录失效。',
+    en: 'Importing copies the sign-in to PixelSky. Refreshing a shared sign-in may sign the other app out.',
   },
   'accounts.magpieFile': { zh: '导入 Magpie 导出的 Sub2API 文件', en: 'Import a Sub2API file exported by Magpie' },
   'accounts.magpieSignIn': { zh: '浏览器登录', en: 'Sign in via browser' },

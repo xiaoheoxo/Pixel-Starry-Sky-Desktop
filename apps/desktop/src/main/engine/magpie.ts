@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { QUOTA_WINDOW_MINS, quotaWindowId, type QuotaWindow } from '@pixelsky/protocol'
 
@@ -12,13 +14,17 @@ interface MagpieAccount {
   error: unknown
 }
 
-async function readAccounts(): Promise<MagpieAccount[] | null> {
+const EMAIL = /^[^\s@]+@[^\s@]+$/
+
+function executable() {
   const local = process.env.LOCALAPPDATA
   const installed = local && join(local, 'Programs', 'magpie', 'magpie.com')
-  const executable =
-    process.platform === 'win32' ? (installed && existsSync(installed) ? installed : 'magpie.com') : 'magpie'
+  return process.platform === 'win32' ? (installed && existsSync(installed) ? installed : 'magpie.com') : 'magpie'
+}
+
+async function readAccounts(): Promise<MagpieAccount[] | null> {
   try {
-    const { stdout } = await promisify(execFile)(executable, ['accounts', 'codex', '--json'], {
+    const { stdout } = await promisify(execFile)(executable(), ['accounts', 'codex', '--json'], {
       windowsHide: true,
       timeout: 15000,
     })
@@ -29,7 +35,7 @@ async function readAccounts(): Promise<MagpieAccount[] | null> {
       if (row?.agent !== 'codex' || typeof row.user !== 'string') continue
       // Magpie 在邮箱后附加「 · 套餐」。
       const email = row.user.split('·', 1)[0].trim().toLowerCase()
-      if (!/^[^\s@]+@[^\s@]+$/.test(email)) continue
+      if (!EMAIL.test(email)) continue
       const plan = typeof row.plan === 'string' ? row.plan.trim().toLowerCase() || null : null
       accounts.push({ email, plan, windows: row.windows, readAt: row.readAt, error: row.error })
     }
@@ -51,6 +57,36 @@ function accounts() {
 export async function magpieAccounts(): Promise<string[] | null> {
   const rows = await accounts()
   return rows && [...new Set(rows.map(row => row.email))]
+}
+
+/**
+ * 将 Magpie 的登录凭据交给调用方立即导入，临时导出文件只在主进程中存在。
+ * Magpie 导出的是 Sub2API 格式，EngineHost 已经负责解析、去重和写入账号目录。
+ */
+export async function withMagpieCodexExport<T>(emails: string[], consume: (files: string[]) => Promise<T>): Promise<T> {
+  const selected = [...new Set(emails.map(email => email.trim().toLowerCase()))]
+  if (!selected.length || selected.length > 100 || selected.some(email => !EMAIL.test(email)))
+    throw new Error('请选择有效的 Magpie ChatGPT 账号')
+  const known = await magpieAccounts()
+  if (!known) throw new Error('无法读取 Magpie 账号')
+  const available = selected.filter(email => known.includes(email))
+  if (!available.length) throw new Error('所选账号已不在 Magpie 中')
+
+  const folder = await mkdtemp(join(tmpdir(), 'pixelsky-magpie-'))
+  try {
+    await promisify(execFile)(
+      executable(),
+      ['accounts', 'export', 'codex', ...available, '--format', 'sub2api', '--to', folder, '--yes'],
+      { windowsHide: true, timeout: 30000 },
+    )
+    const files = (await readdir(folder, { withFileTypes: true }))
+      .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.json'))
+      .map(entry => join(folder, entry.name))
+    if (!files.length) throw new Error('Magpie 没有可导出的 ChatGPT 登录凭据')
+    return await consume(files)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
 }
 
 function windowMinutes(name: unknown): number | null {

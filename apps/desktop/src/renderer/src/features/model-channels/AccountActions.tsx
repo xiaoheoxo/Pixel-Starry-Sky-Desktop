@@ -25,10 +25,11 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
   const [exporting, setExporting] = useState(false)
   const [magpie, setMagpie] = useState<string[] | null>(null)
   const [readingMagpie, setReadingMagpie] = useState(false)
+  const [importingMagpie, setImportingMagpie] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>(list?.current ? [list.current] : [])
   const [error, setError] = useState<string | null>(null)
   const [transferring, setTransferring] = useState(false)
-  const busy = readingMagpie || transferring
+  const busy = readingMagpie || transferring || importingMagpie !== null
   const accounts = list?.accounts ?? []
   const selectFirst = async (id?: string) => {
     if (id && useNew && onUse) await onUse(id)
@@ -87,8 +88,37 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
       setTransferring(false)
     }
   }
+  const importMagpie = async (email: string) => {
+    if (!bridge || busy) return
+    setImportingMagpie(email)
+    setError(null)
+    try {
+      const result = await bridge.importMagpieAccounts([email])
+      if (!result) return
+      const summary = tr('accounts.imported', {
+        added: result.added.length,
+        duplicate: result.duplicate,
+        failed: result.failed,
+      })
+      if (result.added.length) {
+        await loadAccounts('codex')
+        await selectFirst(result.added[0])
+      }
+      if (result.failed || !result.added.length) {
+        setError(summary + (result.failed ? '。' + tr('accounts.importFailed') : ''))
+        return
+      }
+      toast(summary)
+      closeAuthDialog()
+    } catch (err) {
+      setError(translateMessage((err as Error).message))
+    } finally {
+      setImportingMagpie(null)
+    }
+  }
   const content = magpie ? (
     <>
+      <p className="mb-3 text-meta text-warn">{tr('accounts.magpieImportWarning')}</p>
       {!magpie.length && <p>{tr('accounts.magpieEmpty')}</p>}
       {magpie.map(email => {
         const added = accounts.some(a => a.email?.trim().toLowerCase() === email)
@@ -98,12 +128,18 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
             key={email}
             disabled={added || busy}
             className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-hover disabled:opacity-60"
-            onClick={() => signIn('browser', email)}
+            onClick={() => void importMagpie(email)}
           >
             <span className="min-w-0 flex-1 truncate" title={email}>
               {email}
             </span>
-            <span className="text-meta">{added ? tr('accounts.added') : tr('accounts.magpieSignIn')}</span>
+            <span className="text-meta">
+              {added
+                ? tr('accounts.added')
+                : importingMagpie === email
+                  ? tr('accounts.magpieImporting')
+                  : tr('accounts.magpieImport')}
+            </span>
           </button>
         )
       })}
@@ -183,10 +219,10 @@ export function AccountActions({ onUse }: Pick<AuthDialogRequest, 'onUse'>) {
       description={content}
       busy={busy}
       error={error}
-      confirmLabel={magpie ? tr('accounts.magpieFile') : tr('accounts.export')}
+      confirmLabel={tr('accounts.export')}
       cancelLabel={tr('accounts.cancel')}
       confirmDisabled={exporting && !selected.length}
-      hideConfirm={!exporting && !magpie}
+      hideConfirm={!exporting}
       onConfirm={() => void transfer(exporting)}
       onCancel={() => {
         if (exporting || magpie) {

@@ -638,6 +638,7 @@ export const IPC_CONTRACT = {
     trust: 'sender',
   },
   'engine:magpieAccounts': { kind: 'invoke', route: 'local', trust: 'window' },
+  'engine:magpieImport': { kind: 'invoke', route: 'local', trust: 'window' },
   'engine:accountImport': { kind: 'invoke', route: 'local', trust: 'window' },
   'engine:accountExport': { kind: 'invoke', route: 'local', trust: 'window' },
   'engine:accountAdd': { kind: 'invoke', route: 'selected', ids: [0], remote: 'engine:accountAdd', trust: 'sender' },
