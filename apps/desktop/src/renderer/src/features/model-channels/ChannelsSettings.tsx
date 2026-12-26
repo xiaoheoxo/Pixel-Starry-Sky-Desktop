@@ -310,7 +310,7 @@ function AuthCard({ channel }: { channel: AuthChannel }) {
             anchor={pickerAnchor}
             side="bottom"
             align="end"
-            className="w-80"
+            className="max-h-[70vh] w-[360px] max-w-[90vw] overflow-y-auto"
             role="menu"
           >
             <AccountPickList

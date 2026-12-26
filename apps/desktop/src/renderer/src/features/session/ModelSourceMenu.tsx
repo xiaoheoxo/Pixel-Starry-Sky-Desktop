@@ -98,7 +98,7 @@ import { openAuthDialog } from '@/features/model-channels/authDialogStore'
 import { useChannelEngines } from '@/features/model-channels/loginStore'
 import { notify } from '@/features/panes/store'
 import { openAccountsPage, useAccounts } from '@/features/model-channels/accountsStore'
-import { AccountAvatar, AccountPickList } from '@/features/model-channels/AccountsUI'
+import { AccountAvatar, AccountIdentity, AccountPickList } from '@/features/model-channels/AccountsUI'
 import { MenuRow, TRIGGER } from './ComposerMenus'
 import { MODEL_DETAIL_LINE_PX, ModelRow } from './ModelMenuRow'
 import { QuotaInline } from './quota/QuotaInline'
@@ -740,7 +740,7 @@ export function ModelSourceMenu({
               side="right"
               align="start"
               offset={8}
-              className="w-72"
+              className="max-h-[70vh] w-[360px] max-w-[90vw] overflow-y-auto"
               role="menu"
             >
               {accountPicker(c, () => setAccountMenu(false))}
@@ -958,7 +958,7 @@ export function ModelSourceMenu({
                   )}
                 >
                   <AccountAvatar account={a} small />
-                  <span className="truncate">{a.label || maskEmail(a.email ?? '')}</span>
+                  <AccountIdentity account={a} masked={channel !== 'chatgpt'} />
                   <span className="shrink-0 text-meta text-fg-muted">{channelLabel(channel)}</span>
                 </button>
               )
@@ -1225,7 +1225,7 @@ export function ModelSourceMenu({
         >
           {side}
           {accountPane && (
-            <div className="w-[216px] shrink-0 overflow-y-auto border-r border-line-subtle px-1.5 [scrollbar-width:thin]">
+            <div className="w-[clamp(216px,36%,304px)] shrink-0 overflow-y-auto border-r border-line-subtle px-1.5 [scrollbar-width:thin]">
               {accountPicker(accountPane, () => setAccountMenu(false))}
             </div>
           )}
@@ -1379,6 +1379,7 @@ export function ModelSourceMenu({
             <button
               type="button"
               data-session-account={boundId(engineId) ?? 'follow'}
+              data-private-label="account"
               ref={quickAnchor}
               className={cn(
                 TRIGGER,
@@ -1394,7 +1395,9 @@ export function ModelSourceMenu({
               }}
             >
               {activeAccount && <AccountAvatar account={activeAccount} small />}
-              <span className="max-w-28 truncate">{accountLabel}</span>
+              <span data-private="account" className="max-w-28 truncate">
+                {accountLabel}
+              </span>
               <ChevronDown size={13} className="shrink-0 text-fg-muted" />
             </button>
             <span className="h-3.5 w-px shrink-0 bg-line-strong" />
@@ -1406,7 +1409,7 @@ export function ModelSourceMenu({
               side="top"
               align="end"
               offset={8}
-              className="max-h-[60vh] w-72 max-w-[90vw] overflow-y-auto"
+              className="max-h-[60vh] w-[360px] max-w-[90vw] overflow-y-auto"
               role="menu"
             >
               {accountPicker(live.channel, () => setQuickOpen(false))}

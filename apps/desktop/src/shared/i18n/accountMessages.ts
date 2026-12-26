@@ -10,8 +10,8 @@ export const accountMessages = {
   'accounts.deviceHint': { zh: '使用一次性设备码授权', en: 'Enter a one-time device code' },
   'accounts.magpie': { zh: '从 Magpie 读取账号', en: 'Read accounts from Magpie' },
   'accounts.magpieHint': {
-    zh: '读取本机已登录的账号，直接导入到像素星空',
-    en: 'Read signed-in local accounts and import them into PixelSky',
+    zh: '一键导入新账号，并为已有账号补充名称',
+    en: 'Import new accounts and fill in missing names from Magpie',
   },
   'accounts.magpieLoading': { zh: '正在读取 Magpie 账号…', en: 'Reading Magpie accounts…' },
   'accounts.magpieEmpty': { zh: 'Magpie 中没有 ChatGPT 账号', en: 'No ChatGPT accounts in Magpie' },
@@ -24,7 +24,20 @@ export const accountMessages = {
     en: 'Choose {email} in the browser. The account you authorize will be added.',
   },
   'accounts.magpieImport': { zh: '直接导入', en: 'Import directly' },
+  'accounts.magpieImportAll': { zh: '一键导入（{n}）', en: 'Import all new ({n})' },
+  'accounts.magpieRename': { zh: '补充名称', en: 'Add name' },
+  'accounts.magpieRenameAll': { zh: '一键补充名称（{n}）', en: 'Add missing names ({n})' },
+  'accounts.magpieRenamed': { zh: '已为 {n} 个账号补充名称。', en: 'Filled in {n} missing names.' },
+  'accounts.magpieRenameHint': {
+    zh: '只补充空白的账号名称，保留已有备注和登录信息。',
+    en: 'Only missing names will be filled in. Existing labels and sign-ins will stay unchanged.',
+  },
+  'accounts.magpieAllAdded': { zh: '已全部添加', en: 'All accounts added' },
   'accounts.magpieImporting': { zh: '正在导入…', en: 'Importing…' },
+  'accounts.magpieImportFailed': {
+    zh: '请检查 Magpie 中的登录状态和网络连接后重试。',
+    en: 'Check your Magpie sign-ins and network connection, then try again.',
+  },
   'accounts.magpieImportWarning': {
     zh: '导入会复制登录凭据到像素星空。两个软件共用同一登录时，刷新凭据可能使另一处登录失效。',
     en: 'Importing copies the sign-in to PixelSky. Refreshing a shared sign-in may sign the other app out.',
@@ -37,8 +50,8 @@ export const accountMessages = {
     en: 'Codex auth.json, CLIProxyAPI and Sub2API',
   },
   'accounts.imported': {
-    zh: '已添加 {added} 个账号，重复 {duplicate} 个，失败 {failed} 个',
-    en: 'Added {added}, skipped {duplicate} duplicates, {failed} failed',
+    zh: '已添加 {added} 个账号，重复 {duplicate} 个，失败 {failed} 个。',
+    en: 'Added {added}, skipped {duplicate} duplicates, {failed} failed.',
   },
   'accounts.importFailed': {
     zh: '请检查文件格式、登录有效期和网络连接。需要完整的 ChatGPT 登录信息。',

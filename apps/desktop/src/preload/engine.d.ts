@@ -43,7 +43,7 @@ import type {
   UsagePage,
   UsageSummary,
 } from '@pixelsky/protocol'
-import type { UsageQuery, SessionPatch } from '../shared/types/engine'
+import type { MagpieAccount, UsageQuery, SessionPatch } from '../shared/types/engine'
 import type { ImportCandidates } from '../shared/types/workspace'
 import type { ProjectImportBatch, ProjectImportPicker } from '../shared/types/project-import'
 
@@ -81,11 +81,14 @@ export interface EngineBridge {
   accounts(engine: EngineId): Promise<EngineAccounts>
   /** 各账号的额度（缓存 60 秒，force 重新读） */
   accountsQuota(engine: EngineId, force?: boolean): Promise<EngineAccountQuota[]>
-  /** 添加账号：登录进度看 engine_login（target 'add'） */
-  magpieAccounts(): Promise<string[] | null>
-  importMagpieAccounts(emails: string[]): Promise<{ added: string[]; duplicate: number; failed: number } | null>
+  magpieAccounts(): Promise<MagpieAccount[] | null>
+  importMagpieAccounts(
+    emails: string[],
+    namesOnly?: string[],
+  ): Promise<{ added: string[]; duplicate: number; failed: number; renamed: number } | null>
   importCodexAccounts(): Promise<{ added: string[]; duplicate: number; failed: number } | null>
   exportCodexAccounts(ids: string[]): Promise<boolean>
+  /** 添加账号：登录进度看 engine_login（target 'add'） */
   addAccount(engine: EngineId, method?: 'browser' | 'device'): Promise<EngineLogin>
   reloginAccount(engine: EngineId, id: string, method?: 'browser' | 'device'): Promise<EngineLogin>
   switchAccount(engine: EngineId, id: string): Promise<EngineAccounts>
