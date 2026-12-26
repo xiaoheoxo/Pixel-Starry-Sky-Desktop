@@ -2,7 +2,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 穿插显示时两段回复之间的一组过程（docs/ui/codex-flow-slash-feedback.md A，D276）：收成一行动作摘要，点开看明细。
 // 正在做的那一组标题写这一步在做什么（Codex 思考摘要的标题，没有时用状态行的说法），露出最近 2 条；
-// 失败、被拦下的收起时列在「需要你看」里（docs/ui/chat-transcript-polish.md D）
+// 被拦下和审查超时的始终保留，普通失败跟随「折叠失败项」。
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, FilePen, FileText, Globe, Layers, Search, SquareTerminal, type LucideIcon } from 'lucide-react'
 import type { Item } from '@pixelsky/protocol'
@@ -14,9 +14,9 @@ import { currentStep, liveStatus, stepTitle } from './currentStep'
 import { useLiveOwned } from './liveOwner'
 import { StatusDot } from './StatusDot'
 import { summarize, type ProcessSummary } from './turnFold'
-import { AttentionBlock, summaryText } from './TurnProcess'
+import { AttentionBlock, processOpenByDefault, summaryText } from './TurnProcess'
 import { attentionItems, processTail } from '../viewModeModel'
-import { useProcessStyle } from '../viewMode'
+import { useProcessStyle, useRowMode } from '../viewMode'
 import { PlanStepsCard, StepsRing } from './InlinePlan'
 import { useProgressOpen } from './progressOpen'
 
@@ -54,13 +54,14 @@ export function ProcessGroup({
 }: {
   items: Item[]
   running: boolean
-  /** null：没点过，默认收起（有被拦下的也收着，列在「需要你看」里，同 processOpenByDefault 的普通模式） */
+  /** null：没点过，跟随查看模式 */
   toggled: boolean | null
   onToggle: (open: boolean) => void
   render: (items: Item[]) => ReactNode
 }) {
   useI18n()
   const processStyle = useProcessStyle()
+  const { mode, foldFailures } = useRowMode()
   const isClaude = processStyle === 'claude'
   const isAgy = processStyle === 'antigravity'
   const [stepsOpen, setStepsOpen] = useState(false)
@@ -83,8 +84,8 @@ export function ProcessGroup({
     })
   }, [processStyle, showExternalTodo, items])
   const summary = useMemo(() => summarize(bodyItems), [bodyItems])
-  const attention = useMemo(() => attentionItems(bodyItems), [bodyItems])
-  const open = toggled ?? false
+  const attention = useMemo(() => attentionItems(bodyItems, foldFailures), [bodyItems, foldFailures])
+  const open = toggled ?? processOpenByDefault(mode)
   const ids = useMemo(() => items.map(i => i.id), [items])
   const requested = useExpandAny(ids)
   useEffect(() => {
@@ -175,7 +176,7 @@ export function ProcessGroup({
             </span>
           )}
           {summaryLine && <span className="min-w-0 truncate">{summaryLine}</span>}
-          {summary.failed > 0 && (
+          {!foldFailures && summary.failed > 0 && (
             <span className="shrink-0 text-danger">
               {isClaude ? (
                 <span aria-hidden className="mr-1 text-fg-muted">

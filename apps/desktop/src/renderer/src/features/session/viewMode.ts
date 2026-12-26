@@ -1,12 +1,14 @@
 // 对话查看模式（docs/ui/view-mode.md，D237）：普通 / 聊天 / 详细（D281），全局一份存本机，多窗口同步；只改显示，不碰 thinkingSummaries
 import { createContext, useContext, useSyncExternalStore } from 'react'
 import { useLightweight } from '@/features/recovery/lightweight'
+import { readStoredFlag } from '@/features/settings/storedValue'
 
 import { nextViewMode, parseViewMode, type ViewMode } from './viewModeModel'
 
 export * from './viewModeModel'
 export const VIEW_MODE_KEY = 'pixelsky.view-mode'
 export const PROCESS_STYLE_KEY = 'pixelsky.process-style'
+const FOLD_FAILURES_KEY = 'pixelsky.fold-failures'
 
 export type ProcessStyle = 'default' | 'claude' | 'antigravity'
 export const PROCESS_STYLES: readonly ProcessStyle[] = ['default', 'claude', 'antigravity']
@@ -81,16 +83,25 @@ function read(): ViewMode {
   }
 }
 
-/** gen：每切一次加一，条目里点过的展开按它失效（§4 第 4 条） */
-let state = { mode: typeof window === 'undefined' ? ('normal' as ViewMode) : read(), gen: 0 }
+/** 只在切换模式时递增 gen，调整失败项显示时保留手动展开的内容。 */
+interface RowMode {
+  mode: ViewMode
+  gen: number
+  foldFailures: boolean
+}
+const defaults: RowMode = { mode: 'normal', gen: 0, foldFailures: true }
+let state: RowMode =
+  typeof window === 'undefined'
+    ? defaults
+    : { mode: read(), gen: 0, foldFailures: readStoredFlag(FOLD_FAILURES_KEY, true) }
 const listeners = new Set<() => void>()
 /** 切换前同步通知：各对话区记下屏幕最上面那条（§4 第 3 条） */
 const before = new Set<() => void>()
 
-function apply(mode: ViewMode): void {
-  if (mode === state.mode) return
+function apply(mode: ViewMode, foldFailures: boolean): void {
+  if (mode === state.mode && foldFailures === state.foldFailures) return
   before.forEach(l => l())
-  state = { mode, gen: state.gen + 1 }
+  state = { mode, foldFailures, gen: mode === state.mode ? state.gen : state.gen + 1 }
   listeners.forEach(l => l())
 }
 
@@ -101,7 +112,17 @@ export function setViewMode(mode: ViewMode): void {
   } catch {
     /* 存储不可用时本次仍然生效 */
   }
-  apply(mode)
+  apply(mode, state.foldFailures)
+}
+
+export function setFoldFailures(foldFailures: boolean): void {
+  if (foldFailures === state.foldFailures) return
+  try {
+    localStorage.setItem(FOLD_FAILURES_KEY, String(foldFailures))
+  } catch {
+    /* 存储不可用时本次仍然生效 */
+  }
+  apply(state.mode, foldFailures)
 }
 
 export const cycleViewMode = (): ViewMode => {
@@ -110,7 +131,9 @@ export const cycleViewMode = (): ViewMode => {
 }
 
 function onStorage(e: StorageEvent): void {
-  if (e.storageArea === localStorage && (e.key === VIEW_MODE_KEY || e.key === null)) apply(read())
+  if (e.storageArea !== localStorage) return
+  if (e.key === VIEW_MODE_KEY || e.key === FOLD_FAILURES_KEY || e.key === null)
+    apply(read(), readStoredFlag(FOLD_FAILURES_KEY, true))
 }
 
 function subscribe(l: () => void): () => void {
@@ -127,25 +150,23 @@ export function onBeforeViewModeChange(l: () => void): () => void {
   return () => void before.delete(l)
 }
 
-const getState = (): typeof state => state
+const getState = (): RowMode => state
 
-/** 设置里存的模式（按钮、菜单用） */
+/** 菜单显示保存的偏好，不受崩溃恢复时的临时查看模式影响。 */
+export function useViewPreferences(): RowMode {
+  return useSyncExternalStore(subscribe, getState, getState)
+}
+
 export function useStoredViewMode(): ViewMode {
-  return useSyncExternalStore(
-    subscribe,
-    () => state.mode,
-    () => 'normal',
-  )
+  return useViewPreferences().mode
 }
 
 /** 对话里实际按哪个模式显示：崩溃恢复后的轻量模式一律普通（不改存的值）；gen 见上 */
-export function useViewMode(): { mode: ViewMode; gen: number } {
-  const s = useSyncExternalStore(subscribe, getState, getState)
-  return useLightweight() ? { mode: 'normal', gen: s.gen } : s
+export function useViewMode(): RowMode {
+  const s = useViewPreferences()
+  return useLightweight() ? { ...s, mode: 'normal' } : s
 }
 
-/**
- * 条目行按哪个模式显示：只有主对话（LiveTranscript）提供，智能体追踪面板等其他地方用到同样的行组件时保持普通（§10）
- */
-export const RowModeContext = createContext<{ mode: ViewMode; gen: number }>({ mode: 'normal', gen: 0 })
-export const useRowMode = (): { mode: ViewMode; gen: number } => useContext(RowModeContext)
+/** 主对话和智能体追踪共用。离开对话上下文的独立条目使用默认值。 */
+export const RowModeContext = createContext<RowMode>(defaults)
+export const useRowMode = (): RowMode => useContext(RowModeContext)

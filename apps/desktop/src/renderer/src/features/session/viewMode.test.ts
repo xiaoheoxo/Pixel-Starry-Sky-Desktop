@@ -25,7 +25,7 @@ describe('查看模式', () => {
     expect(nextViewMode('detailed')).toBe('normal')
   })
 
-  it('需要你看：失败、被拦下、审查超时的；同意重试过的、用户拒绝的、中断的不算', () => {
+  it('折叠失败项只隐藏普通失败，待处理的拦截和超时仍然显示', () => {
     const items = [
       tool('ok'),
       tool('bad', 'failed'),
@@ -35,7 +35,8 @@ describe('查看模式', () => {
       tool('no', 'declined'),
       tool('cut', 'interrupted'),
     ]
-    expect(attentionItems(items).map(i => i.id)).toEqual(['bad', 'denied', 'slow'])
+    expect(attentionItems(items, true).map(i => i.id)).toEqual(['denied', 'slow'])
+    expect(attentionItems(items, false).map(i => i.id)).toEqual(['bad', 'denied', 'slow'])
   })
 
   it('限高：满 12 个换行才算超过，不把整段切开', () => {

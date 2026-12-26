@@ -19,7 +19,7 @@ import { ImageThumbs } from '../attachments/ImageAttachments'
 import { useRowMode, useProcessStyle, type ViewMode } from '../viewMode'
 import { PlanStepsCard, StepsRing } from './InlinePlan'
 import { useProgressOpen } from './progressOpen'
-import { attentionItems, processTail } from '../viewModeModel'
+import { attentionItems, isProcessFailure, processTail } from '../viewModeModel'
 
 /** 看得见的步骤不超过这么多时不套「执行」这一行，直接排出来（docs/ui/conversation-polish.md ④） */
 export const FLAT_MAX = 3
@@ -47,8 +47,7 @@ export function summaryText(s: ProcessSummary, steps: number, opts?: { coveredMc
 
 /**
  * 「执行」没点过时展开不展开：详细模式展开（docs/ui/view-mode.md §3；聊天模式穿插显示，用的是 ProcessGroup）。
- * 有失败、被拦下的也照样收着，那几条列在下面的「需要你看」里，原因和「仍要执行」不用点开就能看到
- * （docs/ui/chat-transcript-polish.md D）。极简模式也跟查看模式走（docs/ui/minimal-mode.md §12 B）
+ * 收起时待决定的操作仍然单列，普通失败跟随「折叠失败项」。极简模式也跟查看模式走。
  */
 export const processOpenByDefault = (mode: ViewMode = 'normal'): boolean => mode === 'detailed'
 
@@ -75,16 +74,12 @@ function useModeToggle(): [boolean | null, (open: boolean) => void] {
 
 const ROWS = 'mt-1 ml-[15px] flex flex-col gap-3 border-l border-line-subtle pl-3'
 
-/** 计划的一步（规则 A，docs/ui/auto-fold.md §3）：做完就收成一行；正在做的、有失败的摊开，点过就按点的来 */
-function PlanStage({
-  stage,
-  render,
-}: {
-  stage: Extract<PlanSection, { type: 'stage' }>
-  render: (items: Item[]) => ReactNode
-}) {
+/** 计划的一步，或计划前后含失败项的操作。手动展开优先于自动折叠。 */
+function PlanStage({ stage, render }: { stage: PlanSection; render: (items: Item[]) => ReactNode }) {
   const [toggled, setToggled] = useModeToggle()
-  const { mode } = useRowMode()
+  const { mode, foldFailures } = useRowMode()
+  const planned = stage.type === 'stage' ? stage : null
+  const title = planned?.step ?? tr('session.process.title')
   const ids = useMemo(() => stage.items.map(i => i.id), [stage.items])
   const requested = useExpandAny(ids)
   useEffect(() => {
@@ -94,10 +89,10 @@ function PlanStage({
   const summary = useMemo(() => summarize(stage.items), [stage.items])
   const connectors = useMemo(() => connectorUsage(stage.items), [stage.items])
   const coveredMcp = useMemo(() => connectorCallCount(connectors), [connectors])
-  const attention = useMemo(() => attentionItems(stage.items), [stage.items])
+  const attention = useMemo(() => attentionItems(stage.items, foldFailures), [stage.items, foldFailures])
   const summaryLine = summaryText(summary, stage.items.length, { coveredMcp })
-  // 有失败、被拦下的也收着：那几条列在「需要你看」里
-  const open = toggled ?? (mode === 'detailed' || stage.active)
+  const autoOpen = planned?.active && !(foldFailures && summary.failed > 0)
+  const open = toggled ?? (processOpenByDefault(mode) || !!autoOpen)
   const expand = useExpandMotion<HTMLDivElement>(open)
   const folded = open ? [] : ids.filter(id => !attention.some(i => i.id === id))
   return (
@@ -105,20 +100,22 @@ function PlanStage({
       <button
         type="button"
         aria-expanded={open}
-        title={stage.step}
+        title={title}
         onClick={() => {
           if (!open) expand.capture()
           setToggled(!open)
         }}
         className="flex h-[30px] max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-list text-fg-muted hover:bg-hover hover:text-fg-secondary"
       >
-        {stage.done ? (
+        {!planned ? (
+          <Layers size={15} strokeWidth={1.5} className="mr-0.5 shrink-0" />
+        ) : planned.done ? (
           <Check size={15} strokeWidth={1.5} className="mr-0.5 shrink-0 text-success" />
         ) : (
-          <Circle size={13} strokeWidth={1.5} className={cn('mr-1 ml-px shrink-0', stage.active && 'text-warn')} />
+          <Circle size={13} strokeWidth={1.5} className={cn('mr-1 ml-px shrink-0', planned.active && 'text-warn')} />
         )}
         <span className="min-w-0 truncate text-fg-secondary">
-          {stage.n === null ? stage.step : `${stage.n}. ${stage.step}`}
+          {planned?.n == null ? title : `${planned.n}. ${title}`}
         </span>
         {(connectors.length > 0 || summaryLine) && (
           <span aria-hidden className="shrink-0 text-fg-faint">
@@ -132,7 +129,7 @@ function PlanStage({
           </span>
         )}
         {summaryLine && <span className="min-w-0 truncate">{summaryLine}</span>}
-        {summary.failed > 0 && (
+        {!foldFailures && summary.failed > 0 && (
           <span className="shrink-0 text-danger">
             <span aria-hidden className="mr-1.5 text-fg-faint">
               ·
@@ -165,10 +162,11 @@ function PlanStage({
 }
 
 function PlanSections({ sections, render }: { sections: PlanSection[]; render: (items: Item[]) => ReactNode }) {
+  const { foldFailures } = useRowMode()
   return (
     <div className="flex flex-col gap-1">
       {sections.map(s =>
-        s.type === 'stage' ? (
+        s.type === 'stage' || (foldFailures && s.items.some(isProcessFailure)) ? (
           <PlanStage key={s.key} stage={s} render={render} />
         ) : (
           <div key={s.key} data-process-rows className={ROWS}>
@@ -200,7 +198,7 @@ export function TurnProcess({
 }) {
   useI18n()
   const minimal = useMinimal()
-  const { mode } = useRowMode()
+  const { mode, foldFailures } = useRowMode()
   const processStyle = useProcessStyle()
   // 极简模式不分阶段（docs/ui/auto-fold.md §6）：计划写在对话末尾
   const sections = useMemo(() => (minimal ? null : planSections(allItems, running)), [minimal, allItems, running])
@@ -231,7 +229,7 @@ export function TurnProcess({
     })
   }, [processStyle, showExternalTodo, items])
   const summary = useMemo(() => summarize(bodyItems), [bodyItems])
-  const attention = useMemo(() => attentionItems(bodyItems), [bodyItems])
+  const attention = useMemo(() => attentionItems(bodyItems, foldFailures), [bodyItems, foldFailures])
   const open = toggled ?? processOpenByDefault(mode)
   const expand = useExpandMotion<HTMLDivElement>(open)
   // 对话内搜索的「展开」、全局搜索跳到里面的条目：执行块先展开，里面的条目自己再展开
@@ -246,7 +244,7 @@ export function TurnProcess({
     () => items.filter(i => !(i.kind === 'reasoning' && i.status !== 'running' && !i.text.trim())),
     [items],
   )
-  // 收起时露出来的：运行中最近 2 条；失败、被拦下的列在「需要你看」里（所有模式一样，docs/ui/view-mode.md §3）
+  // 收起时只露出运行中最近 2 条，跳过普通失败和单列的待决定操作。
   // 状态行显示着时，它正在写的那一步不在这里再露一遍
   const owned = useLiveOwned()
   const live = useMemo(() => (owned && running ? (currentStep(items)?.item ?? null) : null), [owned, running, items])
@@ -263,8 +261,8 @@ export function TurnProcess({
         <PlanSections sections={sections} render={render} />
       </div>
     )
-  // 步骤少：不套「执行」这一行。点过展开（状态行的 ›）才给完整的块
-  if (toggled !== true && !sections && shown.length <= FLAT_MAX)
+  // 短过程通常平铺。含需要折叠的失败项时保留「执行」入口，展开后仍能看到原始记录。
+  if (toggled !== true && !sections && shown.length <= FLAT_MAX && !(foldFailures && items.some(isProcessFailure)))
     return (
       <div data-fold={live ? 'closed' : 'open'} data-fold-items={live?.id} data-turn-process data-process-flat>
         <div data-process-rows className="flex flex-col gap-3">
@@ -278,7 +276,7 @@ export function TurnProcess({
   const viewed = open
     ? []
     : items.flatMap(i =>
-        i.kind === 'tool' && !tail.includes(i) && !attention.includes(i)
+        i.kind === 'tool' && !isProcessFailure(i) && !tail.includes(i) && !attention.includes(i)
           ? (i.images ?? []).map(image => ({ image, itemId: i.id }))
           : [],
       )
@@ -353,7 +351,7 @@ export function TurnProcess({
                 : tr('session.process.planDone', { total: plan.total })}
             </span>
           )}
-          {summary.failed > 0 && (
+          {!foldFailures && summary.failed > 0 && (
             <span className="shrink-0 text-danger">
               <span aria-hidden className="mr-1.5 text-fg-faint">
                 ·

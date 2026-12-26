@@ -733,7 +733,7 @@ export function LiveTranscript({
     // 半露的长输出收成一行时会被顶到屏幕外：至少露出 24px
     const bottom = target.getBoundingClientRect().bottom - box.top
     if (bottom < 24) el.scrollTop -= 24 - bottom
-  }, [viewMode.gen])
+  }, [viewMode.gen, viewMode.foldFailures])
 
   // 要跳到的条目在隐藏的部分（全局搜索、从别处打开对话并定位）：先展开到它所在那一轮，再由 useItemLocation 找它
   const navigation = useItemNavigation()
