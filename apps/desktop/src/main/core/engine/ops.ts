@@ -286,7 +286,12 @@ export const ENGINE_OPS = {
       c.host.item(str(id, 'id'), str(itemId, 'itemId')),
       typeof imageId === 'number' ? imageId : str(imageId, 'imageId'),
     ),
-  'engine:send': (c, id, input) => c.host.send(str(id, 'id'), input as Parameters<EngineHost['send']>[1]),
+  'engine:send': (c, id, input) => {
+    // 来源和单独给引擎的背景只能由频道服务填写，普通聊天、手机和扩展不能伪造。
+    if (c.owner !== 'channels' && input && typeof input === 'object' && ('origin' in input || 'channelPrompt' in input))
+      throw new Error('只有频道服务可以发送频道任务')
+    return c.host.send(str(id, 'id'), input as Parameters<EngineHost['send']>[1])
+  },
   'engine:context': (c, id, detail) => c.host.inspectContext(str(id, 'id'), detail === 'summary' ? 'summary' : 'full'),
   'engine:compact': (c, id) => c.host.compactContext(str(id, 'id')),
   'engine:cancelQueued': (c, id, q) => c.host.cancelQueued(str(id, 'id'), str(q, 'queueId')),

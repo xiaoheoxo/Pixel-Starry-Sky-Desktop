@@ -718,7 +718,7 @@ export class EngineHost {
 
   /** 已载入的会话的快照；没载入为 null（不创建运行时） */
   loaded(id: string): SessionSnapshot | null {
-    return this.runtimes.get(id)?.snapshot ?? null
+    return this.runtimes.has(id) ? this.open(id) : null
   }
 
   /** 会话的全部条目（只读，不复制；已有运行时用内存里的，否则异步流式读存储，都不创建运行时）；给对话历史工具用 */

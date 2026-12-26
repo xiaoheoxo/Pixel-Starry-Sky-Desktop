@@ -14,6 +14,7 @@ import {
 } from '@pixelsky/protocol'
 import type { HostContext, Runtime } from './context'
 import { nextQueued, reconnectedCount } from './queue'
+import { visibleQueue } from '../queue'
 import { providerOfEngine } from './quota'
 import { limitKind } from '../retry'
 import { logger } from '../log'
@@ -141,7 +142,8 @@ export class HostEvents {
       ctx.records.set(id, event.record)
       ctx.store.saveRecord(event.record)
     }
-    ctx.opts.emit({ kind: 'session', sessionId: id, seq: rt.seq, event })
+    const outgoing = event.type === 'queue' ? { ...event, items: visibleQueue(event.items) } : event
+    ctx.opts.emit({ kind: 'session', sessionId: id, seq: rt.seq, event: outgoing })
     if (event.type === 'status' || event.type === 'record') this.broadcastSessions()
     else if (event.type === 'background' && rt.snapshot.state === 'idle') this.broadcastSessions()
   }
@@ -593,6 +595,7 @@ export class HostEvents {
                 kind: 'user',
                 id: input.id,
                 text: input.text,
+                ...(input.origin ? { origin: input.origin } : {}),
                 attachments: input.attachments,
                 ...(input.files ? { files: input.files } : {}),
                 createdAt: Date.now(),

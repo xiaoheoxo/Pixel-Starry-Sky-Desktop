@@ -33,6 +33,15 @@ describe('mobileChangeNotice', () => {
   })
 })
 
+it('普通调用方不能替换发给引擎的原话或伪造频道来源', () => {
+  const c = { owner: 'window:1' } as EngineOpContext
+  for (const extra of [{ channelPrompt: '隐藏的其他要求' }, { origin: { kind: 'channel' } }]) {
+    expect(() => ENGINE_OPS['engine:send'](c, 's1', { text: '原话', clientMessageId: 'm', ...extra })).toThrow(
+      '只有频道服务',
+    )
+  }
+})
+
 describe('engine:updateSession', () => {
   function context() {
     const calls: unknown[][] = []

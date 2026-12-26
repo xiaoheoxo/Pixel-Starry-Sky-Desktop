@@ -14,10 +14,11 @@ export const sameQueueSettings = (a: QueueSettings, b: QueueSettings): boolean =
   // 旧排队项没有引擎：按会话当前引擎算，和任何引擎都算相同
   (a.engine ?? b.engine) === (b.engine ?? a.engine)
 
-/** 还没发过、普通的排队消息才能合；斜杠命令要原样单独发 */
+/** 还没发过、普通的排队消息才能合；频道任务有独立回执，斜杠命令要原样单独发 */
 const mergeable = (q: QueuedMessage): boolean =>
   q.status === 'queued' &&
   q.mode === 'normal' &&
+  !q.origin &&
   !q.held &&
   !q.direct &&
   !q.reconnect &&

@@ -134,6 +134,7 @@ export class HostQueue {
     const item: QueuedMessage = {
       id: v.clientMessageId,
       text: v.text,
+      ...(v.origin ? { origin: { ...v.origin, cwd: rt.snapshot.record.cwd }, channelPrompt: v.channelPrompt } : {}),
       attachments: v.attachments,
       ...(v.files ? { files: v.files } : {}),
       settings: v.settings,
@@ -252,7 +253,7 @@ export class HostQueue {
     if (!rt || ctx.closing || rt.snapshot.queuePaused || rt.stopping) return false
     if (generation !== undefined && generation !== rt.generation) return false
     const item = rt.snapshot.queue.find(q => q.id === queueId)
-    if (!item || item.mode !== 'normal' || item.text.trimStart().startsWith('/')) return false
+    if (!item || item.mode !== 'normal' || (item.channelPrompt ?? item.text).trimStart().startsWith('/')) return false
     // 换了订阅账号再发（docs/ui/engine-accounts.md §5）：不是连接问题，不看错误种类和重连次数，马上派发
     const account = opts.account === true
     const kind = account ? null : connectionKind(error)
@@ -311,7 +312,7 @@ export class HostQueue {
     const rt = ctx.runtimes.get(id)
     if (!rt || ctx.closing || rt.snapshot.queuePaused || rt.stopping) return false
     const item = rt.snapshot.queue.find(q => q.id === queueId)
-    if (!item || item.mode !== 'normal' || item.text.trimStart().startsWith('/')) return false
+    if (!item || item.mode !== 'normal' || (item.channelPrompt ?? item.text).trimStart().startsWith('/')) return false
     const now = Date.now()
     const prev = rt.turn?.progressed || !item.reconnect?.limited ? undefined : item.limit
     const tries = prev ? [...prev.tries, now] : []
@@ -604,9 +605,10 @@ export class HostQueue {
       throw new Error('音频设置已更改，请等当前任务结束后发送或插队')
     this.changeQueue(id, queueId, { status: 'delivering', mode: 'guidance' })
     try {
-      if (dot) await rt.session.steer(item.text, item.id, item.attachments, item.files)
+      const prompt = item.channelPrompt ?? item.text
+      if (dot) await rt.session.steer(prompt, item.id, item.attachments, item.files)
       else {
-        const text = messageWithFiles(item.text, item.files, !!audio?.length)
+        const text = messageWithFiles(prompt, item.files, !!audio?.length)
         await rt.session.steer(text, item.id, item.attachments, audio)
       }
     } catch (err) {

@@ -397,6 +397,8 @@ export class Store {
           {
             text: item.text,
             clientMessageId: item.id,
+            origin: item.origin,
+            channelPrompt: item.channelPrompt,
             attachments: item.attachments,
             files: item.files,
             settings: item.settings,

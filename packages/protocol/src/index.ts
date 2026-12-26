@@ -90,6 +90,7 @@ export type {
   ItemKind,
   ItemReview,
   ItemStatus,
+  ChannelOrigin,
   MessageInput,
   ModelTurnUsage,
   OpenedSession,

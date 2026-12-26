@@ -143,7 +143,52 @@ export interface FileAttachment {
 
 export type FileSource = 'docx' | 'xlsx' | 'pptx' | 'odt' | 'ods' | 'odp' | 'pdf' | 'rtf' | 'epub' | 'html' | 'ipynb'
 
-export interface MessageInput {
+/** 频道事件在发出时的来源快照。共用会话会切换频道，不能按会话最近的任务反推。 */
+export interface ChannelOrigin {
+  kind: 'channel'
+  channelId: string
+  channelName: string
+  taskId: string
+  taskAt: number
+  round: number
+  assigneeId: string
+  assigneeName: string
+  /** 实际执行位置，副本可能与频道主目录不同。 */
+  cwd?: string
+  lead: boolean
+  tools: boolean
+  /** 频道时间线把步骤任务收进流程卡，跳转时按流程消息定位。拟计划时 stepId 为空。 */
+  flow?: {
+    messageId: string
+    at: number
+    title: string
+    stepId: string
+    /** 仅在分派步骤时记录。即便后续删改计划、频道尚未加载，也按当时的编号显示。 */
+    assignment?: {
+      number: number
+      titleLength: number
+      deps: { id: string; number: number; title: string; memberName: string }[]
+    }
+  }
+  /** 同一轮可能合并多个成员回传，end 是各段在正文中的结束位置，不再存一份正文。 */
+  sources: {
+    kind: 'proposal' | 'followUp' | 'result' | 'step' | 'question' | 'revision' | 'reviewAgain' | 'reminder' | 'resume'
+    authorId: string
+    authorName: string
+    sourceMessageId?: string
+    taskId?: string
+    title?: string
+    end: number
+  }[]
+}
+
+interface ChannelDelivery {
+  origin?: ChannelOrigin
+  /** 频道宿主生成的引擎输入，仅供排队、重发和派发使用。历史条目只保存原话和来源。 */
+  channelPrompt?: string
+}
+
+export interface MessageInput extends ChannelDelivery {
   text: string
   clientMessageId: string
   attachments?: ImageAttachment[]
@@ -153,7 +198,7 @@ export interface MessageInput {
 
 export type QueueStatus = 'queued' | 'dispatching' | 'running' | 'delivering' | 'failed' | 'uncertain'
 
-export interface QueuedMessage {
+export interface QueuedMessage extends ChannelDelivery {
   id: string
   text: string
   attachments?: ImageAttachment[]

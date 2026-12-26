@@ -18,6 +18,17 @@ export const queueSettings = (r: SessionRecord): QueueSettings => ({
 })
 export { sameQueueSettings } from '@pixelsky/protocol'
 
+/** 引擎重发所需的上下文只留在宿主和本机队列文件，不随快照或队列更新广播。 */
+export function visibleQueue(items: QueuedMessage[]): QueuedMessage[] {
+  if (!items.some(item => item.channelPrompt !== undefined)) return items
+  return items.map(item => {
+    if (item.channelPrompt === undefined) return item
+    const visible = { ...item }
+    delete visible.channelPrompt
+    return visible
+  })
+}
+
 export function messageInput(
   input: string | MessageInput,
   record: SessionRecord,
@@ -31,6 +42,19 @@ export function messageInput(
   if (v.text.length > 1_000_000) throw new Error('消息过长，请拆分后发送')
   if (typeof v.clientMessageId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(v.clientMessageId))
     throw new Error('消息 ID 无效')
+  if (v.origin || v.channelPrompt !== undefined) {
+    const origin = v.origin
+    if (
+      origin?.kind !== 'channel' ||
+      v.clientMessageId !== `ch-${origin.taskId}-${origin.round}` ||
+      !origin.sources?.length ||
+      origin.sources.at(-1)?.end !== v.text.length ||
+      typeof v.channelPrompt !== 'string' ||
+      !v.channelPrompt.trim() ||
+      v.channelPrompt.length > 1_000_000
+    )
+      throw new Error('频道消息无效')
+  }
   const s = v.settings ?? queueSettings(record)
   if (
     !s ||
@@ -59,7 +83,8 @@ export function messageInput(
   )
     throw new Error('排队消息的订阅账号无效')
   return {
-    text: v.text.trim(),
+    text: v.origin ? v.text : v.text.trim(),
+    ...(v.origin ? { origin: v.origin, channelPrompt: v.channelPrompt } : {}),
     clientMessageId: v.clientMessageId,
     ...(attachments.length ? { attachments } : {}),
     ...(files.length ? { files } : {}),
