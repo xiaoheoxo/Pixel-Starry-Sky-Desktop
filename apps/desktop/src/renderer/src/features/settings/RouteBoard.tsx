@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, X } from 'lucide-react'
 import { QUOTA_WINDOW_MINS, type QuotaChange, type RouteProgress } from '@pixelsky/protocol'
-import { tr } from '@/i18n/core'
+import { getLocale, tr } from '@/i18n/core'
 import { formatBalance } from '@/features/account/format'
 import { machineOf } from '@/features/machines/store'
 import {
@@ -18,7 +18,7 @@ import { quotaEntries, resetFull, windowShort, type QuotaEntry } from '@/feature
 import { useNow } from '@/features/session/live/stepClock'
 import { formatDuration } from '@/features/usage/format'
 import { SpeedCell, UsageDetailCard } from '@/features/usage/settings/UsageTable'
-import { agentName, routePhase, type RouteAccount, type RoutePath } from './routeModel'
+import { agentName, groupName, routePhase, type RouteAccount, type RoutePath } from './routeModel'
 
 type OnOpen = (sessionId: string) => void
 
@@ -33,20 +33,40 @@ function outputText(progress?: RouteProgress) {
   return (progress.estimated ? '≈ ' : '') + progress.output.toLocaleString('en-US')
 }
 
-function speedText(path: RoutePath, progress?: RouteProgress) {
-  if (path.waiting || progress?.speed == null) return '—'
-  return (progress.phase === 'generating' ? '≈ ' : '') + Math.round(progress.speed) + ' tok/s'
+function speedText(value: number, estimated: boolean) {
+  return (estimated ? '≈ ' : '') + Math.round(value) + ' tok/s'
+}
+
+function routeSpeed(path: RoutePath, progress?: RouteProgress) {
+  const current = path.waiting ? null : progress?.speed
+  const average = progress?.turnSpeed ?? progress?.estimatedTurnSpeed
+  const generating = progress?.phase === 'generating'
+  if (average != null && (!generating || current == null)) {
+    const estimated = progress?.turnSpeed == null
+    return {
+      label: tr('route.turnSpeed'),
+      text: speedText(average, estimated),
+      help: estimated ? tr('route.estimatedTurnSpeed') : tr('route.turnSpeedHelp'),
+    }
+  }
+  if (current == null) return { label: tr('route.requestSpeed'), text: '—', help: '' }
+  return {
+    label: tr('route.requestSpeed'),
+    text: speedText(current, generating),
+    help: generating ? tr('route.estimatedSpeed') : tr('route.measuredSpeed'),
+  }
 }
 
 export function LiveOutputCells({ path }: { path: RoutePath }) {
   const progress = useProgress(path)
+  const speed = routeSpeed(path, progress)
   return (
     <>
-      <span title={progress?.estimated ? '本轮累计输出估算，收到用量后校准' : '本轮已报告的输出'}>
+      <span title={progress?.estimated ? tr('route.estimatedOutput') : tr('route.reportedOutput')}>
         {outputText(progress)}
       </span>
-      <span className="rt-rate" title={routePhase(path, progress)}>
-        {speedText(path, progress)}
+      <span className="rt-rate" title={[routePhase(path, progress), speed.help].filter(Boolean).join(' · ')}>
+        {speed.text}
       </span>
     </>
   )
@@ -85,8 +105,8 @@ function Sparkline({ values }: { values: number[] }) {
 }
 
 function meterName(entry: QuotaEntry) {
-  if (entry.durationMins === QUOTA_WINDOW_MINS.fiveHour) return '5 小时'
-  if (entry.durationMins === QUOTA_WINDOW_MINS.week) return '7 天'
+  if (entry.durationMins === QUOTA_WINDOW_MINS.fiveHour) return tr('quota.duration.hour', { p0: 5 })
+  if (entry.durationMins === QUOTA_WINDOW_MINS.week) return tr('quota.duration.day', { p0: 7 })
   return windowShort(entry.durationMins) || entry.label
 }
 
@@ -125,15 +145,19 @@ function QuotaMeter({ entry, change, now }: { entry: QuotaEntry; change?: QuotaC
     }
     el.classList.add('rt-pop')
   }, [change])
-  const title = label + '已用 ' + pct + (entry.resetsAt ? ' · ' + resetFull(entry.resetsAt, now) : '')
+  const title =
+    tr('quota.line.used', { p0: label, p1: pct }) + (entry.resetsAt ? ' · ' + resetFull(entry.resetsAt, now) : '')
   return (
     <span
       className="rt-quota"
-      title={change ? title + '\n' + quotaChangeTitle(change) + '\n按账号窗口统计，可能包含并发调用' : title}
+      title={change ? title + '\n' + quotaChangeTitle(change) + '\n' + tr('route.quotaNote') : title}
     >
       <span>
         {label}
-        <span className="rt-used">已用</span>
+        <span className="rt-used">
+          {getLocale() === 'en-US' ? ' ' : ''}
+          {tr('quota.card.used')}
+        </span>
       </span>
       <i>
         <b style={{ transform: 'scaleX(' + entry.percent / 100 + ')' }} />
@@ -179,16 +203,19 @@ function Quotas({ account, path, details = false }: { account: RouteAccount; pat
       )}
     </span>
   )
-  const message = loading ? '正在读取额度…' : '暂无额度数据'
+  const message = loading ? tr('route.loadingQuota') : tr('route.noQuota')
   if (details)
     return (
       <div className="rt-resets">
-        <b>{[account.group, account.name, account.plan].filter(Boolean).join(' · ')}</b>
+        <b>{[groupName(account.group), account.name, account.plan].filter(Boolean).join(' · ')}</b>
         {balanceRow}
         {entries.map(e => (
           <div key={e.id}>
             <span>
-              {e.model ? e.label : meterName(e)}已用 {Math.round(e.percent)}%
+              {tr(e.model ? 'quota.line.usedModel' : 'quota.line.used', {
+                p0: e.model ? e.label : meterName(e),
+                p1: Math.round(e.percent) + '%',
+              })}
             </span>
             {e.resetsAt && <span>{resetFull(e.resetsAt, now)}</span>}
           </div>
@@ -201,7 +228,7 @@ function Quotas({ account, path, details = false }: { account: RouteAccount; pat
   const week = meters.find(e => e.durationMins === QUOTA_WINDOW_MINS.week)
   const shown = short && week ? [short, week] : meters.slice(0, 2)
   if (!shown.length)
-    return balanceRow || <span className="rt-no-meter">{entries.length ? '查看模型额度' : message}</span>
+    return balanceRow || <span className="rt-no-meter">{entries.length ? tr('route.modelQuota') : message}</span>
   return (
     <>
       {balanceRow}
@@ -228,23 +255,27 @@ function Quotas({ account, path, details = false }: { account: RouteAccount; pat
 export function RouteDetails({ path, onOpenSession }: { path: RoutePath; onOpenSession: OnOpen }) {
   const now = useNow(!!path.startedAt)
   const progress = useProgress(path)
+  const speed = routeSpeed(path, progress)
   return (
     <UsageDetailCard
       fields={[
-        ['智能体', agentName(path.engine)],
-        ['模型', path.model || '默认模型'],
-        ['推理强度', path.effort || '默认'],
-        ['调用账号', path.account.name],
-        ['开始时间', path.startedAt ? new Date(path.startedAt).toLocaleTimeString() : '—'],
-        ['耗时', path.startedAt ? formatDuration(Math.max(0, now - path.startedAt)) : '—'],
-        ['本轮输出 Token', outputText(progress)],
-        ['当前请求速度', speedText(path, progress)],
+        [tr('route.agent'), agentName(path.engine)],
+        [tr('session.ModelSourceMenu.model'), path.model || tr('route.defaultModel')],
+        [tr('session.Composer.reasoningEffort'), path.effort || tr('engine.labels.default')],
+        [tr('route.callAccount'), path.account.name],
+        [tr('route.started'), path.startedAt ? new Date(path.startedAt).toLocaleTimeString(getLocale()) : '—'],
+        [
+          tr('session.live.AgentTracePanel.duration'),
+          path.startedAt ? formatDuration(Math.max(0, now - path.startedAt)) : '—',
+        ],
+        [tr('route.turnOutput'), outputText(progress)],
+        [speed.label, speed.text],
       ]}
       footer={
         <div className="rt-foot">
           <span>{routePhase(path, progress)}</span>
           <Button variant="ghost" onClick={() => onOpenSession(path.id)}>
-            打开对话
+            {tr('sidebar.status.openChat')}
           </Button>
         </div>
       }
@@ -281,7 +312,7 @@ function Info({
       <Popover
         anchor={anchor}
         role="dialog"
-        aria-label={accountRow ? '账号额度' : '调用详情'}
+        aria-label={accountRow ? tr('route.quota') : tr('route.details')}
         open={open}
         onClose={() => setOpen(false)}
         offset={8}
@@ -292,7 +323,7 @@ function Info({
         <div className="rt-heading">
           <EngineIcon engine={accountRow ? account.icon : path.engine} size={19} />
           <strong>{accountRow ? account.name : path.task}</strong>
-          <IconButton icon={X} label="关闭详情" onClick={() => setOpen(false)} />
+          <IconButton icon={X} label={tr('plugins.closeDetails')} onClick={() => setOpen(false)} />
         </div>
         {!accountRow && path.live && <RouteDetails path={path} onOpenSession={onOpenSession} />}
         <Quotas account={account} details />
@@ -382,15 +413,12 @@ function Pins({ items, which }: { items: RoutePath[]; which: 'source' | 'account
 function AccountStatus({ paths }: { paths: RoutePath[] }) {
   const first = paths[0]
   const progress = useProgress(first)
-  if (!first.live) return <span className="rt-idle">空闲</span>
-  if (paths.length > 1) return <span className="rt-idle">{paths.length} 路调用</span>
+  if (!first.live) return <span className="rt-idle">{tr('overview.stateIdle')}</span>
+  if (paths.length > 1) return <span className="rt-idle">{tr('route.callCount', { count: paths.length })}</span>
   if (first.waiting || progress?.speed == null) return <span className="rt-idle">{routePhase(first, progress)}</span>
   const estimating = progress.phase === 'generating'
   return (
-    <span
-      className="rt-speed"
-      title={estimating ? '当前请求从首次到最近一次输出的平均估速' : '当前请求按实际输出量计算的速度'}
-    >
+    <span className="rt-speed" title={estimating ? tr('route.estimatedSpeed') : tr('route.measuredSpeed')}>
       {progress.samples.length > 1 && <Sparkline values={progress.samples} />}
       <b>
         {estimating && '≈ '}
@@ -422,15 +450,19 @@ export function RouteBoard({ paths, onOpenSession }: { paths: RoutePath[]; onOpe
   const live = paths.some(p => p.live)
   return (
     <div className="rt-stage">
-      <div className="rt-board" data-count={paths.length} data-live={live} aria-label="当前调用路径">
+      <div className="rt-board" data-count={paths.length} data-live={live} aria-label={tr('route.paths')}>
         <Wires visible={paths} folded={folded} focus={activeFocus} />
         <div className="rt-source">
           <Logo size={42} />
           <div>
-            <strong>像素星空</strong>
+            <strong>{tr('modelChannels.short.platform')}</strong>
             <span className="rt-total">
               <i />
-              {!live ? '空闲' : paths.length === 1 ? '单路调用' : paths.length + ' 路并行'}
+              {!live
+                ? tr('overview.stateIdle')
+                : paths.length === 1
+                  ? tr('route.single')
+                  : tr('route.parallelCount', { count: paths.length })}
             </span>
           </div>
           <Pins items={paths} which="source" />
@@ -449,7 +481,7 @@ export function RouteBoard({ paths, onOpenSession }: { paths: RoutePath[]; onOpe
                   {p.task}
                 </span>
                 <span className="rt-model" title={p.model ?? undefined}>
-                  {p.model ?? (p.live ? '默认模型' : p.account.group)}
+                  {p.model ?? (p.live ? tr('route.defaultModel') : groupName(p.account.group))}
                 </span>
               </Info>
               <i data-pin={p.id + 'out'} />
@@ -473,12 +505,20 @@ export function RouteBoard({ paths, onOpenSession }: { paths: RoutePath[]; onOpe
                   }}
                 >
                   <EngineIcon engine={items[0].account.icon} size={20} />
-                  <strong>{group}</strong>
-                  <span>{rows.size} 个账号</span>
+                  <strong>{groupName(group)}</strong>
+                  <span>
+                    {rows.size === 1 ? tr('route.oneAccount') : tr('route.accountCount', { count: rows.size })}
+                  </span>
                   {closed && (
                     <>
                       <Pins items={items} which="account" />
-                      <small>{live ? items.length + ' 路调用' : '空闲'}</small>
+                      <small>
+                        {live
+                          ? items.length === 1
+                            ? tr('route.oneCall')
+                            : tr('route.callCount', { count: items.length })
+                          : tr('overview.stateIdle')}
+                      </small>
                     </>
                   )}
                   <ChevronDown size={16} strokeWidth={1.65} />

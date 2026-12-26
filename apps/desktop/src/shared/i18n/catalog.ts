@@ -6162,5 +6162,12 @@ export const catalog = {
     zh: '额度 用量 5 小时 每周 限额 点数 quota usage limit rate credits',
     en: 'quota usage limit rate credits 5-hour weekly 额度 用量 限额',
   },
+  // 路由页的记录与并行调用计数
+  'route.recent': { zh: '本机近 30 天内的最近 {count} 条记录', en: 'Latest {count} local calls in the past 30 days' },
+  'route.parallelCount': { zh: '{count} 路并行', en: '{count} in parallel' },
+  'route.oneCall': { zh: '1 路调用', en: '1 call' },
+  'route.callCount': { zh: '{count} 路调用', en: '{count} calls' },
+  'route.oneAccount': { zh: '1 个账号', en: '1 account' },
+  'route.accountCount': { zh: '{count} 个账号', en: '{count} accounts' },
 } as const
 export type TranslationKey = keyof typeof catalog

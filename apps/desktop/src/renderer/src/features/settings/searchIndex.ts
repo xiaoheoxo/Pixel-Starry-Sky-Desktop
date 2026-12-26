@@ -501,7 +501,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   { section: 'usage', title: '用量', keywords: '调用记录 token 费用 导出 csv 账号调用 本机记录 统计' },
   {
     section: 'route',
-    title: '路由',
+    title: allMessages['projectTools.pick.route'].zh,
     keywords: '并行调用 单路调用 智能体 账号 调用路径 Codex Claude Gemini route routing',
   },
   {
