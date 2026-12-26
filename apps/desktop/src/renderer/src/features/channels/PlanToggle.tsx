@@ -5,12 +5,14 @@ import { cn } from '@/ui'
 
 export function PlanToggle({
   on,
+  lead,
   first,
   touched,
   disabled,
   onChange,
 }: {
   on: boolean
+  lead: boolean
   /** 按默认开着、默认开是因为第一次：写「· 第一次」 */
   first: boolean
   /** 这一条点过 */
@@ -20,7 +22,13 @@ export function PlanToggle({
   onChange: (on: boolean) => void
 }) {
   const title = tr(
-    disabled ? 'channels.route.planToggleRefine' : on ? 'channels.route.planToggleOn' : 'channels.route.planToggleOff',
+    disabled
+      ? 'channels.route.planToggleRefine'
+      : on
+        ? 'channels.route.planToggleOn'
+        : lead
+          ? 'channels.route.leadHint'
+          : 'channels.route.planToggleOff',
   )
   return (
     <button

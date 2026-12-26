@@ -11,6 +11,7 @@ export const channelCanvasMessages = {
   'channels.work.edit': { zh: '正在修改', en: 'Editing' },
   'channels.work.verify': { zh: '正在验证', en: 'Verifying' },
   'channels.work.deliver': { zh: '正在交付', en: 'Delivering' },
+  'channels.work.members': { zh: '{count} 位成员', en: '{count} members' },
   'channels.work.editDraft': { zh: '编辑并运行', en: 'Edit and run' },
   'channels.canvas.label': { zh: '流程画布', en: 'Flow canvas' },
   'channels.canvas.stage': { zh: '阶段 {n}', en: 'Stage {n}' },

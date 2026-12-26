@@ -13,7 +13,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react'
-import { ArrowUp, CornerUpLeft, ImageIcon, Paperclip, TriangleAlert, X } from 'lucide-react'
+import { ArrowUp, AtSign, CornerUpLeft, ImageIcon, Paperclip, TriangleAlert, X } from 'lucide-react'
 import { Button, cn, IconButton, useToast } from '@/ui'
 import { useTheme } from '@/features/appearance/ThemeProvider'
 import { useThemeArtStyle } from '@/features/appearance/customTheme'
@@ -40,7 +40,7 @@ import {
   remoteAgents,
   sharedDirAgents,
 } from './model'
-import { MENTION_ALL, parseMentions } from '../../../../shared/channels/mentions'
+import { MENTION_ALL, mentionBoundary, parseMentions } from '../../../../shared/channels/mentions'
 import { MentionMenu } from './MentionMenu'
 import { SlashMenu } from './SlashMenu'
 import { matchSlash, parseSlash, slashName, slashQuery, type SlashId } from './slash'
@@ -184,10 +184,10 @@ export function ChannelComposer({
   }, [empty])
   const plan = routePlan(route)
   const planOn = plan ? (planPick ?? plan.on) : undefined
-  const mention = mentionAt(value, caret)
+  const mention = useMemo(() => mentionAt(value, caret), [value, caret])
   const candidates = useMemo(
     () => (mention ? filterMentionable(members, mention.query, selfId) : []),
-    [members, mention?.query, mention?.start, selfId],
+    [members, mention, selfId],
   )
   /** 最上面的「全体 AI 成员」：插入时按界面语言写「全体」或「all」 */
   const allToken = getLocale() === 'en-US' ? MENTION_ALL.en : MENTION_ALL.zh
@@ -198,7 +198,7 @@ export function ChannelComposer({
       ? members.filter(m => m.kind === 'agent' && mentionNote(m, role, selfId) === 'approval').length
       : 0
     return { ...option, token: allToken, approval }
-  }, [members, mention?.query, mention?.start, team, role, allToken, selfId])
+  }, [members, mention, team, role, allToken, selfId])
   const total = candidates.length + (all ? 1 : 0)
   const menuOpen = !!mention && dismissed !== mention.start && !cloudImage
   const sq = slash && !menuOpen && !cloudImage ? slashQuery(value) : undefined
@@ -297,6 +297,23 @@ export function ChannelComposer({
   )
 
   const syncCaret = () => setCaret(inputRef.current?.selectionStart ?? 0)
+
+  const startMention = () => {
+    const el = inputRef.current
+    if (!el) return
+    el.focus()
+    setDismissed(null)
+    const start = el.selectionStart
+    if (mentionAt(value, start)) {
+      setCaret(start)
+      return
+    }
+    const token = mentionBoundary(value, start) ? '@' : ' @'
+    const next = start + token.length
+    setValue(value.slice(0, start) + token + value.slice(el.selectionEnd))
+    setCaret(next)
+    requestAnimationFrame(() => el.setSelectionRange(next, next))
+  }
 
   const choose = (index: number) => {
     if (!mention) return
@@ -470,22 +487,27 @@ export function ChannelComposer({
     }
   }
 
+  // 主输入框底栏和讨论串共用同一套路由预演，回答任务时不显示默认接收人。
+  const routing = !team && !imageMode && !(target && empty) && (
+    <RouteLine
+      channel={channel}
+      members={members}
+      text={value}
+      replyToId={replyTo?.id ?? target?.taskId ?? null}
+      threadId={threadId}
+      pick={pick}
+      onPick={setPick}
+      planOn={planOn}
+      onRoute={setRoute}
+    />
+  )
   return (
-    <div className={threadId ? 'shrink-0 px-3 pb-3' : 'conversation-inset conversation-reading shrink-0 pb-4'}>
-      {/* 对着等你的成员、还没打字：不写「不 @ 时交给」，免得和回答条说的不一样 */}
-      {!team && !imageMode && !(target && empty) && (
-        <RouteLine
-          channel={channel}
-          members={members}
-          text={value}
-          replyToId={replyTo?.id ?? target?.taskId ?? null}
-          threadId={threadId}
-          pick={pick}
-          onPick={setPick}
-          planOn={planOn}
-          onRoute={setRoute}
-        />
-      )}
+    <div
+      className={
+        threadId ? 'shrink-0 px-3 pb-3' : 'channel-composer conversation-inset conversation-reading shrink-0 pb-5'
+      }
+    >
+      {threadId && routing}
       <div className="relative">
         {slashOpen && <SlashMenu id={menuId} items={slashItems} selected={slashSel} onChoose={chooseSlash} />}
         {menuOpen && (
@@ -679,7 +701,13 @@ export function ChannelComposer({
               />
             </div>
           )}
-          <div className={cn('flex items-end gap-2 py-2 pr-2', noAttach ? 'pl-4' : 'pl-1.5')}>
+          <div
+            className={
+              threadId
+                ? cn('flex items-end gap-2 py-2 pr-2', noAttach ? 'pl-4' : 'pl-1.5')
+                : 'channel-input flex flex-wrap items-center gap-x-1 gap-y-1 px-3 py-2.5'
+            }
+          >
             {!noAttach && (
               <>
                 <IconButton
@@ -714,6 +742,16 @@ export function ChannelComposer({
                 />
               </>
             )}
+            {!threadId && !imageMode && members.length > 1 && (
+              <IconButton
+                icon={AtSign}
+                size={32}
+                label={tr('channels.mention.label')}
+                disabled={offline}
+                onClick={startMention}
+              />
+            )}
+            {!threadId && routing}
             <textarea
               ref={inputRef as Ref<HTMLTextAreaElement>}
               rows={1}
@@ -749,11 +787,15 @@ export function ChannelComposer({
               onClick={syncCaret}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
-              className="block max-h-[208px] min-h-8 flex-1 resize-none bg-transparent py-1 text-prose leading-6 text-fg outline-none placeholder:text-fg-faint"
+              className={cn(
+                'block max-h-[208px] min-h-8 min-w-0 resize-none bg-transparent py-1 text-prose leading-6 text-fg outline-none placeholder:text-fg-faint',
+                threadId ? 'flex-1' : 'order-first w-full basis-full px-1.5',
+              )}
             />
             {!team && !imageMode && value.trim() && (plan || route?.kind === 'refine') && (
               <PlanToggle
                 on={!!planOn}
+                lead={route?.kind === 'lead'}
                 first={!!plan?.on && planPick === null}
                 touched={planPick !== null}
                 disabled={!plan}
@@ -768,7 +810,8 @@ export function ChannelComposer({
               onClick={send}
               className={cn(
                 'no-drag inline-flex size-8 shrink-0 items-center justify-center rounded-full',
-                canSend ? 'press bg-primary text-primary-fg hover:opacity-90' : 'bg-disabled text-disabled-fg',
+                !threadId && 'ml-auto size-9',
+                canSend ? 'press bg-accent text-accent-on hover:opacity-90' : 'bg-disabled text-disabled-fg',
               )}
             >
               <ArrowUp size={17} strokeWidth={2} />
