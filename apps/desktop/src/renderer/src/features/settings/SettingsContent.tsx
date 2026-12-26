@@ -3,6 +3,12 @@ import { Button, IconButton, cn } from '@/ui'
 import { tr } from '../../i18n/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  ArrowUpToLine,
+  ArrowDownToLine,
+  Maximize2,
+  Minimize2,
+  Moon,
+  Sun,
   ArrowLeft,
   ArrowRight,
   Bell,
@@ -42,6 +48,7 @@ import { AppearanceSection } from './AppearanceSection'
 import { findSettingRow, takeSettingsRow } from './settingsJump'
 import { scrollInPane } from '@/ui/scrollInPane'
 import { runMainAction } from './windowBridge'
+import { useTheme } from '../appearance/ThemeProvider'
 import { UsageSection } from '../usage/settings/UsageSection'
 import { ModelsSection } from './models/ModelsSection'
 import { EnginesSection } from './engines/EnginesSection'
@@ -353,19 +360,22 @@ export function SettingsContent({
   const [scrolled, setScrolled] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
-  const [narrow, setNarrow] = useState(false)
+  const [compact, setNarrow] = useState(false)
+  const [usageWide, setUsageWide] = useState(false)
+  const usage = section === 'usage'
+  const narrow = compact || (usage && usageWide)
   const [navOpen, setNavOpen] = useState(false)
 
   // 浮层可单独拖窄，按设置容器的实际宽度决定是否收起导航。
   useLayoutEffect(() => {
     const node = containerRef.current
     if (!node) return
-    const measure = () => setNarrow(node.clientWidth <= 860)
+    const measure = () => setNarrow(node.clientWidth <= (usage ? 1200 : 860))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [])
+  }, [usage])
 
   const setSection = (id: SectionId): void => {
     setQuery('')
@@ -499,9 +509,11 @@ export function SettingsContent({
   }, [searching, safeHitIdx])
   // 阅读宽度跟着字号放大（docs/ui/settings-page-templates.md §2）：100% 时和原来一样，150% 时不会被挤成窄栏
   const contentWidthClass =
-    WIDE_SECTIONS.has(section) && !searching
-      ? 'max-w-[calc(1160px*var(--font-scale,1))]'
-      : 'max-w-[calc(920px*var(--font-scale,1))]'
+    usage && !searching
+      ? 'max-w-[1790px]'
+      : WIDE_SECTIONS.has(section) && !searching
+        ? 'max-w-[calc(1160px*var(--font-scale,1))]'
+        : 'max-w-[calc(920px*var(--font-scale,1))]'
 
   return (
     <div ref={containerRef} className={cn('relative flex min-h-0 flex-1', narrow && 'flex-col')}>
@@ -514,7 +526,11 @@ export function SettingsContent({
           // 尺寸跟着字号（docs/ui/settings-nav-scale.md）：100% 时宽 228px、行高 29px 和原来一样，字变大时只加字变高的部分
           'shrink-0 flex-col bg-sidebar p-2.5 select-none',
           narrow && !navOpen && !searching ? 'hidden' : 'flex',
-          narrow && searching ? 'w-full [&>div]:hidden [&>label]:mb-0' : 'w-[calc(196px+32px*var(--font-scale,1))]',
+          narrow && searching
+            ? 'w-full [&>div]:hidden [&>label]:mb-0'
+            : usage && !narrow
+              ? 'w-[clamp(188px,15%,253px)]'
+              : 'w-[calc(196px+32px*var(--font-scale,1))]',
           drawer && 'absolute inset-y-0 left-0 z-30 shadow-popover',
           onStartMove && 'cursor-grab active:cursor-grabbing',
         )}
@@ -704,6 +720,15 @@ export function SettingsContent({
           </div>
 
           <div className="absolute right-2.5 flex shrink-0 items-center gap-1">
+            {usage && !searching && (
+              <UsageTools
+                pane={contentRef}
+                scrolled={scrolled}
+                compact={compact}
+                wide={usageWide}
+                onWide={() => setUsageWide(!usageWide)}
+              />
+            )}
             {searching && !narrow && (
               <Button className="h-7 px-2.5 text-meta" onClick={() => setQuery('')}>
                 {tr('settingsLayout.clearSearch')}
@@ -720,13 +745,18 @@ export function SettingsContent({
           <div
             ref={contentRef}
             data-settings-pane=""
+            data-usage-pane={usage && !searching ? '' : undefined}
             onScroll={event => setScrolled(event.currentTarget.scrollTop > 4)}
             className={cn(
-              '@container min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-8 py-6 [scrollbar-gutter:stable] @max-[640px]/pane:px-5',
+              'min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-8 py-6 [scrollbar-gutter:stable] @max-[640px]/pane:px-5',
+              !usage && '@container',
               !searching && 'has-[[data-settings-tabs]]:pt-1',
             )}
           >
-            <div className={cn('mx-auto w-full [&_[data-section-title]+p]:mt-0', contentWidthClass)}>
+            {/* 用量按内容宽度响应，避免滚动区只改变高度时也重新计算整张表的容器查询。 */}
+            <div
+              className={cn('mx-auto w-full [&_[data-section-title]+p]:mt-0', contentWidthClass, usage && '@container')}
+            >
               {searching && (
                 <SettingGroup title={tr('settingsLayout.searchHint')}>
                   {hits.length === 0 ? (
@@ -858,3 +888,56 @@ export function SettingsContent({
 }
 
 export { isSectionId } from './sectionId'
+
+function UsageTools({
+  pane,
+  scrolled,
+  compact,
+  wide,
+  onWide,
+}: {
+  pane: React.RefObject<HTMLDivElement | null>
+  scrolled: boolean
+  compact: boolean
+  wide: boolean
+  onWide: () => void
+}) {
+  const { resolved, setPreference } = useTheme()
+  const dark = resolved === 'dark'
+  const jump = (target: string, behavior: ScrollBehavior = 'smooth') =>
+    scrollInPane(pane.current?.querySelector(target), 'start', { pane: pane.current, behavior })
+  const label = tr(scrolled ? 'usageCalls.overview' : 'usageCalls.details')
+  const Arrow = scrolled ? ArrowUpToLine : ArrowDownToLine
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-meta text-fg-muted hover:bg-hover hover:text-fg"
+        onClick={() =>
+          scrolled ? pane.current?.scrollTo({ top: 0, behavior: 'smooth' }) : jump('[data-usage-details]')
+        }
+      >
+        <Arrow size={15} />
+        <span className="@max-[485px]/pane:hidden">{label}</span>
+      </button>
+      <IconButton
+        icon={dark ? Sun : Moon}
+        label={tr(dark ? 'usageCalls.light' : 'usageCalls.dark')}
+        onClick={() => setPreference(dark ? 'light' : 'dark')}
+      />
+      {!compact && (
+        <IconButton
+          icon={wide ? Minimize2 : Maximize2}
+          label={tr(wide ? 'usageCalls.restoreWidth' : 'usageCalls.wide')}
+          onClick={() => {
+            onWide()
+            if (scrolled)
+              requestAnimationFrame(() => jump(wide ? '[data-usage-details]' : '[data-call-table]', 'instant'))
+          }}
+        />
+      )}
+    </>
+  )
+}

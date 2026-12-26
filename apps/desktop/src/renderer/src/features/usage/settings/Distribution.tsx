@@ -1,3 +1,7 @@
+import { useState, type ReactNode } from 'react'
+import { ChevronDown, Sparkle, Box, Check } from 'lucide-react'
+import { vendorOf } from '../../settings/models/menuModelRules'
+import { EngineIcon } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 import { Segmented, type SegmentedOption } from '@/ui'
@@ -15,7 +19,7 @@ import {
   shortId,
 } from '@/features/usage/format'
 import { TokenMix } from '@/features/usage/TokenMix'
-import { tokenMixText } from '@/features/usage/tokenKinds'
+import { TOKEN_KINDS, tokenMixText } from '@/features/usage/tokenKinds'
 import { COST_CELL_CLASS, CostCell, SpeedCell, UsageGrid, type UsageColumn } from './UsageTable'
 import { isLive } from '@/features/engine/hooks'
 import { sessionExists } from '@/features/engine/openRequests'
@@ -48,10 +52,12 @@ export function Distribution({
   onPick,
   onSessionUsage,
   account = false,
+  rangeSelector,
 }: {
   dim: UsageDimension
   onDim: (d: UsageDimension) => void
   account?: boolean
+  rangeSelector?: ReactNode
   rows: UsageGroupRow[]
   /** 这个维度当前的筛选值（有筛选时只剩这一行） */
   activeKey: string | undefined
@@ -105,9 +111,11 @@ export function Distribution({
         const share = sum > 0 ? totalTokens(r) / sum : 0
         return (
           <div className="flex items-center gap-1.5">
-            <div className="h-1.5 w-[4em] overflow-hidden rounded-full bg-subtle @max-[62em]:hidden">
-              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, share * 100)}%` }} />
-            </div>
+            {!account && (
+              <div className="h-1.5 w-[4em] overflow-hidden rounded-full bg-subtle @max-[62em]:hidden">
+                <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, share * 100)}%` }} />
+              </div>
+            )}
             <span className="text-meta text-fg-muted">{Math.round(share * 100)}%</span>
           </div>
         )
@@ -118,7 +126,7 @@ export function Distribution({
       label: tr('usageColumns.mix'),
       hideBelow: 50,
       title: r => tokenMixText(r, formatTokens, '\n'),
-      render: r => <TokenMix counts={r} className="h-1.5 w-[5em]" />,
+      render: r => <TokenMix counts={r} className={account ? 'mix-track' : 'h-1.5 w-[5em]'} />,
     },
     {
       key: 'input',
@@ -221,6 +229,10 @@ export function Distribution({
       render: r => formatFirstToken(averageFirstToken(r)),
     },
   ]
+  if (account)
+    return (
+      <ModelSummary rows={rows} activeKey={activeKey} columns={columns} rangeSelector={rangeSelector} onPick={onPick} />
+    )
   return (
     // 容器查询的 em 按这里的字号算，和表格一样
     <div className="@container min-w-0 text-list">
@@ -261,6 +273,88 @@ export function Distribution({
             }
           }}
         />
+      )}
+    </div>
+  )
+}
+
+function ModelSummary({
+  rows,
+  columns,
+  activeKey,
+  rangeSelector,
+  onPick,
+}: {
+  rows: UsageGroupRow[]
+  columns: UsageColumn<UsageGroupRow>[]
+  activeKey?: string
+  rangeSelector?: ReactNode
+  onPick: (key: string) => void
+}) {
+  const [open, setOpen] = useState(true)
+  const visible = columns.filter(c => c.key !== 'first')
+  return (
+    <div className="model-summary">
+      <div className="mix-toolbar">
+        <button type="button" className="summary-title" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {tr('usageCalls.models')}
+          <ChevronDown size={15} />
+        </button>
+        {open && (
+          <div className="legend">
+            {TOKEN_KINDS.map(k => (
+              <span key={k.key}>
+                <i style={{ background: k.color }} />
+                {k.label()}
+              </span>
+            ))}
+          </div>
+        )}
+        {rangeSelector}
+      </div>
+      {open && (
+        <div className="mix-rows">
+          <div className="mix-line mix-head">
+            {visible.map(c => (
+              <span key={c.key} title={c.help}>
+                {c.key === 'mix' ? tr('usageColumns.mixTitle') : c.label}
+              </span>
+            ))}
+          </div>
+          {rows.map(r => {
+            const vendor = vendorOf(r.key)
+            const selected = activeKey === r.key
+            return (
+              <button
+                type="button"
+                key={r.key}
+                className="mix-line mix-row"
+                aria-pressed={selected}
+                onClick={() => onPick(r.key)}
+              >
+                {visible.map(c =>
+                  c.key === 'name' ? (
+                    <span key={c.key} className="model-name" title={r.key}>
+                      {vendor === 'gpt' || vendor === 'claude' ? (
+                        <EngineIcon engine={vendor === 'gpt' ? 'codex' : 'claude'} size={17} />
+                      ) : vendor === 'gemini' ? (
+                        <Sparkle fill="currentColor" size={16} className="text-blue-500" />
+                      ) : (
+                        <Box size={16} />
+                      )}
+                      <span>{r.key}</span>
+                      {selected && <Check size={14} />}
+                    </span>
+                  ) : (
+                    <span key={c.key} title={c.title?.(r)} className={c.key === 'cost' ? 'summary-money' : undefined}>
+                      {c.render(r)}
+                    </span>
+                  ),
+                )}
+              </button>
+            )
+          })}
+        </div>
       )}
     </div>
   )

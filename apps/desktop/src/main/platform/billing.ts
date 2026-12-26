@@ -52,6 +52,18 @@ export async function platformCharges(settlement: PlatformSettlement, signal: Ab
   return charges
 }
 
+// 本机网关知道发起引擎、请求协议和换模结果，账单只有计费模型。仅用同账号精确 ID 补充显示字段。
+// 不存请求正文、不写盘，也不参与费用结算或旧账补录。
+export type CallContext = Pick<RemoteCall, 'engine' | 'protocol' | 'requestedModel' | 'actualModel' | 'fast'>
+const recentCalls = new Map<string, { account: string; context: CallContext }>()
+
+export function rememberCall(account: string, id: string, chargeId: string | null, context: CallContext) {
+  const entry = { account, context }
+  recentCalls.set(id, entry)
+  if (chargeId && /^[a-f0-9-]{36}$/.test(chargeId)) recentCalls.set(chargeId, entry)
+  while (recentCalls.size > 10000) recentCalls.delete(recentCalls.keys().next().value!)
+}
+
 export async function accountCalls(value: unknown): Promise<RemoteCallPage> {
   const q = value as RemoteCallsQuery
   if (
@@ -76,8 +88,14 @@ export async function accountCalls(value: unknown): Promise<RemoteCallPage> {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })
   if (q.model) params.set('model', q.model)
+  const account = signedInEmail()
   const page = (await query(params, AbortSignal.timeout(25000))) as RemoteCallPage
   if (!page || !Array.isArray(page.calls) || !Number.isFinite(page.total)) throw new Error('平台费用数据不可用')
+  if (account && signedInEmail() !== account) throw new Error('平台账号已退出或切换，请登录原账号后重试')
+  for (const call of page.calls) {
+    const local = recentCalls.get(call.id)
+    if (local && account === local.account) Object.assign(call, local.context)
+  }
   return page
 }
 
