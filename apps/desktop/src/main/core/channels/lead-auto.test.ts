@@ -360,6 +360,59 @@ describe('主 Agent 自主协作', () => {
     await expect(c.toolPropose(s.sessionId, '同事', '修改', true)).rejects.toThrow('主 Agent')
   })
 
+  it('普通对话可以直接出一张流程草稿，开着自动放行和接力也要等用户开始', async () => {
+    const c = await open()
+    const { ch, lead, fe, be, s } = await withLead(c)
+    await c.update(ch, { relay: true, leadAuto: { ...DEFAULT_LEAD_AUTO, free: true } })
+    const steps = [
+      { member: '后端', title: '实现验证码接口' },
+      { member: '前端', title: '登录页接入', deps: [1] },
+      { member: '文档', title: '检查登录流程', kind: 'review', target: 2 },
+    ]
+    await expect(c.toolDraftFlow(s.sessionId, '登录', [{ ...steps[0], member: '其他频道' }])).rejects.toThrow('不在频道里')
+    await expect(c.toolDraftFlow(s.sessionId, '登录', [{ ...steps[0], deps: [2] }, steps[1]])).rejects.toThrow('绕成了圈')
+    const receipt = await c.toolDraftFlow(s.sessionId, '验证码登录', steps, { goal: '用验证码登录' })
+    const card = texts(c, ch).find(m => m.flow)!
+    expect(receipt).toContain(card.id)
+    expect(card).toMatchObject({
+      authorId: lead,
+      replyToId: tasks(c, ch)[0].id,
+      flow: {
+        status: 'draft',
+        planner: { memberId: lead, taskId: null },
+        brief: { goal: '用验证码登录' },
+        steps: [
+          { memberId: be, deps: [], status: 'pending' },
+          { memberId: fe, deps: ['s1'], status: 'pending' },
+          { kind: 'review', target: 's2', deps: ['s2'] },
+        ],
+      },
+    })
+    expect(await c.toolDraftFlow(s.sessionId, '验证码登录', steps)).toContain(card.id)
+    finish(c, s, '@后端 接口，@前端 登录页，等你确认')
+    await settle()
+    expect(texts(c, ch).filter(m => m.flow)).toHaveLength(1)
+    expect(tasks(c, ch)).toHaveLength(1)
+    expect(sends()).toHaveLength(1)
+    await expect(c.toolDraftFlow(s.sessionId, '登录', steps)).rejects.toThrow('主 Agent')
+    await c.flowAction(ch, { type: 'start', messageId: card.id })
+    await settle()
+    expect(tasks(c, ch).slice(1)).toMatchObject([{ assigneeId: be, flow: { messageId: card.id, stepId: 's1' } }])
+    expect(c.toolScope(sends()[1].sessionId)).toBe('flow')
+    expect(sends()[1]).toMatchObject({
+      text: '① 实现验证码接口',
+      origin: {
+        assigneeId: be,
+        lead: false,
+        flow: { title: '验证码登录', messageId: card.id, at: card.at },
+        sources: [{ kind: 'step', authorId: lead }],
+      },
+      channelPrompt: expect.stringContaining('用验证码登录'),
+    })
+    expect(sends()[1].channelPrompt).not.toMatch(/前端|登录页接入|检查登录流程|assign_task|task_propose/)
+    await expect(c.toolDraftFlow(sends()[1].sessionId, '登录', steps)).rejects.toThrow('主 Agent')
+  })
+
   it('派活后可追加消息，成员最终结果回到原会话；同一回复里提及成员也不重复派活', async () => {
     const c = await open()
     const { ch, s } = await withLead(c)

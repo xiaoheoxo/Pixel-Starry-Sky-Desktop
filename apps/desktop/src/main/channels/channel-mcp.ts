@@ -6,6 +6,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import type { SessionRecord } from '@pixelsky/protocol'
 import type { Channels } from '../core/channels/service'
 import type { AgentTools } from '../../shared/types/channels'
+import { FLOW_MAX_STEPS } from '../../shared/channels/flowEdit'
 import { machineOf } from '../machines/identity'
 import {
   READ_ONLY,
@@ -33,8 +34,65 @@ const assignmentSchema = {
   required: ['member', 'request'],
 }
 
+const flowDetails = {
+  steps: {
+    type: 'array',
+    maxItems: FLOW_MAX_STEPS,
+    description: '按执行顺序写步骤，依赖用从 1 开始的序号。使用模板时省略。',
+    items: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '这一步做什么' },
+        goal: { type: 'string', description: '一句话：这一步要交付什么（显示在计划卡片上）' },
+        member: { type: 'string', description: '谁做（成员名字）' },
+        deps: { type: 'array', items: { type: 'integer' }, description: '要先交付的步骤序号（从 1 数）' },
+        kind: { type: 'string', enum: ['work', 'review', 'summary'] },
+        role: { type: 'string', enum: ['research', 'brief', 'change'], description: '这一步的角色，可不填' },
+        target: { type: 'integer', description: 'review：审第几步' },
+        effort: {
+          type: 'string',
+          enum: ['low', 'medium', 'high', 'xhigh'],
+          description: '这一步建议的推理强度',
+        },
+      },
+      required: ['title', 'member'],
+    },
+  },
+  brief: {
+    type: 'object',
+    description: '要点。goal 一句话目标；facts 用户已经说定的；open 开工前还要人定的',
+    properties: {
+      goal: { type: 'string' },
+      facts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            k: { type: 'string', description: '哪一项' },
+            v: { type: 'string', description: '定了什么' },
+            suggested: { type: 'boolean', description: '是你替用户定的' },
+          },
+          required: ['k', 'v'],
+        },
+      },
+      open: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            q: { type: 'string', description: '要定什么（可以带上你建议的默认值）' },
+            required: { type: 'boolean', description: '不定就不能开工' },
+          },
+          required: ['q'],
+        },
+      },
+    },
+  },
+}
+
 const LEAD_TOOLS = new Set([
   'get_quota',
+  'draft_flow',
   'assign_task',
   'send_message',
   'get_status',
@@ -48,7 +106,7 @@ const TOOLS = [
   {
     name: 'channel_read',
     description:
-      '读你所在协作频道主时间线的消息（从旧到新）：真人和 AI 成员的消息、任务卡（谁交给谁、标题、状态）、提议。AI 的长回复只给开头，全文用 thread_read 按 id 读。默认最近 20 条；给 before（某条消息的 id）往前翻。派活时只带了最近几条，要更早的背景时用。',
+      '读你所在协作频道主时间线的消息（从旧到新）：真人和 AI 成员的消息、任务卡（谁交给谁、标题、状态）、提议。AI 的长回复只给开头，全文用 thread_read 按 id 读。默认最近 20 条；给 before（某条消息的 id）往前翻。需要背景时按需读取。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -61,7 +119,7 @@ const TOOLS = [
   {
     name: 'thread_read',
     description:
-      '读某条消息的全文，或某张任务卡、某条消息的讨论串：用户的追加要求和留言、别的成员的回复、结果。串里的长回复只给开头，用它自己的 id 再读一次就是全文；太长的分段给，用 offset 接着读。不给 id 时读你现在这项活的串。',
+      '按 id 读消息全文、任务或讨论串。长回复用其 id 单独读，offset 续读。不填 id 读当前任务，流程任务附分工和进度。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -101,13 +159,28 @@ const TOOLS = [
   {
     name: 'get_quota',
     description:
-      '主 Agent 直接查询或比较本频道 AI 成员的剩余额度、余额及共享关系。默认查全部，也可指定成员。只读，不启动成员任务，无需派活。相同账号只查一次。未知额度不代表零。',
+      '辅助查询。仅在需要额度信息时，由主 Agent 查看本频道成员的剩余额度、余额及共享关系。默认查全部，也可指定成员。只读，不启动成员任务，无需派活。相同账号只查一次。未知额度不代表零。',
     inputSchema: {
       type: 'object',
       properties: { member: { type: 'string', minLength: 1, description: '频道 AI 成员名（可选）' } },
       additionalProperties: false,
     },
     annotations: READ_ONLY,
+  },
+  {
+    name: 'draft_flow',
+    description:
+      '主 Agent 可直接在频道生成一张待确认的流程卡。适用于有依赖的多步任务、多人分工或用户要求统一确认。用 member_list 核对成员，每步写清交付目标。只创建草稿，用户点「开始运行」才执行，不要重复派活。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, description: '流程卡标题' },
+        ...flowDetails,
+        steps: { ...flowDetails.steps, minItems: 1 },
+      },
+      required: ['title', 'steps'],
+    },
+    annotations: WRITE,
   },
   {
     name: 'assign_task',
@@ -212,7 +285,7 @@ const TOOLS = [
   {
     name: 'member_list',
     description:
-      '看这个频道里有谁：名字、引擎、模型、强度、职责、权限、额度来源、共享账号和工作状态。主 Agent 查询剩余额度可用 get_quota。给 member（成员名）时只看这一个，另外列出它能换的模型、能选的强度和它还在哪些频道里；改成员前先查。',
+      '看这个频道里有谁：名字、引擎、模型、强度、职责、权限、额度来源、共享账号和工作状态。给 member（成员名）时只看这一个，另外列出它能换的模型、能选的强度和它还在哪些频道里；改成员前先查。',
     inputSchema: {
       type: 'object',
       properties: { member: { type: 'string', description: 'AI 成员的名字，可不填' } },
@@ -326,58 +399,7 @@ const TOOLS = [
           type: 'string',
           description: 'big 模板有多个调研步时，写改动说明这一步的标题，可不填',
         },
-        steps: {
-          type: 'array',
-          description: '拆流程时不用模板才手写步骤（最多 9 步）；用 template 时不要填',
-          items: {
-            type: 'object',
-            properties: {
-              title: { type: 'string', description: '这一步做什么' },
-              goal: { type: 'string', description: '一句话：这一步要交付什么（显示在计划卡片上）' },
-              member: { type: 'string', description: '谁做（成员名字）' },
-              deps: { type: 'array', items: { type: 'integer' }, description: '要先交付的步骤序号（从 1 数）' },
-              kind: { type: 'string', enum: ['work', 'review', 'summary'] },
-              role: { type: 'string', enum: ['research', 'brief', 'change'], description: '这一步的角色，可不填' },
-              target: { type: 'integer', description: 'review：审第几步' },
-              effort: {
-                type: 'string',
-                enum: ['low', 'medium', 'high', 'xhigh'],
-                description: '这一步建议的推理强度',
-              },
-            },
-            required: ['title', 'member'],
-          },
-        },
-        brief: {
-          type: 'object',
-          description: '拆流程时：要点。goal 一句话目标；facts 用户已经说定的；open 开工前还要人定的',
-          properties: {
-            goal: { type: 'string' },
-            facts: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  k: { type: 'string', description: '哪一项' },
-                  v: { type: 'string', description: '定了什么' },
-                  suggested: { type: 'boolean', description: '是你替用户定的' },
-                },
-                required: ['k', 'v'],
-              },
-            },
-            open: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  q: { type: 'string', description: '要定什么（可以带上你建议的默认值）' },
-                  required: { type: 'boolean', description: '不定就不能开工' },
-                },
-                required: ['q'],
-              },
-            },
-          },
-        },
+        ...flowDetails,
         questions: {
           type: 'array',
           description: '拆流程时先问用户（不写 template / steps）：一次问完，最多 6 个',
@@ -455,8 +477,11 @@ const TOOLS = [
   _meta: { 'anthropic/alwaysLoad': true },
 }))
 
+// 拟计划和执行共用 task_done。执行者无需接收整份模板和步骤定义，summary 两边都要。
+const STEP_FIELDS = new Set(['headline', 'points', 'files', 'open', 'decide', 'verdict', 'issues'])
+
 const INSTRUCTIONS =
-  '这是当前协作频道的工具。member_list 查看成员。主 Agent 可以用 assign_task 协作，计划可选。只有显式流程才用 task_done 和 member_ask。频道图片和文件用 attachment_read 读取。'
+  '按需用 channel_read、thread_read 查阅讨论，member_list 查看成员和职责。主 Agent 依用户要求选择协作方式。问答直接回复，能独立完成的工作自行处理。需要分步骤协作或统一确认时，用 draft_flow 提交一张流程草稿，等用户开始。独立委派用 assign_task，待批准时还未开工，结果自动回传。普通成员用 task_propose 提议。只有显式流程使用 task_done 和 member_ask。图片和文件用 attachment_read。'
 
 const str = (args: ToolArgs, key: string, required = false): string | undefined => {
   const value = args[key]
@@ -487,12 +512,32 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
     const tools = TOOLS.filter(({ name }) => {
       if (scope === 'shared') return true
       if (LEAD_TOOLS.has(name)) return scope === 'lead'
-      if (name === 'task_done' || name === 'member_ask') return scope === 'flow'
-      if (name === 'user_ask') return scope !== 'member'
+      if (name === 'task_done') return scope === 'flow' || scope === 'plan'
+      if (name === 'member_ask') return scope === 'flow'
+      if (name === 'user_ask') return scope === 'flow' || scope === 'lead'
+      if (name === 'schedule_wakeup') return scope !== 'flow' && scope !== 'plan'
       if (name === 'task_handover' || name === 'task_propose') return scope === 'member'
       return true
     })
-    return { tools }
+    if (scope !== 'flow' && scope !== 'plan') return { tools }
+    const executing = scope === 'flow'
+    return {
+      tools: tools.map(tool => {
+        if (tool.name !== 'task_done') return tool
+        const properties = Object.fromEntries(
+          Object.entries(tool.inputSchema.properties).filter(
+            ([key]) => key === 'summary' || STEP_FIELDS.has(key) === executing,
+          ),
+        )
+        return {
+          ...tool,
+          description: executing
+            ? '完成后交付当前步骤。审查须给 verdict，打回须列出 issues。每轮只记第一次交付。'
+            : '提交计划。先确认需求时只交 summary 和 questions。否则用模板或 steps，附上 brief。',
+          inputSchema: { ...tool.inputSchema, properties },
+        }
+      }),
+    }
   })
   server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
     try {
@@ -515,6 +560,8 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
           return text(await c.toolReply(sessionId, str(args, 'text', true)!))
         case 'get_quota':
           return text(await c.toolQuota(sessionId, str(args, 'member')))
+        case 'draft_flow':
+          return text(await c.toolDraftFlow(sessionId, str(args, 'title', true)!, args.steps, args.brief))
         case 'assign_task':
           return text(await c.toolPropose(sessionId, str(args, 'member', true)!, str(args, 'request', true)!, true))
         case 'send_message':

@@ -23,6 +23,7 @@ function fakeChannels(calls: unknown[][]): Channels {
     toolSessionRead: async (...args: unknown[]) => (calls.push(['sessionRead', ...args]), '对话原文'),
     toolReply: async (...args: unknown[]) => (calls.push(['reply', ...args]), '已发'),
     toolQuota: async (...args: unknown[]) => (calls.push(['quota', ...args]), '共用额度'),
+    toolDraftFlow: async (...args: unknown[]) => (calls.push(['draft', ...args]), '草稿'),
     toolPropose: async (...args: unknown[]) => (calls.push(['propose', ...args]), '已提议'),
     toolAttachments: async () => ({ text: '1 张图片', images: [{ dataBase64: 'QUJD', mediaType: 'image/png' }] }),
     toolHandover: async () => {
@@ -57,6 +58,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
       'session_read',
       'channel_reply',
       'get_quota',
+      'draft_flow',
       'assign_task',
       'send_message',
       'get_status',
@@ -81,7 +83,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(tools.find(t => t.name === 'member_list')?.annotations?.readOnlyHint).toBe(true)
     channels.toolScope = () => 'lead'
     const leadTools = (await client.listTools()).tools.map(t => t.name)
-    expect(leadTools).toEqual(expect.arrayContaining(['member_list', 'assign_task', 'update_plan', 'user_ask']))
+    expect(leadTools).toEqual(expect.arrayContaining(['member_list', 'draft_flow', 'assign_task', 'update_plan', 'user_ask']))
     expect(leadTools).not.toContain('task_done')
     expect(leadTools).not.toContain('task_handover')
     channels.toolScope = () => 'member'
@@ -89,7 +91,28 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(peerTools).toContain('task_propose')
     expect(peerTools).not.toContain('stop')
     expect(peerTools).not.toContain('assign_task')
+    expect(peerTools).not.toContain('draft_flow')
     expect(peerTools).not.toContain('get_quota')
+    channels.toolScope = () => 'flow'
+    const stepTools = (await client.listTools()).tools
+    const fields = stepTools.find(t => t.name === 'task_done')!.inputSchema.properties!
+    expect(Object.keys(fields)).toEqual(
+      expect.arrayContaining(['summary', 'points', 'files', 'open', 'verdict', 'issues']),
+    )
+    expect(fields).not.toHaveProperty('steps')
+    expect(fields).not.toHaveProperty('template')
+    expect(stepTools.map(t => t.name)).toEqual(expect.arrayContaining(['member_ask', 'user_ask', 'thread_read']))
+    expect(stepTools.some(t => ['schedule_wakeup', 'assign_task', 'get_quota', 'task_propose'].includes(t.name))).toBe(
+      false,
+    )
+    channels.toolScope = () => 'plan'
+    const planTools = (await client.listTools()).tools
+    const planFields = planTools.find(t => t.name === 'task_done')!.inputSchema.properties!
+    expect(Object.keys(planFields)).toEqual(
+      expect.arrayContaining(['summary', 'template', 'steps', 'brief', 'questions']),
+    )
+    expect(planFields).not.toHaveProperty('verdict')
+    expect(planTools.some(t => ['user_ask', 'member_ask'].includes(t.name))).toBe(false)
     expect(tools.find(t => t.name === 'get_quota')?.annotations?.readOnlyHint).toBe(true)
     channels.toolScope = () => 'shared'
     const doneSchema = tools.find(t => t.name === 'task_done')?.inputSchema as {
@@ -119,6 +142,8 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
       '已提议',
     )
     expect(text(await client.callTool({ name: 'get_quota', arguments: { member: '文档' } }))).toBe('共用额度')
+    const draft = { title: '写说明', steps: [{ member: '文档', title: '整理用法' }], brief: { goal: '可操作' } }
+    expect(text(await client.callTool({ name: 'draft_flow', arguments: draft }))).toBe('草稿')
     await client.callTool({ name: 'assign_task', arguments: { member: '文档', request: '检查说明' } })
     const missing = await client.callTool({ name: 'channel_reply', arguments: {} })
     expect(missing.isError).toBe(true)
@@ -126,7 +151,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     const failed = await client.callTool({ name: 'task_handover', arguments: { member: 'a', request: 'b' } })
     expect(failed.isError).toBe(true)
     expect(text(failed)).toBe('没有打开互相派活')
-    // schedule_wakeup 只记在频道里：拟计划的会话（计划模式）里也能直接用
+    // 唤醒只写频道，流程专用会话不提供该工具。
     expect(tools.find(t => t.name === 'schedule_wakeup')?.annotations?.readOnlyHint).toBe(true)
     expect((await client.callTool({ name: 'schedule_wakeup', arguments: { after_minutes: 30 } })).isError).toBe(true)
     expect(
@@ -140,6 +165,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
       ['reply', 's1', '进展'],
       ['propose', 's1', '文档', '写'],
       ['quota', 's1', '文档'],
+      ['draft', 's1', draft.title, draft.steps, draft.brief],
       ['propose', 's1', '文档', '检查说明', true],
       ['wakeup', 's1', { text: '看 CI', after_minutes: 30 }],
     ])

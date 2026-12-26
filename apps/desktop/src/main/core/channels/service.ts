@@ -2250,10 +2250,12 @@ export class Channels {
     reply: string,
   ): { target: string; request: string; relay: ChannelRelay }[] {
     if (!c.relay || c.archivedAt || task.parentTaskId) return []
-    // 主 Agent 用 MCP 明确派活后，回复中的 @ 只用于说明分工，不能再派一遍。
+    // 主 Agent 已经派活或在卡上列出分工，回复里的 @ 不能重复派活或提前启动草稿。
     if (
       c.lead === run.memberId &&
-      this.store.messages.get(c.id)?.some(m => m.kind === 'message' && m.proposal?.parentTaskId === task.id)
+      this.store.messages.get(c.id)?.some(
+        m => m.kind === 'message' && (m.proposal?.parentTaskId === task.id || (m.flow && m.replyToId === task.id)),
+      )
     )
       return []
     const members = this.channelMembers(c)
@@ -3847,10 +3849,10 @@ export class Channels {
   }
 
   /** 工具清单会被引擎缓存。共用会话可能在不同频道和流程之间切换，保留完整清单，调用时仍按当前任务鉴权。 */
-  toolScope(sessionId: string): 'shared' | 'lead' | 'flow' | 'member' {
+  toolScope(sessionId: string): 'shared' | 'lead' | 'plan' | 'flow' | 'member' {
     const caller = this.callerOf(sessionId)
     if (caller.member.mode === 'shared') return 'shared'
-    if (caller.run?.flow) return 'flow'
+    if (caller.run?.flow) return caller.run.flow.stepId ? 'flow' : 'plan'
     if (caller.member.id === caller.c.lead && !caller.task?.parentTaskId) return 'lead'
     return 'member'
   }
@@ -4322,6 +4324,39 @@ export class Channels {
     if (terminal(task.status)) return this.assignmentStatus(task)
     await this.runAction(id, 'stop')
     return '已请求停止成员任务。'
+  }
+
+  /** 主 Agent 在普通对话中直接提交拆好的步骤。不新开拟计划会话，也不走派活自动放行。 */
+  async toolDraftFlow(sessionId: string, rawTitle: string, steps: unknown, brief?: unknown): Promise<string> {
+    const { c, task, run, member } = this.leadCaller(sessionId)
+    if (this.isTeam(c.id)) throw new Error('团队频道暂时不支持流程')
+    const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, FLOW_TITLE_MAX)
+    if (!title) throw new Error('流程标题不能为空')
+    const existing = this.store.messages.get(c.id)?.find(
+      m => m.kind === 'message' && m.replyToId === task.id && m.flow?.status === 'draft',
+    )
+    if (existing) return `flow_id=${existing.id} · 这项任务已有待确认的流程草稿，未覆盖。请勿重复派活。`
+
+    const plan = this.planSubmission(c, { steps, brief })
+    const request = run.posts?.map(p => p.text).join('\n').trim() || task.title
+    const attach = this.attachIds(task, run)
+    this.countTool(run, 'proposals', TOOL_PROPOSALS_MAX)
+    const { message, saved } = this.appendFlow(
+      c,
+      { authorId: member.id, replyToId: task.id },
+      {
+        title,
+        status: 'draft',
+        planner: { memberId: member.id, request: request.slice(0, RELAY_REQUEST_CHARS), taskId: null },
+        rev: 1,
+        steps: plan.steps,
+        ...(plan.brief ? { brief: attributeBrief(plan.brief, null, SELF_ID, member.id) } : {}),
+        ...(attach.length ? { attach } : {}),
+      },
+    )
+    await saved
+    this.changed()
+    return `flow_id=${message.id} · 已生成「${title}」流程草稿，共 ${plan.steps.length} 步。等用户点「开始运行」，未派活。请勿重复派活。`
   }
 
   toolUpdatePlan(sessionId: string, steps: unknown): string {
@@ -6103,21 +6138,20 @@ export class Channels {
       out.questions = questions
       return out
     }
+    return { ...out, ...this.planSubmission(c, args, flow.planner?.memberId) }
+  }
+
+  /** 拟计划交付和主 Agent 直接建草稿都按本频道成员和依赖关系校验。 */
+  private planSubmission(c: StoredChannel, args: Record<string, unknown>, plannerId?: string) {
     const byName = (name: string): string | null =>
       c.memberIds.map(id => this.member(id)).find(m => m && m.name.toLowerCase() === name.toLowerCase())?.id ?? null
     // 按模板填的空：软件展开成步骤；没写模板的照旧读 steps
-    const planned = flow.planner ? planTemplate(args, byName, flow.planner.memberId) : null
+    const planned = plannerId ? planTemplate(args, byName, plannerId) : null
     const steps = planned?.steps ?? planSteps(args.steps, byName)
     const problem = draftProblem(steps, this.flowMemberCheck(c))
-    if (problem) throw new Error(`${problem}。改好再调用 task_done`)
-    out.steps = steps
-    if (planned) {
-      out.template = planned.template
-      out.fill = planned.fill
-    }
+    if (problem) throw new Error(`${problem}。改好后重新提交`)
     const brief = cleanBrief(args.brief, SELF_ID)
-    if (brief) out.brief = brief
-    return out
+    return { steps, ...(planned ? { template: planned.template, fill: planned.fill } : {}), ...(brief ? { brief } : {}) }
   }
 
   /**
@@ -6992,6 +7026,28 @@ export class Channels {
     }
   }
 
+  /** 先同步登记流程，调用者在同一轮可以关联拟计划任务，或识别重复提交。 */
+  private appendFlow(
+    c: StoredChannel,
+    origin: Pick<ChannelTextMessage, 'authorId' | 'replyToId' | 'chat'>,
+    flow: Omit<ChannelFlow, 'maxRejects'>,
+  ) {
+    const message: ChannelTextMessage & { flow: ChannelFlow } = {
+      kind: 'message',
+      id: randomUUID(),
+      channelId: c.id,
+      at: this.now(),
+      ...origin,
+      text: flow.title,
+      format: 'plain',
+      mentions: [],
+      flow: { ...flow, maxRejects: c.maxRejects ?? DEFAULT_MAX_REJECTS },
+    }
+    const saved = this.store.append(message)
+    this.pushMessage(message)
+    return { message, saved }
+  }
+
   /** 流程卡上的操作（channels:flow）：建草稿（手写或让成员拆）、改草稿、开始、暂停、继续、停止、丢弃 */
   /** source：牵头 / 被 @ 的成员按这条消息拟计划时，消息带的图片和文件跟着交给它 */
   async flowAction(
@@ -7032,31 +7088,19 @@ export class Channels {
           ...(mention ? { mention: true } : {}),
         }
       }
-      const message: ChannelTextMessage & { flow: ChannelFlow } = {
-        kind: 'message',
-        id: randomUUID(),
-        channelId,
-        at: this.now(),
-        authorId: SELF_ID,
-        text: title,
-        format: 'plain',
-        mentions: [],
-        ...(source?.chat ? { chat: source.chat } : {}),
-        flow: {
+      const { message, saved } = this.appendFlow(
+        c,
+        { authorId: SELF_ID, ...(source?.chat ? { chat: source.chat } : {}) },
+        {
           title,
           status: planner ? 'planning' : 'draft',
           steps,
-          // 建的时候存一份：之后改频道设置不影响已有的流程
-          maxRejects: c.maxRejects ?? DEFAULT_MAX_REJECTS,
           planner,
           ...(source?.attached ? { attach: [source.id] } : {}),
           ...(limits ? { limits } : {}),
           ...(a.isolate === false ? { isolate: false } : {}),
         },
-      }
-      // 内存里同步写进去，拟计划的任务也同步建好再等落盘：等的期间紧接着发的话要能认出这份提案（refineTarget）
-      const saved = this.store.append(message)
-      this.pushMessage(message)
+      )
       if (planner) {
         const local = new Set(c.memberIds.filter(id => this.flowMemberCheck(c)(id)?.local).map(this.nameOf))
         const route = auto && c.leadRoute !== false
