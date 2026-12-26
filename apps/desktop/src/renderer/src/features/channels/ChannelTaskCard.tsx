@@ -32,6 +32,7 @@ import { formatClock } from './format'
 import { agentPlace, MemberAvatar } from './ChannelMessage'
 import { canApprove, canControlTask, canWithdraw, isMyTask, myRole } from './teamModel'
 import { approvalSummary } from '@/features/session/live/approvals/model'
+import { PlanStepsCard } from '@/features/session/live/InlinePlan'
 import { activityView } from './taskActivity'
 import { ActivityLines, TaskElapsed } from './ActivityLines'
 import { CheckSummary } from '@/features/checks/CheckSummary'
@@ -233,6 +234,9 @@ export function ChannelTaskCard({
   const block = compact && !expanded && !task.flow && view
   // 交接的活平时居中；有动态时靠左，和别的活对齐
   const centered = relayLine && !block
+  const plan = task.agentPlan?.length ? (
+    <PlanStepsCard steps={task.agentPlan} className="mt-2 max-w-full break-words" />
+  ) : null
   const article = (header: boolean) => (
     <article
       aria-label={`${statusText(task, ownerName, mine)}：${task.title}`}
@@ -379,6 +383,7 @@ export function ChannelTaskCard({
           )}
         </p>
       )}
+      {plan}
       {task.summary && !resultShown && <p className="mt-1 text-list break-words text-fg-secondary">{task.summary}</p>}
       {view && (
         // 错误下面单独写一行，这里不重复
@@ -762,6 +767,7 @@ export function ChannelTaskCard({
         {/* 讨论串入口不让状态条挤窄（不然「在串里讨论」会一个字一行竖着排），长的是状态条自己截断 */}
         {thread && <div className="max-w-[45%] shrink-0 whitespace-nowrap">{thread}</div>}
       </div>
+      {!expanded && plan}
       {block && (
         <ActivityLines
           view={block}

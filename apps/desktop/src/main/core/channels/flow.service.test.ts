@@ -1076,12 +1076,12 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     expect(plan.flow?.stepId).toBe('')
     expect(plan.sessionId).toBe(shared)
     expect(calls.filter(x => x.channel === 'engine:createSession')).toHaveLength(created)
-    expect(lastTo(shared).text).toContain('你是这个频道的牵头成员')
+    expect(lastTo(shared).text).toContain('先拟计划，不要动手')
     // 切计划模式排在发消息前面
     const at = (pred: (x: (typeof calls)[number]) => boolean) => calls.findIndex(pred)
     expect(
       at(x => x.channel === 'engine:updateSession' && x.args[0] === shared) <
-        at(x => x.channel === 'engine:send' && (x.args[1] as { text: string }).text.includes('牵头成员')),
+        at(x => x.channel === 'engine:send' && (x.args[1] as { text: string }).text.includes('先拟计划，不要动手')),
     ).toBe(true)
     expect(modes()).toEqual(['plan'])
 
@@ -1180,7 +1180,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     const other = await c.saveMember(null, { ...agent('写手'), settings: { permissionMode: 'edits' } })
     await c.addMember(ch, other)
     await c.update(ch, { lead: other })
-    await c.post(ch, { text: '做一个新的设置页并且审查一遍', clientId: 'u2' })
+    await c.post(ch, { text: '做一个新的设置页并且审查一遍', clientId: 'u2', plan: true })
     await settle()
     const fresh = tasks(c, ch).at(-1)!.sessionId!
     expect(fresh).not.toBe(shared)
@@ -1211,11 +1211,11 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     expect(answers().at(-1)).toEqual(['r6', 'allow'])
   })
 
-  it('「拟计划」开关：第一次默认开、之后默认关；关着接着它上一件（做完了接着用对话、在做就追加进那一轮）；@ 它同一套', async () => {
+  it('「拟计划」开关：频道启用后第一次默认开、之后默认关；关着接着它上一件（做完了接着用对话、在做就追加进那一轮）；@ 它同一套', async () => {
     const { c, ch } = await setup()
     const lead = await c.saveMember(null, { ...agent('牵头'), settings: { permissionMode: 'edits' } })
     await c.addMember(ch, lead)
-    await c.update(ch, { lead })
+    await c.update(ch, { planFirst: true, lead })
     const flows = () => c.messages(ch).messages.filter((m): m is ChannelTextMessage => m.kind === 'message' && !!m.flow)
     // 第一次：默认开，拟计划；它直接回答了（流程停下、没有步骤）
     expect(c.route(ch, { text: '帮我看看登录页为什么这么慢' })).toEqual({
@@ -1284,7 +1284,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     await c.post(ch, { text: '做一个新的设置页并且审查一遍', clientId: 'f6', plan: true })
     await settle()
     expect(flows()).toHaveLength(2)
-    expect(flows()[1].flow).toMatchObject({ status: 'planning', planner: { auto: true } })
+    expect(flows()[1].flow).toMatchObject({ status: 'planning', planner: { mention: true } })
 
     // 频道关了「第一次先出计划」：新成员第一次也默认关
     await c.update(ch, { planFirst: false })
@@ -1315,7 +1315,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     expect(s.record.permissionMode).toBe('plan')
   })
 
-  it('牵头成员：不带 @ 的需求自动拆成流程；一次只拆一个；@、太短、斜杠、讨论串不触发；直接回答时不留草稿', async () => {
+  it('牵头成员：不带 @ 的需求自动拆成流程；一次只拆一个；@、只记一笔、斜杠、讨论串不触发；直接回答时不留草稿', async () => {
     const { c, a, b, ch } = await setup()
     await expect(c.update(ch, { lead: 'nobody' })).rejects.toThrow('牵头成员')
     // 没设牵头：只是留言
@@ -1323,9 +1323,9 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     await settle()
     expect(sends()).toHaveLength(0)
 
-    await c.update(ch, { lead: a })
+    await c.update(ch, { planFirst: true, lead: a })
     expect(c.state().channels.find(x => x.id === ch)?.lead).toBe(a)
-    await c.post(ch, { text: '好的', clientId: 'p1' })
+    await c.post(ch, { text: '好的', clientId: 'p1', route: 'note' })
     await c.post(ch, { text: '/compact 现在整理一下上下文', clientId: 'p2' })
     await settle()
     expect(sends()).toHaveLength(0)
@@ -1349,7 +1349,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     expect(flows()[0].flow?.status).toBe('stopped')
 
     // 有 @ 的照常派活，不交给牵头
-    await c.post(ch, { text: '@程序员 写一下单元测试吧', clientId: 'p5' })
+    await c.post(ch, { text: '@程序员 写一下单元测试吧', clientId: 'p5', plan: false })
     await settle()
     expect(flows()).toHaveLength(1)
     expect(tasks(c, ch).at(-1)?.assigneeId).toBe(b)
@@ -1381,7 +1381,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
 
   it('回归：牵头拟计划失败关掉提案写明原因；旧提案不再吞之后的话，补充的消息标出补到哪份', async () => {
     const { c, a, b, ch } = await setup()
-    await c.update(ch, { lead: a })
+    await c.update(ch, { planFirst: true, lead: a })
     const flows = () => c.messages(ch).messages.filter((m): m is ChannelTextMessage => m.kind === 'message' && !!m.flow)
     const msg = (text: string) =>
       c.messages(ch).messages.find((m): m is ChannelTextMessage => m.kind === 'message' && m.text === text)!
@@ -1426,7 +1426,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     expect(flows()[1].flow?.status).toBe('draft')
 
     // 中间聊了别的：草稿不再接话，新的需求交给牵头另开一张卡
-    await c.post(ch, { text: '@程序员 看一下 README 有没有错字', clientId: 'p4' })
+    await c.post(ch, { text: '@程序员 看一下 README 有没有错字', clientId: 'p4', plan: false })
     await settle()
     expect(tasks(c, ch).at(-1)?.assigneeId).toBe(b)
     await c.post(ch, { text: '首页的按钮也改成蓝色的吧', clientId: 'p5', plan: true })
@@ -1452,7 +1452,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
 
   it('回归：补充的话写盘期间提案被丢弃：撤掉「已补充到」，照常交给牵头另开', async () => {
     const { c, a, ch } = await setup()
-    await c.update(ch, { lead: a })
+    await c.update(ch, { planFirst: true, lead: a })
     const flows = () => c.messages(ch).messages.filter((m): m is ChannelTextMessage => m.kind === 'message' && !!m.flow)
     await c.post(ch, { text: '帮我把登录页改成两步验证', clientId: 'p1' })
     await settle()
@@ -1469,7 +1469,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
       .messages.find((x): x is ChannelTextMessage => x.kind === 'message' && x.text === '登录失败时要提示剩余次数')!
     expect(m.refined ?? null).toBeNull()
     expect(flows()).toHaveLength(2)
-    expect(flows()[1].flow).toMatchObject({ status: 'planning', planner: { auto: true } })
+    expect(flows()[1].flow).toMatchObject({ status: 'planning', planner: { mention: true } })
   })
 
   it('聊天里 @ 一个成员：流程卡和拟计划的卡都带来源，开工后每一步也带', async () => {
@@ -1490,7 +1490,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
 
   it('聊天里的需求：牵头只拆出一步、那个成员不是询问模式，不直接派，留成草稿', async () => {
     const { c, a, ch } = await setup({ defaultMode: () => 'full' })
-    await c.update(ch, { lead: a })
+    await c.update(ch, { planFirst: true, lead: a })
     const { message, root } = await c.post(
       ch,
       { text: '登录页按钮在深色模式下看不清', clientId: 'q1' },
@@ -1508,7 +1508,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
 
   it('电脑上开的提案在聊天里接着说：提案也算聊天的，root 是这条消息', async () => {
     const { c, a, ch } = await setup({ defaultMode: () => 'ask' })
-    await c.update(ch, { lead: a })
+    await c.update(ch, { planFirst: true, lead: a })
     await c.post(ch, { text: '登录页按钮在深色模式下看不清，要重新设计', clientId: 'q1' })
     await settle()
     const lead = tasks(c, ch).at(-1)!
@@ -1528,7 +1528,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
 
   it('牵头分派（docs/ui/channels-auto-route.md）：只拆出一步就直接派给那个成员；能改派；关掉这一档照旧出草稿', async () => {
     const { c, a, b, r, ch } = await setup()
-    await c.update(ch, { lead: a })
+    await c.update(ch, { planFirst: true, lead: a })
     expect(c.state().channels.find(x => x.id === ch)?.leadRoute).toBe(true)
     await c.post(ch, { text: '登录页按钮在深色模式下看不清', clientId: 'q1' })
     await settle()
@@ -1962,7 +1962,7 @@ describe('频道问题修复第二轮复审', () => {
 describe('分工提案和问用户', () => {
   it('提案带要点；草稿期间不带 @ 的话交给牵头改、不派活；必答没定不能开工；要点写进步骤提示词', async () => {
     const { c, a, b, ch } = await setup()
-    await c.update(ch, { lead: a })
+    await c.update(ch, { planFirst: true, lead: a })
     await c.post(ch, { text: '做个新法术万剑归宗：飞剑环绕自己自动攻击', clientId: 'p1' })
     await settle()
     const plan = tasks(c, ch)[0]

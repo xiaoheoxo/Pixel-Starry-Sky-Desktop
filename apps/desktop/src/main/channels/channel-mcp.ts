@@ -23,6 +23,26 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: fal
 /** 流程里交付、提问的工具：只在频道里记一笔、不碰工作区，标成只读，拟计划的会话在计划模式里也能直接用 */
 const RECORD = { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false }
 
+const taskId = { type: 'string', minLength: 1, description: 'assign_task 返回的任务 ID' }
+const assignmentSchema = {
+  type: 'object',
+  properties: {
+    member: { type: 'string', minLength: 1, description: 'AI 成员的名字' },
+    request: { type: 'string', minLength: 1, description: '要他做什么，写清楚需要的背景' },
+  },
+  required: ['member', 'request'],
+}
+
+const LEAD_TOOLS = new Set([
+  'assign_task',
+  'send_message',
+  'get_status',
+  'read_conversation',
+  'wait',
+  'stop',
+  'update_plan',
+])
+
 const TOOLS = [
   {
     name: 'channel_read',
@@ -78,31 +98,98 @@ const TOOLS = [
     annotations: WRITE,
   },
   {
-    name: 'task_propose',
+    name: 'assign_task',
     description:
-      '提议把一项活交给频道里的另一个 AI 成员：频道里出现一张提议卡，用户点「派出去」才派。适合发现了别人更适合做的事。提议后不用等，接着做你自己的活。',
+      '主 Agent 可异步派活给本频道的成员，返回 task_id 或等待用户确认的说明。结果会自动回传，可继续工作或结束本轮。审批、预算和工作目录限制照常生效。',
+    inputSchema: assignmentSchema,
+    annotations: WRITE,
+  },
+  {
+    name: 'send_message',
+    description: '主 Agent 给自己派出的任务补充信息。排队中会合并到要求，已开始则在当前轮结束后送达。',
+    inputSchema: {
+      type: 'object',
+      properties: { task_id: taskId, text: { type: 'string', minLength: 1, maxLength: 2000 } },
+      required: ['task_id', 'text'],
+    },
+    annotations: WRITE,
+  },
+  {
+    name: 'get_status',
+    description: '主 Agent 查看当前任务派出的所有成员任务或指定任务的状态、错误和结果摘要。',
+    inputSchema: { type: 'object', properties: { task_id: taskId } },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'read_conversation',
+    description:
+      '主 Agent 读取派出的某项任务的会话记录，包括命令和改动。不给 turn 默认最近 3 轮，其他任务和私人对话不可见。',
     inputSchema: {
       type: 'object',
       properties: {
-        member: { type: 'string', minLength: 1, description: 'AI 成员的名字' },
-        request: { type: 'string', minLength: 1, description: '要他做什么，写清楚需要的背景' },
+        task_id: taskId,
+        turn: { type: 'integer', minimum: 1 },
+        count: { type: 'integer', minimum: 1, maximum: 5 },
       },
-      required: ['member', 'request'],
+      required: ['task_id'],
     },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'wait',
+    description:
+      '主 Agent 短暂等待指定任务中任一项回传。默认 10 秒，超时后可结束本轮等自动通知。同一目录被你占用时请先结束本轮。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task_ids: { type: 'array', items: taskId, minItems: 1, maxItems: 50 },
+        timeout_seconds: { type: 'integer', minimum: 1, maximum: 20 },
+      },
+      required: ['task_ids'],
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'stop',
+    description: '主 Agent 停止当前任务派出的一项成员任务，不撤销已完成的修改。',
+    inputSchema: { type: 'object', properties: { task_id: taskId }, required: ['task_id'] },
+    annotations: WRITE,
+  },
+  {
+    name: 'update_plan',
+    description:
+      '主 Agent 可选。在当前任务卡展示或替换进度计划，传空数组清除。仅用于展示，不派活、不改变权限、不要求用户确认。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        steps: {
+          type: 'array',
+          maxItems: 50,
+          items: {
+            type: 'object',
+            properties: {
+              text: { type: 'string', minLength: 1, maxLength: 300 },
+              status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+            },
+            required: ['text', 'status'],
+          },
+        },
+      },
+      required: ['steps'],
+    },
+    annotations: WRITE,
+  },
+  {
+    name: 'task_propose',
+    description: '普通成员提议把一项活交给其他成员，等待用户确认。主 Agent 请使用 assign_task。',
+    inputSchema: assignmentSchema,
     annotations: WRITE,
   },
   {
     name: 'task_handover',
     description:
       '直接把一部分活交给频道里的另一个 AI 成员（只有频道打开了「允许 AI 成员互相派活」才能用，否则用 task_propose）。次数算进频道的接力规则，超了会停下等用户放行。交给他后你可以接着做自己的部分。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        member: { type: 'string', minLength: 1, description: 'AI 成员的名字' },
-        request: { type: 'string', minLength: 1, description: '要他做什么，写清楚需要的背景' },
-      },
-      required: ['member', 'request'],
-    },
+    inputSchema: assignmentSchema,
     annotations: WRITE,
   },
   {
@@ -307,8 +394,7 @@ const TOOLS = [
   },
   {
     name: 'user_ask',
-    description:
-      '流程里的一步缺了只有用户能定的信息（影响结果、又推不出来）时问用户。问完结束这一轮；流程卡上会让用户回答，回答来了会作为新消息发给你。不依赖它的部分可以先做。',
+    description: '主 Agent 或流程步骤可向用户提问，问题显示在任务卡上。结束本轮后，用户的回答会作为新消息发给你。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -353,12 +439,7 @@ const TOOLS = [
 }))
 
 const INSTRUCTIONS =
-  '你是像素星空协作频道里的 AI 成员。channel_read 查频道记录（长回复只有开头），thread_read 按 id 读讨论串或一条消息的全文；session_read 按 id 读频道关联对话的原文；channel_reply 在你这项活的串里写进展；' +
-  'task_propose 提议给别的成员派活（用户决定）；频道允许时 task_handover 直接交接。' +
-  'member_list 看频道里有谁；member_update / member_remove 提议改成员的模型、强度、职责或移出频道（用户点了才生效）。' +
-  '流程里的一步：做完调用 task_done 交付，需要别的成员提供东西用 member_ask，要用户拍板的用 user_ask。' +
-  '要看频道里的图片和附件用 attachment_read，不要开电脑控制、截屏去看。' +
-  '要过一会儿或定期回来看这件事（等 CI、等部署）用 schedule_wakeup。不能删消息、改频道设置、给别的频道发消息、直接改成员。'
+  '这是当前协作频道的工具。member_list 查看成员。主 Agent 可以用 assign_task 协作，计划可选。只有显式流程才用 task_done 和 member_ask。频道图片和文件用 attachment_read 读取。'
 
 const str = (args: ToolArgs, key: string, required = false): string | undefined => {
   const value = args[key]
@@ -383,8 +464,20 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
     { name: CHANNEL_SERVER_NAME, version: '1.0.0' },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
   )
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
-  server.setRequestHandler(CallToolRequestSchema, async request => {
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const scope = channels()?.toolScope(sessionId)
+    if (!scope) return { tools: [] }
+    const tools = TOOLS.filter(({ name }) => {
+      if (scope === 'shared') return true
+      if (LEAD_TOOLS.has(name)) return scope === 'lead'
+      if (name === 'task_done' || name === 'member_ask') return scope === 'flow'
+      if (name === 'user_ask') return scope !== 'member'
+      if (name === 'task_handover' || name === 'task_propose') return scope === 'member'
+      return true
+    })
+    return { tools }
+  })
+  server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
     try {
       const c = channels()
       if (!c) return text('频道还没有就绪，稍后再试。', true)
@@ -403,6 +496,27 @@ function mcpServer(channels: () => Channels | null, sessionId: string): Server {
           )
         case 'channel_reply':
           return text(await c.toolReply(sessionId, str(args, 'text', true)!))
+        case 'assign_task':
+          return text(await c.toolPropose(sessionId, str(args, 'member', true)!, str(args, 'request', true)!, true))
+        case 'send_message':
+          return text(await c.toolSendMessage(sessionId, str(args, 'task_id', true)!, str(args, 'text', true)!))
+        case 'get_status':
+          return text(c.toolStatus(sessionId, str(args, 'task_id')))
+        case 'read_conversation':
+          return text(
+            await c.toolConversation(
+              sessionId,
+              str(args, 'task_id', true)!,
+              integer(args, 'turn'),
+              integer(args, 'count'),
+            ),
+          )
+        case 'wait':
+          return text(await c.toolWait(sessionId, args.task_ids, integer(args, 'timeout_seconds'), signal))
+        case 'stop':
+          return text(await c.toolStop(sessionId, str(args, 'task_id', true)!))
+        case 'update_plan':
+          return text(c.toolUpdatePlan(sessionId, args.steps))
         case 'task_propose':
           return text(await c.toolPropose(sessionId, str(args, 'member', true)!, str(args, 'request', true)!))
         case 'task_handover':

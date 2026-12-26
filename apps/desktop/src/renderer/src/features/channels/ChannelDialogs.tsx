@@ -253,7 +253,7 @@ export function ChannelDialog({
           members: [],
           relay: channel.relay === true,
           rules: relayRulesOf(channel),
-          planFirst: channel.planFirst !== false,
+          planFirst: channel.planFirst === true,
           leadRoute: channel.leadRoute !== false,
           leadAuto: channel.leadAutoSet && channel.leadAuto ? channel.leadAuto : null,
           lead: channel.lead ?? '',
@@ -594,7 +594,7 @@ export function ChannelDialog({
                 ]}
                 onChange={setLead}
               />
-              {leadShown && (
+              {leadShown && planFirst && (
                 <label className="mt-1.5 flex items-start gap-2">
                   <input
                     type="checkbox"

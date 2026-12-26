@@ -415,12 +415,12 @@ export const channelMessages = {
     en: 'Assign simple requests to the best-fit member',
   },
   'channels.dialog.leadRouteHint': {
-    zh: '一个人就能做完的，牵头按各成员的职责和忙闲挑一个直接派过去，卡上能改派、撤回；关掉时都先出流程草稿',
-    en: 'If one member can finish it, the lead picks the best fit by role and workload and assigns it right away; you can reassign or cancel it on the card. Off: everything becomes a flow draft first',
+    zh: '启用首次拟计划时，只有一步的计划可直接派出。手动选择拟计划仍需确认。',
+    en: 'When planning the first request, a single step can start automatically. Manually requested plans still require approval.',
   },
   'channels.dialog.leadHint': {
-    zh: '不写 @ 的需求会交给牵头成员拆成流程草稿，你确认后才开始；只是问题时它直接回答',
-    en: 'Requests without an @ go to the lead member, who splits them into a flow draft; nothing starts until you confirm. If it is only a question, the lead just answers.',
+    zh: '不写 @ 时由主 Agent 接收消息。它可以独立处理，也可以通过频道工具分工。',
+    en: 'The lead handles messages without an @ and can work alone or delegate through channel tools.',
   },
   'channels.relay.rules': { zh: '接力规则', en: 'Relay rules' },
   'channels.relay.hops': { zh: 'AI 之间最多接力', en: 'AI members hand off at most' },
@@ -1268,8 +1268,8 @@ export const channelMessages = {
   'channels.route.refineHint': { zh: '交给拟它的 {name} 改', en: '{name}, who is drafting it, revises it' },
   'channels.route.lead': { zh: '牵头 {name}', en: 'Lead {name}' },
   'channels.route.leadHint': {
-    zh: '它会派给合适的人，活大就拆成流程；只是问题就直接答',
-    en: 'It assigns the right member, splits bigger work into a flow, or just answers a question',
+    zh: '由主 Agent 自主决定是否列计划或请成员协助',
+    en: 'The lead decides whether to plan or ask other members for help',
   },
   'channels.route.continueHint': {
     zh: '接着「{title}」，在它的对话里直接做',
@@ -1383,10 +1383,10 @@ export const channelMessages = {
     zh: '只看不改。看完会先把要你定的一次问完，再出完整计划。',
     en: 'Read-only. It will ask everything you need to decide in one go, then write the full plan.',
   },
-  'channels.dialog.planFirst': { zh: '@ 派活先出计划', en: 'Plan before @ assignments' },
+  'channels.dialog.planFirst': { zh: '首次接活先拟计划', en: 'Plan before the first assignment' },
   'channels.dialog.planFirstHint': {
-    zh: '@ 一个 AI 派新活时，它先问清楚、出计划，你确认开工才动手',
-    en: 'When you @ one AI with new work, it asks first and drafts a plan; work starts only when you start it',
+    zh: '开启后，成员首次接活先拟只读计划。也可以在输入框单独为某条消息开启。',
+    en: 'Start the first task in read-only planning mode. You can also request a plan for a single message.',
   },
   'channels.flow.step.answered': { zh: '收到回答，马上接着做', en: 'Got your answer, continuing' },
   'channels.flow.step.delivered': { zh: '已交付', en: 'Delivered' },

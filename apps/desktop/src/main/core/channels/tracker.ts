@@ -457,6 +457,11 @@ export function trackEvent(run: TaskRun, event: EngineEvent, now = Date.now()): 
     if (next === run) return none
     const patch: Partial<ChannelTask> = {}
     if (next.progress !== run.progress) patch.progress = next.progress
+    if (event.item.kind === 'todo' && !run.flow && !run.team) {
+      patch.agentPlan = event.item.steps
+        .slice(0, 50)
+        .map(s => ({ text: s.text.slice(0, STEP_TEXT_MAX), status: s.status }))
+    }
     if (next.activity !== run.activity) patch.activity = next.activity ?? null
     return { run: next, patch: Object.keys(patch).length ? patch : null, finish: null }
   }

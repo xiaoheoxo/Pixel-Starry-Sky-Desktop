@@ -357,6 +357,11 @@ describe('任务状态跟踪（§5.1）', () => {
         ],
       })
       const r = feed(run(), [begin, started(todo('in_progress'))]).run
+      const final = trackEvent(r, completed(todo('completed')))
+      expect(final.patch?.agentPlan).toEqual([
+        { text: '第一步', status: 'completed' },
+        { text: '第二步', status: 'completed' },
+      ])
       expect(r.activity?.plan).toBe('第二步')
       expect(r.progress).toEqual({ done: 1, total: 2 })
       expect(feed(r, [completed(todo('completed'))]).run.activity?.plan).toBeNull()

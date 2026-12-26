@@ -155,7 +155,7 @@ describe('planPresetMembers / formFromPreset', () => {
       notes: '',
       members: [],
       relay: false,
-      planFirst: true,
+      planFirst: false,
       leadRoute: true,
       lead: '',
       notify: 'all',
@@ -191,7 +191,7 @@ describe('createFromForm', () => {
     members: ['a'],
     notes: ' 说明 ',
     relay: true,
-    planFirst: false,
+    planFirst: true,
     lead: 'a',
   })
   const fake = (failOn?: (patch: Record<string, unknown>) => boolean) => {
@@ -213,7 +213,7 @@ describe('createFromForm', () => {
     const result = await createFromForm(actions, { name: 'n', topic: null, projectId: 'p1' }, form())
     expect(result).toEqual({ id: 'new', failed: [] })
     expect(actions.calls[0]).toEqual(['create', { name: 'n', topic: null, projectId: 'p1', memberIds: ['a'] }])
-    expect(actions.calls[1]).toMatchObject(['update', 'new', { notes: '说明', relay: true, planFirst: false }])
+    expect(actions.calls[1]).toMatchObject(['update', 'new', { notes: '说明', relay: true, planFirst: true }])
     expect(actions.calls[2]).toEqual(['update', 'new', { lead: 'a' }])
   })
   it('空白不写默认值', async () => {

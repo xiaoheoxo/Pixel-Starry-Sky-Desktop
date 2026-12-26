@@ -16,6 +16,7 @@ afterEach(async () => {
 /** 只实现工具要用的几个方法：记下调用 */
 function fakeChannels(calls: unknown[][]): Channels {
   return {
+    toolScope: () => 'shared',
     sessionMember: (id: string) => (id === 's1' ? { memberId: 'm1', tools: { mode: 'only', ids: ['x'] } } : null),
     toolRead: (...args: unknown[]) => (calls.push(['read', ...args]), '读到了'),
     toolThread: (...args: unknown[]) => (calls.push(['thread', ...args]), '串'),
@@ -35,7 +36,8 @@ const record = (id: string) => ({ id }) as SessionRecord
 describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
   it('只给本机的频道会话；令牌认出调用方会话，参数传给频道服务，出错变成工具错误', async () => {
     const calls: unknown[][] = []
-    server = channelToolsServer(() => fakeChannels(calls))
+    const channels = fakeChannels(calls)
+    server = channelToolsServer(() => channels)
     expect(await server.forSession(record('other'))).toBeNull()
     expect(await server.forSession(record('ssh-ab~s1'))).toBeNull()
     const own = await server.forSession(record('s1'))
@@ -53,6 +55,13 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
       'thread_read',
       'session_read',
       'channel_reply',
+      'assign_task',
+      'send_message',
+      'get_status',
+      'read_conversation',
+      'wait',
+      'stop',
+      'update_plan',
       'task_propose',
       'task_handover',
       'member_list',
@@ -68,6 +77,17 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(tools.every(t => t._meta?.['anthropic/alwaysLoad'] === true)).toBe(true)
     expect(tools.find(t => t.name === 'channel_read')?.annotations?.readOnlyHint).toBe(true)
     expect(tools.find(t => t.name === 'member_list')?.annotations?.readOnlyHint).toBe(true)
+    channels.toolScope = () => 'lead'
+    const leadTools = (await client.listTools()).tools.map(t => t.name)
+    expect(leadTools).toEqual(expect.arrayContaining(['member_list', 'assign_task', 'update_plan', 'user_ask']))
+    expect(leadTools).not.toContain('task_done')
+    expect(leadTools).not.toContain('task_handover')
+    channels.toolScope = () => 'member'
+    const peerTools = (await client.listTools()).tools.map(t => t.name)
+    expect(peerTools).toContain('task_propose')
+    expect(peerTools).not.toContain('stop')
+    expect(peerTools).not.toContain('assign_task')
+    channels.toolScope = () => 'shared'
     const doneSchema = tools.find(t => t.name === 'task_done')?.inputSchema as {
       properties?: Record<string, { items?: { properties?: Record<string, unknown> } }>
     }
@@ -94,6 +114,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
     expect(text(await client.callTool({ name: 'task_propose', arguments: { member: '文档', request: '写' } }))).toBe(
       '已提议',
     )
+    await client.callTool({ name: 'assign_task', arguments: { member: '文档', request: '检查说明' } })
     const missing = await client.callTool({ name: 'channel_reply', arguments: {} })
     expect(missing.isError).toBe(true)
     expect(text(missing)).toContain('缺少参数 text')
@@ -113,6 +134,7 @@ describe('频道工具 MCP（docs/ui/channels-collab-v2.md §1）', () => {
       ['sessionRead', 's1', 's2', { turn: 1, count: 2 }],
       ['reply', 's1', '进展'],
       ['propose', 's1', '文档', '写'],
+      ['propose', 's1', '文档', '检查说明', true],
       ['wakeup', 's1', { text: '看 CI', after_minutes: 30 }],
     ])
   })

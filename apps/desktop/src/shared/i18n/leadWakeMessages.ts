@@ -15,8 +15,8 @@ export const leadWakeMessages = {
     en: 'Call the lead when a member hands back a result',
   },
   'channels.dialog.leadWakeHint': {
-    zh: '牵头经手的活，成员做完、回复里没 @ 别人时，牵头决定接着派、问你、总结还是不说话。要开着「允许 AI 成员互相派活」；只开「牵头派活自动放行」时只叫自动派出的活',
-    en: 'For work the lead handed out: when a member finishes without @-ing anyone, the lead decides whether to assign more, ask you, sum up or stay quiet. Needs "Let AI members assign work to each other"; with only lead auto-approve on, it is called for auto-sent work only',
+    zh: '主 Agent 已结束本轮时，让成员的结果、失败或停止通知回到原会话。无需开启成员互派。',
+    en: 'Resume the original lead conversation when an assigned task finishes, fails or stops. Member handoffs are optional.',
   },
   'channels.dialog.leadDispatchOnly': { zh: '牵头只派活不动手', en: 'Lead only assigns, never edits' },
   'channels.dialog.leadDispatchOnlyHint': {
@@ -24,8 +24,8 @@ export const leadWakeMessages = {
     en: 'The lead only assigns and coordinates; it does not change code or files itself',
   },
   'channels.dialog.leadRules': {
-    zh: '什么时候叫牵头：不写 @ 的需求；牵头经手的活，成员交回结果、没 @ 别人。不叫：消息里 @ 了人（照 @ 交接）、牵头自己的回复、流程里的步骤、成员问你的事（「需要你决定」）。牵头在这件事上已经有卡没做完时，新的结果并进那张卡。',
-    en: 'The lead is called for requests without an @, and when a member hands back work the lead gave out without @-ing anyone. Not called when a message @-mentions someone (that is the handoff), for the lead’s own replies, flow steps, or questions for you ("Needs your decision"). If the lead already has an unfinished card for this work, new results join that card.',
+    zh: '主 Agent 可以独立完成任务，也可以随时请成员协助。派活仍遵循你的审批和用量设置。',
+    en: 'The lead can work independently or ask members for help. Your approval and usage settings still apply.',
   },
   'channels.agent.sameDir': { zh: '同一目录有活在做时', en: 'When the same folder is busy' },
   'channels.agent.sameDirHint': {

@@ -12,6 +12,7 @@ import type {
   Item,
   SearchFragment,
   SessionSettings,
+  TodoStep,
 } from '@pixelsky/protocol'
 
 export type ChannelAgentStatus = 'idle' | 'running' | 'waiting' | 'offline'
@@ -338,7 +339,7 @@ export interface Channel {
   maxRejects?: number
   /** 进行中的活多久没新动静就提醒（分钟）；没写按 15 */
   stalledMinutes?: number
-  /** 牵头成员（docs/ui/channels-pipeline.md §8.3）：不带 @ 的需求交给它拆成流程；null / 没写是不启用 */
+  /** 牵头成员（docs/ui/channels-pipeline.md §8.3）：不带 @ 的需求由它接手；null / 没写是不启用 */
   lead?: string | null
   /** 不带 @ 的话默认交给谁（docs/ui/channels-simplify.md §5.2）；null / 没写是牵头（没设牵头就没人接） */
   replyTo?: ChannelReplyTo | null
@@ -355,7 +356,7 @@ export interface Channel {
   leadAuto?: LeadAutoRules
   /** 这个频道设过自动放行（升级前的频道没设过：设了牵头时提示一次可以打开） */
   leadAutoSet?: boolean
-  /** @ 一个 AI 派新活时先让它出计划，商量好、点开工才动手；没写按默认（开） */
+  /** @ 一个 AI 派新活时先让它出计划，商量好、点开工才动手；默认由成员自主决定 */
   planFirst?: boolean
   /** 每天定时运行的流程（§10.3），只有本机频道 */
   schedules?: FlowSchedule[]
@@ -866,6 +867,8 @@ export interface ChannelMemberChange {
 export type MemberChangeAction = 'accept' | 'dismiss' | 'undo' | 'adjusted'
 
 export interface ChannelProposal {
+  /** 主 Agent 发起的异步任务，人工批准后仍能找到原任务。 */
+  parentTaskId?: string
   assigneeId: string
   request: string
   state: 'open' | 'sent' | 'dismissed'
@@ -901,6 +904,10 @@ export interface ChannelAttachments {
 
 /** 派给 AI 成员的一项活；状态变化时原地更新，不追加新消息 */
 export interface ChannelTask extends ChannelMessageBase {
+  /** 仅关联本频道内由主 Agent 派出的子任务。 */
+  parentTaskId?: string
+  /** 仅用于展示，更新计划不创建流程、派活或改变执行权限。 */
+  agentPlan?: TodoStep[]
   kind: 'task'
   /** 这项活还带着哪些消息的附件：交活的成员手上的、追加要求带的（run.attach 只管当前这一轮发什么） */
   attach?: string[]

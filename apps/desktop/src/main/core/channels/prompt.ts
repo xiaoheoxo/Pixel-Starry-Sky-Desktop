@@ -303,6 +303,10 @@ export interface DispatchInput {
   handoff?: Handoff | null
   /** 频道允许 AI 成员互相派活：频道里其他 AI 成员（名字、职责第一行）；不允许时 null */
   peers?: { name: string; role: string }[] | null
+  /** 牵头会话始终知道可用成员，与成员互相派活的开关无关。 */
+  leadMembers?: string[]
+  leadWake?: boolean
+  dispatchOnly?: boolean
   /** 会话挂了频道工具（pixelsky_channel）：说明能翻更早的讨论、在串里回复、提议派活；relay 时还能直接交接 */
   tools?: { relay: boolean; auto?: { perBatch: number } | null } | null
 }
@@ -411,6 +415,30 @@ function pinnedRefs(lines: string[]): string[] {
   return out
 }
 
+function leadContext({ locale, leadMembers = [], leadWake, dispatchOnly }: DispatchInput): string {
+  const english = en(locale)
+  return [
+    english
+      ? 'You lead this channel. Use pixelsky_channel to collaborate.'
+      : '你是这个频道的主 Agent，可通过 pixelsky_channel 协作。',
+    dispatchOnly &&
+      (english
+        ? 'The user wants you to coordinate only. Delegate edits.'
+        : '用户指定你只负责协调，修改工作请交给成员。'),
+    leadWake === false
+      ? english
+        ? 'Auto-wake is off. Use get_status or wait for results.'
+        : '自动唤醒已关闭，可用 get_status 或 wait 查看结果。'
+      : english
+        ? 'Results of assign_task come back automatically.'
+        : 'assign_task 派出的任务会自动回传结果。',
+    english ? 'Available members' : '可用成员',
+    ...(leadMembers.length ? leadMembers.map(line => '- ' + line) : [english ? '(none)' : '（暂无）']),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 /** 第一次派给一个会话的提示词（§4.2） */
 export function dispatchPrompt(input: DispatchInput): string {
   const { locale, channel } = input
@@ -435,6 +463,7 @@ export function dispatchPrompt(input: DispatchInput): string {
     parts.push(
       `The request:\n${[input.request.trim(), attachedNote(input.attached?.images ?? 0, input.attached?.files ?? 0, locale)].filter(Boolean).join('\n')}`,
     )
+    if (input.leadMembers) return [...parts, leadContext(input)].join('\n\n')
     if (input.peers?.length) parts.push(peersText(input.peers, locale))
     if (input.tools) parts.push(toolsText(input.tools, locale))
     parts.push(
@@ -458,6 +487,7 @@ export function dispatchPrompt(input: DispatchInput): string {
     parts.push(
       `这次的要求：\n${[input.request.trim(), attachedNote(input.attached?.images ?? 0, input.attached?.files ?? 0, locale)].filter(Boolean).join('\n')}`,
     )
+    if (input.leadMembers) return [...parts, leadContext(input)].join('\n\n')
     if (input.peers?.length) parts.push(peersText(input.peers, locale))
     if (input.tools) parts.push(toolsText(input.tools, locale))
     parts.push(

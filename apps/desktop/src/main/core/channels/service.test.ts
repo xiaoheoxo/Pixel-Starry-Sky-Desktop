@@ -981,7 +981,7 @@ describe('协作频道：聊天派的活（消息通道）', () => {
     expect(after.root).toBeNull()
   })
 
-  it('聊天发的短话也交给牵头；电脑上的短话照旧不交', async () => {
+  it('聊天和电脑上的短话都交给牵头，进行中追加到同一张卡', async () => {
     // 牵头要有频道工具（本机成员）
     const c = await open({ channelTools: true })
     const a = await c.saveMember(null, agent('小明'))
@@ -992,8 +992,9 @@ describe('协作频道：聊天派的活（消息通道）', () => {
     await settle()
     const n = tasks(c, ch).length
     expect(n).toBeGreaterThan(0)
-    await c.post(ch, { text: '看看', clientId: '2' })
+    const next = await c.post(ch, { text: '看看', clientId: '2' })
     await settle()
+    expect(next.message.handed?.memberId).toBe(a)
     expect(tasks(c, ch)).toHaveLength(n)
   })
 

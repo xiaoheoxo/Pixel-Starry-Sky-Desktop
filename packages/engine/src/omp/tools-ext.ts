@@ -8,8 +8,19 @@ import { join } from 'node:path'
 /** JSON：[{ name, url, token }]。扩展读到后马上从进程环境里拿掉，模型跑的命令看不到令牌 */
 export const OMP_TOOLS_ENV = 'PIXELSKY_OMP_TOOLS'
 
-/** 频道流程按会话认人：子智能体调了就算主智能体交付、提问，只留给主智能体（同 packages/cli/src/tools/subagent.ts） */
-const PARENT_ONLY = ['task_done', 'member_ask', 'user_ask'].map(name => `mcp__pixelsky_channel__${name}`)
+/** 频道工具按会话认人，派活和任务控制只属于主会话：子智能体调了就算主智能体交付、提问，只留给主智能体（同 packages/cli/src/tools/subagent.ts） */
+const PARENT_ONLY = [
+  'task_done',
+  'member_ask',
+  'user_ask',
+  'assign_task',
+  'send_message',
+  'stop',
+  'wait',
+  'get_status',
+  'read_conversation',
+  'update_plan',
+].map(name => `mcp__pixelsky_channel__${name}`)
 
 export const OMP_TOOLS_SOURCE = `// 像素星空写的文件，每次启动会覆盖。把应用自己的本机工具服务注册成 oh-my-pi 的工具
 const PARENT_ONLY = new Set(${JSON.stringify(PARENT_ONLY)})

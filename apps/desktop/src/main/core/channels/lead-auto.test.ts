@@ -143,6 +143,133 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
+describe('主 Agent 自主协作', () => {
+  it('普通消息直接开工，互派关着也有名单；更新计划不会进入只读流程或触发派活', async () => {
+    const c = await open({ planFirst: undefined })
+    const lead = await c.saveMember(null, agent('主理人'))
+    const peer = await c.saveMember(null, agent('同事', { instructions: '检查兼容性' }))
+    const ch = await c.create({ name: 'web', memberIds: [lead, peer] })
+    await c.update(ch, { lead })
+    await c.post(ch, { text: '继续', clientId: 'short' })
+    await settle()
+    const [s] = sends()
+    expect(c.toolScope(s.sessionId)).toBe('lead')
+    expect(s.text).toContain('同事 · claude · 检查兼容性')
+    expect(s.text).not.toMatch(/task_done|模板|计划模式|task_propose/)
+    expect(records[s.sessionId].permissionMode).not.toBe('plan')
+    const steps = [{ text: '收集信息', status: 'in_progress' }]
+    c.toolUpdatePlan(s.sessionId, steps)
+    expect(tasks(c, ch)[0].agentPlan).toEqual(steps)
+    expect(() => c.toolUpdatePlan(s.sessionId, [{ text: '编译', status: 'wrong' }])).toThrow()
+    c.toolUpdatePlan(s.sessionId, [])
+    expect(tasks(c, ch)[0].agentPlan).toEqual([])
+    finish(c, s, '已经完成')
+    await settle()
+    expect(texts(c, ch).some(t => t.flow)).toBe(false)
+    expect(sends()).toHaveLength(1)
+    await expect(c.toolPropose(s.sessionId, '同事', '修改', true)).rejects.toThrow('主 Agent')
+  })
+
+  it('派活后可追加消息，成员最终结果回到原会话；同一回复里提及成员也不重复派活', async () => {
+    const c = await open()
+    const { ch, s } = await withLead(c)
+    await c.update(ch, { relay: true })
+    const receipt = await c.toolPropose(s.sessionId, '前端', '检查按钮', true)
+    await settle()
+    const [parent, child] = tasks(c, ch)
+    expect(c.toolScope(child.sessionId!)).toBe('member')
+    expect(child.parentTaskId).toBe(parent.id)
+    expect(receipt).toContain(child.id)
+    expect(c.toolStatus(s.sessionId)).toContain(child.id)
+    await expect(c.toolStop(s.sessionId, parent.id)).rejects.toThrow('当前任务')
+    await expect(c.toolStop(child.sessionId!, child.id)).rejects.toThrow('主 Agent')
+    await c.toolSendMessage(s.sessionId, child.id, '也检查深色模式')
+    finish(c, s, '已请 @前端 检查')
+    finish(c, sends()[1], '检查完了')
+    await settle()
+    expect(sends()).toHaveLength(3)
+    expect(sends()[2]).toMatchObject({ sessionId: child.sessionId, text: expect.stringContaining('也检查深色模式') })
+    finish(c, sends()[2], '深色模式正常')
+    await settle()
+    expect(sends()).toHaveLength(4)
+    expect(sends()[3]).toMatchObject({ sessionId: s.sessionId, text: expect.stringContaining('深色模式正常') })
+    expect(tasks(c, ch)).toHaveLength(2)
+    expect(tasks(c, ch)[0]).toMatchObject({ id: parent.id, round: 2 })
+    expect(c.toolStatus(s.sessionId, child.id)).toContain('done')
+  })
+
+  it('成员还没交回时，用户追问仍能管理原任务，失败回执进入同一会话', async () => {
+    const c = await open()
+    const { ch, s } = await withLead(c)
+    await c.toolPropose(s.sessionId, '前端', '运行构建', true)
+    await settle()
+    const [parent, child] = tasks(c, ch)
+    expect(texts(c, ch).find(m => m.proposal?.taskId === child.id)?.threadId).toBe(parent.id)
+    finish(c, s, '等构建结果')
+    const posted = await c.post(ch, { text: '进度呢', clientId: 'follow' })
+    await settle()
+    expect(posted.tasks).toEqual([parent.id])
+    expect(c.toolStatus(s.sessionId, child.id)).toContain('运行构建')
+    finish(c, sends()[2], '正在构建')
+    const member = sends()[1]
+    c.hostEvent(
+      ev(member.sessionId, {
+        type: 'item_completed',
+        item: { kind: 'user', id: member.clientMessageId, text: '', createdAt: 0, turnId: 'build' },
+      }),
+    )
+    c.hostEvent(
+      ev(member.sessionId, { type: 'turn_completed', turnId: 'build', outcome: 'failed', error: '构建工具不可用' }),
+    )
+    c.hostEvent(ev(member.sessionId, { type: 'queue', items: [], paused: true }))
+    await settle()
+    expect(sends()[3]).toMatchObject({ sessionId: s.sessionId, text: expect.stringContaining('构建工具不可用') })
+    expect(tasks(c, ch)).toHaveLength(2)
+  })
+
+  it('停止主任务后，迟到的成员结果只留在频道，不重新开工', async () => {
+    const c = await open()
+    const { ch, s } = await withLead(c)
+    await c.toolPropose(s.sessionId, '后端', '检查服务', true)
+    await settle()
+    await c.taskAction(tasks(c, ch)[0].id, 'stop')
+    finish(c, sends()[1], '检查完毕')
+    await settle()
+    expect(tasks(c, ch).map(t => t.status)).toEqual(['stopped', 'done'])
+    expect(sends()).toHaveLength(2)
+  })
+
+  it('等待期间直接收到结果，退出等待后不再触发第二次唤醒', async () => {
+    const c = await open()
+    const { ch, s } = await withLead(c)
+    await c.toolPropose(s.sessionId, '前端', '检查界面', true)
+    await settle()
+    const child = tasks(c, ch)[1]
+    const waiting = c.toolWait(s.sessionId, [child.id])
+    finish(c, sends()[1], '没有问题')
+    expect(await waiting).toContain('没有问题')
+    finish(c, s, '都好了')
+    await settle()
+    expect(sends()).toHaveLength(2)
+  })
+
+  it('人工放行仍关联原任务，子任务被取消时通知主 Agent，不新增唤醒卡', async () => {
+    const c = await open()
+    const { ch, s } = await withLead(c)
+    await c.setLeadAutoPolicy('locked')
+    expect(await c.toolPropose(s.sessionId, '前端', '看一下日志', true)).toContain('等用户决定')
+    const proposal = texts(c, ch).at(-1)!
+    expect(tasks(c, ch)).toHaveLength(1)
+    const child = await c.proposal(ch, proposal.id, true)
+    await settle()
+    await c.toolStop(s.sessionId, child!)
+    finish(c, s, '等待回传')
+    await settle()
+    expect(tasks(c, ch)[1].status).toBe('stopped')
+    expect(sends().at(-1)).toMatchObject({ sessionId: s.sessionId, text: expect.stringContaining('stopped') })
+  })
+})
+
 describe('牵头派活自动放行', () => {
   it('新频道按全局策略默认开；牵头的提议直接派出，挂在牵头这张卡的接力链上；别的成员照旧出提议卡', async () => {
     const c = await open()
