@@ -28,6 +28,7 @@ import { ImagePreview } from './ImagePreview'
 import { PdfPreview } from './PdfPreview'
 import { OfficePreview } from './OfficePreview'
 import { ExternalFileButton } from './ExternalFileButton'
+import { FileToolbar } from './FileToolbar'
 import { FileBreadcrumbs } from './FileBreadcrumbs'
 import { isDemo } from '@/data'
 import { canPreviewHtml, previewHtml } from '@/features/files/htmlPreview'
@@ -41,6 +42,7 @@ const WRAP_KEY = 'pixelsky.editor.wrap'
 export function FileEditor({
   id,
   active,
+  movableToolbar = false,
   explorer,
   onMoveToChat,
   extensions,
@@ -51,6 +53,7 @@ export function FileEditor({
 }: {
   id: string
   active: boolean
+  movableToolbar?: boolean
   explorer?: ReactNode
   onMoveToChat?: () => void
   /** 代码模式的审查、透镜等扩展，原样传给 CodeEditor */
@@ -129,7 +132,7 @@ export function FileEditor({
         className="flex min-h-10 shrink-0 flex-wrap items-start gap-1 border-b border-line-layout px-3 py-1"
       >
         <FileBreadcrumbs tab={tab}>{crumbExtra}</FileBreadcrumbs>
-        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center gap-1">
+        <FileToolbar movable={movableToolbar}>
           {!controlled && previewable(tab.path) && (
             <IconButton
               icon={Eye}
@@ -224,7 +227,7 @@ export function FileEditor({
               }}
             />
           )}
-        </div>
+        </FileToolbar>
       </div>
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
