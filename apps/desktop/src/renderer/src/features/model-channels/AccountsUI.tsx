@@ -1,7 +1,7 @@
 // 订阅账号多开的界面件（docs/ui/engine-accounts.md §6，样式稿 docs/ui/multi-account-mockup.html）：
 // 账号选择列表（授权卡片的「切换账号」下拉、模型菜单的子菜单共用）、添加 / 重新登录的进度行
 import { useEffect, useState } from 'react'
-import { Check, Plus, Users, Pencil } from 'lucide-react'
+import { Check, CircleAlert, Plus, Users, Pencil, RefreshCw } from 'lucide-react'
 import type { AccountEngine, EngineAccount, QuotaWindow } from '@pixelsky/protocol'
 import type { MagpieAccount } from '../../../../shared/types/engine'
 import { openAuthDialog } from './authDialogStore'
@@ -95,6 +95,59 @@ export function PlanTag({ engine, plan }: { engine: AccountEngine; plan: string 
   return info ? <PlanBadge label={info.label} tone={info.tone} /> : null
 }
 
+/** 账号菜单与管理页共用。打开时允许使用缓存，点刷新才请求所有账号的明细。 */
+export function AccountsQuotaRefresh({ engine, showLabel }: { engine: AccountEngine; showLabel?: boolean }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const [refreshing, setRefreshing] = useState(true)
+  useEffect(() => {
+    let active = true
+    setRefreshing(true)
+    void loadAccountsQuota(engine).then(() => {
+      if (active) setRefreshing(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [engine])
+  const refresh = async (): Promise<void> => {
+    setRefreshing(true)
+    const ok = await loadAccountsQuota(engine, true)
+    setRefreshing(false)
+    if (!ok) toast(t('accounts.quotaFailed'))
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => void refresh()}
+      disabled={refreshing}
+      aria-busy={refreshing}
+      title={t('accounts.refreshQuota')}
+      aria-label={showLabel ? undefined : t('accounts.refreshQuota')}
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50',
+        showLabel ? 'h-6 gap-1 px-1.5 text-label' : 'size-7',
+      )}
+    >
+      <RefreshCw size={13} className={cn(refreshing && 'animate-spin')} />
+      {showLabel && t('quota.refresh.label')}
+    </button>
+  )
+}
+
+export function AccountQuotaWarning({ stale, compact }: { stale: boolean; compact?: boolean }) {
+  const { t } = useI18n()
+  const label = t('accounts.quotaFailed')
+  return (
+    <span
+      className="shrink-0 text-label text-warn"
+      title={t(stale ? 'settings.account.Store.staleHint' : 'account.useAccount.refreshFailedTryAgain')}
+    >
+      {compact ? <CircleAlert size={13} aria-label={label} /> : label}
+    </span>
+  )
+}
+
 function AccountQuotaBar({ period, window }: { period: '5h' | '7d'; window: QuotaWindow }) {
   const used = window.rejected ? 100 : window.usedPercent
   const percent = Math.round(used)
@@ -139,9 +192,6 @@ export function AccountPickList({
   const quota = useAccountsQuota(engine)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  useEffect(() => {
-    void loadAccountsQuota(engine)
-  }, [engine])
   if (!list) return null
   const pick = (id: string | null): void => {
     if (busy) return
@@ -158,11 +208,15 @@ export function AccountPickList({
   }
   return (
     <div data-account-list={engine} className="@container">
-      <p className="px-2 pt-1 pb-1.5 text-label text-fg-faint">
-        {heading ?? tr(onSelect ? 'accounts.forSession' : 'accounts.pickHint')}
-      </p>
+      <div className="flex items-center justify-between gap-2 pr-0.5 pb-0.5 pl-2">
+        <p className="min-w-0 text-label text-fg-faint">
+          {heading ?? tr(onSelect ? 'accounts.forSession' : 'accounts.pickHint')}
+        </p>
+        {list.accounts.length > 0 && <AccountsQuotaRefresh engine={engine} showLabel />}
+      </div>
       {list.accounts.map(a => {
-        const { short, week } = quotaWindows(quota.find(x => x.id === a.id))
+        const reading = quota.find(x => x.id === a.id)
+        const { short, week } = quotaWindows(reading)
         const current = a.id === (selected ?? list.current)
         const expired = a.status === 'expired'
         return (
@@ -222,6 +276,7 @@ export function AccountPickList({
                     </span>
                   ) : null}
                 </AccountIdentity>
+                {!expired && reading?.error && <AccountQuotaWarning compact stale={reading.windows.length > 0} />}
                 {!expired && (short || week) && (
                   <span className="flex shrink-0 flex-col gap-0.5 text-[10px] leading-[14px] text-fg-muted tabular-nums @[292px]:text-label">
                     {short && <AccountQuotaBar period="5h" window={short} />}

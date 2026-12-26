@@ -1,5 +1,5 @@
 import { translateMessage, type TranslationKey } from '@/i18n/core'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   ExternalLink,
   FolderOpen,
@@ -16,6 +16,9 @@ import {
 } from 'lucide-react'
 import { ENGINES, type ExtensionEntry, type ExtensionKind, type ExtensionScope } from '@pixelsky/protocol'
 import { Button, cn, IconButton, Popover, Switch } from '@/ui'
+import { scrollPaneOf } from '@/ui/scrollInPane'
+import { useMachines } from '@/features/machines/store'
+import { SettingsActions } from '../SettingRow'
 import { useSettingsWorkspace } from '../useSettingsWorkspace'
 import { useI18n } from '@/i18n/I18nProvider'
 import { HookList, HookWarning, needsHookAsk } from './hooks'
@@ -32,16 +35,24 @@ const NAMES: Record<ExtensionKind, TranslationKey> = {
   cli: 'plugins.cli',
   skill: 'plugins.import.skills',
 }
-const tabs: ExtensionKind[] = ['plugin', 'cli', 'skill']
+const tabs = ['plugin', 'cli'] as const
+type PluginTab = (typeof tabs)[number]
 
-export function PluginsSection() {
+export function PluginsSection({ section }: { section: 'plugins' | 'skills' }) {
+  const { t } = useI18n()
+  const machines = useMachines()
+  if (machines.currentId !== 'local') return <p className="text-ui text-fg-muted">{t('machines.remoteExtensions')}</p>
+  return <PluginSettings key={section} skills={section === 'skills'} />
+}
+
+function PluginSettings({ skills }: { skills: boolean }) {
   const { t } = useI18n()
   const workspace = useSettingsWorkspace(),
     bridge = window.pixelsky?.extensions
   const { state, error, setError, refresh } = useExtensionEntries(workspace)
   const settings = useSettings()
   const showMcp = () => leaveSettings(() => settings.openSettings('mcp'))
-  const [tab, setTab] = useState<ExtensionKind>('plugin'),
+  const [pluginTab, setPluginTab] = useState<PluginTab>('plugin'),
     [query, setQuery] = useState(''),
     [group, setGroup] = useState('all'),
     [range, setRange] = useState('global')
@@ -60,6 +71,7 @@ export function PluginsSection() {
   const scope: ExtensionScope =
     range === 'project' && workspace.path ? { kind: 'project', path: workspace.path } : { kind: 'global' }
   const entries = state?.entries ?? []
+  const tab = skills ? 'skill' : pluginTab
   const rows = (kind: ExtensionKind) => extensionRows(entries, kind)
   const shown = rows(tab).filter(
     row =>
@@ -68,6 +80,12 @@ export function PluginsSection() {
       (range === 'project' || row.entry.scope.kind === 'global'),
   )
   const selected = entries.find(e => e.id === detail)
+  const sectionRef = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    // 列表下方的条目和吸顶栏的添加按钮都会在列表上方展开内容。
+    if (sectionRef.current && (detail || form || importing || catalog))
+      scrollPaneOf(sectionRef.current)?.scrollTo({ top: 0 })
+  }, [detail, form, importing, catalog])
   const act = async (fn: () => Promise<unknown>, success = t('plugins.nextTurn')): Promise<void> => {
     if (busy) return
     setBusy(true)
@@ -105,13 +123,16 @@ export function PluginsSection() {
         .then(v => n === skillRequest.current && setNativeSkill(v.text))
         .catch(error => n === skillRequest.current && setError(error.message))
   }
-  const switchTab = (kind: ExtensionKind): void => {
-    setTab(kind)
-    setDetail(null)
-    setForm(null)
-    setAdding(false)
+  const switchTab = (kind: PluginTab): void => {
+    if (kind === pluginTab) return
+    leaveSettings(() => {
+      setPluginTab(kind)
+      setDetail(null)
+      setForm(null)
+      setAdding(false)
+    })
   }
-  const keyTab = (event: React.KeyboardEvent, kind: ExtensionKind): void => {
+  const keyTab = (event: React.KeyboardEvent, kind: PluginTab): void => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
     const next = tabs[(tabs.indexOf(kind) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
@@ -119,52 +140,62 @@ export function PluginsSection() {
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-extension-tab="${next}"]`)?.focus())
   }
   const input =
-    'min-w-0 max-w-full truncate rounded-md border border-line bg-surface px-2.5 py-2 text-list text-fg outline-none focus:border-accent-line'
+    'min-w-0 max-w-full truncate rounded-md border border-line bg-surface px-2.5 py-2 text-list text-fg outline-none focus:border-accent-line @max-[540px]/pane:flex-1'
+  const searchLabel = t(skills ? 'plugins.searchSkills' : tab === 'cli' ? 'plugins.searchCli' : 'plugins.search')
   return (
-    <section data-plugin-config data-setting-title={t('plugins.title')} className="flex min-w-0 flex-col gap-4">
-      <p className="text-meta text-fg-muted">{t('plugins.intro')}</p>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label={t('plugins.title')}
-          className="flex max-w-full flex-wrap rounded-lg bg-subtle p-0.5"
-        >
-          {tabs.map(kind => {
-            const Icon = ICONS[kind]
-            return (
-              <button
-                key={kind}
-                role="tab"
-                aria-selected={tab === kind}
-                tabIndex={tab === kind ? 0 : -1}
-                data-extension-tab={kind}
-                onKeyDown={e => keyTab(e, kind)}
-                onClick={() => switchTab(kind)}
-                className={cn(
-                  'press flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-list',
-                  tab === kind
-                    ? 'border-line bg-surface text-fg shadow-sm'
-                    : 'border-transparent text-fg-muted hover:text-fg',
-                )}
-              >
-                <Icon size={15} />
-                {t(NAMES[kind])}
-                <span className="text-meta tabular-nums text-fg-faint">{rows(kind).length}</span>
-              </button>
-            )
-          })}
-        </div>
-        <Button
-          variant="ghost"
-          icon={ExternalLink}
-          onClick={() => {
-            setCatalog(!catalog)
-            setForm(null)
-          }}
-        >
-          {t('plugins.catalog')}
-        </Button>
-      </div>
+    <section
+      ref={sectionRef}
+      data-plugin-config
+      data-setting-title={t(skills ? 'plugins.import.skills' : 'extensions.enginePlugins')}
+      className="flex min-w-0 flex-col gap-4"
+    >
+      {!skills && (
+        <>
+          <p className="text-meta text-fg-muted">{t('plugins.intro')}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label={t('plugins.title')}
+              className="flex max-w-full flex-wrap rounded-lg bg-subtle p-0.5"
+            >
+              {tabs.map(kind => {
+                const Icon = ICONS[kind]
+                return (
+                  <button
+                    key={kind}
+                    role="tab"
+                    aria-selected={tab === kind}
+                    tabIndex={tab === kind ? 0 : -1}
+                    data-extension-tab={kind}
+                    onKeyDown={e => keyTab(e, kind)}
+                    onClick={() => switchTab(kind)}
+                    className={cn(
+                      'press flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-list',
+                      tab === kind
+                        ? 'border-line bg-surface text-fg shadow-sm'
+                        : 'border-transparent text-fg-muted hover:text-fg',
+                    )}
+                  >
+                    <Icon size={15} />
+                    {t(NAMES[kind])}
+                    <span className="text-meta tabular-nums text-fg-faint">{rows(kind).length}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <Button
+              variant="ghost"
+              icon={ExternalLink}
+              onClick={() => {
+                setCatalog(!catalog)
+                setForm(null)
+              }}
+            >
+              {t('plugins.catalog')}
+            </Button>
+          </div>
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <select
           aria-label={t('connectors.configScope')}
@@ -192,17 +223,21 @@ export function PluginsSection() {
           <option value="managed">{t('connectors.sourceManaged')}</option>
           <option value="native">{t('plugins.native')}</option>
         </select>
-        <label className="flex min-w-36 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5">
+        <label className="flex min-w-36 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2.5 @max-[540px]/pane:basis-full">
           <Search size={14} className="shrink-0 text-fg-muted" />
           <input
-            aria-label={t('plugins.search')}
-            placeholder={t('plugins.search')}
+            aria-label={searchLabel}
+            placeholder={searchLabel}
             value={query}
             onChange={e => setQuery(e.target.value)}
             className="h-9 min-w-0 flex-1 bg-transparent text-list outline-none"
           />
         </label>
-        <IconButton icon={RefreshCw} label={t('plugins.refresh')} disabled={busy} onClick={() => void refresh()} />
+      </div>
+      <SettingsActions>
+        <Button icon={RefreshCw} disabled={busy} onClick={() => void refresh()}>
+          {t('plugins.refresh')}
+        </Button>
         <div className="relative">
           <Button
             variant="primary"
@@ -211,7 +246,7 @@ export function PluginsSection() {
             aria-expanded={adding}
             onClick={() => setAdding(!adding)}
           >
-            {t('plugins.add')}
+            {t(skills ? 'plugins.createSkill' : 'plugins.add')}
           </Button>
           <Popover
             layer="dialog"
@@ -252,7 +287,7 @@ export function PluginsSection() {
             )}
           </Popover>
         </div>
-      </div>
+      </SettingsActions>
       {message && (
         <p role="status" className="text-meta text-accent-fg">
           {message}
@@ -295,6 +330,8 @@ export function PluginsSection() {
       )}
       {importing && (
         <ImportApps
+          kind="skill"
+          projectDefault={range === 'project'}
           refTarget={workspace.ref}
           projectName={workspace.path ? workspace.name || workspace.path : null}
           projectPath={workspace.path ?? null}
@@ -488,7 +525,6 @@ export function PluginsSection() {
                         {!row.component && e.hooks?.length
                           ? ' · ' + e.hooks.length + ' ' + t('plugins.hooks.count')
                           : ''}
-                        {row.component ? ' · ' + t('system.enabledWithPlugin') : ''}
                       </span>
                     </button>
                     <span className="text-meta text-fg-muted">

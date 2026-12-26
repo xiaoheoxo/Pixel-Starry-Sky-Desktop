@@ -7,10 +7,6 @@ vi.hoisted(() => {
     removeEventListener: () => undefined,
   }
 })
-// 引擎插件弹窗单独验证。
-vi.mock('../plugins/PluginsSection', () => ({ PluginsSection: () => null }))
-// 机器 store 的 hook 没有服务端快照，静态渲染时换成固定值
-vi.mock('@/features/machines/store', () => ({ useMachines: () => ({ currentId: 'local' }) }))
 import { I18nProvider } from '@/i18n/I18nProvider'
 import { openExtDetail, openExtTab } from '@/features/extstore/nav'
 import { ExtTabs } from './ExtTabs'
@@ -19,7 +15,7 @@ import { ExtensionsSection } from './ExtensionsSection'
 const render = (): string =>
   renderToStaticMarkup(
     <I18nProvider>
-      <ExtensionsSection pluginsOpen={false} onPluginsChange={() => {}} />
+      <ExtensionsSection />
     </I18nProvider>,
   )
 
@@ -42,7 +38,8 @@ describe('ExtensionsSection 页签', () => {
     expect(html).toMatch(/id="ext-tab-discover"[^>]*aria-selected="true"/)
     expect(html).toContain('data-ext-discover')
     expect(html).toContain('从文件夹加载')
-    expect(html).toContain('引擎插件')
+    expect(html).toContain('全部重新加载')
+    expect(html).not.toContain('引擎插件')
     openExtTab('installed')
   })
 

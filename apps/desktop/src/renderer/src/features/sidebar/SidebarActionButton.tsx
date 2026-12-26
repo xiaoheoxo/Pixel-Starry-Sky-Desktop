@@ -6,6 +6,7 @@ import { useFeedbackUnread } from '@/features/feedback/store'
 import { useSidebarPrefs } from '@/features/appearance/sidebar'
 import { getSidebarIcon, type FooterAction } from '@/features/appearance/sidebarIcons'
 import { useSettings } from '@/features/settings/SettingsProvider'
+import { isExtensionSection } from '@/features/settings/sectionId'
 import { OPEN_SETTINGS, withShortcut } from '@/features/layout/shortcuts'
 import { readTodayUsage } from '@/features/usage/source'
 import { formatShortCost } from '@/features/usage/format'
@@ -37,11 +38,10 @@ export function SidebarActionButton({ action, compact = false }: { action: Foote
           ? `${tr('nav.TopNav.usage')}\n${today}`
           : tr('nav.TopNav.usage')
   const section = action === 'plugins' || action === 'usage' ? action : undefined
+  const activeSection = isExtensionSection(settings.section) ? 'plugins' : settings.section
   const active =
     settings.open &&
-    (action === 'settings'
-      ? !['plugins', 'usage', 'mobile', 'extensions'].includes(settings.section)
-      : settings.section === section)
+    (action === 'settings' ? !['plugins', 'usage', 'mobile'].includes(activeSection) : activeSection === section)
 
   const button = (
     <IconButton

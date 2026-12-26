@@ -147,8 +147,17 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'plugins',
-    title: allMessages['plugins.title'].zh,
-    keywords: '插件 Skills 技能 命令行 CLI plugin extension',
+    get title() {
+      return tr('extensions.enginePlugins')
+    },
+    keywords: `${allMessages['plugins.title'].zh} ${allMessages['plugins.cli'].zh} ${allMessages['extensions.enginePlugins'].zh} CLI engine plugins extension`,
+  },
+  {
+    section: 'skills',
+    get title() {
+      return tr('plugins.import.skills')
+    },
+    keywords: `${allMessages['plugins.manageSkills'].zh} ${allMessages['plugins.createSkill'].zh} ${allMessages['plugins.newSkill'].zh} Skills SKILL.md`,
   },
   {
     section: 'extensions',

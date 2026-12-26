@@ -9,11 +9,9 @@ import { tr } from '@/i18n/core'
 // 从本机其他软件导入（docs/ui/extension-remaining-plan.md §H，示意图 docs/ui/import-from-apps-mockup.html）：
 // 第 1 步选软件（没找到配置的灰着），第 2 步勾选、选范围。已有同名的默认不勾，勾了导入后自动改名。
 
-const KIND_ORDER: Array<ImportItem['kind']> = ['mcp', 'skill']
-
 export function ImportApps({
   refTarget,
-  mcpOnly = false,
+  kind,
   projectDefault,
   projectName,
   projectPath,
@@ -21,7 +19,7 @@ export function ImportApps({
   onCancel,
 }: {
   refTarget: WorkspaceRef | null
-  mcpOnly?: boolean
+  kind: ImportItem['kind']
   projectDefault?: boolean
   /** 当前项目名；没有项目时只能装到全局 */
   projectName: string | null
@@ -42,16 +40,12 @@ export function ImportApps({
     let alive = true
     bridge
       ?.scanApps(refTarget)
-      .then(
-        r =>
-          alive &&
-          setScans(mcpOnly ? r.map(scan => ({ ...scan, items: scan.items.filter(item => item.kind === 'mcp') })) : r),
-      )
+      .then(r => alive && setScans(r.map(scan => ({ ...scan, items: scan.items.filter(item => item.kind === kind) }))))
       .catch(e => alive && setError((e as Error).message))
     return () => {
       alive = false
     }
-  }, [bridge, refTarget, mcpOnly])
+  }, [bridge, refTarget, kind])
 
   const current = scans?.find(s => s.app === app) ?? null
   const choose = (s: ImportAppScan): void => {
@@ -107,7 +101,7 @@ export function ImportApps({
             <button type="button" className="press no-drag text-accent-fg" onClick={() => setApp(null)}>
               ‹ {tr('plugins.import.back')}
             </button>
-          ) : mcpOnly ? (
+          ) : kind === 'mcp' ? (
             tr('mcp.importApps')
           ) : (
             tr('plugins.import.intro')
@@ -120,14 +114,9 @@ export function ImportApps({
       {scans && !current && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {scans.map(s => {
-            const mcp = s.items.filter(i => i.kind === 'mcp').length
-            const skill = s.items.filter(i => i.kind === 'skill').length
-            const found = [
-              mcp && tr('plugins.import.mcpCount').replace('{n}', String(mcp)),
-              skill && tr('plugins.import.skillCount').replace('{n}', String(skill)),
-            ]
-              .filter(Boolean)
-              .join(tr('plugins.hooks.separator'))
+            const found = tr(kind === 'mcp' ? 'plugins.import.mcpCount' : 'plugins.import.skillCount', {
+              n: s.items.length,
+            })
             const off = !s.items.length
             return (
               <button
@@ -160,63 +149,52 @@ export function ImportApps({
 
       {current && (
         <>
-          {KIND_ORDER.filter(k => current.items.some(i => i.kind === k)).map(kind => {
-            const items = current.items.filter(i => i.kind === kind)
-            return (
-              <div key={kind} className="flex flex-col gap-1">
-                <div className="flex items-center gap-2 text-meta text-fg-muted">
-                  <span>{kind === 'mcp' ? tr('plugins.import.mcp') : tr('plugins.import.skills')}</span>
-                  <button
-                    type="button"
-                    className="press no-drag text-accent-fg"
-                    onClick={() => setPicked(new Set([...picked, ...items.map(i => i.key)]))}
-                  >
-                    {tr('plugins.import.selectAll')}
-                  </button>
-                </div>
-                {items.map(i => (
-                  <label
-                    key={i.key}
-                    data-import-item={i.name}
-                    className={cn(
-                      'flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-subtle',
-                      i.exists && 'opacity-70',
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2 text-meta text-fg-muted">
+              <span>{kind === 'mcp' ? tr('plugins.import.mcp') : tr('plugins.import.skills')}</span>
+              <button
+                type="button"
+                className="press no-drag text-accent-fg"
+                onClick={() => setPicked(new Set(current.items.map(i => i.key)))}
+              >
+                {tr('plugins.import.selectAll')}
+              </button>
+            </div>
+            {current.items.map(i => (
+              <label
+                key={i.key}
+                data-import-item={i.name}
+                className={cn(
+                  'flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-subtle',
+                  i.exists && 'opacity-70',
+                )}
+              >
+                <input type="checkbox" checked={picked.has(i.key)} onChange={e => toggle(i.key, e.target.checked)} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-list font-medium text-fg">
+                    {i.name}
+                    {i.project && (
+                      <span className="ml-2 text-meta font-normal text-fg-faint">{tr('plugins.import.project')}</span>
                     )}
+                  </span>
+                  <span className="block truncate font-mono text-meta text-fg-muted" title={i.detail}>
+                    {i.detail}
+                  </span>
+                </span>
+                {i.secrets.map(s => (
+                  <span
+                    key={s}
+                    className="rounded bg-subtle px-1.5 text-meta text-fg-muted"
+                    title={tr('plugins.import.secret')}
                   >
-                    <input
-                      type="checkbox"
-                      checked={picked.has(i.key)}
-                      onChange={e => toggle(i.key, e.target.checked)}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-list font-medium text-fg">
-                        {i.name}
-                        {i.project && (
-                          <span className="ml-2 text-meta font-normal text-fg-faint">
-                            {tr('plugins.import.project')}
-                          </span>
-                        )}
-                      </span>
-                      <span className="block truncate font-mono text-meta text-fg-muted" title={i.detail}>
-                        {i.detail}
-                      </span>
-                    </span>
-                    {i.secrets.map(s => (
-                      <span
-                        key={s}
-                        className="rounded bg-subtle px-1.5 text-meta text-fg-muted"
-                        title={tr('plugins.import.secret')}
-                      >
-                        {s} ••••
-                      </span>
-                    ))}
-                    {i.needsInput && <span className="text-meta text-warn">{tr('plugins.import.needsInput')}</span>}
-                    {i.exists && <span className="text-meta text-warn">{tr('plugins.import.exists')}</span>}
-                  </label>
+                    {s} ••••
+                  </span>
                 ))}
-              </div>
-            )
-          })}
+                {i.needsInput && <span className="text-meta text-warn">{tr('plugins.import.needsInput')}</span>}
+                {i.exists && <span className="text-meta text-warn">{tr('plugins.import.exists')}</span>}
+              </label>
+            ))}
+          </div>
           {current.errors.length > 0 && (
             <p className="text-meta whitespace-pre-wrap text-warn">
               {tr('plugins.import.partial')}
@@ -244,7 +222,7 @@ export function ImportApps({
         </p>
       )}
 
-      {!mcpOnly && (
+      {kind === 'skill' && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex-1 text-meta text-fg-muted">{tr('plugins.import.copyNote')}</span>
           <Button variant="ghost" onClick={onCancel}>
@@ -259,7 +237,7 @@ export function ImportApps({
       )}
     </div>
   )
-  if (!mcpOnly) return content
+  if (kind === 'skill') return content
   return (
     <ConfirmDialog
       wide

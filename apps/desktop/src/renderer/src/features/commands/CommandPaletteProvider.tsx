@@ -633,6 +633,7 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
     for (const [section, key] of [
       ['appearance', 'terminal.openAppearance'],
       ['plugins', 'terminal.openPlugins'],
+      ['skills', 'plugins.manageSkills'],
       ['terminal', 'terminal.settings'],
       ['models', 'palette.models'],
       ['shortcuts', 'terminal.openShortcuts'],

@@ -155,7 +155,7 @@ export function CommandMenu({
         onClick={onSettings}
         className="w-full rounded-md px-3 py-2 text-left text-meta text-accent-fg hover:bg-hover"
       >
-        {tr('terminal.openPlugins')}
+        {tr('plugins.manageSkills')}
       </button>
     </div>
   )

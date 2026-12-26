@@ -36,6 +36,7 @@ import {
   Smartphone,
   Sparkles,
   SquareArrowOutUpRight,
+  Star,
   TerminalSquare,
   UserRound,
   Waypoints,
@@ -59,6 +60,7 @@ import { openEngineDetail, useEngineDetail } from './engines/nav'
 import { openExtTab } from '@/features/extstore/nav'
 import { EditorSection } from '../editor/settings/EditorSection'
 import { McpSection } from './mcp/McpSection'
+import { PluginsSection } from './plugins/PluginsSection'
 import { SettingsTabs } from './SettingsTabs'
 import { ExtensionsSection } from './extensions/ExtensionsSection'
 import { searchSettings, type SearchEntry } from './searchIndex'
@@ -82,7 +84,7 @@ import { SubagentsSection } from './SubagentsSection'
 import { requestSubagentsPlace } from '@/features/session/subagentButtonPrefs'
 import { AgentsSection } from './AgentsSection'
 import { leaveSettings, UnsavedLeaveDialog } from './unsavedEdits'
-import type { SectionId } from './sectionId'
+import { isExtensionSection, type SectionId } from './sectionId'
 
 export type { SectionId } from './sectionId'
 
@@ -131,7 +133,14 @@ const SECTIONS: Array<{ id: SectionId; label: string; nav?: string; icon: Lucide
     get label() {
       return tr('extensions.settingsTitle')
     },
-    icon: Puzzle,
+    icon: Cpu,
+  },
+  {
+    id: 'skills',
+    get label() {
+      return tr('extensions.settingsTitle')
+    },
+    icon: Star,
   },
   {
     id: 'terminal',
@@ -382,7 +391,7 @@ export function SettingsContent({
   const [compact, setNarrow] = useState(false)
   const [usageWide, setUsageWide] = useState(false)
   const hasChartTools = section === 'usage' || section === 'route'
-  const extensions = section === 'extensions' || section === 'mcp' || section === 'plugins'
+  const extensions = isExtensionSection(section)
   const [actions, setActions] = useState<HTMLDivElement | null>(null)
   const narrow = compact || (hasChartTools && usageWide)
   const [navOpen, setNavOpen] = useState(false)
@@ -538,12 +547,14 @@ export function SettingsContent({
     if (!standalone) onClose()
   }
   const extensionTabs = extensions && (
-    <SettingsTabs<'mcp' | 'extensions'>
+    <SettingsTabs<typeof section>
       items={[
         { id: 'mcp', label: 'MCP', icon: Plug },
         { id: 'extensions', label: t('extensions.title'), icon: Puzzle },
+        { id: 'plugins', label: t('extensions.enginePlugins'), icon: Cpu },
+        { id: 'skills', label: t('plugins.import.skills'), icon: Star },
       ]}
-      active={section === 'mcp' ? 'mcp' : 'extensions'}
+      active={section}
       select={setSection}
     />
   )
@@ -906,17 +917,13 @@ export function SettingsContent({
                 ) : section === 'subagents' ? (
                   <SubagentsSection openChannels={() => setSection('models')} />
                 ) : extensions ? (
-                  section === 'mcp' ? (
+                  section === 'extensions' ? (
+                    <ExtensionsSection navigation={extensionTabs} />
+                  ) : (
                     <>
                       {extensionTabs}
-                      <McpSection />
+                      {section === 'mcp' ? <McpSection /> : <PluginsSection section={section} />}
                     </>
-                  ) : (
-                    <ExtensionsSection
-                      navigation={extensionTabs}
-                      pluginsOpen={section === 'plugins'}
-                      onPluginsChange={open => setSection(open ? 'plugins' : 'extensions')}
-                    />
                   )
                 ) : section === 'machines' ? (
                   <section>

@@ -1,7 +1,7 @@
 // 设置 › 模型通道 › ChatGPT 账号（docs/ui/engine-accounts.md §6）：账号表（5 小时 / 本周额度、切换、重新登录、⋯），
 // 添加账号的进度行，「额度用完时自动换账号」开关（默认关，打开才展开细项）
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, MoreHorizontal, Plus, RefreshCw } from 'lucide-react'
+import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
 import { DEFAULT_ACCOUNT, type AccountEngine, type EngineAccount } from '@pixelsky/protocol'
 import { Button, Popover, Segmented, Spinner, Switch, cn, useToast } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
@@ -12,11 +12,17 @@ import { SectionTitle } from '@/features/settings/SettingRow'
 import type { AuthChannel } from './channelModel'
 import { openAuthDialog } from './authDialogStore'
 import { loginRunning, startLogin, useEngineLogin } from './loginStore'
-import { AccountAvatar, AccountLoginRow, PlanTag, QuotaBar } from './AccountsUI'
+import {
+  AccountAvatar,
+  AccountLoginRow,
+  AccountQuotaWarning,
+  AccountsQuotaRefresh,
+  PlanTag,
+  QuotaBar,
+} from './AccountsUI'
 import {
   ACCOUNT_ENGINE,
   accountName,
-  loadAccountsQuota,
   openAccountsPage,
   quotaWindows,
   removeAccount,
@@ -73,15 +79,9 @@ function AccountsTable({ engine }: { engine: AccountEngine }) {
   const list = useAccounts(engine)!
   const quota = useAccountsQuota(engine)
   const login = useEngineLogin(engine)
-  const [refreshing, setRefreshing] = useState(false)
   const [removing, setRemoving] = useState<EngineAccount | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const refresh = (force: boolean): void => {
-    setRefreshing(true)
-    void loadAccountsQuota(engine, force).finally(() => setRefreshing(false))
-  }
-  useEffect(() => refresh(false), [engine]) // eslint-disable-line react-hooks/exhaustive-deps
   const adding = loginRunning(login) && login?.target === 'add'
   const names = Object.fromEntries(list.accounts.map(a => [a.id, accountName(a)]))
   const duplicates = duplicateIds(list)
@@ -96,16 +96,7 @@ function AccountsTable({ engine }: { engine: AccountEngine }) {
           {tr('accounts.list')}
           <span className="font-normal text-fg-muted"> · {list.accounts.length}</span>
         </span>
-        <button
-          type="button"
-          onClick={() => refresh(true)}
-          disabled={refreshing}
-          title={tr('accounts.refreshQuota')}
-          aria-label={tr('accounts.refreshQuota')}
-          className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
-        >
-          <RefreshCw size={13} className={cn(refreshing && 'animate-spin')} />
-        </button>
+        <AccountsQuotaRefresh engine={engine} />
         {list.defaultHidden && (
           <Button onClick={() => act(() => showDefaultAccount(engine))}>{tr('accounts.showDefault')}</Button>
         )}
@@ -272,18 +263,7 @@ function AccountRow({
                 {tr('accounts.expired')}
               </span>
             )}
-            {!expired && quota?.error && (
-              <span
-                className="shrink-0 text-label text-warn"
-                title={tr(
-                  quota.windows.length
-                    ? 'settings.account.Store.staleHint'
-                    : 'account.useAccount.refreshFailedTryAgain',
-                )}
-              >
-                {tr('accounts.quotaFailed')}
-              </span>
-            )}
+            {!expired && quota?.error && <AccountQuotaWarning stale={quota.windows.length > 0} />}
             {duplicate && (
               <span
                 title={tr('accounts.duplicateHint')}

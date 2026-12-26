@@ -1378,7 +1378,7 @@ export function Composer({
               onChoose={chooseCommand}
               onSettings={() => {
                 setCommandDismissed(true)
-                settings.openSettings('plugins')
+                settings.openSettings('skills')
               }}
             />
           )}

@@ -30,7 +30,6 @@ function render(packs: ExtPackInfo[], over: Partial<InstalledTabProps> = {}, upd
         onOpen={noop}
         onToggle={noop}
         onReload={noop}
-        onPlugins={noop}
         onUpdateAll={noop}
         onUpdate={noop}
         onRollback={noop}

@@ -12,11 +12,7 @@ export type SectionId =
   | 'about'
   | 'editor'
   | 'projects'
-  /** MCP 与插件页的 MCP 页签，连接器和设置搜索可直达 */
-  | 'mcp'
-  | 'extensions'
-  /** 直接打开扩展里的引擎插件管理 */
-  | 'plugins'
+  | ExtensionSectionId
   | 'terminal'
   | 'machines'
   | 'notifications'
@@ -36,6 +32,12 @@ export type SectionId =
   /** AI 辅助：AI 写提交信息、优化提示词、语音输入 */
   | 'assist'
 
+/** MCP 与插件页的各个页签，设置搜索和独立窗口均可直达。 */
+const EXTENSION_SECTIONS = ['mcp', 'extensions', 'plugins', 'skills'] as const
+type ExtensionSectionId = (typeof EXTENSION_SECTIONS)[number]
+export const isExtensionSection = (id: SectionId): id is ExtensionSectionId =>
+  EXTENSION_SECTIONS.some(section => section === id)
+
 const IDS: ReadonlySet<string> = new Set<SectionId>([
   'account',
   'models',
@@ -48,9 +50,7 @@ const IDS: ReadonlySet<string> = new Set<SectionId>([
   'about',
   'editor',
   'projects',
-  'mcp',
-  'extensions',
-  'plugins',
+  ...EXTENSION_SECTIONS,
   'terminal',
   'machines',
   'notifications',
