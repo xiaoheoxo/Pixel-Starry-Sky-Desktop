@@ -165,6 +165,7 @@ export class HostTurn {
       // 断线自动重连（queue.ts reconnect / reconnectPlan）：引擎收到过这条的，只发一句「继续」接着断开前的上下文做，
       // 对话里那条原消息不动（关掉时标它「未送达」）；没收到过的原样重发，沿用原来的条目和时间，不多出一条
       const text = resume ? (ctx.opts.continueText?.() ?? '继续') : item.text
+      const prompt = !resume && item.channelPrompt ? item.channelPrompt : text
       const files = resume ? undefined : item.files
       const attachments = resume ? undefined : item.attachments
       const userItemId = resume
@@ -186,7 +187,7 @@ export class HostTurn {
       const handoff = m.handoff.plan(
         id,
         record,
-        text,
+        prompt,
         files,
         attachments,
         sees,
@@ -220,6 +221,7 @@ export class HostTurn {
           kind: 'user',
           id: userItemId,
           text,
+          ...(!resume && item.origin ? { origin: item.origin } : {}),
           attachments,
           ...(files ? { files } : {}),
           createdAt: plan.kind === 'resend' ? (plan.createdAt ?? Date.now()) : Date.now(),
@@ -245,12 +247,12 @@ export class HostTurn {
       m.events.apply(id, { type: 'turn_started', turnId, execution: queueSettings(rt.execution) })
       // 合并回来的分支摘要放在这条消息前面（docs/ui/branch-merge.md §5.2），用户消息条目里仍是原文；发出就清掉。
       // 斜杠命令（/compact 等）要原样交给引擎，前面加东西就不认了：摘要不动，留给下一条普通消息（同 handoff 的 hold）
-      merge = resume || text.trimStart().startsWith('/') ? null : (rt.snapshot.record.pendingMerge ?? null)
+      merge = resume || prompt.trimStart().startsWith('/') ? null : (rt.snapshot.record.pendingMerge ?? null)
       if (merge) m.events.patchRecord(id, { pendingMerge: null })
       const sent = merge ? `${mergeContext(merge)}\n\n${handoff.text}` : handoff.text
       if (!resume) rt.session.newRound?.()
       if (record.engine === 'dot')
-        rt.session.send(text, turnId, userItemId, attachments, handoff.seed, handoff.attachments, files)
+        rt.session.send(prompt, turnId, userItemId, attachments, handoff.seed, handoff.attachments, files)
       // 能听音频的引擎：音频不在正文里，文件另交给会话直接发（docs/ui/codex-audio-input.md §1）
       else if (audio.length)
         rt.session.send(sent, turnId, userItemId, attachments, handoff.seed, handoff.attachments, audio)

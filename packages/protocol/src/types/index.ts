@@ -3,6 +3,7 @@ export type {
   FileAttachment,
   FileSource,
   ImageAttachment,
+  ChannelOrigin,
   MessageInput,
   ProjectRecord,
   AddProjectsResult,

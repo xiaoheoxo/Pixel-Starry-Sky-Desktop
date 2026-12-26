@@ -25,7 +25,7 @@ import {
   ULTRAFAST_DROPPED,
   codexUltrafastAllowed,
 } from '@pixelsky/protocol'
-import { queueSettings } from '../queue'
+import { queueSettings, visibleQueue } from '../queue'
 import { ENGINES } from '../registry'
 import type { CloseOptions, EngineSession } from '../adapter'
 import type { HostContext, Runtime } from './context'
@@ -299,7 +299,9 @@ export class HostSessions {
   }
 
   open(id: string): SessionSnapshot {
-    return this.runtime(id).snapshot
+    const { snapshot } = this.runtime(id)
+    const queue = visibleQueue(snapshot.queue)
+    return queue === snapshot.queue ? snapshot : { ...snapshot, queue }
   }
 
   /**
@@ -335,7 +337,7 @@ export class HostSessions {
       rt.tuiRestore = true
     }
     this.ctx.m.usage.resumeSettlements(id, rt.snapshot.items)
-    return { snapshot: this.runtime(id).snapshot, seq: this.runtime(id).seq }
+    return { snapshot: this.open(id), seq: this.runtime(id).seq }
   }
 
   /** 会话记录（载入时和 snapshot.record 是同一份，apply 'record' 两边一起写）；不存在时报错，不创建运行时 */

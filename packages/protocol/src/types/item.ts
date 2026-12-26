@@ -1,6 +1,6 @@
 import type { EngineId } from './base'
 import type { Question } from './approval'
-import type { FileAttachment, ImageAttachment, TurnOutcome } from './session'
+import type { ChannelOrigin, FileAttachment, ImageAttachment, TurnOutcome } from './session'
 import type { TurnUsage } from './usage'
 
 export type ItemStatus = 'running' | 'completed' | 'failed' | 'declined' | 'interrupted'
@@ -176,6 +176,7 @@ type ItemVariant =
       dismissed?: boolean
       /** 在终端（TUI）模式里发出的用户消息（docs/ui/tui-toggle.md §5.4） */
       source?: 'tui'
+      origin?: ChannelOrigin
     }
   /** 助手回复，Markdown；questions 为异步提问（如 Codex request_user_input_async）附带的结构化问题，不阻塞当前轮次 */
   | { kind: 'assistant'; id: string; text: string; status: ItemStatus; questions?: Question[] }

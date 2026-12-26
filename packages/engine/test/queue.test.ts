@@ -95,6 +95,59 @@ function setup(opts: Partial<EngineHostOptions> = {}) {
 }
 
 describe('消息队列：调度与恢复', () => {
+  it('频道重试仍把必要背景交给引擎，标题和消息历史只留原文与当轮来源', async () => {
+    const { host, adapter, record, events } = setup()
+    const text = '核对按钮'
+    const channelPrompt = '只检查测试目录，禁止改动。\n\n' + text
+    const clientMessageId = 'ch-task1-1'
+    await host.send(record.id, {
+      text,
+      channelPrompt,
+      clientMessageId,
+      origin: {
+        kind: 'channel',
+        channelId: 'c1',
+        channelName: '测试',
+        taskId: 'task1',
+        taskAt: 1,
+        round: 1,
+        assigneeId: 'a',
+        assigneeName: '审查员',
+        lead: false,
+        tools: true,
+        sources: [{ kind: 'proposal', authorId: 'u', authorName: '小林', end: text.length }],
+      },
+    })
+    await until(() => !!adapter.sessions[0]?.active)
+    expect(adapter.sessions[0].inputs[0].text).toBe(channelPrompt)
+    expect(host.open(record.id).record.title).toBe(text)
+    adapter.sessions[0].finish('failed')
+    await host.shutdown()
+    const resumed = new EngineHost({ dataDir: join(root, 'data'), adapters: { claude: adapter }, emit() {} })
+    hosts.push(resumed)
+    expect(resumed.open(record.id).queue[0]).toMatchObject({ text, origin: { channelId: 'c1' } })
+    expect(resumed.openSession(record.id).snapshot.queue[0]).not.toHaveProperty('channelPrompt')
+    expect(
+      events
+        .filter(event => event.type === 'queue')
+        .flatMap(event => event.items)
+        .some(q => q.channelPrompt),
+    ).toBe(false)
+    await resumed.runQueuedNow(record.id, clientMessageId)
+    await until(() => !!adapter.sessions.at(-1)?.active)
+    expect(adapter.sessions.at(-1)!.inputs.at(-1)?.text).toBe(channelPrompt)
+    const users = resumed.open(record.id).items.filter(i => i.kind === 'user')
+    expect(users).toHaveLength(2)
+    for (const user of users) {
+      expect(user).toMatchObject({ text, origin: { channelName: '测试', round: 1, cwd: record.cwd } })
+      expect(user).not.toHaveProperty('channelPrompt')
+    }
+    adapter.sessions.at(-1)!.finish()
+    await resumed.send(record.id, { text: '普通消息', clientMessageId: 'next' })
+    await until(() => !!adapter.sessions.at(-1)?.active)
+    expect(adapter.sessions.at(-1)!.inputs.at(-1)?.text).toBe('普通消息')
+    expect(resumed.item(record.id, 'next')).not.toHaveProperty('origin')
+  })
   it('纯图片入队、失败后保留、重启恢复与撤回均不丢图片，搜索不索引 Base64', async () => {
     const { host, adapter, record } = setup()
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='
