@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { QuotaProvider, SessionSettings } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import type { ChannelId } from '@/features/model-channels/channelModel'
@@ -27,19 +27,14 @@ export function QuotaButton({
   onOpenChannels: () => void
 }) {
   useI18n()
-  const { provider, accountKey } = useQuotaTarget(controller.channel, sessionId)
-  // 绑定账号的额度在账号列表里按 id 显示，不能把全局账号的额度显示给它。
-  if (
-    (controller.channel === 'chatgpt' && controller.subscription?.engine === 'codex') ||
-    (controller.channel === 'claude' && controller.subscription?.engine === 'claude')
-  )
-    return null
+  const { provider, accountKey, accountId } = useQuotaTarget(controller.channel, sessionId, controller.subscription)
   if (!provider) return null
   return (
     <QuotaButtonBody
       provider={provider}
       accountKey={accountKey}
-      resetKey={`${sessionId ?? ''}|${provider}`}
+      key={`${sessionId ?? ''}|${provider}|${accountId ?? ''}|${accountKey ?? ''}`}
+      accountId={accountId}
       onOpenChannels={onOpenChannels}
     />
   )
@@ -48,22 +43,20 @@ export function QuotaButton({
 function QuotaButtonBody({
   provider,
   accountKey,
-  resetKey,
+  accountId,
   onOpenChannels,
 }: {
   provider: QuotaProvider
   accountKey: string | null
-  resetKey: string
+  accountId?: string
   onOpenChannels: () => void
 }) {
   useI18n()
   const display = useQuotaDisplay()
-  const source = useQuotaSource(provider, accountKey)
+  const source = useQuotaSource(provider, accountKey, accountId)
   const now = useMinuteNow()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  // 换会话、换通道时收起弹窗
-  useEffect(() => setOpen(false), [resetKey])
   if (!quotaButtonVisible(source.quota, source.loading, display.when, now, open, source.planLimits)) return null
   const view = quotaButtonView(source.quota, { provider, loading: source.loading, now, planLimits: source.planLimits })
   return (

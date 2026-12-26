@@ -875,8 +875,8 @@ contextBridge.exposeInMainWorld('pixelsky', {
     dismiss: () => call('dataLocation:dismiss'),
   } satisfies import('../shared/types/data-location').DataLocationBridge,
   quota: {
-    get: provider => call('quota:get', provider),
-    refresh: (provider, opts) => call('quota:refresh', provider, opts),
+    get: (provider, accountId) => call('quota:get', provider, accountId),
+    refresh: (provider, opts, accountId) => call('quota:refresh', provider, opts, accountId),
     useResetCredit: () => call('quota:useResetCredit'),
     onChange: callback => {
       const listener = (_e: Electron.IpcRendererEvent, quota: import('@pixelsky/protocol').AccountQuota) =>

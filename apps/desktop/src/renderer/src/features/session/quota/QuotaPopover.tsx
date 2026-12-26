@@ -104,9 +104,11 @@ export function QuotaPopover({
   return createPortal(
     <>
       <QuotaPanel
-        onUseResetCredit={provider === 'chatgpt' && !isDemo ? () => setConfirmReset(true) : undefined}
+        onUseResetCredit={
+          provider === 'chatgpt' && !isDemo && !source.accountId ? () => setConfirmReset(true) : undefined
+        }
         resetBusy={resetBusy}
-        resetAuto={resetAuto}
+        resetAuto={source.accountId ? null : resetAuto}
         estimate={estimate}
         feeRatio={feeRatio(estimate?.month ?? null, fee)}
         onOpenDetail={() => {
@@ -116,7 +118,7 @@ export function QuotaPopover({
         provider={provider}
         accounts={
           provider === 'claude' || provider === 'chatgpt' ? (
-            <QuotaAccounts engine={provider === 'claude' ? 'claude' : 'codex'} now={now} />
+            <QuotaAccounts engine={provider === 'claude' ? 'claude' : 'codex'} now={now} source={source} />
           ) : null
         }
         quota={source.quota}

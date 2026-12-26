@@ -117,6 +117,8 @@ export const accountMessages = {
     en: 'Sign in to each account once, then switch instantly. Conversations, skills, plugins and MCP servers are shared; settings changed while on an added account apply to that account only. Credentials are stored by {engine} itself and never read by PixelSky.',
   },
   'accounts.list': { zh: '已登录的账号', en: 'Signed-in accounts' },
+  'accounts.refreshQuota': { zh: '刷新所有账号的额度明细', en: 'Refresh usage details for all accounts' },
+  'accounts.quotaFailed': { zh: '额度刷新失败', en: 'Usage refresh failed' },
   'accounts.colAccount': { zh: '账号', en: 'Account' },
   'accounts.colShort': { zh: '5 小时额度', en: '5-hour limit' },
   'accounts.shortPct': { zh: '5 小时 {p}%', en: '5h {p}%' },

@@ -18,6 +18,29 @@ const quota = (id: string, used: number, resetsAt: number | null = null): Engine
 })
 
 describe('额度弹窗里每个账号一行（docs/ui/feature-gaps-batch3.md §1）', () => {
+  it('固定会话用自己的最新读数标记当前账号，保留全局账号的一行', () => {
+    const list = { current: 'a', accounts: [row('a', 'a@x'), row('b', 'b@x')] }
+    const rows = accountQuotaRows(list, [quota('a', 33), quota('b', 7)], 0, {
+      accountId: 'b',
+      quota: {
+        provider: 'chatgpt',
+        account: 'b@x',
+        accountId: 'b',
+        status: 'ok',
+        plan: 'team',
+        windows: quota('b', 12).windows,
+        extras: {},
+        blocked: null,
+        observedAt: 1,
+        fetchedAt: 1,
+        source: 'usage',
+        refreshable: true,
+        error: null,
+      },
+    })
+    expect(rows.map(r => r.text)).toEqual(['33%', '12% · 当前'])
+  })
+
   it('用完的写多久后恢复，当前的写「当前」，登出的写「已登出」，没读到的写出来', () => {
     const now = 1_000_000
     const rows = accountQuotaRows(

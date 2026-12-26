@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Item } from '@pixelsky/protocol'
 import { NO_REPLY } from '../chat-log'
+import { mapLimit } from '../map-limit'
 import { NEW_TITLE, titleFrom } from '../host/title'
 import { transcriptItems } from './runs'
 import { obj, str } from './shape'
@@ -232,20 +233,6 @@ async function candidateDirs(projectsDir: string, cwd: string, subfolders: boole
     if (dir !== direct && d.name.startsWith(`${prefix}-`)) found.push(dir)
   }
   return found
-}
-
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length)
-  let next = 0
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const i = next++
-        out[i] = await fn(items[i])
-      }
-    }),
-  )
-  return out
 }
 
 /**

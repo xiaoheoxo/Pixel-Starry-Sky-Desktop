@@ -1,6 +1,7 @@
 // 额度弹窗里每个账号一行（docs/ui/feature-gaps-batch3.md §1）：纯函数，QuotaAccounts 用
 import { DEFAULT_ACCOUNT, type EngineAccount, type EngineAccountQuota, type EngineAccounts } from '@pixelsky/protocol'
 import { tr } from '@/i18n/core'
+import type { QuotaSource } from './quotaStore'
 import { durationText } from './quotaModel'
 
 /** 账号显示名：备注优先，其次邮箱（同 accountsStore.accountName） */
@@ -19,9 +20,11 @@ export function accountQuotaRows(
   list: Pick<EngineAccounts, 'current' | 'accounts'>,
   quotas: EngineAccountQuota[],
   now: number,
+  source?: Pick<QuotaSource, 'accountId' | 'quota'>,
 ): AccountQuotaRow[] {
   return list.accounts.map((a: EngineAccount) => {
-    const q = quotas.find(x => x.id === a.id)
+    const current = a.id === (source?.accountId ?? list.current)
+    const q = current && source?.quota?.status === 'ok' ? source.quota : quotas.find(x => x.id === a.id)
     const name = accountName(a)
     if (a.status === 'expired') return { id: a.id, name, tone: 'off', text: tr('quota.accounts.expired') }
     const windows = q?.windows ?? []
@@ -30,8 +33,9 @@ export function accountQuotaRows(
       : windows.length
         ? Math.round(Math.max(...windows.map(w => (w.rejected ? 100 : w.usedPercent))))
         : null
-    const current = a.id === list.current
-    if (used === null) return { id: a.id, name, tone: current ? 'ok' : 'idle', text: tr('quota.accounts.unknown') }
+    const tag = current ? ` · ${tr('accounts.current')}` : ''
+    if (used === null)
+      return { id: a.id, name, tone: current ? 'ok' : 'idle', text: tr('quota.accounts.unknown') + tag }
     if (used >= 100) {
       const resets = windows
         .filter(w => w.rejected || w.usedPercent >= 100)
@@ -41,9 +45,10 @@ export function accountQuotaRows(
         id: a.id,
         name,
         tone: 'used',
-        text: at
-          ? tr('quota.accounts.resetsIn', { used, time: durationText(at - now) })
-          : tr('quota.accounts.used', { used }),
+        text:
+          (at
+            ? tr('quota.accounts.resetsIn', { used, time: durationText(at - now) })
+            : tr('quota.accounts.used', { used })) + tag,
       }
     }
     return {

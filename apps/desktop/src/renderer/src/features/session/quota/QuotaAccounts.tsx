@@ -5,6 +5,7 @@ import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { cn } from '@/ui'
 import { loadAccountsQuota, useAccounts, useAccountsQuota } from '@/features/model-channels/accountsStore'
+import type { QuotaSource } from './quotaStore'
 import { accountQuotaRows, type AccountQuotaRow } from './quotaAccountsModel'
 
 const DOT: Record<AccountQuotaRow['tone'], string> = {
@@ -14,7 +15,15 @@ const DOT: Record<AccountQuotaRow['tone'], string> = {
   idle: 'bg-line-strong',
 }
 
-export function QuotaAccounts({ engine, now }: { engine: 'codex' | 'claude'; now: number }) {
+export function QuotaAccounts({
+  engine,
+  now,
+  source,
+}: {
+  engine: 'codex' | 'claude'
+  now: number
+  source: QuotaSource
+}) {
   useI18n()
   const list = useAccounts(engine)
   const quotas = useAccountsQuota(engine)
@@ -27,7 +36,7 @@ export function QuotaAccounts({ engine, now }: { engine: 'codex' | 'claude'; now
     <div data-quota-accounts className="mt-2.5 border-t border-line px-0.5 pt-2">
       <p className="mb-1 text-label text-fg-faint">{tr('quota.accounts.title')}</p>
       <ul className="flex flex-col gap-1 text-meta">
-        {accountQuotaRows(list, quotas, now).map(r => (
+        {accountQuotaRows(list, quotas, now, source).map(r => (
           <li key={r.id} className="flex min-w-0 items-center gap-2">
             <i aria-hidden className={cn('size-1.5 shrink-0 rounded-full', DOT[r.tone])} />
             <span className="min-w-0 flex-1 truncate text-fg-secondary" title={r.name}>

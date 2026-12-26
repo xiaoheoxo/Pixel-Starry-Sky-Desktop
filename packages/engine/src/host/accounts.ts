@@ -27,6 +27,7 @@ import {
 } from '@pixelsky/protocol'
 import type { AccountProbe } from '../adapter'
 import { logger } from '../log'
+import { mapLimit } from '../map-limit'
 import type { HostContext, PlatformRouteResult } from './context'
 import { providerOfEngine } from './quota'
 import { limitKind } from '../retry'
@@ -42,6 +43,8 @@ const ACCOUNT_ID = /^a_[a-f0-9]{12}$/
 const LABEL_MAX = 40
 /** 各账号额度缓存多久 */
 const QUOTA_TTL = 60_000
+/** 和 Magpie 的 usageReadsAtOnce 一致，避免一次启动过多 Codex 进程。 */
+const CODEX_QUOTA_CONCURRENCY = 6
 /** 改用平台时挑线路最多等多久：平台目录读不到也不能让这条一直挂着 */
 const ROUTE_TIMEOUT_MS = 30_000
 /** 换账号之前读一个账号的登录和额度最多等多久 */
@@ -161,11 +164,33 @@ export const accountEngine = (engine: EngineId): AccountEngine => {
   return engine as AccountEngine
 }
 
+interface QuotaRequest<T> {
+  details: boolean
+  task: Promise<T>
+}
+
+/** 同一批或同一账号的读取可以合并。手动刷新遇到普通摘要时，等它结束再查一次明细。 */
+function readQuota<K, T>(
+  pending: Map<K, QuotaRequest<T>>,
+  key: K,
+  details: boolean,
+  read: () => Promise<T>,
+): Promise<T> {
+  const previous = pending.get(key)
+  if (previous && (!details || previous.details)) return previous.task
+  const task = (previous ? previous.task.then(read, read) : read()).finally(() => {
+    if (pending.get(key)?.task === task) pending.delete(key)
+  })
+  pending.set(key, { details, task })
+  return task
+}
+
 export class HostAccounts {
   private state: Partial<Record<AccountEngine, EngineState>>
   private readonly quotas = new Map<string, EngineAccountQuota>()
+  private readonly probes = new Map<string, QuotaRequest<AccountProbe>>()
   private readonly quotaAt = new Map<AccountEngine, number>()
-  private readonly reading = new Map<AccountEngine, Promise<EngineAccountQuota[]>>()
+  private readonly reading = new Map<AccountEngine, QuotaRequest<EngineAccountQuota[]>>()
   /** 换了当前账号后的重新检测：检测完之前适配器的 info() 还是上一个账号的 */
   private readonly detecting = new Map<EngineId, Promise<unknown>>()
   /** 自动换过账号的队列项：同一条消息只换一次，所有账号都用完时不来回换 */
@@ -716,41 +741,63 @@ export class HostAccounts {
     return this.snapshot(e)
   }
 
-  /** 各账号的额度和登录状态：一个一个起临时进程读，缓存 60 秒；读完看要不要换回原来的账号 */
+  /** 校验固定订阅。只登录原始账号时，列表不落盘，邮箱由引擎检测提供。 */
+  quotaAccount(engine: AccountEngine, id: string): EngineAccount | undefined {
+    this.knownDir(engine, id)
+    return this.engineState(engine).accounts.find(a => a.id === id)
+  }
+
+  /** 固定订阅弹窗和手动刷新账号表都要完整的 Codex 额度。 */
+  probeQuota(engine: AccountEngine, id: string, details = true): Promise<AccountProbe> {
+    const quotaDetails = engine === 'codex' && details
+    return readQuota(this.probes, `${engine}:${id}`, quotaDetails, () =>
+      this.adapter(engine).accountProbe(this.knownDir(engine, id), { quotaDetails }),
+    )
+  }
+
+  /** 账号表和菜单平时复用 60 秒内的摘要，手动刷新读取所有可见账号的明细。 */
   async quota(engine: EngineId, force = false): Promise<EngineAccountQuota[]> {
     const e = accountEngine(engine)
     const s = this.engineState(e)
-    const rows = (): EngineAccountQuota[] => s.accounts.flatMap(a => this.quotas.get(`${e}:${a.id}`) ?? [])
+    // 只有原始登录时 list() 会临时构造这一行。它也要查额度，但不能写入账号文件。
+    const fallback = s.accounts.length ? [] : (await this.list(e)).accounts
+    const visible = () => (s.accounts.length ? s.accounts : fallback)
+    const rows = (): EngineAccountQuota[] => visible().flatMap(a => this.quotas.get(`${e}:${a.id}`) ?? [])
     if (!force && Date.now() - (this.quotaAt.get(e) ?? 0) < QUOTA_TTL) return rows()
-    const running = this.reading.get(e)
-    if (running) return running
-    const task = (async () => {
-      const adapter = this.adapter(e)
+    const details = e === 'codex' && force
+    return readQuota(this.reading, e, details, async () => {
       let statusChanged = false
-      for (const row of [...s.accounts]) {
-        if (this.ctx.closing) break
+      await mapLimit([...visible()], e === 'codex' ? CODEX_QUOTA_CONCURRENCY : 1, async row => {
+        if (this.ctx.closing || !visible().includes(row)) return
+        const id = row.id
+        const startedAt = Date.now()
         const before = JSON.stringify([row.status, row.email, row.plan])
+        let probe: AccountProbe
         try {
-          this.applyProbe(e, row, await adapter.accountProbe(this.dir(e, row.id)))
+          probe = await this.probeQuota(e, id, details)
         } catch (error) {
-          const prev = this.quotas.get(`${e}:${row.id}`)
-          this.quotas.set(`${e}:${row.id}`, {
-            id: row.id,
+          if (row.id !== id || !visible().includes(row)) return
+          const prev = this.quotas.get(`${e}:${id}`)
+          this.quotas.set(`${e}:${id}`, {
+            id,
             windows: prev?.windows ?? [],
             blocked: prev?.blocked ?? false,
             observedAt: prev?.observedAt ?? 0,
             error: (error as Error).message,
           })
+          return
         }
-        if (JSON.stringify([row.status, row.email, row.plan]) !== before) statusChanged = true
-      }
+        if (row.id !== id || !visible().includes(row)) return
+        this.applyProbe(e, row, probe)
+        if (s.accounts.includes(row) && JSON.stringify([row.status, row.email, row.plan]) !== before)
+          statusChanged = true
+        if (details) await this.ctx.m.quota.recordAccountProbe(e, id, probe, startedAt)
+      })
       this.quotaAt.set(e, Date.now())
       const back = this.switchBack(e)
       if (statusChanged || back) this.changed(e, back)
       return rows()
-    })().finally(() => this.reading.delete(e))
-    this.reading.set(e, task)
-    return task
+    })
   }
 
   private async restoreSubscription(

@@ -120,6 +120,30 @@ describe('Codex 账号额度：只读进程', () => {
     expect(quotaReads()).toMatchObject([{ params: { excludeResetCreditDetails: false } }])
   })
 
+  it('账号表只有原始登录时也请求完整明细，额度弹窗直接复用这次读取', async () => {
+    const fixture = new URL('./fixtures/codex-rate-limits.json', import.meta.url)
+    const limits = JSON.parse(readFileSync(fixture, 'utf8'))
+    limits.rateLimits.secondary.usedPercent = 95
+    limits.rateLimitResetCredits = { availableCount: 1, credits: [{ id: 'card', expiresAt: 1_792_400_400 }] }
+    const h = makeHost({ FAKE_CODEX_ACCOUNT: CHATGPT, FAKE_CODEX_RATE_LIMITS: JSON.stringify(limits) })
+    await h.setEngineConfig('codex', { resetCreditAuto: { threshold: 90, minLeftHours: 0, perWeek: 1 } })
+    expect((await h.accounts('codex')).accounts.map(a => a.id)).toEqual(['default'])
+    // 菜单先发起普通读取，账号表随后手动刷新，不能把摘要当成明细返回。
+    const [, rows] = await Promise.all([h.accountsQuota('codex'), h.accountsQuota('codex', true)])
+    expect(quotaReads().map(m => m.params?.excludeResetCreditDetails)).toEqual([true, false])
+    expect(rows.map(row => row.windows.map(w => w.usedPercent))).toEqual([[42, 95]])
+    for (const id of ['default', undefined]) {
+      const q = await h.accountQuota('chatgpt', id)
+      expect(q?.windows).toEqual(rows[0].windows)
+      expect(q?.extras.credits?.balance).toBe(120)
+      expect(q?.extras.models).toHaveLength(2)
+      expect(q?.extras.resetCredits?.credits).toMatchObject([{ id: 'card', expiresAt: 1_792_400_400_000 }])
+      expect(await h.refreshAccountQuota('chatgpt', {}, id)).toEqual(q)
+    }
+    expect(quotaReads()).toHaveLength(2)
+    expect(rpc().some(m => m.method?.includes('consume'))).toBe(false)
+  })
+
   it('跟随托管订阅时，检测、只读额度和会话都覆盖共享配置里的转发地址', async () => {
     const log = join(root, 'argv.jsonl')
     const h = makeHost(
@@ -235,6 +259,29 @@ describe('Codex 账号额度：会话里的滚动更新', () => {
     expect(last.extras.credits?.balance).toBe(120)
     // 中间还收到过 50%（线程启动 / 一轮开始时）
     expect(quotas.some(q => q.windows.find(w => w.id === 'five_hour')?.usedPercent === 50)).toBe(true)
+  })
+
+  it('固定原始账号的滚动事件不会触发全局账号的额度更新', async () => {
+    const h = makeHost({
+      FAKE_CODEX_ACCOUNT: CHATGPT,
+      FAKE_CODEX_PROVIDER: 'openai',
+      FAKE_CODEX_RATE_UPDATE: update(61),
+    })
+    const record = h.createSession({
+      projectId: h.addProject(root).id,
+      engine: 'codex',
+      model: 'fake-codex',
+      subscription: { engine: 'codex', id: 'default' },
+    })
+    await h.send(record.id, '指定原始账号')
+    await waitFor(() => turnsDone(record.id) === 1)
+    await waitFor(() => quotas.some(q => q.accountId === 'default'))
+    expect(await h.accountQuota('chatgpt', 'default')).toMatchObject({
+      account: 'user@example.com',
+      windows: [{ usedPercent: 61 }],
+    })
+    expect(await h.accountQuota('chatgpt')).toBeNull()
+    expect(quotas.every(q => q.accountId === 'default')).toBe(true)
   })
 
   it('弹窗刷新借活着的会话进程，不再起只读进程', async () => {

@@ -5,15 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import type { EngineHost } from '@pixelsky/engine'
-import { QUOTA_WINDOW_MINS, quotaWindowId, type QuotaWindow } from '@pixelsky/protocol'
 import type { MagpieAccount } from '../../shared/types/engine'
-
-interface MagpieRow extends MagpieAccount {
-  plan: string | null
-  windows: unknown
-  readAt: unknown
-  error: unknown
-}
 
 const EMAIL = /^[^\s@]+@[^\s@]+$/
 const EXPORT_BATCH_SIZE = 100
@@ -24,7 +16,7 @@ function executable() {
   return process.platform === 'win32' ? (installed && existsSync(installed) ? installed : 'magpie.com') : 'magpie'
 }
 
-async function readAccounts(): Promise<MagpieRow[] | null> {
+export async function magpieAccounts(): Promise<MagpieAccount[] | null> {
   try {
     const { stdout } = await promisify(execFile)(executable(), ['accounts', 'codex', '--json'], {
       windowsHide: true,
@@ -32,40 +24,20 @@ async function readAccounts(): Promise<MagpieRow[] | null> {
     })
     const rows: unknown = JSON.parse(stdout)
     if (!Array.isArray(rows)) return null
-    const accounts: MagpieRow[] = []
+    const accounts = new Map<string, MagpieAccount>()
     for (const row of rows) {
       if (row?.agent !== 'codex' || typeof row.user !== 'string') continue
       // Magpie 在邮箱后附加「 · 套餐」。
       const email = row.user.split('·', 1)[0].trim().toLowerCase()
       if (!EMAIL.test(email)) continue
-      const plan = typeof row.plan === 'string' ? row.plan.trim().toLowerCase() || null : null
       const alias = typeof row.alias === 'string' ? row.alias.trim() : ''
       const label = alias && alias.toLowerCase() !== email ? alias : null
-      accounts.push({ email, label, plan, windows: row.windows, readAt: row.readAt, error: row.error })
+      if (!accounts.get(email)?.label) accounts.set(email, { email, label })
     }
-    return rows.length && !accounts.length ? null : accounts
+    return rows.length && !accounts.size ? null : [...accounts.values()]
   } catch {
     return null
   }
-}
-
-// 账号选择和额度弹窗可以同时打开。只合并进行中的命令，刷新时重新向 Magpie 取数。
-let pending: Promise<MagpieRow[] | null> | null = null
-function accounts() {
-  pending ??= readAccounts().finally(() => {
-    pending = null
-  })
-  return pending
-}
-
-export async function magpieAccounts(): Promise<MagpieAccount[] | null> {
-  const rows = await accounts()
-  if (!rows) return null
-  const unique = new Map<string, MagpieAccount>()
-  for (const { email, label } of rows) {
-    if (!unique.get(email)?.label) unique.set(email, { email, label })
-  }
-  return [...unique.values()]
 }
 
 /** 只导入请求和最新 Magpie 列表的交集。按批导出，避免一次命令带太多邮箱。 */
@@ -136,36 +108,4 @@ async function withMagpieCodexExport(emails: string[], consume: EngineHost['impo
     await rm(folder, { recursive: true, force: true })
   }
   return { added: [], duplicate: 0, failed: emails.length }
-}
-
-function windowMinutes(name: unknown): number | null {
-  if (typeof name !== 'string') return null
-  if (/^5\s*(h|hours?|小时)$/i.test(name.trim())) return QUOTA_WINDOW_MINS.fiveHour
-  if (/^(7\s*(d|days?|天)|weekly|每周)$/i.test(name.trim())) return QUOTA_WINDOW_MINS.week
-  return null
-}
-
-/** 只取指定订阅的主窗口。Magpie 当前激活或最近路由到的账号可能属于另一条对话。 */
-export async function magpieQuota(email: string, plan: string | null) {
-  const key = email.trim().toLowerCase()
-  const matches = (await accounts())?.filter(row => row.email === key)
-  if (matches?.length !== 1) return null
-  const row = matches[0]
-  if (row.error || !Array.isArray(row.windows) || typeof row.readAt !== 'string') return null
-  if (plan && row.plan && plan.toLowerCase() !== row.plan) return null
-  const now = Date.now()
-  const observedAt = Date.parse(row.readAt)
-  if (!Number.isFinite(observedAt) || observedAt > now || now - observedAt > 60_000) return null
-  const windows: QuotaWindow[] = []
-  for (const w of row.windows) {
-    const durationMins = windowMinutes(w?.name)
-    if (!durationMins) continue
-    const id = quotaWindowId(durationMins)
-    if (windows.some(window => window.id === id)) return null
-    if (!Number.isFinite(w.used) || w.used < 0 || w.used > 100) return null
-    const resetsAt = w.resetsAt == null ? null : Date.parse(w.resetsAt)
-    if (resetsAt !== null && (!Number.isFinite(resetsAt) || resetsAt <= now)) return null
-    windows.push({ id, durationMins, usedPercent: w.used, resetsAt })
-  }
-  return windows.length ? { windows, observedAt, plan: row.plan ?? plan } : null
 }

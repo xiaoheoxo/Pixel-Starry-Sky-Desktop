@@ -93,6 +93,8 @@ export interface ResetCreditAuto {
 
 export interface AccountQuota {
   provider: QuotaProvider
+  /** 固定订阅的本机账号 id。没有时跟随引擎当前登录。 */
+  accountId?: string
   status: QuotaStatus
   /** 套餐原值（Claude 'pro' | 'max' | 'team' | 'enterprise'；ChatGPT 的 PlanType；平台套餐名），界面再转显示名 */
   plan: string | null

@@ -57,8 +57,8 @@ describe('存储（有桥）', () => {
     const { quota } = bridge(null, fresh)
     const store = await import('./quotaStore')
     await store.ensureQuota('claude')
-    expect(quota.get).toHaveBeenCalledWith('claude')
-    expect(quota.refresh).toHaveBeenCalledWith('claude', { maxAgeMs: 10 * 60_000 })
+    expect(quota.get).toHaveBeenCalledWith('claude', undefined)
+    expect(quota.refresh).toHaveBeenCalledWith('claude', { maxAgeMs: 10 * 60_000 }, undefined)
     expect(store.getQuota('claude')).toBe(fresh)
   })
   it('缓存还新（10 分钟内读过）就不再读', async () => {
@@ -130,6 +130,31 @@ describe('存储（有桥）', () => {
     expect(quota.refresh).toHaveBeenCalledTimes(1)
     expect(store.getQuota('claude')?.account).toBe('b@example.com')
   })
+  it('两个固定账号和全局分别接收刷新与推送，迟到的其它账号结果不能覆盖', async () => {
+    const a = sample({ provider: 'chatgpt', accountId: 'a', account: 'a@example.com' })
+    const b = sample({ provider: 'chatgpt', accountId: 'b', account: 'b@example.com' })
+    const global = sample({ provider: 'chatgpt', account: a.account })
+    const { quota, push } = bridge(null, global)
+    const store = await import('./quotaStore')
+    let finish!: (value: AccountQuota) => void
+    quota.refresh.mockImplementationOnce(() => new Promise(resolve => (finish = resolve)))
+    const pending = store.refreshQuota('chatgpt', { force: true }, 'a')
+    quota.refresh.mockResolvedValueOnce(b)
+    await store.ensureQuota('chatgpt', b.account, 'b')
+    expect(quota.get).toHaveBeenCalledWith('chatgpt', 'b')
+    expect(quota.refresh).toHaveBeenLastCalledWith('chatgpt', { maxAgeMs: 60_000 }, 'b')
+    expect(store.quotaLoading('chatgpt', 'b')).toBe(false)
+    expect(store.quotaLoading('chatgpt', 'a')).toBe(true)
+    push(global)
+    finish(a)
+    await pending
+    expect(store.getQuota('chatgpt', 'a')).toBe(a)
+    expect(store.getQuota('chatgpt', 'b')).toBe(b)
+    expect(store.getQuota('chatgpt')).toBe(global)
+    await expect(store.refreshQuota('chatgpt', {}, 'a')).resolves.toBe(false)
+    expect(store.getQuota('chatgpt', 'a')).toBe(a)
+  })
+
   it('旧账号的快照推过来 / 读回来：不收', async () => {
     const { push } = bridge(null, sample({ account: 'a@example.com' }))
     const store = await import('./quotaStore')

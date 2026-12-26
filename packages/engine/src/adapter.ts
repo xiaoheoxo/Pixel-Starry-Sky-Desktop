@@ -247,7 +247,7 @@ export interface EngineAdapter {
   /** 订阅账号多开（docs/ui/engine-accounts.md）：dir 是账号目录，null 是原来的目录 */
   accountLogin?(dir: string | null, method: 'browser' | 'device', onLine: (line: string) => void): Promise<LoginProcess>
   accountLogout?(dir: string | null): Promise<EngineUpdateResult>
-  accountProbe?(dir: string | null): Promise<AccountProbe>
+  accountProbe?(dir: string | null, options?: { quotaDetails: boolean }): Promise<AccountProbe>
   /** 这个账号目录现在还有没有引擎进程在用（换账号之前开的对话）：移除账号前查，在用就不让移除（会话会因登录失效而失败） */
   accountInUse?(dir: string): boolean
   /**

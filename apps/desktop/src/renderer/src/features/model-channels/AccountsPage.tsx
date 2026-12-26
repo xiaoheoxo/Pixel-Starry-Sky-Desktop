@@ -100,7 +100,8 @@ function AccountsTable({ engine }: { engine: AccountEngine }) {
           type="button"
           onClick={() => refresh(true)}
           disabled={refreshing}
-          title={tr('account.AccountMenu.refresh')}
+          title={tr('accounts.refreshQuota')}
+          aria-label={tr('accounts.refreshQuota')}
           className="flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
         >
           <RefreshCw size={13} className={cn(refreshing && 'animate-spin')} />
@@ -269,6 +270,18 @@ function AccountRow({
             {expired && (
               <span className="shrink-0 rounded-full bg-warn/15 px-1.5 text-label leading-[18px] text-warn">
                 {tr('accounts.expired')}
+              </span>
+            )}
+            {!expired && quota?.error && (
+              <span
+                className="shrink-0 text-label text-warn"
+                title={tr(
+                  quota.windows.length
+                    ? 'settings.account.Store.staleHint'
+                    : 'account.useAccount.refreshFailedTryAgain',
+                )}
+              >
+                {tr('accounts.quotaFailed')}
               </span>
             )}
             {duplicate && (

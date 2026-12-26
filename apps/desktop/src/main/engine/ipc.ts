@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { app, BrowserWindow, dialog, net, powerMonitor, session, shell, type IpcMainInvokeEvent } from 'electron'
 import { accountId } from '../core/args'
-import { importMagpieAccounts, magpieAccounts, magpieQuota } from './magpie'
+import { importMagpieAccounts, magpieAccounts } from './magpie'
 import { dataRoot, localRoot } from '../app/data-dir'
 import * as ipc from '../ipc/guard'
 import { nativeText, windowLocale } from '../app/ui-language'
@@ -200,7 +200,6 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     continueText: () => (windowLocale() === 'en-US' ? 'Continue' : '继续'),
     // 账号额度变了广播给所有窗口（只在本机；docs/ui/account-quota.md §5）
     onQuota: quota => ctx.events.broadcast('quota:changed', quota),
-    codexQuotaSummary: magpieQuota,
   })
   ctx.engine = h
   // 自定义接口的模型资料：启动后查一次公开模型目录（docs/magpie-learn.md 第 1 条），别和启动抢网络

@@ -3,6 +3,7 @@
 // 单飞、节流、失败退避、变化去重后广播。
 import { randomUUID } from 'node:crypto'
 import type {
+  AccountEngine,
   AccountQuota,
   EngineId,
   EngineQuotaProvider,
@@ -10,9 +11,10 @@ import type {
   ResetCreditAuto,
   ResetCreditOutcome,
 } from '@pixelsky/protocol'
+import type { AccountProbe } from '../adapter'
 import { describeError, logger } from '../log'
 import { classifyQuotaError, mergeQuota, type AccountQuotaPatch, type QuotaHost, type QuotaReading } from '../quota'
-import type { CodexQuotaSummary, HostContext } from './context'
+import type { HostContext } from './context'
 
 const log = logger('engine.quota')
 
@@ -70,7 +72,7 @@ interface Identity {
   key: string
   email: string | null
   plan: string | null
-  signedIn: boolean
+  binding?: { engine: AccountEngine; id: string }
   ready: boolean
   infoKey: string
   version: string | null
@@ -83,6 +85,8 @@ const interrupted = (error: unknown): boolean =>
 interface Entry {
   quota: AccountQuota
   inflight: Promise<AccountQuota> | null
+  /** 读数返回前收到的局部更新。整份回包到达时再合并一次，保留其它窗口。 */
+  duringRead?: AccountQuotaPatch[]
   /** 最近一次主动读取开始的时间 */
   lastAttempt: number
   /** 连续失败次数（退避用） */
@@ -97,9 +101,21 @@ export const providerOfEngine = (engine: EngineId): EngineQuotaProvider | null =
 const hasData = (q: Pick<AccountQuota, 'windows' | 'extras' | 'blocked'>): boolean =>
   q.windows.length > 0 || Object.keys(q.extras).length > 0 || q.blocked !== null
 
-function emptyQuota(provider: EngineQuotaProvider, account: string | null): AccountQuota {
+const scope = (provider: EngineQuotaProvider, accountId?: string) =>
+  accountId === undefined ? provider : `${provider}:bound:${accountId}`
+
+function probeReading(probe: AccountProbe): QuotaReading {
+  const reading = probe.quota
+  if (!probe.signedIn || !reading) return { kind: 'unsupported' }
+  return reading.kind === 'ok'
+    ? { ...reading, account: probe.email ?? reading.account, plan: reading.plan ?? probe.plan }
+    : reading
+}
+
+function emptyQuota(provider: EngineQuotaProvider, account: string | null, accountId?: string): AccountQuota {
   return {
     provider,
+    ...(accountId === undefined ? {} : { accountId }),
     status: 'empty',
     plan: null,
     account,
@@ -116,10 +132,9 @@ function emptyQuota(provider: EngineQuotaProvider, account: string | null): Acco
 
 export class HostQuota {
   private readonly entries = new Map<string, Entry>()
-  /** 有人看过的 provider（refresh 调过）：本次运行内一直有效，每轮结束的补取只对它们做 */
-  private readonly watched = new Set<EngineQuotaProvider>()
-  /** 上一次广播的内容（不含 observedAt）：一样就不再发 */
-  private readonly sent = new Map<EngineQuotaProvider, string>()
+  /** 看过额度的账号才在每轮结束时补取。默认登录和各个固定账号互不影响。 */
+  private readonly watched = new Set<string>()
+  private readonly sent = new Map<string, string>()
   /** 回包里的账号和 EngineInfo.account 对不上时：EngineInfo 的键 → 实际存的键（重新检测后对上了就撤掉） */
   private readonly alias = new Map<string, string>()
   /** 为哪个对不上的组合重新检测过（EngineInfo 的键 → 回包账号）：同一组合只检测一次，免得每次刷新都起检测进程 */
@@ -192,10 +207,10 @@ export class HostQuota {
   }
 
   /** 读当前账号的快照，不发请求；还没读过为 null */
-  async get(provider: EngineQuotaProvider): Promise<AccountQuota | null> {
+  async get(provider: EngineQuotaProvider, accountId?: string): Promise<AccountQuota | null> {
     try {
-      const { key } = await this.identity(provider)
-      return this.entries.get(key)?.quota ?? null
+      const { key, ready } = await this.identity(provider, accountId)
+      return accountId && !ready ? null : (this.entries.get(key)?.quota ?? null)
     } catch {
       return null
     }
@@ -219,9 +234,13 @@ export class HostQuota {
   }
 
   /** 按需读取（见 §4.2）；不抛错：失败时返回 status 'error' 的快照 */
-  async refresh(provider: EngineQuotaProvider, opts: QuotaRefreshOptions = {}): Promise<AccountQuota> {
-    this.watched.add(provider)
-    return this.load(provider, opts, false)
+  async refresh(
+    provider: EngineQuotaProvider,
+    opts: QuotaRefreshOptions = {},
+    accountId?: string,
+  ): Promise<AccountQuota> {
+    this.watched.add(scope(provider, accountId))
+    return this.load(provider, opts, false, accountId)
   }
 
   /**
@@ -256,8 +275,9 @@ export class HostQuota {
     this.lastEvents.set(sessionId, patch)
     if (this.lastEvents.size > 200) this.lastEvents.delete(this.lastEvents.keys().next().value!)
     // 换账号之前开的进程（这一轮还在跑、或空闲着没关）：它的额度是原账号的，不能并进当前账号的快照
-    if (!this.onCurrentAccount(sessionId)) return
-    void this.merge(provider, patch).catch(error =>
+    const accountId = this.ctx.runtimes.get(sessionId)?.sessionSubscription
+    if (!accountId && !this.onCurrentAccount(sessionId)) return
+    void this.merge(provider, patch, accountId).catch(error =>
       log.warn('合并额度事件失败', { provider, error: describeError(error) }),
     )
   }
@@ -265,8 +285,10 @@ export class HostQuota {
   /** 一轮结束：这个 provider 有人看过、快照超过 5 分钟没主动取、这个会话的进程还活着才取；绝不为它起临时进程 */
   afterTurn(sessionId: string): void {
     const provider = this.processProvider(sessionId)
-    if (!provider || !this.watched.has(provider) || !this.onCurrentAccount(sessionId)) return
-    void this.load(provider, { maxAgeMs: AFTER_TURN_MAX_AGE_MS }, true).catch(() => undefined)
+    const accountId = this.ctx.runtimes.get(sessionId)?.sessionSubscription
+    if (!provider || !this.watched.has(scope(provider, accountId)) || (!accountId && !this.onCurrentAccount(sessionId)))
+      return
+    void this.load(provider, { maxAgeMs: AFTER_TURN_MAX_AGE_MS }, true, accountId).catch(() => undefined)
   }
 
   // ---------------------------------------------------------------------------
@@ -293,29 +315,45 @@ export class HostQuota {
   }
 
   /** 当前账号的键：adapter.info() 有缓存，基本不花时间 */
-  private async identity(provider: EngineQuotaProvider): Promise<Identity> {
-    const adapter = this.ctx.adapters[QUOTA_ENGINE[provider]]
+  private async identity(provider: EngineQuotaProvider, accountId?: string): Promise<Identity> {
+    const engine = QUOTA_ENGINE[provider]
+    const adapter = this.ctx.adapters[engine]
     if (!adapter) throw new Error('引擎不可用')
-    await this.ctx.m.accounts.detected(QUOTA_ENGINE[provider])
+    await this.ctx.m.accounts.detected(engine)
     const info = await adapter.info()
+    if (accountId !== undefined) {
+      if (engine !== 'codex' && engine !== 'claude') throw new Error('这个引擎还不支持多账号')
+      const row = this.ctx.m.accounts.quotaAccount(engine, accountId)
+      const account = row ?? info.account
+      const email = account?.email?.trim() || null
+      const key = `${scope(provider, accountId)}:${email?.toLowerCase() ?? '?'}`
+      return {
+        key,
+        infoKey: key,
+        binding: { engine, id: accountId },
+        email,
+        plan: account?.plan ?? null,
+        ready: row?.status !== 'expired' && (info.status === 'ready' || info.status === 'unauthenticated'),
+        version: info.version ?? null,
+      }
+    }
     const email = info.account?.email?.trim() || null
     const infoKey = `${provider}:${email ?? '?'}`
     return {
       key: this.alias.get(infoKey) ?? infoKey,
       email,
       plan: info.account?.plan?.trim() || null,
-      signedIn: info.auth?.kind === 'login',
       ready: info.status === 'ready',
       infoKey,
       version: info.version ?? null,
     }
   }
 
-  private entry(key: string, provider: EngineQuotaProvider, email: string | null): Entry {
+  private entry(key: string, provider: EngineQuotaProvider, email: string | null, accountId?: string): Entry {
     let entry = this.entries.get(key)
     if (!entry) {
       entry = {
-        quota: emptyQuota(provider, email),
+        quota: emptyQuota(provider, email, accountId),
         inflight: null,
         lastAttempt: 0,
         failures: 0,
@@ -326,31 +364,60 @@ export class HostQuota {
     return entry
   }
 
-  private publish(provider: EngineQuotaProvider, quota: AccountQuota, checkReset = true): void {
+  private publish(provider: EngineQuotaProvider, quota: AccountQuota, allowAutoReset = true): void {
     // Timestamp-only observations matter for forecast freshness, but don't broadcast every identical reply.
     const timeBuckets =
       quota.windowObservedAt &&
       Object.fromEntries(Object.entries(quota.windowObservedAt).map(([id, time]) => [id, Math.floor(time / 60_000)]))
     const json = JSON.stringify({ ...quota, observedAt: null, windowObservedAt: timeBuckets })
-    if (this.sent.get(provider) === json) return
-    this.sent.set(provider, json)
+    const target = scope(provider, quota.accountId)
+    if (this.sent.get(target) === json) return
+    this.sent.set(target, json)
     if (!this.ctx.closing) this.ctx.opts.onQuota?.(quota)
-    if (checkReset) this.checkAutoReset(quota)
+    // 重置卡操作只支持引擎当前登录，不能用别的会话的额度触发。
+    if (allowAutoReset && !quota.accountId) this.checkAutoReset(quota)
   }
 
-  private async merge(provider: EngineQuotaProvider, patch: AccountQuotaPatch): Promise<void> {
-    const { key, email } = await this.identity(provider)
-    const entry = this.entry(key, provider, email)
-    entry.quota = mergeQuota(entry.quota, patch)
+  /** 账号表已读到完整明细，固定订阅和正在使用同一登录的全局弹窗直接复用。批量查询不触发用卡。 */
+  async recordAccountProbe(
+    engine: AccountEngine,
+    accountId: string,
+    probe: AccountProbe,
+    startedAt: number,
+  ): Promise<void> {
+    const provider = providerOfEngine(engine)
+    const reading = probeReading(probe)
+    if (!provider || reading.kind !== 'ok' || this.ctx.closing) return
+    const targets = this.ctx.m.accounts.currentId(engine) === accountId ? [accountId, undefined] : [accountId]
+    for (const target of targets) {
+      const id = await this.identity(provider, target).catch(() => null)
+      if (!id?.ready || id.key !== id.infoKey) continue
+      if (!target && (this.ctx.m.accounts.currentId(engine) !== accountId || !reading.account)) continue
+      if (reading.account?.toLowerCase() !== id.email?.toLowerCase()) continue
+      const entry = this.entry(id.key, provider, id.email, target)
+      // 弹窗正在读取，或会话已推来更新的读数时，不用这次批量结果覆盖它。
+      if (entry.inflight || (entry.quota.observedAt ?? 0) > startedAt) continue
+      this.storeReading(entry, id, reading, reading.observedAt)
+      this.publish(provider, entry.quota, false)
+    }
+  }
+
+  private async merge(provider: EngineQuotaProvider, patch: AccountQuotaPatch, accountId?: string): Promise<void> {
+    const { key, email, plan, ready } = await this.identity(provider, accountId)
+    if (accountId && !ready) return
+    const entry = this.entry(key, provider, email, accountId)
+    const previous = accountId && !entry.quota.plan ? { ...entry.quota, plan } : entry.quota
+    entry.duringRead?.push(patch)
+    entry.quota = mergeQuota(previous, patch)
     this.publish(provider, entry.quota)
   }
 
   /** 借一个自有、活着、用当前账号启动的会话进程问；没有返回 null。「自有」按进程启动时的来源判断，见 processProvider */
-  private borrow(provider: EngineQuotaProvider): Promise<QuotaReading> | null {
+  private borrow(provider: EngineQuotaProvider, accountId?: string): Promise<QuotaReading> | null {
     const engine = QUOTA_ENGINE[provider]
     for (const [id, rt] of this.ctx.runtimes) {
       if ((rt.execution ?? rt.snapshot.record).engine !== engine || this.processProvider(id) !== provider) continue
-      if (!this.onCurrentAccount(id)) continue
+      if (rt.sessionSubscription !== accountId || (!accountId && !this.onCurrentAccount(id))) continue
       const asked = rt.session?.accountQuota?.()
       if (asked) return asked
     }
@@ -361,18 +428,21 @@ export class HostQuota {
     provider: EngineQuotaProvider,
     opts: QuotaRefreshOptions,
     borrowOnly: boolean,
+    accountId?: string,
   ): Promise<AccountQuota> {
-    // 应用正在退出：不再读，更不能为它起临时进程
-    if (this.ctx.closing) return (await this.get(provider)) ?? emptyQuota(provider, null)
+    if (this.ctx.closing) return (await this.get(provider, accountId)) ?? emptyQuota(provider, null, accountId)
     let id: Identity
     try {
-      id = await this.identity(provider)
+      id = await this.identity(provider, accountId)
     } catch (error) {
-      return this.failed(provider, null, error)
+      return {
+        ...emptyQuota(provider, null, accountId),
+        status: 'error',
+        error: classifyQuotaError(error, QUOTA_HOST[provider]),
+      }
     }
-    // 引擎不可用 / 没登录：没有订阅额度（不存）
-    if (!id.ready) return { ...emptyQuota(provider, id.email), status: 'unsupported' }
-    const entry = this.entry(id.key, provider, id.email)
+    if (!id.ready) return { ...emptyQuota(provider, id.email, accountId), status: 'unsupported' }
+    const entry = this.entry(id.key, provider, id.email, accountId)
     // 单飞：手动刷新也并进去
     if (entry.inflight) return entry.inflight
     const now = Date.now()
@@ -390,7 +460,7 @@ export class HostQuota {
     const adapter = this.ctx.adapters[QUOTA_ENGINE[provider]]
     let borrowed: Promise<QuotaReading> | null
     try {
-      borrowed = this.borrow(provider)
+      borrowed = this.borrow(provider, accountId)
     } catch (error) {
       borrowed = Promise.reject(error)
     }
@@ -399,12 +469,12 @@ export class HostQuota {
     const lastAttemptBefore = entry.lastAttempt
     entry.lastAttempt = now
     // 适配器自己的读取（Claude 临时进程 / Codex 只读进程）
-    const viaAdapter = (): Promise<QuotaReading> => {
-      try {
-        return adapter?.accountQuota ? adapter.accountQuota() : Promise.resolve({ kind: 'unsupported' as const })
-      } catch (error) {
-        return Promise.reject(error)
+    const viaAdapter = async (): Promise<QuotaReading> => {
+      if (id.binding) {
+        const probe = await this.ctx.m.accounts.probeQuota(id.binding.engine, id.binding.id)
+        return probeReading(probe)
       }
+      return adapter?.accountQuota ? adapter.accountQuota() : { kind: 'unsupported' }
     }
     // null：这次不算（每轮结束的补取遇到会话进程被打断 / 不认识 get_usage）：不起临时进程，不记失败，也不记这次尝试
     let asked: Promise<QuotaReading | null>
@@ -420,15 +490,11 @@ export class HostQuota {
         reading => (reading.kind === 'no-request' ? viaAdapter() : reading),
         error => (interrupted(error) ? viaAdapter() : Promise.reject(error)),
       )
-    const summary = this.ctx.opts.codexQuotaSummary
-    const first =
-      provider === 'chatgpt' && summary && id.signedIn && id.email && id.key === id.infoKey && !this.consuming
-        ? this.firstCodexReading(asked, summary(id.email, id.plan))
-        : asked
-    entry.inflight = first
+    entry.duringRead = []
+    entry.inflight = asked
       .then(
         reading => {
-          if (reading && !('kind' in reading)) return this.settleSummary(id, entry, reading, asked)
+          if (reading?.kind !== 'ok' && entry.quota !== q && entry.quota.source === 'event') return entry.quota
           if (reading) return this.settle(provider, id, entry, reading)
           entry.lastAttempt = lastAttemptBefore
           return entry.quota
@@ -437,61 +503,28 @@ export class HostQuota {
       )
       .finally(() => {
         entry.inflight = null
+        entry.duringRead = undefined
       })
     return entry.inflight
   }
 
-  /** 任一路没有结果时等另一边。两边都失败时沿用 Codex 的错误和退避。 */
-  private async firstCodexReading(
-    native: Promise<QuotaReading | null>,
-    local: Promise<CodexQuotaSummary | null>,
-  ): Promise<QuotaReading | CodexQuotaSummary | null> {
-    const summary = local.catch(() => null)
-    const first = await Promise.race([native.catch(() => null), summary])
-    return first ?? (await summary) ?? native
-  }
-
-  private async settleSummary(
-    id: Identity,
-    entry: Entry,
-    summary: CodexQuotaSummary,
-    native: Promise<QuotaReading | null>,
-  ): Promise<AccountQuota> {
-    const previous = entry.quota.status === 'unsupported' ? emptyQuota('chatgpt', id.email) : entry.quota
-    const quota: AccountQuota = {
-      ...mergeQuota(previous, { ...summary, plan: summary.plan ?? undefined, blocked: null }),
+  private storeReading(entry: Entry, id: Identity, reading: Extract<QuotaReading, { kind: 'ok' }>, now: number): void {
+    const data = { windows: reading.windows, extras: reading.extras, blocked: reading.blocked }
+    entry.quota = {
+      ...entry.quota,
+      status: hasData(data) ? 'ok' : 'empty',
+      plan: reading.plan ?? (id.binding ? id.plan : null),
+      account: reading.account ?? id.email,
+      ...data,
+      observedAt: now,
+      windowObservedAt: Object.fromEntries(reading.windows.map(window => [window.id, now])),
+      fetchedAt: now,
       source: 'usage',
-      fetchedAt: summary.observedAt,
       refreshable: true,
+      error: null,
     }
-    entry.quota = quota
     entry.failures = 0
-    // Magpie 只给窗口，不能根据上一次的重置卡数量触发自动扣卡。
-    if ((await this.isCurrent('chatgpt', id.key)) && this.entries.get(id.key) === entry && entry.quota === quota)
-      this.publish('chatgpt', quota, false)
-    // 完整明细晚到时，换号、重读或会话事件已经更新的快照都不能被覆盖。
-    const attempt = entry.lastAttempt
-    void native
-      .then(async reading => {
-        if (reading?.kind !== 'ok' || this.ctx.closing) return
-        if (reading.account && reading.account.toLowerCase() !== id.email?.toLowerCase()) return
-        if (!(await this.isCurrent('chatgpt', id.key)) || this.entries.get(id.key) !== entry) return
-        if (entry.lastAttempt !== attempt || entry.quota !== quota || this.consuming) return
-        // 一些套餐的明细只带点数。已读到的窗口使用原来的观测时间。
-        const details = { ...quota, extras: reading.extras, blocked: reading.blocked, plan: reading.plan ?? quota.plan }
-        entry.quota = reading.windows.length
-          ? { ...mergeQuota(details, { windows: reading.windows, observedAt: reading.observedAt }), source: 'usage' }
-          : details
-        this.publish('chatgpt', entry.quota)
-      })
-      .catch(() => undefined)
-    return quota
-  }
-
-  /** 这个键现在还是不是当前账号的键：读取花了好几十秒，期间用户可能退出 / 换了账号 */
-  private async isCurrent(provider: EngineQuotaProvider, key: string): Promise<boolean> {
-    const now = await this.identity(provider).catch(() => null)
-    return !!now && now.key === key
+    entry.unrefreshableVersion = null
   }
 
   /** 读取成功：按结果换掉快照（§4.2 第 7 步）；只有结果属于读完时的当前账号才广播，否则只存进对应账号的记录 */
@@ -504,7 +537,11 @@ export class HostQuota {
     const now = Date.now()
     entry.failures = 0
     // 读完时重新取一次当前账号（adapter.info() 有缓存）
-    const current = await this.identity(provider).catch(() => null)
+    const current = await this.identity(provider, id.binding?.id).catch(() => null)
+    if (id.binding && (!current?.ready || current.key !== id.key)) {
+      this.entries.delete(id.key)
+      return { ...emptyQuota(provider, id.email, id.binding.id), status: 'unsupported' }
+    }
     // 检测到的账号和读取开始时一样：才可以改别名；不一样说明用户已经退出 / 换了账号
     const sameDetected = !!current && current.infoKey === id.infoKey
     if (reading.kind === 'ok') {
@@ -513,7 +550,10 @@ export class HostQuota {
       const account = reading.account
       let targetKey = id.key
       let target = entry
-      if (account) {
+      if (id.binding) {
+        if (account && id.email && account.toLowerCase() !== id.email.toLowerCase())
+          return this.settleError(provider, id, entry, new Error('订阅账号已变更，请重新选择账号'))
+      } else if (account) {
         const mismatch = account.toLowerCase() !== (id.email ?? '').toLowerCase()
         targetKey = mismatch ? `${provider}:${account}` : id.infoKey
         if (targetKey !== id.key) {
@@ -530,21 +570,13 @@ export class HostQuota {
           }
         }
       }
-      const data = { windows: reading.windows, extras: reading.extras, blocked: reading.blocked }
-      target.quota = {
-        ...target.quota,
-        status: hasData(data) ? 'ok' : 'empty',
-        plan: reading.plan,
-        account: account ?? id.email,
-        ...data,
-        observedAt: now,
-        windowObservedAt: Object.fromEntries(reading.windows.map(window => [window.id, now])),
-        fetchedAt: now,
-        source: 'usage',
-        refreshable: true,
-        error: null,
+      // 局部事件不一定有周窗口或点数。把先发出的整份读取作为基线，只重放本账号在途期间的增量。
+      const updates = target === entry ? entry.duringRead : undefined
+      this.storeReading(target, id, reading, updates?.length ? entry.lastAttempt : now)
+      if (updates?.length) {
+        for (const patch of updates) target.quota = mergeQuota(target.quota, patch)
+        target.quota.fetchedAt = now
       }
-      target.unrefreshableVersion = null
       if (current && (this.alias.get(current.infoKey) ?? current.infoKey) === targetKey)
         this.publish(provider, target.quota)
       return target.quota
@@ -586,13 +618,9 @@ export class HostQuota {
     const classified = classifyQuotaError(error, QUOTA_HOST[provider])
     log.warn('读取账号额度失败', { provider, code: classified.code, error: describeError(error) })
     entry.quota = { ...entry.quota, status: 'error', error: classified }
-    if (await this.isCurrent(provider, id.key)) this.publish(provider, entry.quota)
+    const current = await this.identity(provider, id.binding?.id).catch(() => null)
+    if (current?.key === id.key) this.publish(provider, entry.quota)
     return entry.quota
-  }
-
-  /** 连引擎信息都拿不到时的失败快照（不存） */
-  private failed(provider: EngineQuotaProvider, email: string | null, error: unknown): AccountQuota {
-    return { ...emptyQuota(provider, email), status: 'error', error: classifyQuotaError(error, QUOTA_HOST[provider]) }
   }
 
   /** 重新检测引擎（账号变了）；重新检测后邮箱对上了就不再需要别名 */

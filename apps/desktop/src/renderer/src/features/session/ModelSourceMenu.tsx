@@ -709,8 +709,8 @@ export function ModelSourceMenu({
                 <span className="truncate">{tr('modelChannels.menu.usable', { p0: g.rows.length })}</span>
               )}
               {/* 授权账号后面的额度简写；平台那一列已经显示余额 */}
-              {(c === 'claude' || c === 'chatgpt' || c === 'google') && !(c === live.channel && boundId(engineId)) && (
-                <QuotaInline provider={c} />
+              {(c === 'claude' || c === 'chatgpt' || c === 'google') && (
+                <QuotaInline provider={c} subscription={c === live.channel ? live.subscription : null} />
               )}
             </>
           )}
