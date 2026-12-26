@@ -122,10 +122,7 @@ export class CodexAdapter implements EngineAdapter {
       return found ? codexUnreadable(found.info) : null
     return {
       launcher: found.launcher,
-      args: this.launchArgs(),
-      // 读取进程不带网关变量，跟着当前订阅账号走（CODEX_HOME 是账号目录；sessions 等联接回原目录，sqlite 用原目录）：
-      // 输入框底栏读当前账号的额度靠它，不能固定成原来的目录
-      env: toolEnvironment(found.launcher, this.env()),
+      ...this.currentLaunch(found.launcher),
       cwd: homedir(),
     }
   })
@@ -277,6 +274,16 @@ export class CodexAdapter implements EngineAdapter {
     return env
   }
 
+  /** 跟随全局选择的托管账号也要直连。原生目录仍尊重用户自己的 API Key 和 provider。 */
+  private currentLaunch(launcher: Launcher) {
+    const dir = this.opts.account?.()
+    return {
+      args: dir ? this.subscriptionArgs() : this.launchArgs(),
+      env: toolEnvironment(launcher, dir ? this.subscriptionEnv(dir) : this.env(null)),
+      subscription: !!dir,
+    }
+  }
+
   /** 账号探测和模型目录共用启动方式，每次只读指定目录，不复用全局读取进程。 */
   private async withAccount<T>(dir: string | null, read: (proc: CodexProcess) => Promise<T>): Promise<T> {
     const launcher = await this.loginLauncher()
@@ -358,11 +365,12 @@ export class CodexAdapter implements EngineAdapter {
     if (before !== undefined && before !== result.info.path) void this.closeReaders()
     if (!result.launcher || result.info.status !== 'ready') return result.info
     let stderr = ''
+    const launch = this.currentLaunch(result.launcher)
     const proc = new CodexProcess(
       result.launcher,
-      ['app-server', '--listen', 'stdio://', ...this.launchArgs()],
+      ['app-server', '--listen', 'stdio://', ...launch.args],
       process.cwd(),
-      toolEnvironment(result.launcher, this.env()),
+      launch.env,
       {
         notification() {},
         request: id => proc.respondError(id, 'No interactive session'),
@@ -372,7 +380,7 @@ export class CodexAdapter implements EngineAdapter {
     )
     try {
       await proc.initialize()
-      const { catalog, auth } = await codexCatalog(proc)
+      const { catalog, auth } = await codexCatalog(proc, launch.subscription)
       this.catalogCache = catalog
       // 已授权的账号（ChatGPT 登录有邮箱和套餐；API Key 登录没有）
       const account = object(auth?.account)
@@ -417,6 +425,13 @@ export class CodexAdapter implements EngineAdapter {
     return !viaGateway(record) && record.subscription?.engine === 'codex' ? record.subscription.id : undefined
   }
 
+  /** undefined 沿用普通启动配置，null 是会话显式选中的原生订阅。 */
+  private subscriptionDir(record: SessionRecord): string | null | undefined {
+    if (viaGateway(record)) return undefined
+    const id = this.subscriptionId(record)
+    return id ? (this.opts.account?.(id) ?? null) : (this.opts.account?.() ?? undefined)
+  }
+
   async infoForSession(record: SessionRecord): Promise<EngineInfo> {
     const info = await this.info()
     return this.subscriptionId(record) && info.status === 'unauthenticated' ? { ...info, status: 'ready' } : info
@@ -452,7 +467,8 @@ export class CodexAdapter implements EngineAdapter {
       throw new OneShotError('notInstalled', info.message ?? 'Codex 没有安装')
     if (info.status === 'unauthenticated') throw new OneShotError('notAuthorized', info.message ?? 'Codex 没有登录')
     if (info.status !== 'ready') throw new OneShotError('failed', info.message ?? 'Codex 不可用')
-    return codexOneShot(launcher, this.launchArgs(), toolEnvironment(launcher, this.env()), req, signal)
+    const { args, env } = this.currentLaunch(launcher)
+    return codexOneShot(launcher, args, env, req, signal)
   }
 
   /** 旁聊：从会话的线程临时分叉、只读不审批，问一次就关（docs/ui/codex-sidechat.md）；启动配置和会话进程一样（走网关的也是） */
@@ -539,7 +555,7 @@ export class CodexAdapter implements EngineAdapter {
   }
   /** 界面进程和终端模式共用的启动选项（用户追加参数、上下文窗口、模型目录等） */
   private sessionOptions(launcher: Launcher, version: string | null, record: SessionRecord): CodexLaunchOptions {
-    const subscription = this.subscriptionId(record)
+    const subscription = this.subscriptionDir(record) !== undefined
     const defaultModel = this.catalogCache?.currentModel ?? null
     return {
       version,
@@ -655,10 +671,10 @@ export class CodexAdapter implements EngineAdapter {
   }
   /** 会话和读历史的临时进程共用的环境：平台 / 自定义接口会话去掉 OpenAI 登录变量，带上网关变量 */
   private sessionEnvironment(launcher: Launcher, record: SessionRecord): NodeJS.ProcessEnv {
-    const subscription = this.subscriptionId(record)
-    const base = subscription ? this.subscriptionEnv(this.opts.account?.(subscription) ?? null) : this.env()
+    const dir = this.subscriptionDir(record)
+    const base = dir !== undefined ? this.subscriptionEnv(dir) : this.env()
     const env = toolEnvironment(launcher, base)
-    env.PIXELSKY_CODEX_PROVIDER = subscription ? 'openai' : (this.catalogCache?.currentProvider ?? 'openai')
+    env.PIXELSKY_CODEX_PROVIDER = dir !== undefined ? 'openai' : (this.catalogCache?.currentProvider ?? 'openai')
     if (viaGateway(record)) {
       for (const key of Object.keys(env)) if (/^(OPENAI_|CODEX_ACCESS_TOKEN|CHATGPT_)/i.test(key)) delete env[key]
       Object.assign(env, this.opts.sessionEnv?.(record) ?? {})
@@ -683,7 +699,7 @@ export class CodexAdapter implements EngineAdapter {
     const env = this.sessionEnvironment(result.launcher, ctx.record())
     const advisorAccount = {
       launcher: result.launcher,
-      args: this.subscriptionId(ctx.record()) ? this.subscriptionArgs() : [],
+      args: this.subscriptionDir(ctx.record()) !== undefined ? this.subscriptionArgs() : [],
       env: { ...env },
     }
     const session = new CodexSession(result.launcher, env, ctx, {
