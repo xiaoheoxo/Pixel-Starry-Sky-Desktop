@@ -18,6 +18,8 @@ export class LiveOutput {
   } | null = null
   private completed = 0
   private approximate = false
+  private unreported = { genMs: 0, genOutput: 0 }
+  private measuredSpeed: number | null = null
   private tools = new Set<string>()
   private lastReport = 0
   private timer?: NodeJS.Timeout
@@ -57,12 +59,25 @@ export class LiveOutput {
     else if (!this.timer) this.timer = setTimeout(() => this.publish('generating'), wait).unref()
   }
 
-  finish(model: string, output: number, ms: number, turnOutput?: number): void {
+  /** 当前流和本轮未收到用量的流共用采样窗口，整段一次到达的响应不参与估速。 */
+  private streamMs(): number {
+    const r = this.request
+    if (!r || r.first === null) return 0
+    const ms = r.last - r.first
+    return ms >= MIN_STREAM_MS && r.tokens * 1000 <= MAX_SPEED * ms ? ms : 0
+  }
+
+  private streamTotal(ms: number) {
+    if (!ms || !this.request) return this.unreported
+    return { genMs: this.unreported.genMs + ms, genOutput: this.unreported.genOutput + this.request.tokens }
+  }
+
+  finish(model: string, output: number, ms: number, turnOutput?: number, turnSpeed?: number | null): void {
     const r = this.request
     if (this.closed) return
     // Codex 纯工具调用可能没有文字流，重复收到同一条用量通知时不再累加。
     if (!r && (!turnOutput || turnOutput === this.completed)) return
-    this.request = null
+    if (turnSpeed != null && turnSpeed <= MAX_SPEED) this.measuredSpeed = turnSpeed
     let speed: number | null = null
     if (Number.isSafeInteger(output) && output > 0) {
       this.completed += output
@@ -80,7 +95,9 @@ export class LiveOutput {
     } else if (r?.tokens) {
       this.completed += r.tokens
       this.approximate = true
+      this.unreported = this.streamTotal(this.streamMs())
     }
+    this.request = null
     if (turnOutput && Number.isSafeInteger(turnOutput) && turnOutput > 0) {
       this.completed = turnOutput
       this.approximate = false
@@ -121,10 +138,8 @@ export class LiveOutput {
     this.timer = undefined
     this.lastReport = Date.now()
     const r = this.request
-    if (phase === 'generating' && r && r.first !== null) {
-      const ms = r.last - r.first
-      if (ms >= MIN_STREAM_MS) speed = (r.tokens * 1000) / ms
-    }
+    const ms = this.streamMs()
+    if (phase === 'generating' && r && ms) speed = (r.tokens * 1000) / ms
     if (phase === 'tool' || (speed !== null && speed > MAX_SPEED)) speed = null
     const samples = speed === null ? [] : [...this.progress.samples.slice(-21), speed]
     this.progress = {
@@ -132,6 +147,8 @@ export class LiveOutput {
       phase,
       output: this.completed + (r?.tokens ?? 0) || null,
       estimated: this.approximate || !!r?.tokens,
+      turnSpeed: this.measuredSpeed,
+      estimatedTurnSpeed: this.measuredSpeed === null ? outputSpeed(this.streamTotal(ms)) : null,
       speed,
       samples,
     }

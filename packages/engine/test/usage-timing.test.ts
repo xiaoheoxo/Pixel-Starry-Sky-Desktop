@@ -78,7 +78,7 @@ describe('GenTimer', () => {
 describe('各引擎量到的时间', () => {
   afterEach(() => vi.useRealTimers())
 
-  it('路由按首末增量估速，按请求校准，工具等待和重试都不沿用上段速度', () => {
+  it('路由按首末增量估速，等待和重试只清当前请求速度，本轮均速按有效生成时间累计', () => {
     vi.useFakeTimers({ now: 1000 })
     const send = vi.fn()
     const live = new LiveOutput('turn', 'codex:self:', new Map(), send)
@@ -91,25 +91,44 @@ describe('各引擎量到的时间', () => {
     expect(live.progress).toMatchObject({ output: 100, estimated: true, speed: null })
     vi.advanceTimersByTime(1750)
     t.first('字'.repeat(20))
-    expect(live.progress).toMatchObject({ output: 120, speed: 60, samples: [60] })
+    expect(live.progress).toMatchObject({ output: 120, speed: 60, samples: [60], estimatedTurnSpeed: 60 })
     t.update('m', 180)
     t.flush()
-    expect(live.progress).toMatchObject({ output: 180, estimated: false, speed: 30 })
+    expect(live.progress).toMatchObject({
+      output: 180,
+      estimated: false,
+      speed: 30,
+      turnSpeed: 30,
+      estimatedTurnSpeed: null,
+    })
     live.tool('cmd', true)
-    expect(live.progress).toMatchObject({ phase: 'tool', output: 180, speed: null, samples: [] })
+    expect(live.progress).toMatchObject({ phase: 'tool', output: 180, speed: null, turnSpeed: 30, samples: [] })
     // 纯工具请求没有正文，按本轮实际用量补上。重复通知不能重复记账。
     t.flush({ turnOutput: 210 })
     t.flush({ turnOutput: 210 })
-    expect(live.progress).toMatchObject({ phase: 'tool', output: 210, speed: null })
+    expect(live.progress).toMatchObject({ phase: 'tool', output: 210, speed: null, turnSpeed: 30 })
     vi.advanceTimersByTime(60_000)
     live.tool('cmd', false)
     t.begin('m')
     t.first('abcd')
     t.first('efgh')
-    expect(live.progress).toMatchObject({ output: 211, estimated: true, speed: null })
+    expect(live.progress).toMatchObject({ output: 211, estimated: true, speed: null, turnSpeed: 30 })
+    t.discard()
     live.retry()
     vi.advanceTimersByTime(500)
-    expect(live.progress).toMatchObject({ phase: 'retrying', output: 210, estimated: false, speed: null })
+    expect(live.progress).toMatchObject({
+      phase: 'retrying',
+      output: 210,
+      estimated: false,
+      speed: null,
+      turnSpeed: 30,
+    })
+    t.begin('m')
+    vi.advanceTimersByTime(2000)
+    t.update('m', 300)
+    t.flush()
+    // 180 / 6s 和 300 / 2s 合计 480 / 8s，纯工具请求的 30 token 没有对应计时。
+    expect(live.progress).toMatchObject({ output: 510, speed: 150, turnSpeed: 60 })
     t.begin('m')
     t.first('word')
     t.first('word')
@@ -117,6 +136,28 @@ describe('各引擎量到的时间', () => {
     send.mockClear()
     vi.advanceTimersByTime(500)
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('只有文字流时按段估算本轮均速，工具间隔和重试丢弃的流都不计入', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const live = new LiveOutput('turn', 'antigravity:self:', new Map(), () => {})
+    const stream = (tokens: number, ms: number) => {
+      live.begin('m')
+      live.content('字')
+      vi.advanceTimersByTime(ms)
+      live.content('字'.repeat(tokens - 1))
+    }
+    stream(100, 2000)
+    live.tool('cmd', true)
+    expect(live.progress).toMatchObject({ speed: null, turnSpeed: null, estimatedTurnSpeed: 50 })
+    vi.advanceTimersByTime(60_000)
+    live.tool('cmd', false)
+    stream(900, 3000)
+    live.retry()
+    expect(live.progress.estimatedTurnSpeed).toBe(50)
+    stream(500, 4000)
+    live.tool('next', true)
+    expect(live.progress).toMatchObject({ output: 600, speed: null, estimatedTurnSpeed: 100 })
   })
 
   it('按来源和模型隔离样本，三个有用量的请求后按累计字节估算，不学习无用量请求', () => {
