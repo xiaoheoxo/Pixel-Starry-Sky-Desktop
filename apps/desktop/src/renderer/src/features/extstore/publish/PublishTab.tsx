@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { FileCode2, Upload } from 'lucide-react'
+import { GroupTitle, SettingsActions } from '@/features/settings/SettingRow'
 import type {
   ExtStoreCheckReport,
   ExtStoreMyExtension,
@@ -7,6 +8,7 @@ import type {
   ExtStorePublisherState,
 } from '@pixelsky/protocol'
 import { Button } from '@/ui'
+import { scrollPaneOf } from '@/ui/scrollInPane'
 import { useI18n } from '@/i18n/I18nProvider'
 import { translateMessage } from '@/i18n/core'
 import { PackBadge } from '@/features/settings/extensions/PackBadge'
@@ -73,12 +75,15 @@ function ExtensionCard({
   const actions = extensionActions(ext)
   const live = liveVersion(ext)
   return (
-    <li data-extension={ext.id} className="overflow-hidden rounded-lg border border-line">
-      <div className="flex items-start gap-3 px-3 py-2.5">
+    <li data-extension={ext.id} className="overflow-hidden">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-line-subtle @max-[460px]:hidden">
+          <FileCode2 size={23} strokeWidth={1.5} />
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-list font-medium text-fg">{ext.name || ext.id}</span>
-            <span className="font-mono text-meta text-fg-faint">{ext.id}</span>
+            <span className="text-ui font-medium break-all text-fg">{ext.name || ext.id}</span>
+            <span className="font-mono text-meta break-all text-fg-faint">{ext.id}</span>
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-meta text-fg-muted">
             <span>{t('extstore.publish.ext.downloads', { count: ext.downloads })}</span>
@@ -140,6 +145,7 @@ function ExtensionCard({
 export function PublishTab(props: PublishTabProps) {
   const { t } = useI18n()
   const { state } = props
+  const page = useRef<HTMLDivElement>(null)
   const [uploadOpen, setUploadOpen] = useState(props.initialUploadOpen ?? false)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(props.initialExpanded))
   const [reports, setReports] = useState<Record<string, ExtStoreCheckReport | null>>(props.initialReports ?? {})
@@ -154,7 +160,10 @@ export function PublishTab(props: PublishTabProps) {
 
   if (!props.signedIn) {
     return (
-      <div data-publish="signed-out" className="rounded-lg border border-line px-4 py-8 text-center">
+      <div
+        data-publish="signed-out"
+        className="rounded-xl border border-line-card bg-surface px-4 py-10 text-center shadow-sm"
+      >
         <p className="text-list font-medium text-fg">{t('extstore.publish.signIn.title')}</p>
         <p className="mt-1 mb-4 text-meta text-fg-muted">{t('extstore.publish.signIn.hint')}</p>
         <Button variant="primary" onClick={props.onSignIn}>
@@ -223,30 +232,48 @@ export function PublishTab(props: PublishTabProps) {
   const delistName = state.extensions.find(e => e.id === delistTarget)?.name || delistTarget || ''
 
   return (
-    <div data-publish="ready">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-ui text-fg-muted">
-          {t('extstore.publish.header.publisher')} <b className="text-fg">{publisher.name}</b>
-          {props.email && <span className="ml-2 text-fg-faint">（{maskedEmail(props.email)}）</span>}
-        </span>
-        <span className="flex-1" />
-        <Button variant="primary" icon={Plus} onClick={() => setUploadOpen(true)}>
-          {t('extstore.publish.header.upload')}
+    <div ref={page} data-publish="ready">
+      <SettingsActions>
+        <Button
+          variant="primary"
+          icon={Upload}
+          title={t('extstore.publish.header.upload')}
+          disabled={uploadOpen}
+          onClick={() => {
+            if (page.current) scrollPaneOf(page.current)?.scrollTo({ top: 0 })
+            setUploadOpen(true)
+          }}
+        >
+          {t('extstore.publish.upload.titleIdle')}
         </Button>
-      </div>
+      </SettingsActions>
+      <GroupTitle
+        action={
+          <span className="truncate text-meta text-fg-muted">
+            {t('extstore.publish.header.publisher')} <b className="text-fg">{publisher.name}</b>
+            {props.email && <span className="ml-2 text-fg-faint">{maskedEmail(props.email)}</span>}
+          </span>
+        }
+      >
+        {t('extstore.submissions')}
+      </GroupTitle>
       {error && (
         <p role="alert" className="mb-3 text-ui text-danger">
           {error}
         </p>
       )}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <div>
+      <div
+        className={
+          uploadOpen ? 'grid grid-cols-1 items-start gap-4 @min-[780px]:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]' : ''
+        }
+      >
+        <div className="min-w-0">
           {state.extensions.length === 0 ? (
             <p className="rounded-lg border border-line px-3 py-6 text-center text-ui text-fg-faint">
               {t('extstore.publish.empty')}
             </p>
           ) : (
-            <ul className="space-y-3">
+            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line-card bg-surface shadow-sm">
               {state.extensions.map(ext => (
                 <ExtensionCard
                   key={ext.id}
@@ -264,20 +291,22 @@ export function PublishTab(props: PublishTabProps) {
           )}
         </div>
         {uploadOpen && (
-          <UploadPanel
-            publisherName={publisher.name}
-            picked={props.picked}
-            previous={props.picked?.previousContributes ?? null}
-            uploading={props.uploading}
-            error={props.uploadError}
-            cloudReport={props.cloudReport}
-            onPick={props.onPick}
-            onSubmit={props.onSubmitUpload}
-            onCancel={() => {
-              setUploadOpen(false)
-              props.onCancelUpload()
-            }}
-          />
+          <div className="min-w-0 @max-[780px]:-order-1">
+            <UploadPanel
+              publisherName={publisher.name}
+              picked={props.picked}
+              previous={props.picked?.previousContributes ?? null}
+              uploading={props.uploading}
+              error={props.uploadError}
+              cloudReport={props.cloudReport}
+              onPick={props.onPick}
+              onSubmit={props.onSubmitUpload}
+              onCancel={() => {
+                setUploadOpen(false)
+                props.onCancelUpload()
+              }}
+            />
+          </div>
         )}
       </div>
       {delistTarget && (

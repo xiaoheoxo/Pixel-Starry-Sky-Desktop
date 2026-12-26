@@ -221,7 +221,7 @@ export function ConnectServices({ items }: { items: ExtStoreItem[] }) {
         {t('extstore.connect.title')}
         <span className="ml-2 text-meta font-normal text-fg-muted">{t('extstore.connect.hint')}</span>
       </GroupTitle>
-      <ul className="grid grid-cols-1 gap-3 @min-[30rem]:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-3 @min-[660px]:grid-cols-3">
         {items.map(item => {
           const pack = packOf(item.id)
           const on = connectorOn(pack)
