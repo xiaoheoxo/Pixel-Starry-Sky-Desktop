@@ -32,6 +32,24 @@ const flow = (steps: FlowStep[], status: ChannelFlow['status'] = 'running'): Cha
 })
 
 describe('流程画布：按依赖分阶段', () => {
+  it('同一成员的第二步排队时不画执行动画，收到真正开工状态后再点亮连线', () => {
+    const f = flow(['a', 'b'].map(id => step(id, [], { taskId: id, status: 'running' })))
+    const nodes = canvasNodes(
+      f,
+      new Map([
+        ['a', { status: 'running' }],
+        ['b', { status: 'queued' }],
+      ]),
+    )
+    expect(nodes.map(n => n.status)).toEqual(['running', 'queued'])
+    expect(
+      canvasWires(nodes, false)
+        .filter(w => w.from === IN)
+        .map(w => w.state),
+    ).toEqual(['flow', 'ready'])
+    expect(canvasNodes(f, new Map([['b', { status: 'running' }]]))[1].status).toBe('running')
+  })
+
   it('T1 → (T2 ∥ T3) → T4 排成三列，同列保持原顺序', () => {
     const nodes = canvasNodes(flow([step('a'), step('b', ['a']), step('c', ['a']), step('d', ['b', 'c'])]))
     expect(canvasStages(nodes).map(col => col.map(n => n.step.id))).toEqual([['a'], ['b', 'c'], ['d']])

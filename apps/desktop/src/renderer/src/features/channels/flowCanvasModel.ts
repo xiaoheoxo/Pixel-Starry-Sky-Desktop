@@ -1,8 +1,8 @@
 // 流程画布（开工后的流程卡）的纯函数：把步骤排成按依赖分阶段的节点和连线，不碰界面
-import type { ChannelFlow, ChannelStepBody, FlowStep } from '../../../../shared/types/channels'
+import type { ChannelFlow, ChannelStepBody, ChannelTask, FlowStep } from '../../../../shared/types/channels'
 
 /** 节点状态：步骤状态之外多一个「审核中」——干活的那一步交付了、审它的步骤还没给结论 */
-export type CanvasStatus = FlowStep['status'] | 'reviewing'
+export type CanvasStatus = FlowStep['status'] | 'reviewing' | 'queued'
 
 /** 汇报和引用里的步骤名只取第一句，完整标题仍留在提示中。 */
 export function shortTitle(title: string, max = 18): string {
@@ -59,7 +59,7 @@ function nodeStatus(step: FlowStep, reviews: readonly FlowStep[]): CanvasStatus 
   return passed ? 'delivered' : 'reviewing'
 }
 
-export function canvasNodes(flow: ChannelFlow): CanvasNode[] {
+export function canvasNodes(flow: ChannelFlow, tasks?: ReadonlyMap<string, Pick<ChannelTask, 'status'>>): CanvasNode[] {
   const fold = foldable(flow)
   const work = flow.steps.filter(s => !fold.has(s.id))
   const deps = (s: FlowStep): string[] => [...new Set(s.deps.map(d => fold.get(d) ?? d))].filter(d => d !== s.id)
@@ -80,7 +80,13 @@ export function canvasNodes(flow: ChannelFlow): CanvasNode[] {
   }
   return work.map(s => {
     const reviews = flow.steps.filter(r => fold.get(r.id) === s.id)
-    return { step: { ...s, deps: deps(s) }, reviews, status: nodeStatus(s, reviews), stage: stageOf(s) }
+    const status = nodeStatus(s, reviews)
+    const queued = (step: FlowStep) =>
+      step.status === 'running' && !!step.taskId && tasks?.get(step.taskId)?.status === 'queued'
+    const waiting =
+      queued(s) ||
+      (status === 'reviewing' && reviews.some(queued) && !reviews.some(r => r.status === 'running' && !queued(r)))
+    return { step: { ...s, deps: deps(s) }, reviews, status: waiting ? 'queued' : status, stage: stageOf(s) }
   })
 }
 

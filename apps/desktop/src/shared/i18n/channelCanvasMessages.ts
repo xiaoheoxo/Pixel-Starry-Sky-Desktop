@@ -49,6 +49,13 @@ export const channelCanvasMessages = {
   'channels.canvas.sessions': { zh: '子对话', en: 'Step chats' },
   'channels.canvas.enter': { zh: '进入对话', en: 'Open chat' },
   'channels.canvas.pickExec': { zh: '换第 {n} 步的执行成员', en: 'Change who does step {n}' },
+  'channels.canvas.transferring': { zh: '交接中', en: 'Handing off' },
+  'channels.canvas.transferTitle': { zh: '将「{title}」交给 {name}？', en: 'Hand “{title}” to {name}?' },
+  'channels.canvas.transferHint': {
+    zh: '先停止 {name} 的当前轮次，再由接手成员在原工作区继续。已写入的改动和执行记录会保留，其他步骤照常运行。',
+    en: 'Stop the current turn of {name} before the new member continues in the same workspace. Saved edits, run history and other steps are preserved.',
+  },
+  'channels.canvas.transferConfirm': { zh: '停止并交接', en: 'Stop and hand off' },
   'channels.canvas.pickReviewer': { zh: '第 {n} 步的审核成员', en: 'Reviewer of step {n}' },
   'channels.canvas.blank': { zh: '留空', en: 'None' },
   'channels.canvas.blankHint': { zh: '没有人审核，做完直接交付', en: 'Nobody reviews it; delivered when done' },

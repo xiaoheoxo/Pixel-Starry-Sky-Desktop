@@ -134,12 +134,13 @@ function PanelStep({
   const waiting = status.waiting
   let label = waiting?.length ? tr('channels.canvas.st.waiting') : status.text
   if (step.skipped) label = tr('channels.canvas.skipped')
+  else if (active && task?.transferTo) label = tr('channels.canvas.transferring')
   else if (active && task?.disconnected) label = tr('channels.task.disconnected')
   else if (active && task?.status === 'queued') label = tr('channels.task.queued')
   else if (current) label = tr(`channels.work.${phaseOf(current)}`)
   const heading = (
     <>
-      <StepNumber n={number} status={step.status} />
+      <StepNumber n={number} status={active && task?.status === 'queued' ? 'queued' : step.status} />
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="text-ui font-medium text-fg">{step.title || tr('channels.flow.stepTitle')}</span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-fg-muted">

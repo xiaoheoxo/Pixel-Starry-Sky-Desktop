@@ -63,7 +63,7 @@ export type StepStatusText = (step: FlowStep) => {
 }
 
 /**
- * 画布上能改什么。草稿：换执行、设 / 留空审核、删一步；开工后：只能删还没开始的一步（removable 判断）。
+ * 画布上能改什么。草稿里编辑分工，开工后可改派或删未派出的步骤。
  * 不传就是只读
  */
 export interface CanvasEdit {
@@ -71,6 +71,7 @@ export interface CanvasEdit {
   agents?: readonly ChannelMember[]
   /** 换执行这一步的成员 */
   onMember?: (stepId: string, memberId: string) => void
+  onReassign?: (step: FlowStep, memberId: string, queued: boolean) => void
   /** 审核：reviewId 是要换人的那一步审查（null 是新加）；memberId 为 null 是留空（这一步不审核） */
   onReviewer?: (stepId: string, reviewId: string | null, memberId: string | null) => void
   /** 这一步能不能删（确认过、需要的话二次确认后才调 onRemove） */
@@ -80,6 +81,7 @@ export interface CanvasEdit {
 
 const ICON: Record<Exclude<CanvasStatus, 'running'>, { icon: LucideIcon; className: string }> = {
   pending: { icon: Clock, className: 'text-fg-faint' },
+  queued: { icon: Clock, className: 'text-fg-muted' },
   asking: { icon: Hand, className: 'text-warn' },
   gated: { icon: ShieldAlert, className: 'text-warn' },
   reviewing: { icon: ShieldAlert, className: 'text-warn' },
@@ -91,6 +93,7 @@ const ICON: Record<Exclude<CanvasStatus, 'running'>, { icon: LucideIcon; classNa
 /** 标题栏底色和下边线：进行中橙、审核 / 等你琥珀、失败红、完成绿 */
 const TONE: Record<CanvasStatus, string> = {
   pending: '',
+  queued: 'bg-subtle',
   running: 'bg-active/7',
   asking: 'bg-warn/10',
   gated: 'bg-warn/10',
@@ -393,6 +396,7 @@ function PickRow({
  */
 function MemberPick({
   member,
+  state,
   label,
   agents,
   blank,
@@ -402,6 +406,7 @@ function MemberPick({
   onPick,
 }: {
   member: ChannelMember | undefined
+  state?: ChipState
   label: string
   agents: readonly ChannelMember[]
   /** 审核槽：列表最上面一项「留空」；null 表示不是审核槽 */
@@ -468,10 +473,14 @@ function MemberPick({
           <>
             <MemberAvatar member={member} size={18} />
             <span className="min-w-0 truncate">{member.name}</span>
+            {state && <span className={cn('shrink-0 text-label', CHIP_TONE[state.tone])}>{state.text}</span>}
             <ChevronDown
               size={11}
               strokeWidth={1.75}
-              className={cn('shrink-0 text-fg-faint group-hover/node:opacity-100', open ? 'opacity-100' : 'opacity-0')}
+              className={cn(
+                'shrink-0 text-fg-faint group-hover/node:opacity-100',
+                open || state ? 'opacity-100' : 'opacity-0',
+              )}
             />
           </>
         )}
@@ -508,7 +517,10 @@ function MemberPick({
           )}
           {agents.map(a => {
             const isSelf = !!self && a.id === self
-            const busy = a.kind === 'agent' && a.status === 'running' && a.id !== member?.id
+            const busy =
+              a.kind === 'agent' &&
+              a.id !== member?.id &&
+              (a.status === 'running' || (state && (a.status === 'waiting' || !!a.queued)))
             return (
               <PickRow
                 key={a.id}
@@ -525,7 +537,9 @@ function MemberPick({
                           busy: true,
                           title: tr('channels.canvas.menu.busyHint'),
                         }
-                      : null
+                      : state && a.kind === 'agent' && a.status === 'idle' && a.id !== member?.id
+                        ? { text: tr('channels.status.idle') }
+                        : null
                 }
                 onClick={() => pick(() => a.id !== member?.id && onPick(a.id))}
               />
@@ -710,6 +724,7 @@ function reviewLine(
         }
       : { text: r.result?.summary || tr('channels.canvas.rv.pass'), tone: 'ok' }
   if (r.status === 'failed' || r.status === 'stopped') return { text: stepStatus(r).text, tone: 'bad' }
+  if (r.status === 'running' && !stepStatus(r).running) return { text: who + ' · ' + stepStatus(r).text, tone: 'warn' }
   if (r.status === 'running') return { text: tr('channels.canvas.rv.looking', { name: who }), tone: 'warn' }
   if (r.status === 'pending') return { text: tr('channels.canvas.rv.queued', { name: who }), tone: 'warn' }
   return { text: stepStatus(r).text, tone: 'warn' }
@@ -736,6 +751,7 @@ function Node({
   index,
   members,
   task,
+  taskOf,
   status,
   stepStatus,
   now,
@@ -752,6 +768,7 @@ function Node({
   index: number
   members: Members
   task: ChannelTask | undefined
+  taskOf: ReadonlyMap<string, ChannelTask>
   status: { text: string; running: boolean }
   /** 审核那一步的状态文字（审核行用） */
   stepStatus: StepStatusText
@@ -769,20 +786,53 @@ function Node({
 }) {
   useI18n()
   const { step, reviews } = node
+  const [handoff, setHandoff] = useState<{ step: FlowStep; to: string } | null>(null)
   const live = node.status === 'running' || node.status === 'reviewing' || node.status === 'asking'
   const done = node.status === 'delivered'
   const elapsed = task ? taskElapsed(task, now) : null
   // 右上角：审核中、出错写状态；进行中 / 完成写用了多久
   const corner =
-    node.status === 'reviewing'
-      ? tr('channels.canvas.reviewing')
-      : node.status === 'pending' || node.status === 'running' || node.status === 'delivered'
-        ? elapsed !== null
-          ? durText(elapsed)
-          : ''
-        : status.text
+    node.status === 'queued'
+      ? task?.ahead
+        ? tr('channels.task.ahead', { count: task.ahead })
+        : tr('channels.task.queued')
+      : node.status === 'reviewing'
+        ? tr('channels.canvas.reviewing')
+        : node.status === 'pending' || node.status === 'running' || node.status === 'delivered'
+          ? elapsed !== null
+            ? durText(elapsed)
+            : ''
+          : status.text
   const agents = edit?.agents
   const exec = members.get(step.memberId)
+  const assignee = (s: FlowStep, state: ChipState) => {
+    const person = members.get(s.memberId)
+    const card = s.taskId ? taskOf.get(s.taskId) : undefined
+    const queued = card?.status === 'queued'
+    const number = steps.findIndex(x => x.id === s.id) + 1
+    if (s.status === 'running' && (queued || card?.transferTo)) state = { text: stepStatus(s).text, tone: 'muted' }
+    if (
+      !agents ||
+      !edit?.onReassign ||
+      !person ||
+      !card ||
+      card.transferTo ||
+      s.status !== 'running' ||
+      (!queued && card.status !== 'running')
+    )
+      return <MemberChip member={person} model={s.settings?.model} state={state} />
+    return (
+      <MemberPick
+        member={person}
+        state={state}
+        label={tr('channels.canvas.pickExec', { n: number })}
+        agents={agents}
+        blank={null}
+        heading={{ n: number, kind: 'exec', title: s.title }}
+        onPick={to => (queued ? edit.onReassign!(s, to, true) : setHandoff({ step: s, to }))}
+      />
+    )
+  }
   // 审查在画布里折叠，但等待的是原计划里的审查步骤，不能拿执行步骤的交付代替。
   const original = steps[index]
   const name = (id: string) => members.get(id)?.name ?? ''
@@ -882,6 +932,10 @@ function Node({
               <StageLine key={r.id} label={tr('channels.canvas.lb.review')} {...reviewLine(r, members, stepStatus)} />
             ))}
           </div>
+        ) : task?.transferTo ? (
+          <p className="text-meta text-fg-muted">
+            {tr('channels.canvas.transferring')} · {name(task.transferTo)}
+          </p>
         ) : node.status === 'running' && step.goal ? (
           // 模板拆的：交付什么 + 阶段条 + 此刻在干的事
           <div className="flex flex-col gap-1.5">
@@ -922,7 +976,7 @@ function Node({
               />
             ) : (
               <>
-                <MemberChip member={exec} model={step.settings?.model} state={execState(step)} />
+                {assignee(step, execState(step))}
                 <RowTokens usage={step.usage} />
               </>
             )}
@@ -960,7 +1014,7 @@ function Node({
                 <span className="w-7 shrink-0 text-label text-fg-faint">
                   {ri === 0 ? tr('channels.canvas.reviewer') : ''}
                 </span>
-                <MemberChip member={members.get(r.memberId)} model={r.settings?.model} state={reviewState(step, r)} />
+                {assignee(r, reviewState(step, r))}
                 <RowTokens usage={r.usage} />
               </div>
             ))
@@ -980,6 +1034,20 @@ function Node({
       </div>
       <Port side="in" live={live} on={done} />
       <Port side="out" on={done} />
+      {handoff && edit?.onReassign && (
+        <ConfirmDialog
+          busy={false}
+          title={tr('channels.canvas.transferTitle', { title: handoff.step.title, name: name(handoff.to) })}
+          description={tr('channels.canvas.transferHint', { name: name(handoff.step.memberId) })}
+          confirmLabel={tr('channels.canvas.transferConfirm')}
+          cancelLabel={tr('channels.canvas.cancel')}
+          onCancel={() => setHandoff(null)}
+          onConfirm={() => {
+            setHandoff(null)
+            edit.onReassign?.(handoff.step, handoff.to, false)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1143,7 +1211,7 @@ export function FlowCanvas({
   onLeave?: () => void
 }) {
   useI18n()
-  const nodes = canvasNodes(flow)
+  const nodes = canvasNodes(flow, taskOf)
   const stages = canvasStages(nodes)
   const done = flow.status === 'done'
   const wires = canvasWires(nodes, done)
@@ -1270,6 +1338,7 @@ export function FlowCanvas({
                 index={index.get(n.step.id) ?? 0}
                 members={members}
                 task={n.step.taskId ? taskOf.get(n.step.taskId) : undefined}
+                taskOf={taskOf}
                 status={stepStatus(flow.steps[index.get(n.step.id)!])}
                 stepStatus={stepStatus}
                 now={now}
@@ -1412,8 +1481,8 @@ function StepSummary({
 }) {
   useI18n()
   const { reviews } = node
-  const state = step.id === node.step.id ? node.status : step.status
   const task = step.taskId ? taskOf.get(step.taskId) : undefined
+  const state = step.id === node.step.id ? node.status : task?.status === 'queued' ? 'queued' : step.status
   const [showChanges, setShowChanges] = useState(false)
   const canShowChanges = !!(task?.copy && task.sessionId && !task.copyRemoved)
   const view = task ? activityView(task) : null

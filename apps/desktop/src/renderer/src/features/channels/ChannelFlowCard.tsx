@@ -1424,7 +1424,12 @@ const limitText = (kind: 'Rounds' | 'Minutes' | 'Cost', n: number | null): strin
   n == null ? tr('channels.flow.limitsNone') : tr(`channels.flow.limitsShown${kind}`, { n })
 
 /** 一步现在的状态文字 */
-function stepStatus(flow: ChannelFlow, step: FlowStep, membersById: Members): ReturnType<StepStatusText> {
+function stepStatus(
+  flow: ChannelFlow,
+  step: FlowStep,
+  membersById: Members,
+  task?: ChannelTask,
+): ReturnType<StepStatusText> {
   const target = step.target ? flow.steps.find(s => s.id === step.target) : undefined
   const rejected = step.kind === 'review' && target && target.rejects > 0
   const rejectText = () => tr('channels.flow.step.rejected', { count: target?.rejects ?? 0, max: flow.maxRejects })
@@ -1441,6 +1446,8 @@ function stepStatus(flow: ChannelFlow, step: FlowStep, membersById: Members): Re
       }
     }
     case 'running':
+      if (task?.transferTo) return { text: tr('channels.canvas.transferring'), running: false }
+      if (task?.status === 'queued') return { text: tr('channels.task.queued'), running: false }
       return { text: tr('channels.flow.step.running'), running: true }
     case 'asking': {
       if (step.question) return { text: tr('channels.flow.step.askingYou'), running: false }
@@ -1838,12 +1845,25 @@ function FlowCard({
       members={membersById}
       taskOf={taskOf}
       now={now}
-      stepStatus={s => stepStatus(flow, s, membersById)}
+      stepStatus={s => stepStatus(flow, s, membersById, s.taskId ? taskOf.get(s.taskId) : undefined)}
       onOpenSession={onOpenSession}
       edit={
         canControl
           ? {
-              // 开工后只能删还没开始的；审它的步骤也得都没开始（一起删掉）
+              agents: agents.filter(a => a.machineId === 'local' && a.status !== 'offline' && !a.warning),
+              onReassign:
+                running && !busy
+                  ? (step, memberId, queued) =>
+                      void run({
+                        type: 'reassignStep',
+                        messageId: message.id,
+                        stepId: step.id,
+                        from: step.memberId,
+                        memberId,
+                        queued,
+                      })
+                  : undefined,
+              // 删步骤时，审它的步骤也得都没开始（一起删掉）
               removable: n =>
                 flow.steps.length > 1 && [n.step, ...n.reviews].every(s => s.status === 'pending' && !s.taskId),
               onRemove: stepId => void run({ type: 'removeStep', messageId: message.id, stepId }),
@@ -1911,7 +1931,7 @@ function FlowCard({
           delivered={delivered}
           members={membersById}
           taskOf={taskOf}
-          stepStatus={s => stepStatus(flow, s, membersById)}
+          stepStatus={s => stepStatus(flow, s, membersById, s.taskId ? taskOf.get(s.taskId) : undefined)}
           stepRequest={stepRequest}
           onOpenStep={stepId => onDetails?.(message.id, stepId)}
           decisions={decisions}

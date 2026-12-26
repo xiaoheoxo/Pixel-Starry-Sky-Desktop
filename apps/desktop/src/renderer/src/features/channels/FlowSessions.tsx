@@ -14,6 +14,7 @@ const NO_MESSAGES: readonly ChannelMessage[] = []
 
 /** 状态小圆点：在跑橙、审核 / 等你琥珀、出错红、完成空心 */
 const DOT: Partial<Record<CanvasStatus, string>> = {
+  queued: 'bg-fg-faint',
   running: 'bg-active',
   asking: 'bg-warn',
   gated: 'bg-warn',
@@ -49,13 +50,14 @@ export function flowSessionGroups(
   return messages.flatMap(m => {
     const flow = m.kind === 'message' ? (m as ChannelTextMessage).flow : undefined
     if (!flow || (flow.status !== 'running' && flow.status !== 'paused')) return []
-    return canvasNodes(flow).flatMap(n => {
+    return canvasNodes(flow, taskOf).flatMap(n => {
       const people = [
-        { s: n.step, role: tr('channels.canvas.exec'), status: n.status === 'reviewing' ? 'delivered' : n.status },
+        { s: n.step, role: tr('channels.canvas.exec'), status: n.step.status === 'delivered' ? 'delivered' : n.status },
         ...n.reviews.map(r => ({ s: r, role: tr('channels.canvas.reviewer'), status: r.status as CanvasStatus })),
       ]
       const rows = people.flatMap(({ s, role, status }) => {
         const sessionId = sessionOf(s)
+        if (s.taskId && taskOf.get(s.taskId)?.status === 'queued') status = 'queued'
         return sessionId ? [{ key: s.id, sessionId, member: members.get(s.memberId), role, status }] : []
       })
       const number = flow.steps.findIndex(s => s.id === n.step.id) + 1
