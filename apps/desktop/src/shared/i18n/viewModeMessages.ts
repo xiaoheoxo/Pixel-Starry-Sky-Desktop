@@ -31,4 +31,7 @@ export const viewModeMessages = {
   'viewMode.styleDefault': { zh: '默认', en: 'Default' },
   'viewMode.styleClaude': { zh: 'Claude Code', en: 'Claude Code' },
   'viewMode.styleAntigravity': { zh: 'Antigravity', en: 'Antigravity' },
+  'viewMode.foldFailures': { zh: '折叠失败项', en: 'Fold failed steps' },
+  'viewMode.foldFailuresOn': { zh: '展开过程后可查看', en: 'Expand the process to see failed steps' },
+  'viewMode.foldFailuresOff': { zh: '收起过程时仍会显示', en: 'Keep failed steps visible when collapsed' },
 } as const

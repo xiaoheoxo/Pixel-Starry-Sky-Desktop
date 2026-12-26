@@ -19,7 +19,7 @@ describe('「执行」收着时露出来的条目', () => {
     expect(ids(processTail([d], [d], true, d))).toEqual([])
   })
 
-  it('失败的不在这里露（在「需要你看」里），也不占最近 2 条的位置', () => {
+  it('失败的步骤不在运行中的最近两条里露出，也不占位置', () => {
     const bad = step('x', 'failed')
     expect(ids(processTail([a, b, bad, d], [a, b, bad, d], true, d))).toEqual(['a', 'b'])
     expect(ids(processTail([bad, a], [bad, a], false, null))).toEqual([])

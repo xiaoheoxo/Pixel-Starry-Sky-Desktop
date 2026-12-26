@@ -55,7 +55,7 @@ export function streamChunks(text: string): string[] {
   return out
 }
 
-const failed = (i: Item): boolean =>
+export const isProcessFailure = (i: Item): boolean =>
   (i.kind === 'command' || i.kind === 'tool' || i.kind === 'file_change') &&
   i.status === 'failed' &&
   i.review?.status !== 'denied' &&
@@ -66,17 +66,15 @@ const held = (i: Item): boolean =>
   (i.kind === 'command' || i.kind === 'tool' || i.kind === 'file_change') &&
   ((i.review?.status === 'denied' && !i.review.overridden) || i.review?.status === 'timedOut')
 
-/**
- * 「需要你看」（docs/ui/chat-transcript-polish.md D）：失败、被拦下、审查超时的那几条，收起的「执行」下面单独列出来，
- * 整组照样收着（所有模式一样，view-mode.md §3 例外）。用户自己拒绝的、中断的不算
- */
-export const attentionItems = (items: readonly Item[]): Item[] => items.filter(i => failed(i) || held(i))
+/** 折叠普通失败时，被拦下和审查超时的仍要留在「需要你看」里供用户决定。 */
+export const attentionItems = (items: readonly Item[], foldFailures: boolean): Item[] =>
+  items.filter(i => held(i) || (!foldFailures && isProcessFailure(i)))
 
 /** 运行中收起时露出的最近几条 */
 const TAIL = 2
 
 /**
- * 收起时露出来的条目：运行中最近 2 条（失败、被拦下的在「需要你看」里，见 attentionItems）。
+ * 运行中露出最近 2 条。失败和待决定的条目都不占位置，避免把已折叠的失败又显示出来。
  * live 是底部状态行正在写的那一步（docs/ui/conversation-polish.md ①）：不在这里再露一遍
  */
 export function processTail(
@@ -86,7 +84,6 @@ export function processTail(
   live: Item | null,
 ): Item[] {
   if (!running) return []
-  const attention = new Set(attentionItems(items))
-  const keep = new Set(shown.filter(i => i !== live && !attention.has(i)).slice(-TAIL))
+  const keep = new Set(shown.filter(i => i !== live && !isProcessFailure(i) && !held(i)).slice(-TAIL))
   return items.filter(i => keep.has(i))
 }

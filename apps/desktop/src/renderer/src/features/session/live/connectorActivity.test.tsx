@@ -5,7 +5,9 @@ import { I18nProvider } from '@/i18n/I18nProvider'
 import { setCurrentLocale } from '@/i18n/core'
 import { ConnectorActivitySummary } from './ConnectorActivitySummary'
 import { connectorCall, connectorCallCount, connectorUsage } from './connectorActivity'
-import { summaryText } from './TurnProcess'
+import { RowModeContext } from '../viewMode'
+import { ProcessGroup } from './ProcessGroup'
+import { TurnProcess, summaryText } from './TurnProcess'
 import { summarize } from './turnFold'
 
 vi.mock('../attachments/ImageAttachments', () => ({ ImageThumbs: () => null }))
@@ -52,6 +54,31 @@ describe('connector activity', () => {
       { provider: 'files', calls: 1 },
     ])
     expect(connectorCallCount(usage)).toBe(3)
+  })
+
+  it.each([TurnProcess, ProcessGroup])('折叠单次失败调用时保留连接器摘要和搜索入口，展开可查原记录（$name）', Block => {
+    const items = [mcp('call1', 'pixelsky_threads / read_thread', 'failed')]
+    const render = (toggled: boolean | null, foldFailures = true) =>
+      renderToStaticMarkup(
+        <I18nProvider>
+          <RowModeContext.Provider value={{ mode: 'normal', gen: 0, foldFailures }}>
+            <Block
+              items={items}
+              running={false}
+              latest
+              toggled={toggled}
+              onToggle={() => {}}
+              render={rows => rows.map(row => row.kind === 'tool' && row.name)}
+            />
+          </RowModeContext.Provider>
+        </I18nProvider>,
+      )
+    const folded = render(null)
+    expect(folded).toContain('pixelsky_threads')
+    expect(folded).toContain('data-fold-items="call1"')
+    expect(folded).not.toMatch(/需要你看|失败|read_thread/)
+    expect(render(true)).toContain('read_thread')
+    expect(render(null, false)).toContain('read_thread')
   })
 
   it('removes duplicated MCP count from summaryText when covered by connector summary', () => {

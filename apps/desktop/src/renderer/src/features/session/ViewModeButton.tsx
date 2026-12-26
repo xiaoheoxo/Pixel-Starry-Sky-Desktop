@@ -5,13 +5,15 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr, type TranslationKey } from '../../i18n/core'
 import { Kbd, Popover, cn } from '@/ui'
 import { CYCLE_VIEW_MODE } from '@/features/layout/shortcuts'
+import { SwitchRow } from './SwitchRow'
 import {
   PROCESS_STYLES,
   VIEW_MODES,
+  setFoldFailures,
   setProcessStyle,
   setViewMode,
   useProcessStyle,
-  useStoredViewMode,
+  useViewPreferences,
   type ProcessStyle,
   type ViewMode,
 } from './viewMode'
@@ -30,7 +32,7 @@ const PROCESS_STYLE_LABELS: Record<ProcessStyle, TranslationKey> = {
 
 export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void }) {
   useI18n()
-  const mode = useStoredViewMode()
+  const { mode, foldFailures } = useViewPreferences()
   const style = useProcessStyle()
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
@@ -129,6 +131,14 @@ export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void })
               )
             })}
           </div>
+        </div>
+        <div className="px-1.5">
+          <SwitchRow
+            label={tr('viewMode.foldFailures')}
+            desc={tr(foldFailures ? 'viewMode.foldFailuresOn' : 'viewMode.foldFailuresOff')}
+            checked={foldFailures}
+            onChange={setFoldFailures}
+          />
         </div>
         <p className="flex items-center gap-1.5 border-t border-line-subtle px-1.5 pt-1.5 pb-1 text-label whitespace-nowrap text-fg-faint">
           <Kbd className="rounded border border-line px-1">{CYCLE_VIEW_MODE.label}</Kbd>
