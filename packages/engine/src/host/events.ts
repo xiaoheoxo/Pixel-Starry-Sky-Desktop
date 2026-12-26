@@ -158,7 +158,9 @@ export class HostEvents {
    */
   private keepContext(id: string, rt: Runtime, event: Extract<EngineEvent, { type: 'context' }>): EngineEvent {
     const c = event.context
-    if (c && !c.stale && c.used !== null && !c.saved) {
+    // 重开后本地补到的明细沿用原请求时间和「上次保存」标记。
+    const savedDetails = c?.saved && c.diagnostic && !c.diagnosticStale && c.observedAt === rt.lastContext?.observedAt
+    if (c && !c.stale && c.used !== null && (!c.saved || savedDetails)) {
       rt.lastContext = c
       // 空闲时来的（刷新明细）没有后面的状态事件，这里就存
       if (rt.snapshot.state === 'idle') this.saveContext(id, rt)

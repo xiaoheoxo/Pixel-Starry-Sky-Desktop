@@ -201,7 +201,7 @@ function cachedRead<T>(file: string, read: (text: Iterable<string>) => T, activi
 }
 
 /** rollout 里的用量字段是 snake_case，换成 app-server 的写法再交给 tokenCounts（输入减掉缓存读写，四项互不包含） */
-function rolloutCounts(raw: unknown): ReturnType<typeof tokenCounts> {
+export function rolloutCounts(raw: unknown): ReturnType<typeof tokenCounts> {
   const u = object(raw)
   return tokenCounts({
     inputTokens: u.input_tokens,

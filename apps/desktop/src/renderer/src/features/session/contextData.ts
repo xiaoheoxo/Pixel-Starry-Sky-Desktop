@@ -13,7 +13,10 @@ export function compactBlock(
 export function diagnosticValues(d: ContextDiagnostic | null | undefined): Map<string, number> {
   const values = new Map<string, number>()
   if (!d) return values
-  for (const c of d.categories) values.set(`category:${c.name}`, c.tokens)
+  for (const c of d.categories) {
+    values.set(`category:${c.name}`, c.tokens)
+    for (const row of c.items ?? []) values.set(`${c.name}:${row.name}`, row.tokens)
+  }
   for (const group of ['tools', 'memory', 'agents', 'skills'] as const)
     for (const row of d[group]) values.set(`${group}:${row.name}`, row.tokens)
   return values
@@ -51,6 +54,18 @@ export function contextNumber(value: number | null | undefined): string {
   return value.toLocaleString('zh-CN')
 }
 const LABELS: Record<string, string> = {
+  get Tools() {
+    return tr('session.contextData.toolDefinitions')
+  },
+  get Files() {
+    return tr('session.contextData.files')
+  },
+  get 'Tool results'() {
+    return tr('session.contextData.toolResults')
+  },
+  get Unclassified() {
+    return tr('session.contextData.unclassified')
+  },
   get 'System prompt'() {
     return tr('session.contextData.systemPrompt')
   },
@@ -82,7 +97,9 @@ const LABELS: Record<string, string> = {
   get Agents() {
     return tr('session.contextData.agents')
   },
-  Skills: 'Skills',
+  get Skills() {
+    return tr('session.contextData.skills')
+  },
   get Messages() {
     return tr('session.contextData.conversationMessages')
   },
@@ -96,7 +113,23 @@ const LABELS: Record<string, string> = {
     return tr('session.contextData.availableSpace')
   },
 }
-export const contextLabel = (name: string): string => LABELS[name] ?? name
+export const contextLabel = (name: string): string => (Object.hasOwn(LABELS, name) ? LABELS[name] : name)
+
+export function contextItemLabel(category: string, name: string): string {
+  if (name === 'Other') return tr('session.contextData.other')
+  if (category === 'Messages')
+    return name === '0' ? tr('session.contextData.summary') : tr('turnComment.turnLabel', { n: name })
+  if (category === 'System prompt') {
+    if (name === 'Agent prompt') return tr('session.contextData.agentPrompt')
+    if (name === 'Developer instructions') return tr('session.contextData.developer')
+    if (name === 'Environment') return tr('session.contextData.environment')
+  }
+  if (category === 'Files' && name === 'Images') return tr('session.contextData.images')
+  if (category === 'Memory files' && name === 'Memory') return tr('session.contextData.memory')
+  if (category === 'Skills' && name === 'Skill instructions') return tr('session.contextData.skillInstructions')
+  if (category === 'Tool results' && name === 'Tool') return tr('session.contextData.other')
+  return name
+}
 export interface ContextSegment {
   name: string
   tokens: number
@@ -104,6 +137,16 @@ export interface ContextSegment {
   color: string
 }
 const COLORS = ['bg-chart-input', 'bg-chart-output', 'bg-chart-cache', 'bg-accent', 'bg-warn', 'bg-ultracode']
+const CODEX_COLORS = new Map([
+  ['System prompt', 'bg-ultracode'],
+  ['Tools', 'bg-cyan-500'],
+  ['Skills', 'bg-fg-muted'],
+  ['Memory files', 'bg-[var(--chart-bar-output)]'],
+  ['Files', 'bg-chart-output'],
+  ['Tool results', 'bg-warn'],
+  ['Messages', 'bg-chart-cache'],
+  ['Unclassified', 'bg-fg-faint'],
+])
 export function contextSegments(context: ContextWindow | null | undefined): ContextSegment[] {
   if (!context || context.stale || context.used === null || !context.window) return []
   if (context.diagnostic && !context.diagnosticStale)
@@ -113,8 +156,14 @@ export function contextSegments(context: ContextWindow | null | undefined): Cont
       .map((c, i) => ({
         ...c,
         name: contextLabel(c.name),
-        color: c.kind === 'free' ? 'bg-fg-faint/30' : c.kind === 'buffer' ? 'bg-warn' : COLORS[i % COLORS.length],
+        color:
+          c.kind === 'free'
+            ? 'bg-fg-faint/30'
+            : c.kind === 'buffer'
+              ? 'bg-warn'
+              : ((c.items || c.name === 'Unclassified' ? CODEX_COLORS.get(c.name) : null) ?? COLORS[i % COLORS.length]),
       }))
+  const inputs = (context.input ?? 0) + (context.cacheRead ?? 0) + (context.cacheWrite ?? 0)
   const data: ContextSegment[] = [
     {
       get name() {
@@ -139,6 +188,15 @@ export function contextSegments(context: ContextWindow | null | undefined): Cont
       tokens: context.cacheWrite ?? 0,
       kind: 'used',
       color: 'bg-chart-output',
+    },
+    {
+      get name() {
+        return tr('session.live.SessionStrips.output')
+      },
+      // Codex 的 total 包括输出，Claude 的占用只算输入。
+      tokens: context.used === inputs + (context.output ?? 0) ? (context.output ?? 0) : 0,
+      kind: 'used',
+      color: 'bg-chart-write',
     },
     {
       get name() {

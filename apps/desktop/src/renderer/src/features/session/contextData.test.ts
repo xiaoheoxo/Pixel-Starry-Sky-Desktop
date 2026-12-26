@@ -55,6 +55,9 @@ describe('上下文显示', () => {
     const parts = contextSegments(base)
     expect(parts.map(p => p.tokens)).toEqual([10000, 140000, 10000, 40000])
     expect(parts.reduce((sum, p) => sum + p.tokens, 0)).toBe(200000)
+    // Codex 的占用包含输出，加载分类前后占用条的总长也要一致。
+    const codex = contextSegments({ ...base, used: 165000 })
+    expect(codex.map(p => p.tokens)).toEqual([10000, 140000, 10000, 5000, 35000])
     expect(contextSegments({ ...base, stale: true })).toEqual([])
   })
   it('刷新前后对比：数字变了的行、新出现的行', () => {

@@ -1825,7 +1825,8 @@ export class CodexSession implements EngineSession {
       flags: {
         ...EMPTY_FLAGS,
         compactAvailable: true,
-        contextAvailable: false,
+        contextAvailable: true,
+        contextLive: true,
         steerAvailable: this.options.steeringValidated === true,
         fastAvailable: true,
         fastState: this.settings.fast ? 'on' : 'off',

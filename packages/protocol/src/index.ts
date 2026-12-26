@@ -226,7 +226,7 @@ export {
   validateFiles,
 } from './files'
 export type { ContextDetail, ContextDetailLevel, ContextDiagnostic, ContextPart, ContextWindow } from './context'
-export { contextCount, contextDiagnostic } from './context'
+export { contextCount, contextDiagnostic, estimateTokens } from './context'
 export { REPLY_PREVIEW_MAX, replyPreview } from './replyPreview'
 export { mergeableRun, mergeQueuedMessages, sameQueueSettings } from './queueMerge'
 export { turnPlanLeft, type PlanLeft } from './planLeft'
