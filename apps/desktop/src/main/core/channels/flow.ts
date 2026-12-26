@@ -18,6 +18,32 @@ import { FLOW_MAX_STEPS } from '../../../shared/channels/flowEdit'
 
 export { FLOW_MAX_STEPS }
 export const FLOW_TITLE_MAX = 60
+
+/** 只认独立的改派指令。疑问、否定、引用和附带其他要求的消息交给原来的对话逻辑。 */
+export function stepTransfer(text: string): { number: number | null; member: string | null } | null {
+  if (text.length > 160 || /[\r\n]/.test(text)) return null
+  const s = text
+    .normalize('NFKC')
+    .trim()
+    .replace(/[。.!]$/, '')
+    .trim()
+  if (/[?，,。!]|[吗么呢]$/.test(s)) return null
+  const en = /^reassign step (\d{1,2}) to (.+)$/i.exec(s)
+  const zh = s.replace(/^(?:请|麻烦)?\s*(?:帮我)?\s*/, '').replace(/\s+/g, '')
+  const direct =
+    /^(?:把|将)?(?:第?(\d{1,2}|[一二三四五六七八九十])(?:步|号)(?:任务)?|(?:正在)?排队中?的(?:任务|步骤|活))?(?:改派给?|转派给?|转交给?|交给|分配给|换给|换成)(.+)$/.exec(
+      zh,
+    )
+  const take = /^让(空闲的?(?:成员|人|队员|同事))接手(?:第?(\d{1,2}|[一二三四五六七八九十])(?:步|号))?$/.exec(zh)
+  const raw = en?.[1] ?? direct?.[1] ?? take?.[2]
+  const target = en?.[2] ?? direct?.[2] ?? take?.[1]
+  if (!target) return null
+  const idle = /^(?:(?:一个|其他|别的)?空闲的?(?:成员|人|队员|同事)|(?:an? )?idle(?: member)?)$/i.test(target)
+  if (!raw && !idle) return null
+  const number = raw ? Number(raw) || '一二三四五六七八九十'.indexOf(raw) + 1 : null
+  return { number, member: idle ? null : target.replace(/^@/, '') }
+}
+
 /** 等别的成员回答超过这么久：流程停下等你看 */
 export const ASK_TIMEOUT_MS = 30 * 60_000
 const STEP_TITLE_MAX = 200

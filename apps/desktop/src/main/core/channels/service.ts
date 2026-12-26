@@ -258,6 +258,7 @@ import {
   planTemplate,
   SCHEDULE_MAX,
   scheduleDue,
+  stepTransfer,
   startable,
   overlapFiles,
   withStep,
@@ -1848,6 +1849,16 @@ export class Channels {
       mentions: only ? [only] : toPicked ? [picked] : parsed,
     }
     const agents = (message.mentions ?? []).filter(id => this.member(id))
+    const transfer =
+      !only &&
+      !note &&
+      !threadId &&
+      !via &&
+      !images.length &&
+      !files.length &&
+      planPick !== true &&
+      (!picked || picked === c.lead) &&
+      this.transferCommand(c, message)
     // 讨论串里：@ 同一个成员 = 追加要求，不 @ 只是留言（docs/ui/channels-collab-v2.md §3）；引用卡片照旧，不 @ 也算追加要求。
     // 卡片在等你决定时（§3.1），串里不 @ 的话就是回答，也交给负责人；已合并回去的卡照旧只算留言
     const replied = this.replyTask(channelId, threadId ?? replyToId)
@@ -1860,7 +1871,7 @@ export class Channels {
     const followReply =
       !!replied && (!threadId || agents.length > 0 || answering) && agents.every(id => id === replied.assigneeId)
     // 聊天里不 @ 谁、不是回卡片、不是补充提案：接着这条聊天上一次派的活（docs/ui/im-channel-ease.md §2 A）
-    const refining = !note && !followReply && !agents.length ? this.refineTarget(c, message) : null
+    const refining = !transfer && !note && !followReply && !agents.length ? this.refineTarget(c, message) : null
     const chatLast =
       via && !replied && !refining && !agents.length && !text.startsWith('/') ? this.chatLastTask(c, via) : null
     const target = replied ?? chatLast
@@ -1891,6 +1902,24 @@ export class Channels {
     // 聊天里发的不算看过：人不在电脑前，这之前的新消息还要提示
     if (latest) await this.store.saveChannel({ ...latest, relayResetAt: now, ...(via ? {} : { readAt: now }) })
     this.pushMessage(message)
+    if (transfer) {
+      const result = await transfer().catch((e: unknown) => (e instanceof Error ? e.message : String(e)))
+      const receipt: ChannelTextMessage = {
+        kind: 'message',
+        id: randomUUID(),
+        at: this.now(),
+        channelId,
+        authorId: SYSTEM_AUTHOR,
+        text: result,
+        format: 'plain',
+        replyToId: message.id,
+        mentions: [],
+      }
+      await this.store.append(receipt)
+      this.pushMessage(receipt)
+      this.changed()
+      return { message, tasks: [] }
+    }
     const tasks: string[] = []
     let planning = false
     if (target && following) {
@@ -5312,6 +5341,40 @@ export class Channels {
       // 在主目录做、有两步以上等着它（之后会各自从主目录分出副本）
       forks: !copy && flow.isolate !== false && forksAt(flow, step, this.projectOf(c)),
     })
+  }
+
+  /** 本机用户直接给牵头的改派指令不创建写文件任务，因而无需等待项目目录空闲。 */
+  private transferCommand(c: StoredChannel, m: ChannelTextMessage) {
+    if (!c.lead || m.threadId || m.chat || m.text.length > 210) return null
+    const first = splitMentions(m.text, this.channelMembers(c))[0]
+    const named = first?.memberId === c.lead
+    const addressed = named || m.mentions?.includes(c.lead)
+    if (!addressed && c.replyTo && !(c.replyTo.kind === 'member' && c.replyTo.memberId === c.lead)) return null
+    const text = named ? m.text.slice(first.text.length).replace(/^[，,\s]+/, '') : m.text
+    const request = stepTransfer(text)
+    if (!request) return null
+    const list = this.store.messages.get(c.id) ?? []
+    const flows = list.flatMap(x =>
+      x.kind === 'message' && x.flow?.status === 'running' && (!m.replyToId || m.replyToId === x.id)
+        ? [{ id: x.id, flow: x.flow }]
+        : [],
+    )
+    if (!flows.length) return null
+    const choices = flows.flatMap(({ id, flow }) =>
+      flow.steps.flatMap((step, i) => {
+        const queued = !!step.taskId && this.store.task(step.taskId)?.status === 'queued'
+        if (request.number === null ? !queued : request.number !== i + 1) return []
+        return [{ id, step, queued }]
+      }),
+    )
+    return async () => {
+      const current = this.writable(c.id)
+      if (current.lead !== c.lead || choices.length !== 1 || (request.number !== null && flows.length > 1))
+        throw new Error('无法唯一确定要改派的步骤，请在流程画布上点执行成员选择接手人')
+      const { id, step, queued } = choices[0]
+      const to = request.member === null ? null : this.memberByName(current, request.member).id
+      return this.reassignStep(current, id, step.id, to, { from: step.memberId, queued })
+    }
   }
 
   /** 只改原步骤的负责人。普通卡的「停掉再派」会把流程判成失败。 */

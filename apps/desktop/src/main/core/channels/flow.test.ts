@@ -12,6 +12,7 @@ import {
   planSteps,
   scheduleDue,
   startable,
+  stepTransfer,
   withStep,
 } from './flow'
 
@@ -30,6 +31,16 @@ const draft = () =>
     { id: 's3', title: '审查', memberId: 'c', kind: 'review', target: 's2', settings: { effort: 'low', fast: 'x' } },
     { id: 's4', title: '汇总', memberId: 'a', deps: ['s3', 'nope', 's4'], kind: 'summary' },
   ])
+
+it('只有明确的改派指令才跳过牵头的普通消息队列', () => {
+  expect(stepTransfer('请把第 8 步交给空闲的成员。')).toEqual({ number: 8, member: null })
+  expect(stepTransfer('第八步改派给 @Team-5')).toEqual({ number: 8, member: 'Team-5' })
+  expect(stepTransfer('让空闲成员接手第8步')).toEqual({ number: 8, member: null })
+  expect(stepTransfer('交给空闲的成员')).toEqual({ number: null, member: null })
+  for (const text of ['不要把第8步交给空闲成员', '把第8步交给空闲成员吗？', '把第8步交给空闲成员，先讨论']) {
+    expect(stepTransfer(text)).toBeNull()
+  }
+})
 
 describe('流程草稿（docs/ui/channels-pipeline.md §4）', () => {
   it('清洗：运行时字段重置，审查步骤自动等被审的那一步，不存在的依赖和依赖自己去掉，设置只留认识的', () => {

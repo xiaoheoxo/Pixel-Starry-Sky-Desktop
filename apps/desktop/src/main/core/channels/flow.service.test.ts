@@ -177,6 +177,41 @@ afterEach(async () => {
 })
 
 describe('流程调度', () => {
+  it('牵头收到改派指令时不等目录，原卡直接换队列，逆序交付后只汇总一次', async () => {
+    const { c, ch, a, b, r } = await setup()
+    await c.update(ch, { lead: r })
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '并行',
+      steps: [
+        { id: 's7', title: '工作台', memberId: a, deps: [] },
+        { id: 's8', title: '回放', memberId: a, deps: [] },
+      ],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const [first, queued] = tasks(c, ch)
+    expect(queued.status).toBe('queued')
+    const post = { clientId: 'move', text: '@审查员 把第 2 步交给空闲成员' }
+    await c.post(ch, post)
+    await c.post(ch, post)
+    await settle()
+    const second = sessionOf(c, ch, 's8')
+    expect(tasks(c, ch)).toHaveLength(2)
+    expect(stepOf(c, ch, 's8')).toMatchObject({ taskId: queued.id, memberId: b })
+    expect(tasks(c, ch)[1]).toMatchObject({ assigneeId: b, id: queued.id })
+    expect(second).toBeTruthy()
+    expect(calls.some(x => x.channel === 'engine:interruptTurn')).toBe(false)
+    c.toolDone(second, { summary: '回放交付' })
+    await endTurn(c, second, '回放交付')
+    expect(flowOf(c, ch).status).toBe('running')
+    c.toolDone(first.sessionId!, { summary: '工作台交付' })
+    await endTurn(c, first.sessionId!, '工作台交付')
+    expect(flowOf(c, ch).status).toBe('done')
+    expect(sends()).toHaveLength(2)
+    expect(c.messages(ch).messages.filter(m => m.kind === 'message' && m.flowReceipt)).toHaveLength(1)
+  })
+
   it('已经发给引擎的排队卡撤回失败时保留原成员，只有确认撤回才换人，不停流程也不多算一轮', async () => {
     const { c, ch, a, b } = await setup()
     const { messageId } = await c.flowAction(ch, {
