@@ -1,5 +1,14 @@
 // 用量里没有费用的记录按原因分开（GitHub #22，docs/ui/usage.md §12）；带 {p0} 的计数标签放在 catalog，不参与动态匹配
 export const costMessages = {
+  'usageCalls.detailMode': { zh: '明细显示方式', en: 'Detail view' },
+  'usageCalls.byRequest': { zh: '按请求', en: 'By request' },
+  'usageCalls.byTurn': { zh: '按轮次', en: 'By turn' },
+  'usageCalls.requestDetails': { zh: '请求明细', en: 'Request details' },
+  'usageCalls.turnDetails': { zh: '轮次汇总', en: 'Turn totals' },
+  'usageCalls.turnsOnly': { zh: '当前数据源只提供轮次汇总', en: 'Only turn totals are available for this source' },
+  'usageCalls.unknownCount': { zh: '请求次数未知', en: 'Request count unknown' },
+  'usageCalls.requestIndex': { zh: '本轮该模型的请求序号', en: 'Request number for this model in this turn' },
+  'usageCalls.observedAt': { zh: '记录时间', en: 'Recorded at' },
   'usageCalls.request': { zh: '请求模型', en: 'Requested' },
   'usageCalls.provider': { zh: '供应商 · 账号', en: 'Provider · Account' },
   'usageCalls.actual': { zh: '实际模型', en: 'Actual model' },
@@ -82,13 +91,13 @@ export const costMessages = {
     en: 'Time from sending the request to the first output',
   },
   'usageColumns.firstTokenHelpLocal': {
-    zh: '从这一轮开始到收到第一个字的时间。这个版本之前的记录显示「—」',
-    en: 'Time from the start of the turn to the first output. Older records show —',
+    zh: '从请求或轮次开始到收到第一个字的时间。没有单独计时的请求显示「—」',
+    en: 'Time to first output for this request or turn. Unmeasured requests show —',
   },
   'usageColumns.durationHelp': { zh: '这次请求的总耗时', en: 'Total time of this request' },
   'usageColumns.durationHelpLocal': {
-    zh: '这一轮总耗时，含等待和跑工具',
-    en: 'Total time of this turn, including waiting and running tools',
+    zh: '轮次耗时包含等待和执行工具的时间。没有单独计时的请求显示「—」',
+    en: 'Turn duration includes waits and tool execution. Unmeasured requests show —',
   },
   'usageColumns.sampleNote': {
     zh: '云端没有按模型的合计，按这段时间最近 1000 次调用算',

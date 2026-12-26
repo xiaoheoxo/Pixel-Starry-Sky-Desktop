@@ -51,7 +51,7 @@ import { machineOf } from '../machines/identity'
 import { initImage } from '../image/ipc'
 import { initArtifacts } from '../artifacts/ipc'
 import { chatName, resolveTerminalTarget, workspaceToolsHost } from '../workspace/resolve'
-import { ENGINE_OPS, addProjectPaths, type EngineOpContext } from '../core/engine/ops'
+import { ENGINE_OPS, addProjectPaths, usageCsv, type EngineOpContext } from '../core/engine/ops'
 import { listImportCandidates } from '../core/importProjects'
 import { opEntries, type InvokeName, type OpTable } from '../core/ops'
 import { SearchRegistry } from '../core/search-registry'
@@ -456,7 +456,7 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     opts.title = nativeText(win, opts.title)
     const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
     if (r.canceled || !r.filePath) return false
-    await writeFile(r.filePath, h.usageCsv(query), 'utf8')
+    await writeFile(r.filePath, await usageCsv(h, query), 'utf8')
     return true
   })
 

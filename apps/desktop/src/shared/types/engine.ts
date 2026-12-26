@@ -7,6 +7,7 @@ export interface MagpieAccount {
 }
 
 export interface UsageQuery {
+  detail?: 'requests' | 'turns'
   range: UsageRange
   filter: UsageFilter
 }

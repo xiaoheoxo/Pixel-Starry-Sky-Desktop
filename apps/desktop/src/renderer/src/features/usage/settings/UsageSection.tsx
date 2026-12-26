@@ -105,6 +105,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const [chosenMode, setMode] = useState<'local' | 'account' | null>(null)
   const [view, setView] = useState<CallView>(defaultCallView)
   const [localView, setLocalView] = useState<UsageRecordView>(defaultCallView)
+  const [detail, setDetail] = useState<'requests' | 'turns'>('requests')
   const [accountOffset, setAccountOffset] = useState(0)
   const [confirmClear, setConfirmClear] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -115,11 +116,15 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const [busy, setBusy] = useState(false)
   /** 导出 / 清空没做成的原因（清空失败时记录还在，不能看起来像清掉了） */
   const [actionError, setActionError] = useState<string | null>(null)
-  const { summary, page, error, loading, models } = useUsage(local, offset, localView)
   const { exportCsv, clear } = useUsageActions()
   const acc = useAccount()
   const signedIn = acc.status === 'signed-in' || (acc.status === 'signing-in' && acc.user !== null)
   const mode = chosenMode ?? (signedIn && remoteCallsAvailable() ? 'account' : 'local')
+  const { summary, page, error, loading, models } = useUsage(
+    { ...local, detail: mode === 'local' ? detail : undefined },
+    offset,
+    localView,
+  )
   const query = mode === 'local' ? local : account
   const setQuery = mode === 'local' ? setLocal : setAccount
   const { range, filter } = query
@@ -181,6 +186,30 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
     changeFilter({ ...filter, [dim]: filterValue(remaining) })
   }
   const empty = mode === 'local' && summary !== null && summary.totals.records === 0
+  const detailToolbar = page && (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {page.detail ? (
+        <Segmented<'requests' | 'turns'>
+          label={tr('usageCalls.detailMode')}
+          options={[
+            { value: 'requests', label: tr('usageCalls.byRequest') },
+            { value: 'turns', label: tr('usageCalls.byTurn') },
+          ]}
+          value={detail}
+          onChange={v => {
+            setDetail(v)
+            setLocalView(defaultCallView)
+            setOffset(0)
+          }}
+        />
+      ) : (
+        <span className="text-meta text-fg-muted">{tr('usageCalls.turnsOnly')}</span>
+      )}
+      {!!page.omitted && (
+        <span className="text-meta text-fg-muted">{tr('usageCalls.missingRequests', { p0: page.omitted })}</span>
+      )}
+    </div>
+  )
   const accountEmpty = mode === 'account' && rm.page !== null && rm.page.total === 0
 
   return (
@@ -213,12 +242,19 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
         <div className="flex shrink-0 items-center gap-2">
           <Button
             icon={Download}
-            disabled={busy || empty || mode !== 'local'}
+            disabled={
+              busy ||
+              loading ||
+              empty ||
+              mode !== 'local' ||
+              !page ||
+              (page.detail === 'requests' && page.omitted === summary?.totals.records)
+            }
             onClick={async () => {
               setBusy(true)
               setActionError(null)
               try {
-                await exportCsv(query)
+                await exportCsv({ ...query, detail: page?.detail })
               } catch (e) {
                 setActionError(tr('settings.usage.UsageSection.exportFailed', { p0: errorText(e) }))
               } finally {
@@ -349,11 +385,15 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
         summary &&
         page &&
         (empty ? (
-          <EmptyState filtered={chips.length > 0 || typeof range !== 'string'} />
+          <div className="flex flex-col gap-4">
+            {page.detail && detailToolbar}
+            <EmptyState filtered={chips.length > 0 || typeof range !== 'string'} />
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
             <KpiCards
               totals={summary.totals}
+              unknownRequests={page.unknownRequests}
               prev={summary.prevTotals}
               buckets={summary.buckets}
               routes={summary.groups.route}
@@ -403,8 +443,10 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
                 />
               )}
             </Panel>
+            {detailToolbar}
             <div className="account-usage" data-usage-details="">
               <RecordsTable
+                key={page.detail}
                 page={page}
                 pageSize={PAGE_SIZE}
                 onPage={setOffset}

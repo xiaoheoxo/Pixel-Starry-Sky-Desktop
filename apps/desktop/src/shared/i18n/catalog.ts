@@ -5118,6 +5118,10 @@ export const catalog = {
     zh: '轮',
     en: 'turns',
   },
+  'usageCalls.missingRequests': {
+    zh: '{p0} 条记录缺少单次用量，可在「按轮次」中查看。',
+    en: '{p0} records lack per-request usage. See By turn for their totals.',
+  },
   'settings.usage.KpiCards.requests': {
     zh: '{p0} 次请求',
     en: '{p0} requests',

@@ -1,6 +1,7 @@
 // 引擎接口（docs/engines.md §3、§5）：本机与远端共用的操作表，参数先校验再交给 EngineHost。
 // 「添加项目」（本机弹对话框）和「导出用量」（本机弹保存框）不在表里，见 engine/ipc.ts / machines/remote-runtime.ts
 import { searchQuery, type EngineHost } from '@pixelsky/engine'
+import { toCsv } from '@pixelsky/protocol'
 import type {
   ApprovalDecision,
   InterruptOptions,
@@ -412,7 +413,10 @@ export const ENGINE_OPS = {
   'engine:subagentUsage': (c, id) => c.host.subagentUsage(str(id, 'id')),
   // 用量与调用记录（docs/ui/usage.md §6.3）
   'engine:usageSummary': (c, q) => c.host.usageSummary(usageQuery(q)),
-  'engine:usageList': (c, q) => c.host.usageList(usageListQuery(q)),
+  'engine:usageList': (c, q) => {
+    const query = usageListQuery(q)
+    return query.detail ? c.host.usageDetails(query) : c.host.usageList(query)
+  },
   'engine:usageDaily': (c, q) => c.host.usageDaily(usageQuery(q)),
   'engine:usageClear': c => c.host.usageClear(),
 } satisfies OpTable<EngineOpContext>
@@ -429,6 +433,8 @@ export function addProjectPaths(host: EngineHost, paths: unknown) {
 }
 
 /** 导出用量的 CSV 内容；保存到哪里由本机决定 */
-export function usageCsv(host: EngineHost, q: unknown): string {
-  return host.usageCsv(usageQuery(q))
+export async function usageCsv(host: EngineHost, q: unknown): Promise<string> {
+  const query = usageQuery(q)
+  if (!query.detail) return host.usageCsv(query)
+  return toCsv((await host.usageDetails({ ...query, offset: 0, limit: Infinity })).records)
 }

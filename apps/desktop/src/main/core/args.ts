@@ -136,7 +136,7 @@ export function usageRange(v: unknown): UsageRange {
 
 /** 用量查询参数（docs/ui/usage.md §6.3）：只取认识的字段 */
 export function usageQuery(v: unknown): UsageQuery {
-  const q = (v ?? {}) as { range?: unknown; filter?: unknown; now?: unknown }
+  const q = (v ?? {}) as { range?: unknown; filter?: unknown; now?: unknown; detail?: unknown }
   const range = usageRange(q.range)
   const filter: UsageFilter = {}
   const raw = (q.filter ?? {}) as Record<string, unknown>
@@ -152,7 +152,7 @@ export function usageQuery(v: unknown): UsageQuery {
   }
   if (filter.cost !== undefined && !COST_VALUES.includes(filter.cost)) delete filter.cost
   const now = typeof q.now === 'number' && Number.isFinite(q.now) ? q.now : Date.now()
-  return { range, filter, now }
+  return { range, filter, now, ...(q.detail === 'requests' || q.detail === 'turns' ? { detail: q.detail } : {}) }
 }
 
 /** 调用记录分页：用量查询 + offset / limit */

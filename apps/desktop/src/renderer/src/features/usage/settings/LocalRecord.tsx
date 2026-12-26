@@ -5,7 +5,7 @@ import { tr, type TranslationKey } from '@/i18n/core'
 import { Button, EngineIcon } from '@/ui'
 import { prettyModelName } from '@/features/settings/models/menuModelRules'
 import { cacheHitRate, costState, outputSpeed } from '../aggregate'
-import { costHint, dimLabel, formatFirstToken, formatPercent, formatRecordCost, formatTokens } from '../format'
+import { costHint, dimLabel, formatFirstToken, formatRecordCost } from '../format'
 import type { UsageRecord } from '../types'
 import { UsageDetailCard } from './UsageTable'
 import { RecordQuotaChanges } from './QuotaChanges'
@@ -61,6 +61,7 @@ export function RecordProvider({ record: r }: { record: UsageRecord }) {
 
 export function RecordDetail({ r, onOpenSession }: { r: UsageRecord; onOpenSession: (id: string) => void }) {
   useI18n()
+  const rate = cacheHitRate(r)
   return (
     <UsageDetailCard
       fields={[
@@ -73,17 +74,22 @@ export function RecordDetail({ r, onOpenSession }: { r: UsageRecord; onOpenSessi
         [tr('usage.dim.tier'), dimLabel('tier', r.tier ?? '')],
         ...(r.actualModel ? [[tr('usage.actualModel'), r.actualModel] as [string, string]] : []),
         [tr('settings.usage.RecordsTable.requestCount'), String(r.requests ?? '—')],
-        [tr('settings.usage.RecordsTable.inputCacheMisses'), formatTokens(r.input)],
-        [tr('session.turnStatsData.cacheWrite'), formatTokens(r.cacheWrite)],
-        [tr('session.turnStatsData.cacheRead'), formatTokens(r.cacheRead)],
-        [tr('session.live.SessionStrips.output'), formatTokens(r.output)],
+        [tr('settings.usage.RecordsTable.inputCacheMisses'), r.input.toLocaleString('en-US')],
+        [tr('session.turnStatsData.cacheWrite'), r.cacheWrite.toLocaleString('en-US')],
+        [tr('session.turnStatsData.cacheRead'), r.cacheRead.toLocaleString('en-US')],
+        [tr('session.live.SessionStrips.output'), r.output.toLocaleString('en-US')],
         [tr('settings.replyStats.cost'), formatRecordCost(r)],
         ...(r.costUsd === null ? [[tr('usageCost.reason'), costHint(costState(r))] as [string, string]] : []),
-        [tr('settings.usage.KpiCards.cacheHit'), formatPercent(cacheHitRate(r))],
+        [tr('settings.usage.KpiCards.cacheHit'), rate === null ? '—' : (rate * 100).toFixed(2) + '%'],
         [tr('usageColumns.tokenSpeed'), outputSpeed(r) === null ? '—' : `${Math.round(outputSpeed(r) ?? 0)} tok/s`],
         [tr('settings.usage.RemoteCallsTable.firstToken'), formatFirstToken(r.firstTokenMs)],
-        [tr('settings.usage.RecordsTable.started'), new Date(r.startedAt).toLocaleString('zh-CN')],
-        [tr('settings.usage.RecordsTable.ended'), new Date(r.endedAt).toLocaleString('zh-CN')],
+        r.requestIndex
+          ? [tr('usageCalls.requestIndex'), String(r.requestIndex)]
+          : [tr('settings.usage.RecordsTable.started'), new Date(r.startedAt).toLocaleString('zh-CN')],
+        [
+          tr(r.requestIndex ? 'usageCalls.observedAt' : 'settings.usage.RecordsTable.ended'),
+          new Date(r.endedAt).toLocaleString('zh-CN'),
+        ],
       ]}
       footer={
         <>

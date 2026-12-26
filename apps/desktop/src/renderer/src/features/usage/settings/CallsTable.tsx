@@ -307,12 +307,15 @@ export const COLUMNS: CallColumn[] = [
     0.6,
     2.66,
     c => c.durationMs,
-    c => (
-      <span className={local(c) ? '' : c.durationMs >= 30000 ? 'slow' : c.durationMs >= 18000 ? 'warm' : ''}>
-        {c.durationMs < 10000 ? formatFirstToken(c.durationMs) : formatDuration(c.durationMs)}
-      </span>
-    ),
-    c => count(c.durationMs) + ' ms',
+    c =>
+      local(c) && c.requestIndex && !c.durationMs ? (
+        '—'
+      ) : (
+        <span className={local(c) ? '' : c.durationMs >= 30000 ? 'slow' : c.durationMs >= 18000 ? 'warm' : ''}>
+          {c.durationMs < 10000 ? formatFirstToken(c.durationMs) : formatDuration(c.durationMs)}
+        </span>
+      ),
+    c => (local(c) && c.requestIndex && !c.durationMs ? '—' : count(c.durationMs) + ' ms'),
     'usageColumns.durationHelp',
   ),
   column(
@@ -627,9 +630,12 @@ export function RecordsTable({
     <CallsTable
       {...props}
       rows={page.records}
+      requests={page.detail === 'requests'}
       start={page.offset}
       total={page.total}
-      options={(['completed', 'interrupted', 'failed'] as const).map(value => ({ value, label: tr(outcomes[value]) }))}
+      options={(['completed', 'interrupted', 'failed', 'unknown'] as const)
+        .filter(value => value !== 'unknown' || page.detail === 'requests')
+        .map(value => ({ value, label: tr(outcomes[value]) }))}
       detail={r => <RecordDetail r={r} onOpenSession={onOpenSession} />}
       conversation={sessionTitle}
     />
@@ -638,6 +644,7 @@ export function RecordsTable({
 
 function CallsTable<R extends CallRow, S extends string>({
   rows,
+  requests,
   total,
   start,
   pageSize,
@@ -653,6 +660,7 @@ function CallsTable<R extends CallRow, S extends string>({
   conversation,
 }: TableProps<S> & {
   rows: R[]
+  requests?: boolean
   total: number
   start: number
   options: Array<{ value: S; label: string }>
@@ -662,7 +670,11 @@ function CallsTable<R extends CallRow, S extends string>({
   useI18n()
   const records = !!conversation
   const title = tr(
-    records ? 'settings.usage.UsageSection.localRecords' : 'settings.usage.RemoteCallsTable.accountRequests',
+    records
+      ? requests
+        ? 'usageCalls.requestDetails'
+        : 'usageCalls.turnDetails'
+      : 'settings.usage.RemoteCallsTable.accountRequests',
   )
   const columnPreference = records ? 'pixelsky.usage-hidden-local-columns' : 'pixelsky.usage-hidden-columns'
   const [cols, update] = useState(() => readColumns(columnPreference))
@@ -713,7 +725,7 @@ function CallsTable<R extends CallRow, S extends string>({
       <div className="call-toolbar">
         <h3>{title}</h3>
         <div className="filters">
-          {records && <QuotaChangeSwitch />}
+          {records && !requests && <QuotaChangeSwitch />}
           {records && (
             <label className="scope-select ownership" title={tr('usageCalls.sessionHint')}>
               <span>{tr('usageCalls.showSession')}</span>

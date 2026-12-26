@@ -9,6 +9,7 @@ import { demo } from '@/data/demo'
 import type { UsagePaging, UsageRecordView } from '@pixelsky/protocol'
 
 export interface UsageQuery {
+  detail?: UsagePage['detail']
   range: UsageRange
   filter: UsageFilter
 }
@@ -69,7 +70,7 @@ export function useUsage(query: UsageQuery, offset: number, view: UsageRecordVie
     }
   }, [])
 
-  const { range, filter } = query
+  const { range, filter, detail } = query
   const filterKey = JSON.stringify(filter)
 
   useEffect(() => {
@@ -86,11 +87,12 @@ export function useUsage(query: UsageQuery, offset: number, view: UsageRecordVie
     }
     if (b?.usageSummary && b.usageList) {
       setLoading(true)
-      Promise.all([
-        readUsageSummary(range, filter, now),
-        b.usageList({ range, filter, now, offset, limit: PAGE_SIZE, view }),
-      ])
-        .then(([s, p]) => finish(s, p))
+      b.usageList({ range, filter, now, offset, limit: PAGE_SIZE, view, detail })
+        .then(async p => {
+          if (cancelled) return
+          // 旧版远端只返回轮次列表，需要另取汇总。
+          finish(p.summary ?? (await readUsageSummary(range, filter, now)), p)
+        })
         .catch((e: unknown) => {
           if (cancelled) return
           setLoading(false)
@@ -107,7 +109,7 @@ export function useUsage(query: UsageQuery, offset: number, view: UsageRecordVie
     }
     // filterKey 代替 filter 对象做依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, filterKey, offset, version, view])
+  }, [range, filterKey, offset, version, view, detail])
 
   return { summary, page, error, loading, models }
 }

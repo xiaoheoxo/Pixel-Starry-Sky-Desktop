@@ -28,6 +28,7 @@ import { CostDetails } from './CostDetails'
  */
 export function KpiCards({
   totals,
+  unknownRequests,
   prev,
   buckets,
   account,
@@ -38,6 +39,7 @@ export function KpiCards({
   onByModel,
 }: {
   totals: UsageTotals
+  unknownRequests?: boolean
   prev: UsageTotals
   /** 这段时间按小时 / 按天的每一格：画走势线 */
   buckets: UsageBucket[]
@@ -83,7 +85,13 @@ export function KpiCards({
             label={tr('settings.usage.KpiCards.conversationTurns')}
             value={`${totals.turns}`}
             unit={tr('settings.usage.KpiCards.turns')}
-            sub={tr('settings.usage.KpiCards.requests', { p0: totals.requests })}
+            sub={
+              unknownRequests && !totals.requests
+                ? tr('usageCalls.unknownCount')
+                : tr('settings.usage.KpiCards.requests', {
+                    p0: (unknownRequests ? '≥ ' : '') + totals.requests,
+                  })
+            }
             delta={formatDelta(totals.turns, prev.turns)}
             trend={trend('turns')}
           />
