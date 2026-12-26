@@ -155,7 +155,9 @@ describe('EngineHost.backfillPlatformCosts', () => {
       startedAt: start + 120_000,
       durationMs: 60_000,
     })
-    new UsageStore(dataDir).append([mine, other])
+    // 即使会话里的统计已被回退，独立记录仍然知道扣费账号。
+    const reverted = { ...other, id: `${record.id}:t3:claude-opus-5-5`, turnId: 't3', account: 'bob' }
+    new UsageStore(dataDir).append([mine, other, reverted])
     const store = new Store(dataDir)
     const stats = (turnId: string, account: string) => ({
       kind: 'turn_stats' as const,
@@ -205,6 +207,7 @@ describe('EngineHost.backfillPlatformCosts', () => {
         output: 7,
       })
       expect(rows.find(r => r.turnId === 't2')).toMatchObject({ costSource: 'unavailable' })
+      expect(rows.find(r => r.turnId === 't3')?.costMatch).toBeUndefined()
       expect(host.open(record.id).items.find(i => i.id === 'stats-t1')).toMatchObject({
         usage: {
           models: { 'claude-opus-5-5': { costUsd: 0.25, costSource: 'platform' } },

@@ -52,7 +52,7 @@ export interface UsageRecord {
   /** 这一轮从开始到第一次收到内容（毫秒） */
   firstTokenMs?: number
   /**
-   * 用的哪个账号（docs/ui/feature-gaps-batch3.md §2）：自己的订阅是邮箱或备注，平台是 USAGE_ACCOUNT_PIXELSKY，
+   * 用的哪个账号：自己的订阅是邮箱或备注，平台是调用时的账号（旧记录只有 USAGE_ACCOUNT_PIXELSKY），
    * 自定义接口是接口名字；旧记录没有（归「未知」）
    */
   account?: string
@@ -62,7 +62,7 @@ export interface UsageRecord {
   actualModel?: string
 }
 
-/** 用量记录里平台线路的账号值（界面显示「像素星空」） */
+/** 没有记下具体账号的平台线路（界面显示「像素星空」） */
 export const USAGE_ACCOUNT_PIXELSKY = '@pixelsky'
 
 /** 档位的值：强度 + 是否 Fast */

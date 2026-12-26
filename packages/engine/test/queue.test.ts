@@ -613,7 +613,13 @@ describe('platform settlement lifecycle', () => {
     expect(queried).toBe('alice')
     const page = host.usageList({ range: 'today', now: Date.now() + 10, filter: {}, offset: 0, limit: 10 })
     expect(page.total).toBe(1)
-    expect(page.records[0]).toMatchObject({ costUsd: 0.0034, costSource: 'platform', route: 'pixelsky', input: 10 })
+    expect(page.records[0]).toMatchObject({
+      costUsd: 0.0034,
+      costSource: 'platform',
+      route: 'pixelsky',
+      account: 'alice',
+      input: 10,
+    })
     session.active = null
     await host.shutdown()
     const resumed = new EngineHost({ dataDir: join(root, 'data'), emit() {} })

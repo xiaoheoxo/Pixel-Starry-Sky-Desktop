@@ -243,7 +243,7 @@ export class HostUsage {
 
   /** 用量记录的账号（docs/ui/feature-gaps-batch3.md §2）：平台、自定义接口名、这个进程启动时的订阅账号；不知道为 null */
   private accountOf(id: string, record: SessionRecord): string | null {
-    if (record.platform) return USAGE_ACCOUNT_PIXELSKY
+    if (record.platform) return record.platform.account || USAGE_ACCOUNT_PIXELSKY
     if (record.provider) return this.ctx.opts.providerName?.(record) || record.provider.id
     const rt = this.ctx.runtimes.get(id)
     const account = rt?.sessionAccount ?? this.ctx.m.accounts.currentId(record.engine)
@@ -355,6 +355,7 @@ export class HostUsage {
       const key = `${row.sessionId}:${row.turnId}`
       if (
         row.route !== 'pixelsky' ||
+        (row.account && row.account !== USAGE_ACCOUNT_PIXELSKY && row.account !== account) ||
         row.costSource === 'platform' ||
         row.costMatch ||
         row.endedAt > now - 10 * 60_000 ||
