@@ -3,7 +3,8 @@ export const connectorsMessages = {
   'connectors.title': { zh: '连接器', en: 'Connectors' },
   'connectors.session': { zh: '{engine} 会话', en: '{engine} session' },
   'connectors.refresh': { zh: '重新检查', en: 'Check again' },
-  'connectors.openSettings': { zh: '设置 › 扩展', en: 'Settings › Extensions' },
+  'connectors.settingsTitle': { zh: 'MCP 服务器', en: 'MCP servers' },
+  'connectors.openSettings': { zh: '设置 › MCP 服务器', en: 'Settings › MCP servers' },
   'connectors.statConnected': { zh: '已连接', en: 'Connected' },
   'connectors.statAttention': { zh: '要处理', en: 'Need attention' },
   'connectors.statTools': { zh: '个工具', en: 'Tools' },
@@ -69,8 +70,8 @@ export const connectorsMessages = {
   'connectors.none': { zh: '无', en: 'None' },
   'connectors.secretsHidden': { zh: '值已隐藏', en: 'Values hidden' },
   'connectors.noConfig': {
-    zh: '它不在设置 › 扩展里，是引擎按自己的配置加载的（例如 Codex 的 config.toml、Pixel 命令行的 mcp.json）。',
-    en: 'It isn’t in Settings › Extensions; the engine loads it from its own config (such as Codex’s config.toml or the Pixel CLI’s mcp.json).',
+    zh: '它不在设置 › MCP 服务器里，是引擎按自己的配置加载的（例如 Codex 的 config.toml、Pixel 命令行的 mcp.json）。',
+    en: 'It isn’t in Settings › MCP servers; the engine loads it from its own config (such as Codex’s config.toml or the Pixel CLI’s mcp.json).',
   },
   'connectors.reportedTransport': { zh: '引擎报告的地址', en: 'Reported by the engine' },
   'connectors.failedTitle': {

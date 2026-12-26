@@ -105,7 +105,7 @@ function Body({ view, active }: { view: SessionView; active: boolean }) {
   )
 }
 
-function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
+export function ConnectorAvatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
   return (
     <span
       className={cn(
@@ -365,7 +365,7 @@ function Row({ c, actions, open }: { c: Connector; actions: Actions; open(name: 
         c.status === 'failed' && 'border-l-danger',
       )}
     >
-      <Avatar name={displayName(c)} />
+      <ConnectorAvatar name={displayName(c)} />
       <div className="min-w-0">
         <div className="truncate text-list font-medium text-fg">{displayName(c)}</div>
         <div
@@ -506,7 +506,7 @@ function Detail({
         {tr('connectors.back')}
       </button>
       <div className="grid shrink-0 grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3">
-        <Avatar name={displayName(c)} size="lg" />
+        <ConnectorAvatar name={displayName(c)} size="lg" />
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             <h2 title={c.name} className="truncate text-section font-semibold text-fg">

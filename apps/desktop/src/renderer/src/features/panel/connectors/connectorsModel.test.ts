@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExtensionEntry, Item, McpReport } from '@pixelsky/protocol'
+import { serverRows, managed } from '@/features/settings/mcp/servers'
 import { buildConnectors, configured, countCalls, displayName, initials, mcpCallOf, summarize } from './connectorsModel'
 
 const tool = (name: string, extra: Partial<Item> = {}): Item =>
@@ -91,6 +92,35 @@ describe('connectors model', () => {
     // Codex 和像素星空不读 Claude Code 的配置
     expect(configured('codex', ENTRIES).map(c => c.name)).toEqual(['github'])
     expect(configured('pixel', ENTRIES)[0]!.config.secrets).toEqual(['Authorization'])
+  })
+
+  it('keeps disabled, native and plugin settings separate from live tools and previous checks', () => {
+    const report: McpReport = {
+      live: true,
+      ops: [],
+      at: 2,
+      servers: [
+        { name: 'github', status: 'connected', tools: [{ name: 'search' }] },
+        { name: 'off', status: 'connected', tools: [] },
+        { name: 'plugin:figma-tools:figma', status: 'auth', tools: [] },
+      ],
+    }
+    const entries = ENTRIES.map(e =>
+      e.id === 'm1' ? { ...e, check: { status: 'error' as const, at: 1, message: 'offline' } } : e,
+    )
+    const live = serverRows(entries, [], 'claude', report)
+    expect(live.find(r => r.key === 'm1')).toMatchObject({ status: 'connected', tools: [{ name: 'search' }] })
+    expect(live.find(r => r.key === 'm2')?.status).toBe('disabled')
+    expect(live.find(r => r.entry?.id === 'p1')?.status).toBe('auth')
+    expect(live.filter(managed).map(r => r.key)).toEqual(['m1', 'm2'])
+    const past = serverRows(entries, [], 'claude', { ...report, live: false })
+    expect(past.find(r => r.key === 'm1')).toMatchObject({ status: 'failed', tools: [] })
+    const duplicate = entry({ ...entries[2], id: 'project', scope: { kind: 'project', path: 'D:/Game' } })
+    expect(
+      serverRows([...entries, duplicate], [], 'claude', report)
+        .filter(r => r.name === 'github')
+        .every(r => !r.live),
+    ).toBe(true)
   })
 
   it('puts live status on top of the config and sorts problems first', () => {

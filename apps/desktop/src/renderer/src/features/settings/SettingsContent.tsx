@@ -27,6 +27,7 @@ import {
   Monitor,
   Network,
   Palette,
+  Plug,
   Puzzle,
   Route,
   ScrollText,
@@ -57,6 +58,7 @@ import { EnginesSection } from './engines/EnginesSection'
 import { openEngineDetail, useEngineDetail } from './engines/nav'
 import { openExtTab } from '@/features/extstore/nav'
 import { EditorSection } from '../editor/settings/EditorSection'
+import { McpSection } from './mcp/McpSection'
 import { ExtensionsSection } from './extensions/ExtensionsSection'
 import { searchSettings, type SearchEntry } from './searchIndex'
 import { SectionTitle, SettingGroup, SettingsPaneProvider } from './SettingRow'
@@ -108,6 +110,13 @@ const SECTIONS: Array<{ id: SectionId; label: string; nav?: string; icon: Lucide
       return tr('im.title')
     },
     icon: MessagesSquare,
+  },
+  {
+    id: 'mcp',
+    get label() {
+      return tr('connectors.settingsTitle')
+    },
+    icon: Plug,
   },
   {
     id: 'extensions',
@@ -301,7 +310,7 @@ const MAIN_NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
     get label() {
       return tr('settingsNav.group.connect')
     },
-    ids: ['extensions', 'mobile', 'im'],
+    ids: ['mcp', 'extensions', 'mobile', 'im'],
   },
 ]
 
@@ -374,6 +383,10 @@ export function SettingsContent({
   const hasChartTools = section === 'usage' || section === 'route'
   const narrow = compact || (hasChartTools && usageWide)
   const [navOpen, setNavOpen] = useState(false)
+  useLayoutEffect(() => {
+    const active = containerRef.current?.querySelector<HTMLElement>('nav [aria-current="page"]')
+    active?.scrollIntoView?.({ block: 'nearest' })
+  }, [section, navOpen, narrow])
 
   // 浮层可单独拖窄，按设置容器的实际宽度决定是否收起导航。
   useLayoutEffect(() => {
@@ -847,6 +860,8 @@ export function SettingsContent({
                   <AgentsSection />
                 ) : section === 'subagents' ? (
                   <SubagentsSection openChannels={() => setSection('models')} />
+                ) : section === 'mcp' ? (
+                  <McpSection />
                 ) : section === 'extensions' || section === 'plugins' ? (
                   <ExtensionsSection key={section} initialGroup={section === 'plugins' ? 'ai' : 'all'} />
                 ) : section === 'machines' ? (

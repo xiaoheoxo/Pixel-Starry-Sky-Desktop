@@ -25,6 +25,9 @@ const label = (s: string) =>
   })[s] ?? s
 
 describe('设置搜索（plan-search-panes-compact §1）', () => {
+  it('搜索 MCP 首先定位独立的服务器页', () => {
+    expect(searchSettings('MCP', label)[0].section).toBe('mcp')
+  })
   it('标题命中排在关键词命中前面', () => {
     const hits = searchSettings('压缩', label)
     expect(hits[0]).toMatchObject({ section: 'engines', title: '压缩上下文用的模型' })

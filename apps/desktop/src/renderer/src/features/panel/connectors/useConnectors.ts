@@ -53,11 +53,7 @@ export function useConnectorView(id: string | null, active: boolean): ConnectorS
 
 /** 换会话时用 key 重新挂载（busy、error、读到的配置都是这个会话的）。view 为 null（看不见）时不发请求、列表是空的。onLoginOpened 代替默认的提示 */
 export function useConnectors(view: ConnectorSessionView | null, active: boolean, onLoginOpened?: () => void) {
-  const settings = useSettings()
-  const toast = useToast()
   const [entries, setEntries] = useState<ExtensionEntry[]>(() => (isDemo ? demoData().connectors.entries : []))
-  const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState('')
   const id = view?.id
 
   // 配置：设置 › 扩展的数据（SSH 机器上的会话读不到，只显示引擎报告的）
@@ -95,6 +91,16 @@ export function useConnectors(view: ConnectorSessionView | null, active: boolean
     [engine, report, entries, calls],
   )
 
+  const { actions, error } = useConnectorActions(id, report, onLoginOpened)
+  return { list, actions, error }
+}
+
+/** 设置页只复用会话操作，不重复扫描配置或主动刷新会话。 */
+export function useConnectorActions(id?: string, report?: McpReport | null, onLoginOpened?: () => void) {
+  const settings = useSettings()
+  const toast = useToast()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState('')
   const run = async (key: string, op: McpOp) => {
     if (isDemo || !id || !window.pixelsky) return
     setBusy(key)
@@ -119,7 +125,7 @@ export function useConnectors(view: ConnectorSessionView | null, active: boolean
     reconnect: name => run('reconnect:' + name, { kind: 'reconnect', name }),
     toggle: (name, enabled) => run('toggle:' + name, { kind: 'toggle', name, enabled }),
     login: name => run('login:' + name, { kind: 'login', name }),
-    settings: () => settings.openSettings('extensions'),
+    settings: () => settings.openSettings('mcp'),
   }
-  return { list, actions, error }
+  return { actions, error }
 }
