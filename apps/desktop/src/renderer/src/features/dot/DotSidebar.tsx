@@ -30,7 +30,7 @@ function DotRowMenu({ dotId, refreshing, children }: { dotId: string; refreshing
 }
 
 /**
- * 侧栏「频道」下面的 Dot 组（docs/ui/dot-optimize.md §4.1）：只对本机登录着 ChatGPT Pro 的用户显示；
+ * 侧栏「频道」下面的 Dot 组汇总本机账号可访问的 Dot。
  * 每个 Dot 一行，账号放悬停提示（有多个账号时行尾写账号）。点一行在主窗口打开它的对话标签
  */
 export function DotNavGroup({ selectedSessionId }: { selectedSessionId?: string | null }) {

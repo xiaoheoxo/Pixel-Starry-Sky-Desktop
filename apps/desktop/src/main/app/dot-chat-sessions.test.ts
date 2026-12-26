@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type { EngineHost } from '@pixelsky/engine'
+import { DotHttpError, type EngineHost } from '@pixelsky/engine'
 import type { SessionRecord } from '@pixelsky/protocol'
 import { DotChatSessions } from './dot-chat-sessions'
 
@@ -13,15 +13,14 @@ const native = vi.hoisted(() => ({
 vi.mock('electron', () => ({ nativeImage: native }))
 
 describe('multi-account Dot chats', () => {
-  it('filters Plus before network access, keeps same-name Dots separate, and reopens the saved session', async () => {
+  it('uses the catalog for Plus and Team, keeps same-name Dots separate, and reopens the saved session', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dot-chats-'))
     const records: SessionRecord[] = []
     const host = {
       accounts: async () => ({
         accounts: [
           { id: 'plus', plan: 'plus', email: 'plus@example.com' },
-          { id: 'pro1', plan: 'prolite', email: 'one@example.com' },
-          { id: 'pro2', plan: 'promax', email: 'two@example.com' },
+          { id: 'team', plan: 'team', email: 'team@example.com' },
         ],
       }),
       dotCatalog: vi.fn(async (id: string) => [
@@ -50,10 +49,10 @@ describe('multi-account Dot chats', () => {
       expect(catalog.eligible).toBe(true)
       expect(catalog.entries).toHaveLength(4)
       expect(new Set(catalog.entries.map(e => e.key)).size).toBe(4)
-      expect(host.dotCatalog).not.toHaveBeenCalledWith('plus')
+      expect(catalog.entries.map(e => e.account)).toEqual(['plus', 'plus', 'team', 'team'])
       const entry = catalog.entries[2]
       const snapshot = service.snapshot(entry.key)
-      expect(snapshot.record.dot).toEqual({ account: 'pro2', id: 'same-id', threadId: 'pro2-thread' })
+      expect(snapshot.record.dot).toEqual({ account: 'team', id: 'same-id', threadId: 'team-thread' })
       // 不建假项目：挂在「对话」下面
       expect(snapshot.record.projectId).toBe('chat')
       const reopened = new DotChatSessions(host as unknown as EngineHost, root)
@@ -66,32 +65,62 @@ describe('multi-account Dot chats', () => {
       await expect(reopened.download(entry.key, 'remote-file')).rejects.toThrow(/not in this conversation/)
       await reopened.read(entry.key, {})
       await reopened.download(entry.key, 'remote-file')
-      expect(host.downloadDotFile).toHaveBeenCalledWith('pro2', entry, 'remote-file', undefined)
+      expect(host.downloadDotFile).toHaveBeenCalledWith('team', entry, 'remote-file', undefined)
       await expect(reopened.download(catalog.entries[0].key, 'remote-file')).rejects.toThrow(/not in this conversation/)
       await reopened.computerOffer(entry.key, 'v=0\r\noffer')
-      expect(host.dotComputerOffer).toHaveBeenCalledWith('pro2', entry, 'v=0\r\noffer', undefined)
+      expect(host.dotComputerOffer).toHaveBeenCalledWith('team', entry, 'v=0\r\noffer', undefined)
       reopened.release(entry.key)
       await expect(reopened.download(entry.key, 'remote-file')).rejects.toThrow(/not in this conversation/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
-  it('hides entries when only Plus accounts remain, including previously cached Dots', async () => {
+  it('keeps an empty authorized catalog visible even when a different account is denied', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dot-plus-'))
     const host = {
-      accounts: async () => ({ accounts: [{ id: 'a', plan: 'plus' }] }),
-      dotCatalog: vi.fn(),
+      accounts: async () => ({
+        accounts: [
+          { id: 'denied', plan: 'pro' },
+          { id: 'allowed', plan: null },
+        ],
+      }),
+      dotCatalog: async (id: string) => {
+        if (id === 'denied') throw new DotHttpError(403)
+        return []
+      },
       dotSignedIn: vi.fn(async () => true),
     }
     try {
       const catalog = await new DotChatSessions(host as unknown as EngineHost, root).catalog(true)
-      expect(catalog).toEqual({ eligible: false, entries: [], errors: [], unread: [] })
-      expect(host.dotCatalog).not.toHaveBeenCalled()
+      expect(catalog).toEqual({ eligible: true, entries: [], errors: [], unread: [] })
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
   })
-  it('lists only Pro accounts that are still signed in, and keys do not depend on the email', async () => {
+  it.each([401, 403])('keeps cached Dots through temporary errors but removes them on HTTP %i', async status => {
+    const root = mkdtempSync(join(tmpdir(), 'dot-access-'))
+    const host = {
+      accounts: async () => ({ accounts: [{ id: 'team', plan: 'team' }] }),
+      dotSignedIn: async () => true,
+      dotCatalog: vi
+        .fn()
+        .mockRejectedValueOnce(new DotHttpError(503))
+        .mockResolvedValueOnce([{ id: 'dot', name: 'Nova', threadId: 't', status: 'active' }])
+        .mockRejectedValueOnce(new DotHttpError(429))
+        .mockRejectedValueOnce(new DotHttpError(status)),
+    }
+    try {
+      const service = new DotChatSessions(host as unknown as EngineHost, root)
+      expect(await service.catalog(true)).toMatchObject({ eligible: false, errors: ['Dot HTTP 503'] })
+      const key = (await service.catalog(true)).entries[0].key
+      expect(await service.catalog(true)).toMatchObject({ eligible: true, entries: [{ key, status: 'unavailable' }] })
+      expect(await service.catalog(true)).toEqual({ eligible: false, entries: [], errors: [], unread: [] })
+      expect(() => new DotChatSessions(host as unknown as EngineHost, root).entry(key)).toThrow(/unavailable/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+  it('lists only accounts that are still signed in, and keys do not depend on the email', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dot-signed-'))
     let email = 'old@example.com'
     const host = {

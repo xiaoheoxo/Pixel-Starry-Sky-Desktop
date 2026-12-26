@@ -1,27 +1,36 @@
 import { useState } from 'react'
-import { Button } from '@/ui'
+import { RefreshCw } from 'lucide-react'
+import { Button, IconButton } from '@/ui'
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
-import { useDots } from './store'
+import { refreshDots, useDots } from './store'
 import { DotAvatar } from './DotAvatar'
 import { DotExperimental } from './DotExperimental'
 import { dotError } from './errors'
 
 /**
  * 设置 › 模型通道「ChatGPT 授权」卡片里的 Dot 一节（docs/ui/dot-optimize.md §4、样稿「设置 › 模型通道」）：
- * 只对本机登录着 ChatGPT Pro 的用户显示；每个 Dot 一行，带账号和「打开」
+ * 列出本机账号可访问的 Dot，读取失败时可以在这里重试。
  */
 export function DotChannelSection() {
   useI18n()
   const dots = useDots()
   const [error, setError] = useState('')
-  if (!dots.eligible) return null
+  if (!dots.eligible && !dots.errors.length) return null
   return (
     <div data-dot-channel className="flex flex-col gap-1.5 border-t border-line-subtle px-4 py-2.5">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="text-ui font-medium text-fg">{tr('modelChannels.channel.dot')}</span>
+        <span className="truncate text-ui font-medium text-fg">{tr('modelChannels.channel.dot')}</span>
         <DotExperimental />
-        <span className="truncate text-meta text-fg-faint">{tr('dot.proOnly')}</span>
+        <IconButton
+          icon={RefreshCw}
+          label={tr('dot.refresh')}
+          className="ml-auto"
+          size={22}
+          iconSize={13}
+          disabled={dots.loading}
+          onClick={() => void refreshDots()}
+        />
       </div>
       {dots.entries.map(entry => (
         <div key={entry.key} className="flex min-w-0 items-center gap-2.5">

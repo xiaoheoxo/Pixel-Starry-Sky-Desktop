@@ -595,4 +595,3 @@ export type {
   QuotaWindow,
 } from './quota'
 export { AGY_THIRD_PARTY_POOL, QUOTA_WINDOW_MINS, quotaWindowId, quotaWindowObservedAt } from './quota'
-export { supportsChatGptDot } from './dot'

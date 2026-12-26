@@ -11,7 +11,7 @@ import { dotSessionIds } from '@/features/dot/visibility'
  * 窗格的后台维护，不管当前是对话模式还是代码模式都要跑（原来在 Workspace 里，代码模式下 Workspace 不挂载）：
  * 1. 标记「正在看」的会话，回复完不标新回复；
  * 2. 引擎读出会话列表后，去掉已经不存在的会话标签（只做一次）；
- * 3. 核对过本机没登录 ChatGPT Pro（登出、换成 Plus）时关掉 Dot 的标签（docs/ui/dot-optimize.md §2）。
+ * 3. 确认本机没有账号能访问 Dot 时关掉 Dot 标签，查询出错时保留。
  */
 export function usePaneHousekeeping(): void {
   const mode = useAppMode()
@@ -44,8 +44,8 @@ export function usePaneHousekeeping(): void {
 
   const dots = useDots()
   useEffect(() => {
-    if (!isLive || !ready || !dots.checked || dots.eligible) return
+    if (!isLive || !ready || !dots.checked || dots.eligible || dots.errors.length) return
     const ids = dotSessionIds(sessions)
     if (ids.size) paneActions.prune(tab => !ids.has(tab))
-  }, [ready, sessions, dots.checked, dots.eligible])
+  }, [ready, sessions, dots.checked, dots.eligible, dots.errors.length])
 }

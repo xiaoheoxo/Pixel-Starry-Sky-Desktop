@@ -2,9 +2,30 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { DotAdapter, EngineHost } from '../src'
+import { CodexAdapter, DotAdapter, EngineHost } from '../src'
 
 describe('Dot through EngineHost', () => {
+  it('uses the signed-in workspace for catalog access regardless of its plan', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dot-team-'))
+    const login = vi.spyOn(CodexAdapter.prototype, 'chatgptCredentials').mockResolvedValue({
+      accessToken: 'token',
+      accountId: 'workspace',
+      accountUserId: 'member',
+      plan: 'team',
+    })
+    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ items: [] }))
+    const host = new EngineHost({ dataDir: root, emit: () => {}, fetch: request })
+    try {
+      expect(await host.dotSignedIn('default')).toBe(true)
+      expect(await host.dotCatalog('default')).toEqual([])
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(new Headers(request.mock.calls[0][1]?.headers).get('ChatGPT-Account-Id')).toBe('workspace')
+    } finally {
+      login.mockRestore()
+      await host.shutdown()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
   it('checks a pinned account even when the global current account is signed out', async () => {
     const credentials = vi.fn((_signal?: AbortSignal, account?: string) =>
       account === 'saved-pro' ? { accessToken: 'token', accountId: 'pro', accountUserId: 'member' } : null,

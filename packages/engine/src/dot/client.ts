@@ -146,9 +146,12 @@ interface DotConnection {
   user: string
   member?: string
 }
-class DotHttpError extends Error {
+export class DotHttpError extends Error {
   constructor(readonly status: number) {
     super(`Dot HTTP ${status}`)
+  }
+  get accessDenied(): boolean {
+    return this.status === 401 || this.status === 403
   }
 }
 const NETWORK_FAILED = 'Dot network request failed'
