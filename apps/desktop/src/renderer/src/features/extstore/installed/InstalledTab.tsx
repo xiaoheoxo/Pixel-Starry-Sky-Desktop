@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ExtPackInfo, ExtStoreUpdates } from '@pixelsky/protocol'
-import { ArrowDownToLine, Check, ChevronDown, ChevronRight, Cpu, Search, ShieldCheck } from 'lucide-react'
+import { ArrowDownToLine, Check, ChevronDown, ChevronRight, Search, ShieldCheck } from 'lucide-react'
 import { Button, cn, PopoverItem } from '@/ui'
 import { GroupTitle } from '@/features/settings/SettingRow'
 import { ExtensionFilters } from '@/features/settings/extensions/ExtensionFilters'
@@ -39,7 +39,6 @@ export interface InstalledTabProps {
   installErrors: Readonly<Record<string, string>>
   onOpen(key: string): void
   onToggle(key: string, enabled: boolean): void
-  onPlugins(): void
   onReload(key: string): void
   /** 参数就是 updateCandidates 的结果；接线处用 runUpdateAll 逐个装 */
   onUpdateAll(candidates: ExtPackInfo[]): void
@@ -208,25 +207,20 @@ export function InstalledTab(p: InstalledTabProps) {
             {filtering && <Button onClick={reset}>{t('settings.usage.UsageSection.clearFilters')}</Button>}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          {blocklist && (
-            <p
-              data-blocklist-line
-              className={cn(
-                'flex items-center gap-2 text-meta',
-                blocklist.kind === 'stale' ? 'text-warn' : 'text-fg-faint',
-              )}
-            >
-              <ShieldCheck size={14} />
-              {blocklist.kind === 'stale'
-                ? t('extstore.installed.blocklist.stale')
-                : t('extstore.installed.blocklist.at', { at: blocklist.at })}
-            </p>
-          )}
-          <Button className="ml-auto" variant="ghost" icon={Cpu} onClick={p.onPlugins}>
-            {t('extensions.managePlugins')}
-          </Button>
-        </div>
+        {blocklist && (
+          <p
+            data-blocklist-line
+            className={cn(
+              'flex items-center gap-2 text-meta',
+              blocklist.kind === 'stale' ? 'text-warn' : 'text-fg-faint',
+            )}
+          >
+            <ShieldCheck size={14} />
+            {blocklist.kind === 'stale'
+              ? t('extstore.installed.blocklist.stale')
+              : t('extstore.installed.blocklist.at', { at: blocklist.at })}
+          </p>
+        )}
       </div>
       {confirm && (
         <ConfirmDialog

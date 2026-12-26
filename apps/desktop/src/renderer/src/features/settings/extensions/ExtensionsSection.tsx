@@ -1,12 +1,11 @@
 import { Activity, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { Cpu, Ellipsis, FolderPlus, Package, RefreshCw } from 'lucide-react'
+import { FolderPlus, RefreshCw, RotateCw } from 'lucide-react'
 import type { ExtPackInfo } from '@pixelsky/protocol'
-import { Button, IconButton, Popover, PopoverItem } from '@/ui'
+import { Button, IconButton } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { scrollPaneOf } from '@/ui/scrollInPane'
 import { useI18n } from '@/i18n/I18nProvider'
 import { translateMessage } from '@/i18n/core'
-import { useMachines } from '@/features/machines/store'
 import { refreshPacks, usePackState } from '@/features/extpacks/store'
 import { openExtTab, trackExtPage, useExtDetail, useExtTab } from '@/features/extstore/nav'
 import { StoreDetailPage } from '@/features/extstore/detail/StoreDetailPage'
@@ -15,25 +14,15 @@ import { checkExtUpdates, installExtension, touchExtStore, useExtStore } from '@
 import { InstalledTab } from '@/features/extstore/installed/InstalledTab'
 import { runUpdateAll } from '@/features/extstore/installed/installedModel'
 import { SettingsActions } from '../SettingRow'
-import { PluginsSection } from '../plugins/PluginsSection'
 import { DiscoverTab } from './DiscoverTab'
 import { FilterTarget } from './ExtensionFilters'
 import { ExtTabs } from './ExtTabs'
 import { PackDetail } from './PackDetail'
 import { packTitle } from './model'
 
-/** 文件夹加载、重载和引擎配置在已安装与发现两页共用。 */
-export function ExtensionsSection({
-  navigation,
-  pluginsOpen,
-  onPluginsChange,
-}: {
-  navigation?: ReactNode
-  pluginsOpen: boolean
-  onPluginsChange(open: boolean): void
-}) {
+/** 文件夹加载和重载在已安装与发现两页共用。 */
+export function ExtensionsSection({ navigation }: { navigation?: ReactNode }) {
   const { t, locale } = useI18n()
-  const machines = useMachines()
   const tab = useExtTab()
   const [filters, setFilters] = useState<HTMLDivElement | null>(null)
   const detail = useExtDetail()
@@ -41,13 +30,10 @@ export function ExtensionsSection({
   const store = useExtStore()
   const bridge = window.pixelsky?.extpacks
   const [selected, setSelected] = useState<string | null>(null)
-  const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [summary, setSummary] = useState<string | null>(null)
   const selectedPack = state.packs.find(p => p.key === selected)
-  const showPlugins = () => onPluginsChange(true)
-  const closePlugins = () => onPluginsChange(false)
 
   useEffect(() => {
     touchExtStore()
@@ -102,13 +88,9 @@ export function ExtensionsSection({
     <section data-setting-title={t('extensions.title')}>
       {tab !== 'publish' && (
         <SettingsActions>
-          {tab === 'installed' ? (
+          {tab === 'installed' && (
             <Button icon={RefreshCw} disabled={store.checking || busy} onClick={() => void checkExtUpdates()}>
               {t(store.checking ? 'extstore.installed.checking' : 'extstore.installed.checkUpdates')}
-            </Button>
-          ) : (
-            <Button icon={Cpu} onClick={showPlugins}>
-              {t('extensions.enginePlugins')}
             </Button>
           )}
           <div className="flex items-center gap-2 @max-[480px]/pane:flex-auto">
@@ -122,50 +104,14 @@ export function ExtensionsSection({
             >
               {t('extensions.loadFolder')}
             </Button>
-            <div>
-              <IconButton
-                icon={Ellipsis}
-                size={32}
-                className="border border-line bg-surface shadow-sm"
-                label={t('extensions.more')}
-                aria-haspopup="menu"
-                aria-expanded={more}
-                onClick={() => setMore(!more)}
-              />
-              <Popover role="menu" open={more} onClose={() => setMore(false)} align="end">
-                <PopoverItem
-                  icon={<RefreshCw size={15} />}
-                  disabled={busy}
-                  onClick={() => {
-                    setMore(false)
-                    void run(() => bridge?.reload(null))
-                  }}
-                >
-                  {t('extensions.reloadAll')}
-                </PopoverItem>
-                {tab === 'installed' ? (
-                  <PopoverItem
-                    icon={<Cpu size={15} />}
-                    onClick={() => {
-                      setMore(false)
-                      showPlugins()
-                    }}
-                  >
-                    {t('extensions.managePlugins')}
-                  </PopoverItem>
-                ) : (
-                  <PopoverItem
-                    icon={<Package size={15} />}
-                    onClick={() => {
-                      setMore(false)
-                      openExtTab('installed')
-                    }}
-                  >
-                    {t('extstore.tab.installed')}
-                  </PopoverItem>
-                )}
-              </Popover>
-            </div>
+            <IconButton
+              icon={RotateCw}
+              size={32}
+              className="border border-line bg-surface shadow-sm"
+              label={t('extensions.reloadAll')}
+              disabled={busy}
+              onClick={() => void run(() => bridge?.reload(null))}
+            />
           </div>
         </SettingsActions>
       )}
@@ -196,7 +142,6 @@ export function ExtensionsSection({
             summary={summary}
             onOpen={setSelected}
             onToggle={(key, on) => void run(() => bridge?.setEnabled(key, on))}
-            onPlugins={showPlugins}
             onReload={key => void run(() => bridge?.reload(key))}
             installErrors={store.installErrors}
             onUpdateAll={candidates =>
@@ -229,19 +174,6 @@ export function ExtensionsSection({
           cancelLabel={t('extensions.detail.close')}
           onConfirm={() => setSelected(null)}
           onCancel={() => setSelected(null)}
-        />
-      )}
-      {pluginsOpen && (
-        <ConfirmDialog
-          wide
-          hideConfirm
-          title={t('extensions.enginePlugins')}
-          description={machines.currentId === 'local' ? <PluginsSection /> : t('machines.remoteExtensions')}
-          busy={false}
-          confirmLabel=""
-          cancelLabel={t('plugins.market.done')}
-          onConfirm={closePlugins}
-          onCancel={closePlugins}
         />
       )}
     </section>

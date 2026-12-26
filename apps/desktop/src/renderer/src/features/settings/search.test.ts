@@ -25,8 +25,14 @@ const label = (s: string) =>
   })[s] ?? s
 
 describe('设置搜索（plan-search-panes-compact §1）', () => {
-  it('搜索 MCP 首先定位服务器页签', () => {
-    expect(searchSettings('MCP', label)[0].section).toBe('mcp')
+  it.each([
+    ['MCP', 'mcp'],
+    ['技能', 'skills'],
+    ['Skill', 'skills'],
+    ['引擎插件', 'plugins'],
+    ['命令行', 'plugins'],
+  ])('搜索「%s」首先定位 %s 页签', (query, section) => {
+    expect(searchSettings(query, label)[0].section).toBe(section)
   })
   it('标题命中排在关键词命中前面', () => {
     const hits = searchSettings('压缩', label)

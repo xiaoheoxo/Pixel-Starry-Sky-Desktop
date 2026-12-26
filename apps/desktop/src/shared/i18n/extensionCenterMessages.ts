@@ -3,8 +3,6 @@ export const extensionCenterMessages = {
   'extensions.title': { zh: '扩展', en: 'Extensions' },
   'extensions.settingsTitle': { zh: 'MCP与插件', en: 'MCP & Plugins' },
   'extensions.enginePlugins': { zh: '引擎插件', en: 'Engine plugins' },
-  'extensions.managePlugins': { zh: '管理引擎插件', en: 'Manage engine plugins' },
-  'extensions.more': { zh: '更多扩展操作', en: 'More extension actions' },
   'extensions.moreFor': { zh: '{name} 更多操作', en: 'More actions for {name}' },
   'extensions.viewDetails': { zh: '查看详情', en: 'View details' },
   'extensions.group.folder': { zh: '本地扩展', en: 'Local extensions' },

@@ -385,7 +385,7 @@ function ServerSettings({
       )}
       {dialog?.kind === 'apps' && (
         <ImportApps
-          mcpOnly
+          kind="mcp"
           projectDefault={range === 'all' ? undefined : range === 'project'}
           refTarget={workspace.ref}
           projectName={project?.name || project?.path || null}
