@@ -27,6 +27,7 @@ import {
   viaGateway,
 } from '@pixelsky/protocol'
 import { ENGINES } from '../registry'
+import { GenTimer } from '../genTimer'
 import { codexContext } from '../codex/context'
 import { queueSettings } from '../queue'
 import type { EngineAdapter, EngineSession } from '../adapter'
@@ -316,6 +317,7 @@ export class HostTurn {
     const m = this.ctx.m
     const rt = m.sessions.runtime(id)
     return adapter.createSession({
+      genTimer: new GenTimer(Date.now, () => rt.liveOutput),
       extensions,
       maxRetries,
       record: () => ({ ...m.sessions.runtime(id).snapshot.record, ...(m.sessions.runtime(id).execution ?? {}) }),

@@ -522,7 +522,9 @@
   align-items: center;
   text-align: left;
   width: 100%;
-  grid-template-columns: 0.86fr 1.85fr 1.26fr 1.57fr 1fr 0.7fr 0.95fr 0.88fr 14px;
+  grid-template-columns:
+    0.8fr 1.65fr minmax(106px, 1.18fr) 1.35fr 1fr 0.65fr minmax(80px, 0.9fr) minmax(94px, 1fr)
+    minmax(70px, 0.85fr) 14px;
   column-gap: clamp(10px, 1.28cqw, 22px);
   padding: 12px clamp(12px, 1.5cqw, 23px);
   font-size: var(--text-meta);
@@ -542,11 +544,10 @@
   text-overflow: ellipsis;
   display: block;
 }
-.rt-line > span:nth-child(6),
-.rt-line > span:nth-child(7) {
+.rt-line > span:is(:nth-child(6), :nth-child(7), .rt-rate) {
   justify-content: flex-end;
 }
-.rt-line > span:nth-child(8) {
+.rt-line > span:nth-child(9) {
   justify-content: center;
 }
 .rt-line > svg {
@@ -636,10 +637,10 @@
     gap: 5px;
   }
   .rt-line {
-    grid-template-columns: 75px minmax(105px, 1.55fr) minmax(105px, 1.14fr) 1.4fr 1fr 64px 75px 14px;
+    grid-template-columns: 75px 1.55fr minmax(105px, 1.14fr) 1fr 64px 82px 94px 75px 14px;
     column-gap: 10px;
   }
-  .rt-line > span:nth-child(7) {
+  .rt-line > span:nth-child(4) {
     display: none;
   }
 }
@@ -664,7 +665,7 @@
     font-size: calc(var(--text-meta) - 0.8px);
   }
   .rt-line {
-    grid-template-columns: 70px minmax(115px, 1.5fr) 111px minmax(100px, 1.35fr) 60px 70px 14px;
+    grid-template-columns: 70px 1fr 111px 60px 82px 94px 70px 14px;
   }
   .rt-line > span:nth-child(5) {
     display: none;
@@ -697,9 +698,9 @@
     display: none;
   }
   .rt-line {
-    grid-template-columns: 65px 1.6fr 108px 68px 67px 14px;
+    grid-template-columns: 1fr 108px 60px 82px 94px 67px 14px;
   }
-  .rt-line > span:nth-child(4) {
+  .rt-line > span:first-child {
     display: none;
   }
   .rt .rt-scope {
@@ -781,9 +782,9 @@
     font-size: 14px;
   }
   .rt-line {
-    grid-template-columns: 1.5fr 106px 54px 64px 14px;
+    grid-template-columns: 1fr 106px 54px 80px 64px 14px;
   }
-  .rt-line > span:first-child {
+  .rt-line > .rt-rate {
     display: none;
   }
   .rt-tools {
@@ -888,7 +889,7 @@
     column-gap: 5px;
     font-size: 12px;
   }
-  .rt-line > span:nth-child(6) {
+  .rt-line > span:is(:nth-child(6), :nth-child(7)) {
     display: none;
   }
   .rt-line > span:nth-child(3) svg {
@@ -1005,7 +1006,7 @@
   .rt-source > svg,
   .rt-headline svg,
   .rt-tools [role='radio'] svg,
-  .rt-line > span:nth-child(8) svg {
+  .rt-line > span:nth-child(9) svg {
     display: none;
   }
   .rt-source strong {

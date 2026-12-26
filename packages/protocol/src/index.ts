@@ -226,7 +226,7 @@ export {
   validateFiles,
 } from './files'
 export type { ContextDetail, ContextDetailLevel, ContextDiagnostic, ContextPart, ContextWindow } from './context'
-export { contextCount, contextDiagnostic, estimateTokens } from './context'
+export { contextCount, contextDiagnostic, estimateTokens, TokenEstimate } from './context'
 export { REPLY_PREVIEW_MAX, replyPreview } from './replyPreview'
 export { mergeableRun, mergeQueuedMessages, sameQueueSettings } from './queueMerge'
 export { turnPlanLeft, type PlanLeft } from './planLeft'
@@ -262,6 +262,7 @@ export type {
 } from './artifacts'
 export { deliveryType } from './artifacts'
 export type {
+  RouteProgress,
   UsageBucket,
   UsageDimension,
   UsageFilter,

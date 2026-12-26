@@ -362,6 +362,7 @@ export class ClaudeSession implements EngineSession {
       },
     )
     this.translator = new ClaudeTranslator(ctx.record().cwd, {
+      genTimer: ctx.genTimer,
       emit: e => ctx.emit(e),
       sessionId: id => {
         if (id !== ctx.record().engineSessionId) ctx.setEngineSessionId(id)

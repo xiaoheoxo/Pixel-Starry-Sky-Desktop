@@ -65,13 +65,18 @@ export class HostSessions {
         const snapshot = runtime?.snapshot
         const background = snapshot?.background ?? 0
         const pending = snapshot?.pending[0]
-        const execution = snapshot?.execution ?? (runtime?.execution && queueSettings(runtime.execution))
+        const execution =
+          snapshot?.execution ??
+          (runtime?.execution && queueSettings(runtime.execution)) ??
+          (snapshot?.turnId ? queueSettings(record) : null)
         const activeRoute =
           runtime && execution && snapshot?.state !== 'idle'
             ? {
                 ...execution,
                 accountId: runtime.sessionAccount ?? undefined,
                 startedAt: runtime.turn?.startedAt,
+                turnId: snapshot?.turnId ?? runtime.turn?.turnId,
+                progress: runtime.liveOutput?.progress,
               }
             : null
         return {

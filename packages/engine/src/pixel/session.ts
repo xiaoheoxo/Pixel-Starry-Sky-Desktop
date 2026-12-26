@@ -504,6 +504,7 @@ export class PixelSession implements EngineSession {
     this.launchModel = ctx.record().model
     this.mcpReporter = new McpReporter(e => ctx.emit(e), ['reconnect', 'toggle', 'login'])
     this.translator = new PixelTranslator(event => this.ctx.emit(event), {
+      genTimer: ctx.genTimer,
       cwd: ctx.record().cwd,
       userMessage: () => this.userMessage(),
       contextWindow: () => {

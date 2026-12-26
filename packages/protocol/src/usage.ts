@@ -4,6 +4,16 @@
 export type UsageRoute = 'cli' | 'pixelsky' | 'api-key' | 'unknown'
 export type UsageOutcome = 'completed' | 'interrupted' | 'failed'
 
+/** 路由页的内存快照。输出量按轮累计，速度和曲线只属于当前主请求。 */
+export interface RouteProgress {
+  turnId: string
+  phase: 'waiting' | 'generating' | 'tool' | 'retrying' | 'reported'
+  output: number | null
+  estimated: boolean
+  speed: number | null
+  samples: number[]
+}
+
 /** 一条记录 = 一轮对话里一个模型的用量 */
 export interface UsageRecord {
   costSource?: import('./billing').CostSource

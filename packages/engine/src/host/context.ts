@@ -14,6 +14,7 @@ import type {
   SessionSnapshot,
 } from '@pixelsky/protocol'
 import type { EngineAdapter, EngineSession } from '../adapter'
+import type { LiveOutput } from '../liveOutput'
 import type { Store } from '../store'
 import type { UsageStore } from '../usage'
 import type { HostAccounts } from './accounts'
@@ -131,6 +132,7 @@ export interface TurnTrack {
 }
 
 export interface Runtime {
+  liveOutput?: LiveOutput
   /** 最后一次作数的上下文占用：进程退出、重开后接着显示它（events.ts 的 keepContext）；压缩、换模型后清掉 */
   lastContext?: ContextWindow | null
   inspectingContext?: boolean

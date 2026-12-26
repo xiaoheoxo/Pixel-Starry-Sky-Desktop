@@ -356,6 +356,7 @@ export function toolNameFromTitle(title: string): string {
 }
 
 export interface TranslatorOptions {
+  genTimer?: GenTimer
   cwd: string
   /** 助手流式消息之外的用户消息（steer 交付）开始时回调 */
   userMessage?: (text: string) => void
@@ -419,13 +420,15 @@ export class PixelTranslator {
     this.emitContext()
   }
   private turnModels: Record<string, ModelTurnUsage> = {}
-  private gen = new GenTimer()
+  private readonly gen: GenTimer
   private assistantError: string | null = null
   private compaction: { id: string; startedAt: number; preTokens: number | null } | null = null
   constructor(
     private readonly emit: (event: EngineEvent) => void,
     private readonly options: TranslatorOptions,
-  ) {}
+  ) {
+    this.gen = options.genTimer ?? new GenTimer()
+  }
 
   /** 正在压缩（compaction_start 之后、compaction_end 之前） */
   get compacting(): boolean {
@@ -536,7 +539,7 @@ export class PixelTranslator {
   private messageStart(message: Message): void {
     if (message.role === 'assistant') {
       this.messageSeq++
-      this.gen.begin()
+      this.gen.begin(string(message.model) || this.options.model?.() || '')
       this.assistantError = null
     } else if (message.role === 'user') {
       const content = message.content
@@ -551,8 +554,8 @@ export class PixelTranslator {
   }
 
   private messageUpdate(update: Message): void {
-    this.gen.first()
     const kind = string(update.type)
+    this.gen.first(kind.endsWith('_delta') ? string(update.delta) : undefined)
     const index = number(update.contentIndex)
     const id = this.blockId(index)
     const text = kind.startsWith('text_'),
@@ -604,10 +607,13 @@ export class PixelTranslator {
       cacheRead: number(usage.cacheRead),
       cacheWrite: number(usage.cacheWrite),
     }
-    if (!counts.input && !counts.output && !counts.cacheRead && !counts.cacheWrite && !cost) return
+    if (!counts.input && !counts.output && !counts.cacheRead && !counts.cacheWrite && !cost) {
+      this.gen.flush()
+      return
+    }
     this.lastModel = string(message.responseModel) || string(message.model) || 'Pixel'
     this.gen.update(this.lastModel, counts.output)
-    this.gen.flush()
+    this.gen.flush({ learn: message.stopReason !== 'error' && message.stopReason !== 'aborted' })
     this.addUsage(this.lastModel, counts, cost)
     this.lastContext = number(usage.totalTokens) || counts.input + counts.output + counts.cacheRead + counts.cacheWrite
     this.lastRequest = counts

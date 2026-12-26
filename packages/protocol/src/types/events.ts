@@ -165,6 +165,8 @@ export type HostEvent =
   /** 按通道模型明细或联网目录开关改了 */
   | { kind: 'model_metadata'; metadata: import('../modelDetails').ModelMetadataSettings }
   | { kind: 'cache_warning'; warning: CacheWarning }
+  /** 单个会话的输出进度，避免随流式内容反复广播整份会话列表。 */
+  | { kind: 'route_progress'; sessionId: string; progress: import('../usage').RouteProgress }
   /** seq：这个会话的事件序号，每个事件加一 */
   | { kind: 'session'; sessionId: string; seq: number; event: EngineEvent }
   | { kind: 'sessions'; sessions: SessionSummary[] }

@@ -5,6 +5,7 @@ import {
   cutItem,
   reduce,
   replyPreview,
+  sourceLabel,
   turnPlanLeft,
   type ContextWindow,
   type EngineEvent,
@@ -16,6 +17,7 @@ import { nextQueued, reconnectedCount } from './queue'
 import { providerOfEngine } from './quota'
 import { limitKind } from '../retry'
 import { logger } from '../log'
+import { LiveOutput, type OutputRates } from '../liveOutput'
 
 const log = logger('engine.host')
 
@@ -50,6 +52,7 @@ export function lastTurnReply(items: readonly Item[]): string | undefined {
 const WORK_KINDS: ReadonlySet<Item['kind']> = new Set(['assistant', 'reasoning', 'tool', 'command'])
 
 export class HostEvents {
+  private readonly outputRates: OutputRates = new Map()
   private sessionBatchDepth = 0
   private sessionBroadcastTimer: NodeJS.Timeout | null = null
   /** 每个会话一条还没应用的文字增量（同一条目同一字段的连续增量合并在这里） */
@@ -100,6 +103,7 @@ export class HostEvents {
     if (event.type !== 'item_delta') this.flushDelta(id)
     const rt = ctx.runtimes.get(id)
     if (!rt) return
+    this.trackOutput(id, rt, event)
     if (event.type === 'context') event = this.keepContext(id, rt, event)
     const before = rt.snapshot.items
     // 开始时也写一次：重开会话时条目按开始的先后排（和实时一致），没等到完成的也不会丢（读出时标成已中断）
@@ -140,6 +144,39 @@ export class HostEvents {
     ctx.opts.emit({ kind: 'session', sessionId: id, seq: rt.seq, event })
     if (event.type === 'status' || event.type === 'record') this.broadcastSessions()
     else if (event.type === 'background' && rt.snapshot.state === 'idle') this.broadcastSessions()
+  }
+
+  private trackOutput(id: string, rt: Runtime, event: EngineEvent): void {
+    if (event.type === 'turn_started') {
+      rt.liveOutput?.close()
+      const settings = event.execution ?? rt.execution ?? rt.snapshot.record
+      const source = `${settings.engine ?? rt.snapshot.record.engine}:${sourceLabel(settings)}:`
+      rt.liveOutput = new LiveOutput(event.turnId, source, this.outputRates, progress => {
+        if (this.ctx.runtimes.get(id) === rt && rt.snapshot.turnId === progress.turnId)
+          this.ctx.opts.emit({ kind: 'route_progress', sessionId: id, progress })
+      })
+      return
+    }
+    const live = rt.liveOutput
+    if (!live) return
+    if (event.type === 'turn_completed' || (event.type === 'status' && event.state === 'idle')) {
+      live.close()
+      rt.liveOutput = undefined
+    } else if (event.type === 'request_retry' && event.retry?.turnId === live.progress.turnId) {
+      live.retry()
+    } else if (event.type === 'item_started' || event.type === 'item_completed') {
+      const item = event.item
+      if (item.kind !== 'tool' && item.kind !== 'command' && item.kind !== 'file_change') return
+      if (!item.subagent && !item.subagentCall && !item.background)
+        live.tool(item.id, event.type === 'item_started' && item.status === 'running')
+    } else if (event.type === 'item_delta' && event.field === 'text') {
+      // Gemini 只在整轮结束时报用量，按工具分隔文字流，不用整轮用量校准其中某一段。
+      const record = rt.execution ?? rt.snapshot.record
+      if (record.engine === 'antigravity') {
+        if (live.progress.phase !== 'generating') live.begin(record.model ?? '')
+        live.content(event.delta)
+      }
+    }
   }
 
   private readonly contextOnDisk = new Map<string, ContextWindow>()

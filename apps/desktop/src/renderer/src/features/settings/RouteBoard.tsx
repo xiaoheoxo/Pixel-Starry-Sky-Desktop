@@ -1,15 +1,46 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, X } from 'lucide-react'
-import { QUOTA_WINDOW_MINS, type UsageRecord } from '@pixelsky/protocol'
+import { QUOTA_WINDOW_MINS, type RouteProgress } from '@pixelsky/protocol'
+import { useEngineState } from '@/features/engine'
 import { EngineIcon, IconButton, Logo, Popover, Button } from '@/ui'
 import { useMinuteNow, useQuotaSource } from '@/features/session/quota/quotaStore'
 import { quotaEntries, resetFull, windowShort, type QuotaEntry } from '@/features/session/quota/quotaModel'
 import { useNow } from '@/features/session/live/stepClock'
 import { formatDuration } from '@/features/usage/format'
 import { SpeedCell, UsageDetailCard } from '@/features/usage/settings/UsageTable'
-import { agentName, recentSpeeds, type RouteAccount, type RoutePath } from './routeModel'
+import { agentName, routePhase, type RouteAccount, type RoutePath } from './routeModel'
 
 type OnOpen = (sessionId: string) => void
+
+/** 只让数值单元格订阅增量，避免每次输出都重测连线、重画整张表。 */
+function useProgress(path: RoutePath) {
+  const latest = useEngineState(s => s.routeProgress[path.id])
+  return latest && latest.turnId === path.turnId ? latest : path.progress
+}
+
+function outputText(progress?: RouteProgress) {
+  if (progress?.output == null) return '—'
+  return (progress.estimated ? '≈ ' : '') + progress.output.toLocaleString('en-US')
+}
+
+function speedText(path: RoutePath, progress?: RouteProgress) {
+  if (path.waiting || progress?.speed == null) return '—'
+  return (progress.phase === 'generating' ? '≈ ' : '') + Math.round(progress.speed) + ' tok/s'
+}
+
+export function LiveOutputCells({ path }: { path: RoutePath }) {
+  const progress = useProgress(path)
+  return (
+    <>
+      <span title={progress?.estimated ? '本轮累计输出估算，收到用量后校准' : '本轮已报告的输出'}>
+        {outputText(progress)}
+      </span>
+      <span className="rt-rate" title={routePhase(path, progress)}>
+        {speedText(path, progress)}
+      </span>
+    </>
+  )
+}
 
 function Equalizer() {
   return (
@@ -102,6 +133,7 @@ function Quotas({ account, details = false }: { account: RouteAccount; details?:
 
 export function RouteDetails({ path, onOpenSession }: { path: RoutePath; onOpenSession: OnOpen }) {
   const now = useNow(!!path.startedAt)
+  const progress = useProgress(path)
   return (
     <UsageDetailCard
       fields={[
@@ -111,10 +143,12 @@ export function RouteDetails({ path, onOpenSession }: { path: RoutePath; onOpenS
         ['调用账号', path.account.name],
         ['开始时间', path.startedAt ? new Date(path.startedAt).toLocaleTimeString() : '—'],
         ['耗时', path.startedAt ? formatDuration(Math.max(0, now - path.startedAt)) : '—'],
+        ['本轮输出 Token', outputText(progress)],
+        ['当前请求速度', speedText(path, progress)],
       ]}
       footer={
         <div className="rt-foot">
-          <span>进行中</span>
+          <span>{routePhase(path, progress)}</span>
           <Button variant="ghost" onClick={() => onOpenSession(path.id)}>
             打开对话
           </Button>
@@ -251,31 +285,28 @@ function Pins({ items, which }: { items: RoutePath[]; which: 'source' | 'account
   )
 }
 
-function AccountStatus({ paths, records }: { paths: RoutePath[]; records: UsageRecord[] }) {
+function AccountStatus({ paths }: { paths: RoutePath[] }) {
   const first = paths[0]
+  const progress = useProgress(first)
   if (!first.live) return <span className="rt-idle">空闲</span>
   if (paths.length > 1) return <span className="rt-idle">{paths.length} 路调用</span>
-  const speeds = recentSpeeds(first.account, records)
-  if (!speeds.length) return <span className="rt-idle">进行中</span>
+  if (first.waiting || progress?.speed == null) return <span className="rt-idle">{routePhase(first, progress)}</span>
+  const estimating = progress.phase === 'generating'
   return (
-    <span className="rt-speed" title="本账号最近已完成调用的输出速度">
-      {speeds.length > 1 && <Sparkline values={speeds} />}
+    <span
+      className="rt-speed"
+      title={estimating ? '当前请求从首次到最近一次输出的平均估速' : '当前请求按实际输出量计算的速度'}
+    >
+      {progress.samples.length > 1 && <Sparkline values={progress.samples} />}
       <b>
-        <SpeedCell speed={speeds[speeds.length - 1]} />
+        {estimating && '≈ '}
+        <SpeedCell speed={progress.speed} />
       </b>
     </span>
   )
 }
 
-export function RouteBoard({
-  paths,
-  records,
-  onOpenSession,
-}: {
-  paths: RoutePath[]
-  records: UsageRecord[]
-  onOpenSession: OnOpen
-}) {
+export function RouteBoard({ paths, onOpenSession }: { paths: RoutePath[]; onOpenSession: OnOpen }) {
   const [folded, setFolded] = useState<string[]>([])
   const [focus, setFocus] = useState<string | null>(null)
   const focused = paths.find(p => p.id === focus || p.account.key === focus)
@@ -380,7 +411,7 @@ export function RouteBoard({
                                 {account.plan}
                               </span>
                             )}
-                            <AccountStatus paths={attached} records={records} />
+                            <AccountStatus paths={attached} />
                           </span>
                           <Quotas account={account} />
                         </Info>
