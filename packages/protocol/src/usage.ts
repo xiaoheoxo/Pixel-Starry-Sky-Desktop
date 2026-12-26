@@ -4,6 +4,14 @@
 export type UsageRoute = 'cli' | 'pixelsky' | 'api-key' | 'unknown'
 export type UsageOutcome = 'completed' | 'interrupted' | 'failed'
 
+/** 同一订阅账号、同一周期的两次已用百分比。只记录有变化的主窗口。 */
+export interface QuotaChange {
+  durationMins: number
+  resetsAt: number
+  from: number
+  to: number
+}
+
 /** 路由页的内存快照。输出量按轮累计，速度和曲线只属于当前主请求。 */
 export interface RouteProgress {
   turnId: string
@@ -12,6 +20,9 @@ export interface RouteProgress {
   estimated: boolean
   speed: number | null
   samples: number[]
+  quotaChanges?: QuotaChange[]
+  /** 并发使用同一账号时，只能展示账号整体变化。 */
+  sharedQuota?: boolean
 }
 
 /** 一条记录 = 一轮对话里一个模型的用量 */
@@ -56,6 +67,7 @@ export interface UsageRecord {
    * 自定义接口是接口名字；旧记录没有（归「未知」）
    */
   account?: string
+  quotaChanges?: QuotaChange[]
   /** 档位：推理强度（没选为 default），开了 Fast 加 +fast；旧记录没有 */
   tier?: string
   /** 经本机网关时上游实际返回的模型和 model 不一样时才有（服务方换了模型，§3） */

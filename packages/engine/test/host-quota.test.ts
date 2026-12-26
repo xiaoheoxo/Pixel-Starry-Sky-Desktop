@@ -887,7 +887,13 @@ describe('Antigravity / google 额度接入（方案 A）', () => {
     const ctx = {
       adapters: {
         antigravity: {
-          info: async () => ({ id: 'antigravity', status: 'ready', version: '1.5.9' }),
+          info: async () => ({
+            id: 'antigravity',
+            status: 'ready',
+            version: '1.5.9',
+            account: { plan: 'Google AI Ultra' },
+            auth: { kind: 'login' },
+          }),
           accountQuota,
         },
       },
@@ -896,13 +902,15 @@ describe('Antigravity / google 额度接入（方案 A）', () => {
       opts: { onQuota: (q: AccountQuota) => sent.push(q) },
       m: {
         settings: { engines: vi.fn(async () => []), resetCreditAuto: () => null, resetCreditUsed: () => 0 },
-        accounts: { detected: () => undefined },
+        accounts: { detected: () => undefined, currentId: () => 'default' },
       },
     } as unknown as HostContext
     const quota = new HostQuota(ctx)
     runtimes.set('s-agy', {
-      snapshot: { record: { id: 's-agy', engine: 'antigravity' } },
-      execution: null,
+      snapshot: { record: { id: 's-agy', engine: 'antigravity' }, turnId: 'turn' },
+      execution: { engine: 'antigravity', model: 'gemini-3.1-pro' },
+      sessionAccount: 'default',
+      turn: { turnId: 'turn', startedAt: Date.now() },
       session: {},
       sessionSource: null,
     })
@@ -911,16 +919,25 @@ describe('Antigravity / google 额度接入（方案 A）', () => {
     const first = await quota.refresh('google')
     expect(first).toMatchObject({ provider: 'google', status: 'ok', plan: 'Google AI Ultra' })
     expect(accountQuota).toHaveBeenCalledTimes(1)
+    const rt = ctx.runtimes.get('s-agy')!
+    quota.beginTurn(rt, await ctx.adapters.antigravity!.info())
+    expect(rt.turn?.quota?.changes).toEqual([])
+    advance(6000)
+    accountQuota.mockResolvedValueOnce(okReading(15, { plan: 'Google AI Ultra' }))
+    await quota.refresh('google', { force: true })
+    expect(rt.turn?.quota?.changes).toMatchObject([{ from: 12, to: 15, durationMins: 300 }])
+    rt.turn = undefined
+    accountQuota.mockClear()
 
     // 2. 过了 6 分钟跑完一轮对话：afterTurn 因 Antigravity 无会话级 RPC 不起临时进程
     vi.advanceTimersByTime(6 * 60_000)
     quota.afterTurn('s-agy')
     await Promise.resolve()
-    expect(accountQuota).toHaveBeenCalledTimes(1)
+    expect(accountQuota).not.toHaveBeenCalled()
 
     // 3. 手动 / 429 触发 refresh 会重新调用适配器
     await quota.refresh('google')
-    expect(accountQuota).toHaveBeenCalledTimes(2)
+    expect(accountQuota).toHaveBeenCalledTimes(1)
     expect(sent.at(-1)?.provider).toBe('google')
   })
 })

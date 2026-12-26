@@ -1,6 +1,11 @@
 // 账号额度（docs/ui/account-quota.md §3.1）：引擎内部的类型和纯函数，不进协议。
 // Claude 的 get_usage / rate_limit_event、Codex 的 account/rateLimits/* 各自解析成这里的形状，宿主（host/quota.ts）再合并。
-import { quotaWindowObservedAt } from '@pixelsky/protocol'
+import {
+  QUOTA_WINDOW_MINS,
+  quotaWindowObservedAt,
+  type EngineQuotaProvider,
+  type QuotaChange,
+} from '@pixelsky/protocol'
 import type { AccountQuota, QuotaCredits, QuotaExtraUsage, QuotaModelLimit, QuotaWindow } from '@pixelsky/protocol'
 
 /** 一次主动读取的结果（会话进程或临时进程） */
@@ -33,6 +38,59 @@ export interface AccountQuotaPatch {
   /** Claude isUsingOverage：只有 true 才会新建 extraUsage；已有 extraUsage 时 true / false 都更新 inUse */
   overage?: boolean
   observedAt: number
+}
+
+/** 随轮次释放。只保留各主窗口的首尾，不保存每个请求的快照。 */
+export class TurnQuota {
+  private readonly windows = new Map<number, QuotaChange & { time: number }>()
+  private plan?: string
+  shared = false
+
+  constructor(
+    readonly provider: EngineQuotaProvider,
+    readonly accountId: string,
+    readonly email: string | null,
+  ) {}
+
+  sameAccount(other: TurnQuota): boolean {
+    return this.provider === other.provider && this.accountId === other.accountId && this.email === other.email
+  }
+
+  get changes(): QuotaChange[] {
+    return Array.from(this.windows.values())
+      .filter(w => w.to > w.from)
+      .sort((a, b) => a.durationMins - b.durationMins)
+      .map(({ durationMins, resetsAt, from, to }) => ({ durationMins, resetsAt, from, to }))
+  }
+
+  /** 分窗口处理稀疏事件，乱序忽略。换套餐、周期变化或读数回退后重新取基线。 */
+  observe(patch: AccountQuotaPatch): boolean {
+    const time = patch.observedAt
+    if (!Number.isFinite(time)) return false
+    let changed = false
+    if (patch.plan && this.plan && patch.plan !== this.plan) {
+      if (Array.from(this.windows.values()).some(w => w.time > time)) return false
+      changed = this.changes.length > 0
+      this.windows.clear()
+    }
+    if (patch.plan) this.plan = patch.plan
+    for (const w of patch.windows ?? []) {
+      const { durationMins, resetsAt } = w
+      if (durationMins !== QUOTA_WINDOW_MINS.fiveHour && durationMins !== QUOTA_WINDOW_MINS.week) continue
+      const prev = this.windows.get(durationMins)
+      if (prev && prev.time > time) continue
+      const to = w.rejected ? 100 : w.usedPercent
+      if (!Number.isFinite(to) || to < 0 || to > 100 || !resetsAt || resetsAt <= time || !Number.isFinite(resetsAt)) {
+        if (prev && prev.to > prev.from) changed = true
+        this.windows.delete(durationMins)
+        continue
+      }
+      const from = prev && prev.resetsAt === resetsAt && prev.to <= to ? prev.from : to
+      if (prev && (prev.to !== to || prev.from !== from) && (to > from || prev.to > prev.from)) changed = true
+      this.windows.set(durationMins, { durationMins, resetsAt, from, to, time })
+    }
+    return changed
+  }
 }
 
 /** 引擎报的百分比 → 0–100 并截断；非数字为 null（字符串、null、NaN 都不认）。scale 1 表示引擎给的是 0–1 */

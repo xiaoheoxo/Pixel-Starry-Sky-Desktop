@@ -262,6 +262,7 @@ export type {
 } from './artifacts'
 export { deliveryType } from './artifacts'
 export type {
+  QuotaChange,
   RouteProgress,
   UsageBucket,
   UsageDimension,

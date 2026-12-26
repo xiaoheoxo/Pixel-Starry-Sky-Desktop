@@ -6,6 +6,7 @@ import type {
   AccountEngine,
   AccountQuota,
   EngineId,
+  EngineInfo,
   EngineQuotaProvider,
   QuotaRefreshOptions,
   ResetCreditAuto,
@@ -13,8 +14,15 @@ import type {
 } from '@pixelsky/protocol'
 import type { AccountProbe } from '../adapter'
 import { describeError, logger } from '../log'
-import { classifyQuotaError, mergeQuota, type AccountQuotaPatch, type QuotaHost, type QuotaReading } from '../quota'
-import type { HostContext } from './context'
+import {
+  classifyQuotaError,
+  mergeQuota,
+  TurnQuota,
+  type AccountQuotaPatch,
+  type QuotaHost,
+  type QuotaReading,
+} from '../quota'
+import type { HostContext, Runtime } from './context'
 
 const log = logger('engine.quota')
 
@@ -149,6 +157,52 @@ export class HostQuota {
 
   constructor(private readonly ctx: HostContext) {}
 
+  /** 只用派发时已确认的登录和已有读数。远端宿主没有 onQuota。 */
+  beginTurn(rt: Runtime, info: EngineInfo): void {
+    const { turn, execution, sessionAccount: accountId, sessionSubscription } = rt
+    if (!this.ctx.opts.onQuota || !turn || !execution || !accountId || rt.sessionSource !== null) return
+    const provider = providerOfEngine(execution.engine)
+    if (!provider || execution.platform || execution.provider) return
+    // Claude Console 也可能带邮箱，只有 claude.ai 订阅才会标为 login。固定账号使用独立登录目录。
+    if (!sessionSubscription && info.auth?.kind !== 'login') return
+    // Antigravity 的 Claude / GPT 使用独立池，不能从 Gemini 主窗口扣。
+    if (provider === 'google' && execution.model && !/gemini/i.test(execution.model)) return
+    const account = sessionSubscription
+      ? this.ctx.m.accounts.usageName(execution.engine, accountId)
+      : info.account?.email
+    // agy 能确认本机是 Google 登录，但目前没有邮箱字段。登录重置时立即中断这次比较。
+    if (!account?.trim() && provider !== 'google') return
+    const track = new TurnQuota(provider, accountId, account?.trim().toLowerCase() || null)
+    for (const other of this.ctx.runtimes.values()) {
+      const concurrent = other.turn?.quota
+      if (!concurrent?.sameAccount(track)) continue
+      track.shared = true
+      if (concurrent.shared) continue
+      concurrent.shared = true
+      const changes = concurrent.changes
+      if (changes.length) other.liveOutput?.updateQuota(changes, true)
+    }
+    turn.quota = track
+    // Gemini 没有请求级推送，只能和最近一次有效 /usage 比较。不开新进程。
+    if (provider === 'google') {
+      const q = this.peek(provider, account ?? null)
+      if (
+        q?.status === 'ok' &&
+        (q.account?.trim().toLowerCase() || null) === track.email &&
+        q.observedAt !== null &&
+        q.observedAt <= turn.startedAt &&
+        turn.startedAt - q.observedAt <= DEFAULT_MAX_AGE_MS
+      )
+        track.observe({ windows: q.windows, observedAt: q.observedAt, plan: q.plan ?? undefined })
+    }
+  }
+
+  private updateTurn(rt: Runtime, patch: AccountQuotaPatch): void {
+    const turn = rt.turn
+    if (!turn?.quota || patch.observedAt < turn.startedAt || turn.turnId !== rt.snapshot.turnId) return
+    if (turn.quota.observe(patch)) rt.liveOutput?.updateQuota(turn.quota.changes, turn.quota.shared)
+  }
+
   /**
    * 用一张重置卡（docs/ui/codex-reset-card.md）：默认用最快过期的那张；用完马上重读额度，
    * 成功时把在等周限恢复的 Codex 消息提前发出去。同一时间只发一次
@@ -223,8 +277,8 @@ export class HostQuota {
 
   /** 按邮箱同步取某个账号的快照（自动换账号前取原账号用完的窗口，docs/ui/engine-accounts-claude.md §3.2）；没有为 null */
   peek(provider: EngineQuotaProvider, email: string | null): AccountQuota | null {
-    if (!email) return null
-    const infoKey = `${provider}:${email}`
+    if (!email && provider !== 'google') return null
+    const infoKey = `${provider}:${email ?? '?'}`
     const direct = this.entries.get(this.alias.get(infoKey) ?? infoKey)
     if (direct) return direct.quota
     // 邮箱大小写不一样
@@ -249,6 +303,11 @@ export class HostQuota {
    */
   async reset(provider: EngineQuotaProvider): Promise<void> {
     if (this.ctx.closing) return
+    for (const rt of this.ctx.runtimes.values()) {
+      if (rt.turn?.quota?.provider !== provider || rt.sessionSubscription) continue
+      rt.turn.quota = undefined
+      rt.liveOutput?.updateQuota(undefined, false)
+    }
     let id: Identity
     try {
       id = await this.identity(provider)
@@ -275,8 +334,19 @@ export class HostQuota {
     this.lastEvents.set(sessionId, patch)
     if (this.lastEvents.size > 200) this.lastEvents.delete(this.lastEvents.keys().next().value!)
     // 换账号之前开的进程（这一轮还在跑、或空闲着没关）：它的额度是原账号的，不能并进当前账号的快照
-    const accountId = this.ctx.runtimes.get(sessionId)?.sessionSubscription
+    const rt = this.ctx.runtimes.get(sessionId)
+    const accountId = rt?.sessionSubscription
     if (!accountId && !this.onCurrentAccount(sessionId)) return
+    // 整轮结束可能紧跟在最后一个事件后面，先同步记录，不能等异步合并。
+    const track = rt?.turn?.quota
+    if (rt && track) {
+      this.updateTurn(rt, patch)
+      if (track.shared) {
+        for (const other of this.ctx.runtimes.values()) {
+          if (other !== rt && other.turn?.quota?.sameAccount(track)) this.updateTurn(other, patch)
+        }
+      }
+    }
     void this.merge(provider, patch, accountId).catch(error =>
       log.warn('合并额度事件失败', { provider, error: describeError(error) }),
     )
@@ -365,6 +435,20 @@ export class HostQuota {
   }
 
   private publish(provider: EngineQuotaProvider, quota: AccountQuota, allowAutoReset = true): void {
+    if (
+      quota.source === 'usage' &&
+      quota.status === 'ok' &&
+      !quota.pending &&
+      (quota.account || provider === 'google') &&
+      quota.observedAt !== null
+    ) {
+      for (const rt of this.ctx.runtimes.values()) {
+        const track = rt.turn?.quota
+        if (track?.provider !== provider || track.email !== (quota.account?.trim().toLowerCase() || null)) continue
+        if (track.accountId !== (quota.accountId ?? this.ctx.m.accounts.currentId(QUOTA_ENGINE[provider]))) continue
+        this.updateTurn(rt, { windows: quota.windows, observedAt: quota.observedAt, plan: quota.plan ?? undefined })
+      }
+    }
     // Timestamp-only observations matter for forecast freshness, but don't broadcast every identical reply.
     const timeBuckets =
       quota.windowObservedAt &&

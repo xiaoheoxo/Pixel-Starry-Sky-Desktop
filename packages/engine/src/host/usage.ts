@@ -195,7 +195,8 @@ export class HostUsage {
     const endedAt = Date.now()
     // 对话不算项目：写 null，用量页显示「未归属项目」（存的名字不随界面语言变）
     const project = record.projectId === CHAT_PROJECT_ID ? null : (ctx.m.projects.find(record.projectId)?.name ?? null)
-    const account = this.accountOf(id, record)
+    const track = rt.turn?.turnId === turnId ? rt.turn.quota : undefined
+    const account = this.accountOf(id, record) ?? track?.email ?? (track?.provider === 'google' ? 'Antigravity' : null)
     const swaps = rt.turn?.turnId === turnId ? rt.turn.swaps : undefined
     const tier = usageTier(record.effort, record.fast)
     const rows: UsageRecord[] = Object.entries(usage.models).map(([model, m]) => ({
@@ -228,6 +229,18 @@ export class HostUsage {
       tier,
       ...(actualOf(swaps, model) ? { actualModel: actualOf(swaps, model) } : {}),
     }))
+    // 每轮按模型拆行。没有单一归属时保留账号卡片上的变化，不在多条明细里重复记账。
+    if (
+      track &&
+      !track.shared &&
+      rows.length === 1 &&
+      rows[0].route === 'cli' &&
+      (track.provider === 'google' || account?.trim().toLowerCase() === track.email) &&
+      (track.provider !== 'google' || /gemini/i.test(rows[0].model))
+    ) {
+      const changes = track.changes
+      if (changes.length) rows[0].quotaChanges = changes
+    }
     try {
       ctx.usage.append(rows)
     } catch {

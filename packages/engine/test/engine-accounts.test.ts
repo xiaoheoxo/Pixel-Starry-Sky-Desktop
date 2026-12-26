@@ -196,6 +196,7 @@ describe('账号文件', () => {
 /** 假引擎：每个账号目录一个邮箱；会话按创建次序决定这一轮是额度用完还是正常完成 */
 function setup(
   opts: {
+    onSend?: (ctx: SessionContext, turnId: string) => void
     limited?: (session: number) => boolean
     engine?: 'codex' | 'claude'
     /** 额度用完时顺带报的恢复时间（会话的额度事件，宿主按原账号记下） */
@@ -236,6 +237,7 @@ function setup(
         version: 'test',
         path: engine,
         message: null,
+        auth: { kind: 'login' },
         account: { email: 'me@example.com', plan: 'plus' },
       }) as EngineInfo,
     login: async () => done(),
@@ -298,6 +300,7 @@ function setup(
         send: (text, turnId) => {
           const record = ctx.record()
           sends.push({ session: n, text, platform: record.platform?.groupId ?? null, model: record.model })
+          if (opts.onSend) return opts.onSend(ctx, turnId)
           void (opts.gate?.(n) ?? Promise.resolve()).then(() =>
             setTimeout(() => {
               if (opts.limited?.(n)) {
@@ -346,6 +349,7 @@ function setup(
     dataDir: join(root, 'data'),
     adapters: { [engine]: adapter },
     emit: e => events.push(e),
+    onQuota: opts.onSend ? () => {} : undefined,
     ...(opts.platformRoute ? { platformRoute: opts.platformRoute } : {}),
   })
   hosts.push(host)
@@ -393,6 +397,108 @@ function latch() {
   const opened = new Promise<void>(r => (open = r))
   return { open, wait: () => opened }
 }
+
+describe('订阅账号的本轮额度变化', () => {
+  const finish = (ctx: SessionContext, turnId: string) =>
+    ctx.emit({
+      type: 'turn_completed',
+      turnId,
+      outcome: 'completed',
+      error: null,
+      usage: {
+        durationMs: 100,
+        models: { test: { input: 120, output: 15, cacheRead: 0, cacheWrite: 0, costUsd: null } },
+      },
+    })
+  const records = (host: EngineHost) =>
+    host.usageList({ range: 'today', now: Date.now() + 10, filter: {}, offset: 0, limit: 10 }).records
+
+  it('Claude 有邮箱但没有确认订阅登录时，即使收到额度事件也不标扣减', async () => {
+    const resetsAt = Date.now() + 600_000
+    const { host, root, adapter, events } = setup({
+      engine: 'claude',
+      onSend(ctx, turnId) {
+        for (const usedPercent of [10, 15])
+          ctx.reportQuota?.({
+            observedAt: Date.now(),
+            windows: [{ id: 'five_hour', durationMins: 300, usedPercent, resetsAt }],
+          })
+        finish(ctx, turnId)
+      },
+    })
+    const info = await adapter.info()
+    adapter.info = async () => ({ ...info, auth: undefined })
+    const rec = host.createSession({ projectId: host.addProject(root).id, engine: 'claude' })
+    await host.send(rec.id, '核对登录方式')
+    await vi.waitFor(() => expect(records(host)).toHaveLength(1))
+    expect(records(host)[0].quotaChanges).toBeUndefined()
+    expect(events.some(e => e.kind === 'route_progress' && e.progress.quotaChanges)).toBe(false)
+  })
+
+  it('固定账号的稀疏推送紧接轮次结束，保留最后一次变化且不跨重置', async () => {
+    const resetsAt = Date.now() + 600_000
+    const { host, root, events, addAccount } = setup({
+      onSend(ctx, turnId) {
+        const report = (id: string, usedPercent: number, reset = resetsAt) =>
+          ctx.reportQuota?.({
+            observedAt: Date.now(),
+            windows: [{ id, durationMins: id === 'five_hour' ? 300 : 10080, usedPercent, resetsAt: reset }],
+          })
+        report('five_hour', 40)
+        report('seven_day', 6)
+        report('seven_day', 8)
+        report('seven_day', 9, resetsAt + 60000)
+        report('five_hour', 81)
+        finish(ctx, turnId)
+      },
+    })
+    const account = (await addAccount('work@example.com')).accounts[1]
+    const rec = host.createSession({
+      projectId: host.addProject(root).id,
+      engine: 'codex',
+      subscription: { engine: 'codex', id: account.id },
+    })
+    await host.send(rec.id, '核对订阅额度')
+    await vi.waitFor(() => expect(records(host)).toHaveLength(1))
+    const changes = [{ durationMins: 300, from: 40, to: 81, resetsAt }]
+    expect(events.filter(e => e.kind === 'route_progress').at(-1)).toMatchObject({
+      progress: { quotaChanges: changes },
+    })
+    expect(records(host)[0]).toMatchObject({ account: 'work@example.com', quotaChanges: changes })
+  })
+
+  it('同账号两个会话重叠，账号行仍更新，不给两条用量记录各扣一遍', async () => {
+    const pending: Array<() => void> = []
+    const resetsAt = Date.now() + 600_000
+    const { host, root, events } = setup({
+      engine: 'claude',
+      onSend(ctx, turnId) {
+        const report = (usedPercent: number) =>
+          ctx.reportQuota?.({
+            observedAt: Date.now(),
+            windows: [{ id: 'five_hour', durationMins: 300, usedPercent, resetsAt }],
+          })
+        report(10)
+        pending.push(() => {
+          report(13)
+          finish(ctx, turnId)
+        })
+      },
+    })
+    const projectId = host.addProject(root).id
+    for (const text of ['任务一', '任务二'])
+      await host.send(host.createSession({ projectId, engine: 'claude' }).id, text)
+    await vi.waitFor(() => expect(pending).toHaveLength(2))
+    pending.forEach(done => done())
+    await vi.waitFor(() => expect(records(host)).toHaveLength(2))
+    expect(
+      events.some(
+        e => e.kind === 'route_progress' && e.progress.sharedQuota && e.progress.quotaChanges?.[0]?.to === 13,
+      ),
+    ).toBe(true)
+    expect(records(host).every(r => !r.quotaChanges)).toBe(true)
+  })
+})
 
 describe('宿主的账号列表', () => {
   it('混合导入逐项验证，跳过重复和残缺记录，导出只包含勾选的账号', async () => {

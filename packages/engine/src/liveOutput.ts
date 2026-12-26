@@ -93,6 +93,13 @@ export class LiveOutput {
     this.publish('retrying')
   }
 
+  /** 复用路由增量通道，额度更新不改变速度曲线或输出统计。 */
+  updateQuota(quotaChanges: RouteProgress['quotaChanges'], sharedQuota: boolean): void {
+    if (this.closed) return
+    this.progress = { ...this.progress, quotaChanges, sharedQuota }
+    this.send(this.progress)
+  }
+
   tool(id: string, running: boolean): void {
     if (running) {
       this.tools.add(id)
@@ -121,7 +128,7 @@ export class LiveOutput {
     if (phase === 'tool' || (speed !== null && speed > MAX_SPEED)) speed = null
     const samples = speed === null ? [] : [...this.progress.samples.slice(-21), speed]
     this.progress = {
-      turnId: this.progress.turnId,
+      ...this.progress,
       phase,
       output: this.completed + (r?.tokens ?? 0) || null,
       estimated: this.approximate || !!r?.tokens,

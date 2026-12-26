@@ -204,6 +204,7 @@ export class HostTurn {
         progressed: false,
         engineRetried: false,
       }
+      m.quota.beginTurn(rt, info)
       // 整条发送（正常 / 重试 / 原样重发）先记「引擎还没收到」，收到确认再写 true；「继续」不动
       m.queue.changeQueue(id, item.id, {
         status: 'running',
