@@ -472,6 +472,7 @@ describe('流程调度', () => {
     expect(flowOf(c, ch)).toMatchObject({ status: 'planning' })
     const s = tasks(c, ch)[0].sessionId!
     expect(lastTo(s)).toMatchObject({ text: '做一个登录页新按钮', origin: { flow: { stepId: '' } } })
+    expect(c.toolScope(s)).toBe('plan')
     expect(promptTo(s)).toContain('做一个登录页新按钮')
     expect(promptTo(s)).toContain('- 程序员')
     expect(() => c.toolDone(s, { summary: '拆好了', steps: [{ title: '写', member: '路人' }] })).toThrow('不在频道里')

@@ -171,8 +171,8 @@ export const channelWorkspaceMessages = {
     en: 'A member lists a plan the first time it takes work and starts after confirmation; later work starts directly. Each message can change this with the Plan switch',
   },
   'channels.detail.planFirstLeadHint': {
-    zh: '开启后，首次接活先进入只读计划模式。关闭时主 Agent 自行决定是否展示计划。',
-    en: 'When enabled, the first task starts in read-only planning mode. Otherwise the lead decides whether to show a plan.',
+    zh: '开启后，首次接活先进入只读计划模式。平时主 Agent 按需提交流程草稿，点「开始运行」才执行草稿中的步骤。',
+    en: 'When enabled, the first task starts in read-only plan mode. The lead can also draft a flow as needed. Its steps wait for you to click Start.',
   },
   'channels.detail.maxRejectsHint': { zh: '超过后暂停，等待处理', en: 'Pauses once the limit is exceeded' },
   'channels.detail.times': { zh: '{n} 次', en: '{n}×' },

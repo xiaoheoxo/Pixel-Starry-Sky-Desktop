@@ -1271,8 +1271,8 @@ export const channelMessages = {
   'channels.route.refineHint': { zh: '交给拟它的 {name} 改', en: '{name}, who is drafting it, revises it' },
   'channels.route.lead': { zh: '牵头 {name}', en: 'Lead {name}' },
   'channels.route.leadHint': {
-    zh: '由主 Agent 自主决定是否列计划或请成员协助',
-    en: 'The lead decides whether to plan or ask other members for help',
+    zh: '主 Agent 自主决定直接处理、派活或提交一张流程草稿',
+    en: 'The lead can handle the request, delegate work, or draft a flow for your approval',
   },
   'channels.route.continueHint': {
     zh: '接着「{title}」，在它的对话里直接做',

@@ -439,6 +439,7 @@ const PARENT_ONLY_TOOLS = [
   'task_done',
   'member_ask',
   'user_ask',
+  'draft_flow',
   'assign_task',
   'send_message',
   'stop',
