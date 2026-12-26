@@ -21,8 +21,9 @@ let adapter: CodexAdapter | undefined
 let quotas: AccountQuota[]
 let events: HostEvent[]
 
-function make(env: Record<string, string> = {}): CodexAdapter {
+function make(env: Record<string, string> = {}, account?: () => string | null): CodexAdapter {
   adapter = new CodexAdapter({
+    account,
     launcher: { command: process.execPath, args: [FAKE] },
     env: { ...process.env, FAKE_CODEX_LOG: join(root, 'rpc.jsonl'), ...env },
     launchOptions: () => ({ askQuestions: true, steeringValidated: true }),
@@ -31,10 +32,10 @@ function make(env: Record<string, string> = {}): CodexAdapter {
   return adapter
 }
 
-function makeHost(env: Record<string, string> = {}): EngineHost {
+function makeHost(env: Record<string, string> = {}, account?: () => string | null): EngineHost {
   host = new EngineHost({
     dataDir: join(root, 'engine'),
-    adapters: { codex: make(env) },
+    adapters: { codex: make(env, account) },
     emit: e => events.push(e),
     onQuota: q => quotas.push(q),
     idleMs: 60_000,
@@ -117,6 +118,29 @@ describe('Codex 账号额度：只读进程', () => {
     expect(calls).toContain('account/rateLimits/read')
     expect(calls.some(m => m.startsWith('thread/'))).toBe(false)
     expect(quotaReads()).toMatchObject([{ params: { excludeResetCreditDetails: false } }])
+  })
+
+  it('跟随托管订阅时，检测、只读额度和会话都覆盖共享配置里的转发地址', async () => {
+    const log = join(root, 'argv.jsonl')
+    const h = makeHost(
+      {
+        CODEX_HOME: join(root, 'home'),
+        FAKE_CODEX_PROVIDER: 'openai',
+        FAKE_CODEX_ACCOUNT: CHATGPT,
+        FAKE_CODEX_ARGV: log,
+      },
+      () => join(root, 'managed'),
+    )
+    await h.refreshAccountQuota('chatgpt')
+    const record = h.createSession({ projectId: h.addProject(root).id, engine: 'codex', model: 'fake-codex' })
+    await h.send(record.id, '测试默认账号路由')
+    await waitFor(() => turnsDone(record.id) === 1)
+    const lines = readFileSync(log, 'utf8').trim().split('\n')
+    expect(lines.length).toBeGreaterThanOrEqual(3)
+    for (const line of lines) {
+      expect(JSON.parse(line)).toContain('model_provider="openai"')
+      expect(JSON.parse(line)).toContain('openai_base_url="https://chatgpt.com/backend-api/codex"')
+    }
   })
 
   it('用 API Key（account/read 不是 chatgpt）→ unsupported，不去读额度', async () => {
