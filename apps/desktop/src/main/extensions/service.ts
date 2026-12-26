@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
@@ -46,7 +47,7 @@ import type {
   McpConfig,
   SkillCommand,
 } from '@pixelsky/protocol'
-import { codexMcpName } from '@pixelsky/protocol'
+import { codexMcpName, MCP_ENGINES, supportsMcpTransport } from '@pixelsky/protocol'
 import { checkMcp, launcher, program, runProgram } from './check'
 import { nativeEntries } from './native'
 import type { ImportFull } from './import-apps'
@@ -82,7 +83,7 @@ export class ExtensionService {
     if (existsSync(file)) {
       // 读不了（断电写坏成空文件、版本不对）时不抛：抛了每轮对话前的 prepare 都会失败、消息全发不出去。
       // 原文件留成 config.json.bad-<时间>，从空配置开始，扩展页显示提示
-      let c: Record<string, unknown> | null = null
+      let c: Record<string, unknown> | null
       try {
         c = jsonFile(file)
       } catch {
@@ -224,6 +225,9 @@ export class ExtensionService {
   upsert(raw: unknown): ExtensionEntry {
     const data = input(raw),
       existing = data.id ? this.entry(data.id) : null
+    const transport = data.mcp?.type
+    if (transport && (data.engines ?? existing?.engines)?.some(engine => !supportsMcpTransport(engine, transport)))
+      throw new Error('Codex MCP 仅支持 stdio 或 HTTP，请修改传输方式')
     if (existing && existing.kind !== data.kind) throw new Error('不能修改配置类型')
     this.conflict(data.name, data.kind, data.scope, data.id, data.engines ?? existing?.engines ?? ['claude'])
     const e: ExtensionEntry = {
@@ -607,9 +611,13 @@ export class ExtensionService {
   ): Promise<{ imported: number; failed: Array<{ name: string; error: string }> }> {
     let imported = 0
     const failed: Array<{ name: string; error: string }> = []
-    const all: ExtensionEngine[] = ['claude', 'codex', 'pixel', 'omp', 'antigravity']
     for (const item of items) {
-      const engines = all.filter(e => e !== app.own && (item.kind === 'mcp' || e !== 'antigravity'))
+      const engines = MCP_ENGINES.filter(
+        e =>
+          e !== app.own &&
+          (item.kind === 'mcp' || e !== 'antigravity') &&
+          (!item.config || supportsMcpTransport(e, item.config.type)),
+      )
       try {
         const name = this.freeName(item.name, item.kind, s, engines)
         if (item.kind === 'mcp')
@@ -665,14 +673,39 @@ export class ExtensionService {
     }
     return validated.length
   }
+  /** 试连不落盘。不能把原服务器保存的凭据带到草稿里新填的地址或启动命令。 */
+  async checkMcpDraft(raw: unknown, project: string | null, id?: string): Promise<ExtensionCheck> {
+    const draft = mcpConfig(raw)
+    if (
+      Object.values(draft.env ?? {}).includes(MASKED_SECRET) ||
+      Object.values(draft.headers ?? {}).includes(MASKED_SECRET)
+    ) {
+      const entry = id ? this.entry(id) : null
+      if (!entry?.mcp || !isDeepStrictEqual(draft, mcpConfig(entry.mcp)))
+        throw new Error('连接参数有变化，请重新填写凭据后测试')
+      return this.probeMcp(
+        this.secrets.resolve(entry.id, entry.mcp),
+        entry.scope.kind === 'project' ? entry.scope.path : project,
+      )
+    }
+    return this.probeMcp(draft, project)
+  }
+
+  private async probeMcp(config: McpConfig, project: string | null): Promise<ExtensionCheck> {
+    const env = this.runtimeEnv(project)
+    return checkMcp(expandedMcp(config, env), project ?? this.dir, 12000, env)
+  }
+
   async check(id: string, project: string | null): Promise<ExtensionCheck> {
     const e = this.entry(id),
       cwd = e.scope.kind === 'project' ? e.scope.path : (project ?? this.dir)
     let result: ExtensionCheck
     if (e.kind === 'mcp') {
       try {
-        const env = this.runtimeEnv(e.scope.kind === 'project' ? e.scope.path : project)
-        result = await checkMcp(expandedMcp(this.secrets.resolve(id, e.mcp!), env), cwd, 12000, env)
+        result = await this.probeMcp(
+          this.secrets.resolve(id, e.mcp!),
+          e.scope.kind === 'project' ? e.scope.path : project,
+        )
       } catch (error) {
         result = { status: 'error', message: (error as Error).message, at: Date.now() }
       }
@@ -889,7 +922,7 @@ export function codexMcp(
     }
   let header = 0
   for (const [name, c] of Object.entries(servers)) {
-    if (c.type === 'sse') throw new Error('Codex MCP 仅支持 stdio 或 HTTP，请修改传输方式')
+    if (!supportsMcpTransport('codex', c.type)) throw new Error('Codex MCP 仅支持 stdio 或 HTTP，请修改传输方式')
     if (c.type === 'stdio') {
       const inline: Record<string, string> = {},
         forwarded: string[] = []

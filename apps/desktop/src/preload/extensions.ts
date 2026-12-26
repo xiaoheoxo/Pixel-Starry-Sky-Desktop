@@ -1,4 +1,5 @@
 import type {
+  McpConfig,
   ExtensionCheck,
   ExtensionEntry,
   ExtensionImport,
@@ -27,6 +28,7 @@ export interface ExtensionsBridge {
   ): Promise<{ imported: number; failed: Array<{ name: string; error: string }> }>
   toggle(id: string, enabled: boolean): Promise<void>
   remove(id: string): Promise<void>
+  checkMcpDraft(config: McpConfig, ref: WorkspaceRef | null, id?: string): Promise<ExtensionCheck>
   check(id: string, ref?: WorkspaceRef | null): Promise<ExtensionCheck>
   update(id: string, apply: boolean): Promise<{ changed: boolean; message: string }>
   skillText(id: string, ref?: WorkspaceRef | null): Promise<{ text: string; version: string; readOnly: boolean }>

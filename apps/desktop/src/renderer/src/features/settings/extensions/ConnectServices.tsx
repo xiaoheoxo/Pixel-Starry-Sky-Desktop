@@ -172,8 +172,7 @@ function ConnectDialog({
   )
 }
 
-export function ConnectServices({ items }: { items: ExtStoreItem[] }) {
-  const { t } = useI18n()
+export function useConnectorInstall() {
   const packs = usePackState().packs
   const [dialog, setDialog] = useState<ExtStoreDetail | null>(null)
   const [opening, setOpening] = useState<string | null>(null)
@@ -206,6 +205,15 @@ export function ConnectServices({ items }: { items: ExtStoreItem[] }) {
     }
   }
 
+  const confirmation = dialog && (
+    <ConnectDialog detail={dialog} pack={packOf(dialog.extension.id)} onClose={() => setDialog(null)} />
+  )
+  return { packOf, opening, errors, open, turnOff, confirmation }
+}
+
+export function ConnectServices({ items }: { items: ExtStoreItem[] }) {
+  const { t } = useI18n()
+  const { packOf, opening, errors, open, turnOff, confirmation } = useConnectorInstall()
   if (!items.length) return null
   return (
     <section data-connect-services className="mb-4">
@@ -272,7 +280,7 @@ export function ConnectServices({ items }: { items: ExtStoreItem[] }) {
           )
         })}
       </ul>
-      {dialog && <ConnectDialog detail={dialog} pack={packOf(dialog.extension.id)} onClose={() => setDialog(null)} />}
+      {confirmation}
     </section>
   )
 }

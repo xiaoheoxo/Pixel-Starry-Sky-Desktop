@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { ExtensionScope, ImportApp, ImportAppScan, ImportItem } from '@pixelsky/protocol'
 import type { WorkspaceRef } from '../../../../../shared/types/workspace'
 import { Button, cn } from '@/ui'
+import { ConfirmDialog } from '@/ui/ConfirmDialog'
+import { usePluginText } from './text'
 import { tr } from '@/i18n/core'
 
 // 从本机其他软件导入（docs/ui/extension-remaining-plan.md §H，示意图 docs/ui/import-from-apps-mockup.html）：
@@ -11,18 +13,23 @@ const KIND_ORDER: Array<ImportItem['kind']> = ['mcp', 'skill']
 
 export function ImportApps({
   refTarget,
+  mcpOnly = false,
+  projectDefault,
   projectName,
   projectPath,
   onDone,
   onCancel,
 }: {
   refTarget: WorkspaceRef | null
+  mcpOnly?: boolean
+  projectDefault?: boolean
   /** 当前项目名；没有项目时只能装到全局 */
   projectName: string | null
   projectPath: string | null
   onDone(note: string): void
   onCancel(): void
 }) {
+  const t = usePluginText()
   const bridge = window.pixelsky?.extensions
   const [scans, setScans] = useState<ImportAppScan[] | null>(null)
   const [app, setApp] = useState<ImportApp | null>(null)
@@ -35,19 +42,23 @@ export function ImportApps({
     let alive = true
     bridge
       ?.scanApps(refTarget)
-      .then(r => alive && setScans(r))
+      .then(
+        r =>
+          alive &&
+          setScans(mcpOnly ? r.map(scan => ({ ...scan, items: scan.items.filter(item => item.kind === 'mcp') })) : r),
+      )
       .catch(e => alive && setError((e as Error).message))
     return () => {
       alive = false
     }
-  }, [])
+  }, [bridge, refTarget, mcpOnly])
 
   const current = scans?.find(s => s.app === app) ?? null
   const choose = (s: ImportAppScan): void => {
     setApp(s.app)
     setPicked(new Set(s.items.filter(i => !i.exists).map(i => i.key)))
     // 来自项目配置的默认装到项目
-    setToProject(!!projectName && s.items.some(i => i.project) && s.items.every(i => i.project))
+    setToProject(!!projectName && (projectDefault ?? (s.items.some(i => i.project) && s.items.every(i => i.project))))
   }
   const toggle = (key: string, on: boolean): void => {
     const next = new Set(picked)
@@ -85,7 +96,7 @@ export function ImportApps({
     }
   }
 
-  return (
+  const content = (
     <div data-import-apps className="flex flex-col gap-3 rounded-xl border border-line-card bg-surface p-4">
       <div>
         <h4 className="text-section font-semibold">
@@ -96,6 +107,8 @@ export function ImportApps({
             <button type="button" className="press no-drag text-accent-fg" onClick={() => setApp(null)}>
               ‹ {tr('plugins.import.back')}
             </button>
+          ) : mcpOnly ? (
+            t('选择软件以导入 MCP 服务器。原配置不会被修改。')
           ) : (
             tr('plugins.import.intro')
           )}
@@ -231,17 +244,34 @@ export function ImportApps({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 text-meta text-fg-muted">{tr('plugins.import.copyNote')}</span>
-        <Button variant="ghost" onClick={onCancel}>
-          {tr('plugins.import.cancel')}
-        </Button>
-        {current && (
-          <Button data-import-go variant="primary" disabled={busy || !picked.size} onClick={() => void submit()}>
-            {tr('plugins.import.submit').replace('{n}', String(picked.size))}
+      {!mcpOnly && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex-1 text-meta text-fg-muted">{tr('plugins.import.copyNote')}</span>
+          <Button variant="ghost" onClick={onCancel}>
+            {tr('plugins.import.cancel')}
           </Button>
-        )}
-      </div>
+          {current && (
+            <Button data-import-go variant="primary" disabled={busy || !picked.size} onClick={() => void submit()}>
+              {tr('plugins.import.submit').replace('{n}', String(picked.size))}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
+  )
+  if (!mcpOnly) return content
+  return (
+    <ConfirmDialog
+      wide
+      title={tr('plugins.import.mcp')}
+      description={content}
+      busy={busy}
+      hideConfirm={!current}
+      confirmDisabled={!picked.size}
+      confirmLabel={tr('plugins.import.submit').replace('{n}', String(picked.size))}
+      cancelLabel={tr('plugins.import.cancel')}
+      onConfirm={() => void submit()}
+      onCancel={onCancel}
+    />
   )
 }

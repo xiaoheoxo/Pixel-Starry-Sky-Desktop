@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { tr } from '@/i18n/core'
 import {
   ExternalLink,
@@ -14,36 +14,27 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import {
-  ENGINES,
-  type ExtensionEntry,
-  type ExtensionKind,
-  type ExtensionScope,
-  type ExtensionState,
-} from '@pixelsky/protocol'
+import { ENGINES, type ExtensionEntry, type ExtensionKind, type ExtensionScope } from '@pixelsky/protocol'
 import { Button, cn, IconButton, Popover, Switch } from '@/ui'
 import { useSettingsWorkspace } from '../useSettingsWorkspace'
 import { usePluginText } from './text'
 import { HookList, HookWarning, needsHookAsk } from './hooks'
 import { ExtensionForm, type FormTarget } from './ExtensionForm'
 import { ImportApps } from './ImportApps'
-import { extensionTemplates } from '@/data/extensionTemplates'
+import { useSettings } from '../SettingsProvider'
+import { leaveSettings } from '../unsavedEdits'
+import { useExtensionEntries, extensionRows, type Row } from './useExtensionEntries'
 import { SubmitDialog } from './market/SubmitDialog'
 const ICONS: Record<ExtensionKind, LucideIcon> = { plugin: Puzzle, mcp: Plug, cli: Terminal, skill: Star }
 const NAMES: Record<ExtensionKind, string> = { plugin: '插件', mcp: '连接器', cli: '命令行', skill: '技能' }
-interface Row {
-  key: string
-  entry: ExtensionEntry
-  name: string
-  description: string
-  component: boolean
-}
 export function PluginsSection() {
   const t = usePluginText(),
     workspace = useSettingsWorkspace(),
     bridge = window.pixelsky?.extensions
-  const [state, setState] = useState<ExtensionState | null>(null),
-    [tab, setTab] = useState<ExtensionKind>('plugin'),
+  const { state, error, setError, refresh } = useExtensionEntries(workspace)
+  const settings = useSettings()
+  const showMcp = () => leaveSettings(() => settings.openSettings('mcp'))
+  const [tab, setTab] = useState<ExtensionKind>('plugin'),
     [query, setQuery] = useState(''),
     [group, setGroup] = useState('all'),
     [range, setRange] = useState('global')
@@ -57,48 +48,12 @@ export function PluginsSection() {
     [submitting, setSubmitting] = useState<ExtensionEntry | null>(null)
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
-    [error, setError] = useState<string | null>(null),
     [update, setUpdate] = useState<string | null>(null),
     [nativeSkill, setNativeSkill] = useState('')
-  const generation = useRef(0)
-  const refresh = async (): Promise<void> => {
-    const n = ++generation.current
-    try {
-      const next = await bridge?.state(workspace.ref)
-      if (n === generation.current && next) {
-        setState(next)
-        setError(null)
-      }
-    } catch (error) {
-      if (n === generation.current) setError((error as Error).message)
-    }
-  }
-  useEffect(() => {
-    void refresh()
-    return bridge?.onChange(() => void refresh())
-  }, [workspace.key])
   const scope: ExtensionScope =
     range === 'project' && workspace.path ? { kind: 'project', path: workspace.path } : { kind: 'global' }
   const entries = state?.entries ?? []
-  const rows = (kind: ExtensionKind): Row[] =>
-    entries.flatMap(e => {
-      const own =
-        e.kind === kind ? [{ key: e.id, entry: e, name: e.name, description: e.description, component: false }] : []
-      return [
-        ...own,
-        ...(e.kind === 'plugin'
-          ? e.components
-              .filter(c => c.kind === kind)
-              .map((c, i) => ({
-                key: e.id + ':' + i,
-                entry: e,
-                name: e.name + ' / ' + c.name,
-                description: c.description,
-                component: true,
-              }))
-          : []),
-      ]
-    })
+  const rows = (kind: ExtensionKind) => extensionRows(entries, kind)
   const shown = rows(tab).filter(
     row =>
       (group === 'all' || row.entry.origin === group) &&
@@ -144,6 +99,7 @@ export function PluginsSection() {
         .catch(error => n === skillRequest.current && setError(error.message))
   }
   const switchTab = (kind: ExtensionKind): void => {
+    if (kind === 'mcp') return showMcp()
     setTab(kind)
     setDetail(null)
     setForm(null)
@@ -154,7 +110,7 @@ export function PluginsSection() {
     event.preventDefault()
     const kinds = Object.keys(NAMES) as ExtensionKind[],
       next = kinds[(kinds.indexOf(kind) + (event.key === 'ArrowRight' ? 1 : -1) + 4) % 4]
-    switchTab(next)
+    if (next !== 'mcp') switchTab(next)
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-extension-tab="${next}"]`)?.focus())
   }
   const input =
@@ -244,17 +200,12 @@ export function PluginsSection() {
             {t('添加')}
           </Button>
           <Popover open={adding} onClose={() => setAdding(false)} align="end" className="flex flex-col gap-1">
-            {(tab === 'mcp' || tab === 'cli' || tab === 'skill') && (
+            {(tab === 'cli' || tab === 'skill') && (
               <Button variant="ghost" onClick={() => open({ kind: tab, mode: 'save' })}>
-                {t(tab === 'mcp' ? '添加 MCP' : tab === 'cli' ? '添加命令行工具' : '新建技能')}
+                {t(tab === 'cli' ? '添加命令行工具' : '新建技能')}
               </Button>
             )}
-            {tab === 'mcp' && (
-              <Button variant="ghost" onClick={() => open({ kind: 'mcp', mode: 'json' })}>
-                {t('导入 MCP JSON')}
-              </Button>
-            )}
-            {(tab === 'mcp' || tab === 'skill') && (
+            {tab === 'skill' && (
               <Button
                 variant="ghost"
                 data-open-import-apps
@@ -319,22 +270,9 @@ export function PluginsSection() {
               MCP · {t('官方文档')}
             </a>
           </div>
-          {extensionTemplates.map(template => (
-            <div
-              key={template.name}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-subtle p-3"
-            >
-              <span className="text-list">
-                {template.name} · {t(template.description)}
-              </span>
-              <div className="flex items-center gap-3">
-                <a href={template.docs} target="_blank" rel="noreferrer" className="text-meta text-accent-fg underline">
-                  {t('官方文档')}
-                </a>
-                <Button onClick={() => open({ kind: 'mcp', mode: 'save', preset: template })}>{t('添加 MCP')}</Button>
-              </div>
-            </div>
-          ))}
+          <Button icon={Plug} onClick={showMcp}>
+            {tr('connectors.settingsTitle')}
+          </Button>
         </div>
       )}
       {importing && (

@@ -369,7 +369,14 @@ export type {
   McpConfig,
   SkillCommand,
 } from './extensions'
-export { CODEX_MCP_SUFFIX, IMPORT_APPS, IMPORT_APP_NAMES, codexMcpName } from './extensions'
+export {
+  CODEX_MCP_SUFFIX,
+  IMPORT_APPS,
+  IMPORT_APP_NAMES,
+  MCP_ENGINES,
+  supportsMcpTransport,
+  codexMcpName,
+} from './extensions'
 export {
   SESSION_TITLE_LIMIT,
   sessionTitle as normalizeSessionTitle,

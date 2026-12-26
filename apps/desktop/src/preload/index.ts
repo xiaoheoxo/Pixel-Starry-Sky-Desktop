@@ -931,6 +931,7 @@ contextBridge.exposeInMainWorld('pixelsky', {
     toggle: (id, enabled) => call('extensions:toggle', id, enabled),
     remove: id => call('extensions:remove', id),
     check: (id, ref) => call('extensions:check', id, ref),
+    checkMcpDraft: (config, ref, id) => call('extensions:checkMcpDraft', config, ref, id),
     update: (id, apply) => call('extensions:update', id, apply),
     skillText: (id, ref) => call('extensions:skillText', id, ref),
     skillFiles: (id, ref) => call('extensions:skillFiles', id, ref),

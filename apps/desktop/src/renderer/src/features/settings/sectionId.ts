@@ -12,6 +12,7 @@ export type SectionId =
   | 'about'
   | 'editor'
   | 'projects'
+  | 'mcp'
   | 'extensions'
   /** 旧名：以前的「插件配置」，现在是扩展页的 AI 引擎分组；老入口（输入框里的链接）仍用它 */
   | 'plugins'
@@ -46,6 +47,7 @@ const IDS: ReadonlySet<string> = new Set<SectionId>([
   'about',
   'editor',
   'projects',
+  'mcp',
   'extensions',
   'plugins',
   'terminal',

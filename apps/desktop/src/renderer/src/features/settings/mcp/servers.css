@@ -1,0 +1,63 @@
+/* 右侧窗格的容器宽度跟随设置浮层，独立设置窗口也用这一套。 */
+.mcp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 13%) minmax(108px, 13%) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 80px;
+  position: relative;
+  padding: 14px 16px 14px 20px;
+}
+.mcp-row + .mcp-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 20px auto;
+  height: 1px;
+  background: var(--border-subtle);
+}
+.mcp-row:hover {
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+.mcp-actions {
+  min-width: 84px;
+}
+@container (width < 730px) {
+  .mcp-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 8px;
+    padding: 13px 12px 11px 14px;
+  }
+  .mcp-actions {
+    grid-area: 1/2;
+  }
+  .mcp-name {
+    grid-area: 1/1;
+  }
+  .mcp-status {
+    grid-area: 2/1;
+    padding-left: 54px;
+  }
+  .mcp-tools {
+    grid-area: 2/2;
+    justify-self: end;
+  }
+}
+@container (width < 390px) {
+  .mcp-name {
+    grid-column: 1/-1;
+  }
+  .mcp-status {
+    padding-left: 0;
+    grid-area: 2/1;
+  }
+  .mcp-actions {
+    grid-area: 2/2;
+  }
+  .mcp-tools:not(:empty) {
+    grid-area: 3/1/4/3;
+    justify-self: start;
+  }
+  .mcp-tools:empty {
+    display: none;
+  }
+}

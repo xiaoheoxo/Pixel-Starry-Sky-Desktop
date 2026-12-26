@@ -29,6 +29,14 @@ export interface SearchEntry {
 
 export const SETTINGS_INDEX: SearchEntry[] = [
   {
+    section: 'mcp',
+    get title() {
+      return tr('connectors.settingsTitle')
+    },
+    keywords:
+      'MCP 服务器 连接器 工具 添加 导入 配置 检测连接 stdio HTTP SSE JSON model context protocol connector server',
+  },
+  {
     section: 'notifications',
     title: allMessages['notifications.title'].zh,
     keywords: '通知 提醒 系统通知 notification notify alert',
@@ -140,7 +148,7 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   {
     section: 'plugins',
     title: '插件配置',
-    keywords: '插件 连接器 MCP Skills 技能 命令行 CLI plugin connector extension server',
+    keywords: '插件 Skills 技能 命令行 CLI plugin extension',
   },
   {
     section: 'extensions',

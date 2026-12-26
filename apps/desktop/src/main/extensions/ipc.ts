@@ -222,6 +222,9 @@ export class Extensions {
       return mutate(() => service().toggle(text(id, 'id'), enabled))
     })
     handle('remove', id => mutate(() => service().remove(text(id, 'id'))))
+    handle('checkMcpDraft', (config, ref, id) =>
+      service().checkMcpDraft(config, project(ref), id == null ? undefined : text(id, 'id')),
+    )
     handle('check', (id, ref) => mutate(() => service().check(text(id, 'id'), project(ref))))
     handle('update', (id, apply) => mutate(() => service().update(text(id, 'id'), apply === true)))
     handle('skillText', (id, ref) => service().skillText(text(id, 'id'), project(ref)))
