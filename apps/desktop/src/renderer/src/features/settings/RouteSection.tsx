@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Activity, ArrowRight, ChevronRight, CircleCheck, CirclePause, CircleX, Pause, Play, Split } from 'lucide-react'
-import type { EngineId, UsageRecord } from '@pixelsky/protocol'
+import { outputSpeed, type EngineId, type UsageRecord } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 import { EngineIcon, Segmented, Select, type SegmentedOption } from '@/ui'
@@ -15,7 +15,8 @@ import { PAGE_SIZE, useUsage } from '@/features/usage/source'
 import { defaultCallView } from '@/features/usage/settings/CallsTable'
 import { outcomes, RecordDetail, sessionTitle } from '@/features/usage/settings/LocalRecord'
 import { prettyModelName } from './models/menuModelRules'
-import { RouteBoard, RouteDetails } from './RouteBoard'
+import { SpeedCell } from '@/features/usage/settings/UsageTable'
+import { LiveOutputCells, RouteBoard, RouteDetails } from './RouteBoard'
 import { agentName, agents, routePaths, type RoutePath } from './routeModel'
 import './route.css'
 
@@ -93,6 +94,7 @@ function History({
           <span>账号</span>
           <span>耗时</span>
           <span>输出 Token</span>
+          <span className="rt-rate">输出速度</span>
           <span>状态</span>
           <span />
         </div>
@@ -130,7 +132,16 @@ function History({
                 <span>
                   {r ? formatDuration(r.durationMs) : row.startedAt ? <Elapsed startedAt={row.startedAt} /> : '—'}
                 </span>
-                <span>{r ? formatTokens(r.output) : '—'}</span>
+                {'outcome' in row ? (
+                  <>
+                    <span>{formatTokens(row.output)}</span>
+                    <span className="rt-rate">
+                      <SpeedCell speed={outputSpeed(row)} />
+                    </span>
+                  </>
+                ) : (
+                  <LiveOutputCells path={row} />
+                )}
                 <span className={!r ? 'rt-live' : r.outcome === 'failed' ? 'rt-failed' : undefined}>
                   <State size={14} />
                   {r ? tr(outcomes[r.outcome]) : '进行中'}
@@ -232,7 +243,7 @@ export function RouteSection({ onOpenSession }: { onOpenSession: OnOpen }) {
         </div>
       </div>
       {visible.length ? (
-        <RouteBoard paths={visible} records={records} onOpenSession={onOpenSession} />
+        <RouteBoard paths={visible} onOpenSession={onOpenSession} />
       ) : (
         <div className="rt-stage rt-empty">暂无正在使用的账号</div>
       )}

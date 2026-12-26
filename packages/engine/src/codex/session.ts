@@ -692,7 +692,7 @@ export class CodexSession implements EngineSession {
   private goalState: SessionGoal | null = null
   /** 这个 Codex 有没有目标模式（thread/goal/*）；null 是还没问过 */
   private goalSupported: boolean | null = null
-  private gen = new GenTimer()
+  private readonly gen: GenTimer
   /** turn/start 发出去了还没回：这时到的 turn/started 是自己发起的，不当成 Codex 自己开的 */
   private startInFlight = false
   /** 跑着的这一轮里改了速度：下一轮才生效的值；没改或改回去了是 null */
@@ -766,6 +766,7 @@ export class CodexSession implements EngineSession {
     private readonly ctx: SessionContext,
     private readonly options: CodexLaunchOptions,
   ) {
+    this.gen = ctx.genTimer ?? new GenTimer()
     this.settings = { ...ctx.record() }
     this.mcpReporter = new McpReporter(
       e => ctx.emit(e),
@@ -1295,7 +1296,7 @@ export class CodexSession implements EngineSession {
    * 命令执行的条目不起表，不然算上跑工具的时间
    */
   private startGen(): void {
-    if (!this.gen.running) this.gen.begin()
+    if (!this.gen.running) this.gen.begin(this.active?.model)
   }
 
   private startActive(turnId: string): void {
@@ -2174,7 +2175,7 @@ export class CodexSession implements EngineSession {
       this.clearRetry()
       if (!method.startsWith('item/commandExecution')) {
         this.startGen()
-        this.gen.first()
+        this.gen.first(string(params.delta))
       }
       this.translator.delta(method, params)
     } else if (method === 'item/autoApprovalReview/started' || method === 'item/autoApprovalReview/completed')
@@ -2187,10 +2188,6 @@ export class CodexSession implements EngineSession {
       const usage = object(params.tokenUsage)
       this.totals = tokenCounts(usage.total)
       this.last = tokenCounts(usage.last)
-      if (this.gen.running) {
-        this.gen.update(this.active.model || 'Codex', this.last.output)
-        this.gen.flush()
-      }
       this.translator.usage(this.last.total)
       if (!this.active.activity) {
         this.active.baseline = { ...this.totals }
@@ -2200,6 +2197,8 @@ export class CodexSession implements EngineSession {
           this.active.baseline[key] = Math.max(0, this.totals[key] - this.last[key])
         this.active.usageSeen = true
       }
+      this.gen.update(this.active.model || 'Codex', this.last.output)
+      this.gen.flush({ turnOutput: this.totals.output - this.active.baseline.output })
       const window = typeof usage.modelContextWindow === 'number' ? usage.modelContextWindow : null
       this.contextWindow = window
       if (window && !this.windowOverridden && this.active.model)
@@ -2249,6 +2248,7 @@ export class CodexSession implements EngineSession {
     ) {
       return
     } else if (method === 'error' && params.willRetry === true) {
+      this.gen.discard()
       // Codex 自己在重连：显示成「正在重试 n/m」状态条，不再每次一条红色报错；最后还是失败时 turn/completed 会报
       this.retryShown = true
       this.ctx.emit({ type: 'request_retry', retry: codexRetryState(params.error, this.active.id) })

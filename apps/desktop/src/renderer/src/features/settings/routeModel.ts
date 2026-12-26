@@ -1,12 +1,11 @@
 import {
   ENGINES,
-  outputSpeed,
   type EngineAccounts,
   type EngineId,
   type EngineInfo,
   type QuotaProvider,
   type SessionSummary,
-  type UsageRecord,
+  type RouteProgress,
 } from '@pixelsky/protocol'
 import type { AccountUser } from '@/features/account/useAccount'
 import { busy } from '@/features/engine/sidebarData'
@@ -37,6 +36,9 @@ export type RoutePath = {
   model: string | null
   effort?: string | null
   startedAt?: number
+  turnId?: string
+  progress?: RouteProgress
+  waiting?: boolean
   account: RouteAccount
   live: boolean
   tone: string
@@ -166,6 +168,9 @@ export function routePaths(sessions: SessionSummary[], sources: Sources): RouteP
       model: settings.model,
       effort: settings.effort,
       startedAt: session.activeRoute?.startedAt,
+      turnId: session.activeRoute?.turnId,
+      progress: session.activeRoute?.progress,
+      waiting: session.state === 'waiting',
       live: true,
       tone: tones[account.icon],
     })
@@ -207,16 +212,11 @@ export function routePaths(sessions: SessionSummary[], sources: Sources): RouteP
   return paths
 }
 
-/** 用量只在一轮结束后落盘。只画能明确归属到该账号的实测速率，平台旧记录没有账号身份。 */
-export function recentSpeeds(account: RouteAccount, records: UsageRecord[]): number[] {
-  const rates: number[] = []
-  for (const r of records) {
-    if (r.outcome !== 'completed' || r.engine !== account.icon || !r.account) continue
-    if (account.accountId && r.route === 'cli' && r.account === (account.email || account.name)) {
-      const speed = outputSpeed(r)
-      if (speed !== null) rates.push(speed)
-    }
-    if (rates.length === 22) break
-  }
-  return rates.reverse()
+export function routePhase(path: RoutePath, progress?: RouteProgress): string {
+  if (path.waiting) return '等待确认'
+  if (progress?.phase === 'retrying') return '正在重试'
+  if (progress?.phase === 'tool') return '执行工具中'
+  if (progress?.phase === 'generating') return '正在生成'
+  if (progress?.phase === 'reported') return '已收到回复'
+  return path.turnId && path.engine !== 'dot' ? '等待响应' : '进行中'
 }

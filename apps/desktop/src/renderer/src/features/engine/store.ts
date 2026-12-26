@@ -22,6 +22,7 @@ import {
   type ProjectRemoval,
   type RemoveProjectsResult,
   type AddProjectsResult,
+  type RouteProgress,
   type ProjectFolder,
   type SessionSettings,
   type SessionSnapshot,
@@ -53,6 +54,8 @@ export interface EngineState {
   modelSwap: ModelSwapMode
   projects: ProjectRecord[]
   sessions: SessionSummary[]
+  /** 与打开的会话快照独立，设置页也能看到后台会话的输出。 */
+  routeProgress: Record<string, RouteProgress>
   /** 打开过的会话快照 */
   snapshots: Record<string, SessionSnapshot>
   /** 有新回复、还没看的会话 */
@@ -72,6 +75,7 @@ let state: EngineState = {
   modelSwap: 'notice',
   projects: [],
   sessions: [],
+  routeProgress: {},
   snapshots: isDemo ? { ...demo().conversations.snapshots } : {},
   // 演示模式：演示数据里标了「有新回复」的会话作为初始未读，这样标记已读 / 未读和真实模式走同一套
   unread: isDemo
@@ -193,6 +197,9 @@ function applySessionEvent(e: HostEvent & { kind: 'session' }): void {
 
 function onHostEvent(e: HostEvent): void {
   switch (e.kind) {
+    case 'route_progress':
+      set({ routeProgress: { ...state.routeProgress, [e.sessionId]: e.progress } }, false)
+      return
     case 'session':
       applySessionEvent(e)
       return
@@ -218,8 +225,14 @@ function onHostEvent(e: HostEvent): void {
       }
       if (removed.length) released = released.filter(id => !removed.includes(id))
       for (const id of archived) delete unread[id]
+      const routeProgress: Record<string, RouteProgress> = {}
+      for (const s of e.sessions) {
+        const latest = state.routeProgress[s.record.id]
+        if (latest && s.activeRoute?.turnId === latest.turnId) routeProgress[s.record.id] = latest
+      }
       set({
         sessions: e.sessions,
+        routeProgress,
         snapshots,
         unread,
         currentProjectId: pickProject(state.projects, e.sessions, state.currentProjectId),

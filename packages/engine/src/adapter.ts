@@ -21,6 +21,7 @@ import type {
   SessionSettings,
 } from '@pixelsky/protocol'
 import type { ChatSeed } from './chat-log'
+import type { GenTimer } from './genTimer'
 import type { NativeSessionList, ListOptions, LiveState, NativeRead, NewerTurns, ReadOptions } from './native/types'
 import type { AccountQuotaPatch, QuotaReading } from './quota'
 import type { OneShotReply, OneShotRequest } from './oneshot'
@@ -50,6 +51,8 @@ export interface LoginProcess {
 
 /** 适配器向 EngineHost 汇报的通道 */
 export interface SessionContext {
+  /** 由宿主接收主请求的生成进度，独立运行的适配器只计时。 */
+  genTimer?: GenTimer
   extensions?: import('@pixelsky/protocol').ExtensionLaunch
   /** 本轮的请求重试策略，创建会话连接时固定，null 跟随引擎。 */
   maxRetries?: number | null

@@ -8,6 +8,7 @@ import { settleUsage } from '../src/billing'
 import { ClaudeTranslator } from '../src/claude/translate'
 import { PixelTranslator } from '../src/pixel/translate'
 import { GenTimer } from '../src/genTimer'
+import { LiveOutput, type OutputRates } from '../src/liveOutput'
 import { USAGE_RETENTION_DAYS, UsageStore } from '../src/usage'
 
 const usage = (): ModelTurnUsage => ({ input: 1, cacheRead: 0, cacheWrite: 0, output: 500, costUsd: null })
@@ -77,10 +78,76 @@ describe('GenTimer', () => {
 describe('各引擎量到的时间', () => {
   afterEach(() => vi.useRealTimers())
 
+  it('路由按首末增量估速，按请求校准，工具等待和重试都不沿用上段速度', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const send = vi.fn()
+    const live = new LiveOutput('turn', 'codex:self:', new Map(), send)
+    const t = new GenTimer(Date.now, () => live)
+    t.begin('m')
+    vi.advanceTimersByTime(4000)
+    for (let i = 0; i < 400; i++) t.first('a')
+    expect(send).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(250)
+    expect(live.progress).toMatchObject({ output: 100, estimated: true, speed: null })
+    vi.advanceTimersByTime(1750)
+    t.first('字'.repeat(20))
+    expect(live.progress).toMatchObject({ output: 120, speed: 60, samples: [60] })
+    t.update('m', 180)
+    t.flush()
+    expect(live.progress).toMatchObject({ output: 180, estimated: false, speed: 30 })
+    live.tool('cmd', true)
+    expect(live.progress).toMatchObject({ phase: 'tool', output: 180, speed: null, samples: [] })
+    // 纯工具请求没有正文，按本轮实际用量补上。重复通知不能重复记账。
+    t.flush({ turnOutput: 210 })
+    t.flush({ turnOutput: 210 })
+    expect(live.progress).toMatchObject({ phase: 'tool', output: 210, speed: null })
+    vi.advanceTimersByTime(60_000)
+    live.tool('cmd', false)
+    t.begin('m')
+    t.first('abcd')
+    t.first('efgh')
+    expect(live.progress).toMatchObject({ output: 211, estimated: true, speed: null })
+    live.retry()
+    vi.advanceTimersByTime(500)
+    expect(live.progress).toMatchObject({ phase: 'retrying', output: 210, estimated: false, speed: null })
+    t.begin('m')
+    t.first('word')
+    t.first('word')
+    live.close()
+    send.mockClear()
+    vi.advanceTimersByTime(500)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('按来源和模型隔离样本，三个有用量的请求后按累计字节估算，不学习无用量请求', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const rates: OutputRates = new Map()
+    const sample = (source: string, model: string) => {
+      const live = new LiveOutput('turn', source, rates, () => {})
+      live.begin(model)
+      live.content('中'.repeat(100))
+      return live
+    }
+    for (const n of [0, 120, 180, 150]) {
+      const live = sample('a', 'm')
+      expect(live.progress.output).toBe(100)
+      live.finish('m', n, 2000)
+    }
+    const learned = sample('a', 'm')
+    expect(learned.progress.output).toBe(150)
+    vi.advanceTimersByTime(2000)
+    learned.content('x'.repeat(300))
+    expect(learned.progress).toMatchObject({ output: 300, speed: 150 })
+    expect(sample('b', 'm').progress.output).toBe(100)
+    expect(sample('a', 'other').progress.output).toBe(100)
+  })
+
   it('Claude：跑工具不算，子智能体的请求不算，隐藏思考也从 message_start 量起', () => {
     vi.useFakeTimers({ now: 1_000_000 })
     const events: Array<{ type: string; usage?: { models: Record<string, ModelTurnUsage> } }> = []
+    const live = new LiveOutput('t1', 'claude:self:', new Map(), () => {})
     const t = new ClaudeTranslator('D:\\work', {
+      genTimer: new GenTimer(Date.now, () => live),
       emit: e => events.push(e as never),
       sessionId: () => {},
       permissionMode: () => {},
@@ -101,10 +168,14 @@ describe('各引擎量到的时间', () => {
     stream({ type: 'message_stop' })
     vi.advanceTimersByTime(60_000) // 跑工具
     start('sub', 'tool-1')
+    stream({ type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '子任务' } }, 'tool-1')
     vi.advanceTimersByTime(9000)
     stream({ type: 'message_delta', usage: { output_tokens: 9000 } }, 'tool-1')
     stream({ type: 'message_stop' }, 'tool-1')
+    expect(live.progress).toMatchObject({ output: 400, speed: 100, estimated: false })
     start('b')
+    stream({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: 'abcd' } })
+    expect(live.progress).toMatchObject({ output: 401, speed: null, estimated: true })
     vi.advanceTimersByTime(1000)
     stream({ type: 'message_delta', usage: { output_tokens: 100 } })
     t.handle({

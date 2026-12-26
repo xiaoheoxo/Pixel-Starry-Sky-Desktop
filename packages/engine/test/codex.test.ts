@@ -272,7 +272,7 @@ describe('Codex app-server adapter', () => {
     )
   })
   it('动态目录、流式、用量与空闲后恢复，不重复历史', async () => {
-    const { adapter, session, messages } = setup()
+    const { adapter, session, messages, events } = setup()
     expect((await adapter.info()).status).toBe('ready')
     // Persistent 照模型报的列出来（docs/ui/persistent-effort.md），不认识的档位丢掉
     expect((await adapter.catalog()).models?.[0].efforts).toEqual(['low', 'high', 'ultra', 'persistent'])
@@ -285,6 +285,13 @@ describe('Codex app-server adapter', () => {
     expect(messages().some(m => m.method === 'thread/resume')).toBe(true)
     expect(host!.open(session.id).items.filter(i => i.kind === 'user')).toHaveLength(2)
     expect(host!.open(session.id).usage?.contextWindow).toBe(128000)
+    const progress = events.flatMap(e =>
+      e.kind === 'route_progress' && e.sessionId === session.id ? [e.progress] : [],
+    )
+    expect(progress.filter(p => p.phase === 'generating')).toMatchObject([{ estimated: true }, { estimated: true }])
+    // 两轮各自用 last.output 校准，第二轮不会把 total.output 或第一轮的估值算进来。
+    expect(progress.filter(p => p.phase === 'reported').map(p => p.output)).toEqual([10, 10])
+    expect(host!.sessions().find(s => s.record.id === session.id)?.activeRoute).toBeUndefined()
   })
   it('重开后从主线程补明细，按压缩后的请求校准，缓存和本次输出各计一次', async () => {
     const { session, launches } = setup()

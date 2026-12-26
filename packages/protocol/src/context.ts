@@ -48,11 +48,22 @@ export interface ContextWindow {
 }
 export const contextCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 
-/** 附件和本地上下文分类共用。英文约四个字符一个 token，中文约一个字一个。 */
+/** 流式输出和完整文本用同一套粗估。累计后再取整，避免把每个单字符增量都算成一个 token。 */
+export class TokenEstimate {
+  private ascii = 0
+  private other = 0
+
+  add(text: string): number {
+    let ascii = 0
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 128) ascii++
+    this.ascii += ascii
+    this.other += text.length - ascii
+    return Math.ceil(this.ascii / 4) + this.other
+  }
+}
+
 export function estimateTokens(text: string): number {
-  let ascii = 0
-  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 128) ascii++
-  return Math.ceil(ascii / 4) + (text.length - ascii)
+  return new TokenEstimate().add(text)
 }
 
 /**

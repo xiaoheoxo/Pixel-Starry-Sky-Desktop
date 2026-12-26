@@ -85,6 +85,7 @@ interface OpenBlock {
 }
 
 export interface TranslatorCallbacks {
+  genTimer?: GenTimer
   emit(e: EngineEvent): void
   sessionId(id: string): void
   permissionMode(mode: PermissionMode): void
@@ -187,7 +188,7 @@ export class ClaudeTranslator {
   /** 这一轮每个模型的请求次数（数 message_start，包括子智能体的请求） */
   private turnRequests = new Map<string, number>()
   /** 主线请求的输出时间：子智能体的请求可能同时跑，分不清哪段是谁的，不算（docs/ui/usage-learn.md §1.1） */
-  private gen = new GenTimer()
+  private readonly gen: GenTimer
   private genModel = ''
   private turnStartedAt = 0
   /** 主智能体调用过的工具的参数（子智能体的工具行用父工具的 description 当名字） */
@@ -218,6 +219,7 @@ export class ClaudeTranslator {
     private readonly cwd: string,
     private readonly cb: TranslatorCallbacks,
   ) {
+    this.gen = cb.genTimer ?? new GenTimer()
     this.requestCache = new RequestCacheReader(e => this.cb.emit(e))
     this.context = new ContextReader(e => this.cb.emit(e))
   }
@@ -417,7 +419,8 @@ export class ClaudeTranslator {
     if (!msg.parent_tool_use_id && msg.type === 'stream_event' && obj(msg.event).type === 'message_start')
       this.clearRetry()
     if (!msg.parent_tool_use_id && msg.type === 'assistant' && !msg.error) this.clearRetry()
-    if (msg.type === 'stream_event' && !msg.parent_tool_use_id) this.timeOutput(obj(msg.event))
+    if (msg.type === 'stream_event' && !msg.parent_tool_use_id && !msg.isReplay && !msg.is_replay)
+      this.timeOutput(obj(msg.event))
     if (msg.type === 'stream_event') {
       const ev = obj(msg.event)
       if (ev.type === 'message_start') {
@@ -739,10 +742,12 @@ export class ClaudeTranslator {
    */
   private timeOutput(ev: Msg): void {
     if (ev.type === 'message_start') {
-      this.gen.begin()
       this.genModel = str(obj(ev.message).model)
-    } else if (ev.type === 'content_block_delta') this.gen.first()
-    else if (ev.type === 'message_delta') this.gen.update(this.genModel, num(obj(ev.usage).output_tokens))
+      this.gen.begin(this.genModel)
+    } else if (ev.type === 'content_block_delta') {
+      const d = obj(ev.delta)
+      this.gen.first(str(d.text) || str(d.thinking) || str(d.partial_json))
+    } else if (ev.type === 'message_delta') this.gen.update(this.genModel, num(obj(ev.usage).output_tokens))
     else if (ev.type === 'message_stop') this.gen.flush()
   }
 
