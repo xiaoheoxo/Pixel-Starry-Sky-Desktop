@@ -275,7 +275,8 @@ export function useQuotaSource(
     () => EMPTY,
   )
   const account = useAccount()
-  const onPlatform = provider === 'platform'
+  // 路由上的任务仍可能属于切换前的账号。只有未指定账号或登录账号匹配时才显示余额和套餐。
+  const onPlatform = provider === 'platform' && (accountKey === null || accountKey === account.account?.email)
   const platform = useMemo(() => (onPlatform ? platformQuota(account.account) : null), [onPlatform, account.account])
   const planLimits = useMemo(
     () => (onPlatform ? platformPlanLimits(account.account) : []),

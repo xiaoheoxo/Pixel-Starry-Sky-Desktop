@@ -58,6 +58,7 @@ function subscription(
   engine: 'codex' | 'claude',
   list: EngineAccounts | null,
   id = list?.current,
+  bound = false,
 ): RouteAccount | undefined {
   const account = list?.accounts.find(a => a.id === id && a.status !== 'expired')
   if (!account) return
@@ -68,7 +69,8 @@ function subscription(
     name: accountName(account),
     plan: account.plan,
     quota: engine === 'codex' ? 'chatgpt' : 'claude',
-    accountId: account.id,
+    // 跟随当前登录的推送不带固定账号 ID，空闲和调用时共用同一份缓存。切号后仍用原进程的账号。
+    accountId: bound || account.id !== list?.current ? account.id : undefined,
     email: account.email,
   }
 }
@@ -80,21 +82,23 @@ function platformAccount({ platform, plan }: Sources): RouteAccount | undefined 
     icon: 'pixel',
     group: '像素星空',
     name: platform.name || platform.email,
+    email: platform.email,
     plan: plan || '平台账号',
     quota: 'platform',
   }
 }
 
 function googleAccount(sources: Sources): RouteAccount | undefined {
-  const account = sources.engines.find(e => e.id === 'antigravity' && e.status === 'ready')?.account
-  if (!account?.email) return
+  const info = sources.engines.find(e => e.id === 'antigravity' && e.status === 'ready')
+  if (!info || info.auth?.kind !== 'login') return
+  const account = info.account
   return {
-    key: 'google:' + account.email,
+    key: 'google:' + (account?.email ?? 'default'),
     icon: 'antigravity',
     group: 'Gemini',
-    name: account.email,
-    email: account.email,
-    plan: account.plan,
+    name: account?.email ?? 'Antigravity',
+    email: account?.email,
+    plan: account?.plan,
     quota: sources.local ? 'google' : undefined,
   }
 }
@@ -106,7 +110,14 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
     const email = settings.platform.account
     const current = platformAccount(sources)
     if (current && email === sources.platform?.email) return current
-    return { key: 'platform:' + email, icon: 'pixel', group: '像素星空', name: email || '平台账号' }
+    return {
+      key: 'platform:' + email,
+      icon: 'pixel',
+      group: '像素星空',
+      name: email || '平台账号',
+      email,
+      quota: 'platform',
+    }
   }
   if (settings.provider) {
     const { id } = settings.provider
@@ -117,10 +128,10 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
   if (engine === 'codex' || engine === 'claude') {
     const bound = settings.subscription?.engine === engine ? settings.subscription.id : undefined
     const id = session.activeRoute?.accountId ?? bound
-    if (!id && info?.auth && info.auth.kind !== 'login') {
+    if (!bound && (!id || id === sources[engine]?.current) && info?.auth && info.auth.kind !== 'login') {
       return { key: engine + ':api', icon: engine, group: '自定义接口', name: info.auth.provider || 'API Key' }
     }
-    const selected = subscription(engine, sources[engine], id)
+    const selected = subscription(engine, sources[engine], id, !!bound)
     if (selected) return selected
     // 找不到固定账号时不回退到另一个账号的名称和额度。
     if (id && sources.local)

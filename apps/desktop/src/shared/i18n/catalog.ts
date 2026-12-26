@@ -5695,6 +5695,7 @@ export const catalog = {
   'usage.range.invalidTime': { zh: '请检查起止时间', en: 'Check the start and end times' },
   'usage.range.ended': { zh: '按调用结束时间统计', en: 'By call end time' },
   'usage.range.optionsFailed': { zh: '暂时无法读取筛选选项', en: 'Unable to load filter options' },
+  'quota.balance.loading': { zh: '正在读取余额…', en: 'Loading balance…' },
   'usage.range.from': {
     zh: '开始',
     en: 'From',

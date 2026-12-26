@@ -1,9 +1,19 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, X } from 'lucide-react'
-import { QUOTA_WINDOW_MINS, type RouteProgress } from '@pixelsky/protocol'
+import { QUOTA_WINDOW_MINS, type QuotaChange, type RouteProgress } from '@pixelsky/protocol'
+import { tr } from '@/i18n/core'
+import { formatBalance } from '@/features/account/format'
+import { machineOf } from '@/features/machines/store'
+import {
+  QuotaChanges,
+  quotaChangeTitle,
+  quotaDrop,
+  useQuotaChangesEnabled,
+} from '@/features/usage/settings/QuotaChanges'
 import { useEngineState } from '@/features/engine'
 import { EngineIcon, IconButton, Logo, Popover, Button } from '@/ui'
-import { useMinuteNow, useQuotaSource } from '@/features/session/quota/quotaStore'
+import { motionEnabled } from '@/ui/motion'
+import { useMinuteNow, useQuotaSnapshot, useQuotaSource } from '@/features/session/quota/quotaStore'
 import { quotaEntries, resetFull, windowShort, type QuotaEntry } from '@/features/session/quota/quotaModel'
 import { useNow } from '@/features/session/live/stepClock'
 import { formatDuration } from '@/features/usage/format'
@@ -80,15 +90,101 @@ function meterName(entry: QuotaEntry) {
   return windowShort(entry.durationMins) || entry.label
 }
 
-function Quotas({ account, details = false }: { account: RouteAccount; details?: boolean }) {
-  const { quota, loading } = useQuotaSource(account.quota ?? null, account.email ?? null, account.accountId)
+function useRouteChanges(path?: RoutePath, accountRow = false) {
+  return useEngineState(s => {
+    if (!path?.live || !path.account.quota || path.account.quota === 'platform' || machineOf(path.id) !== 'local')
+      return undefined
+    const latest = s.routeProgress[path.id]
+    const progress = latest?.turnId === path.turnId ? latest : path.progress
+    return progress?.sharedQuota && !accountRow ? undefined : progress?.quotaChanges
+  })
+}
+
+export function LiveQuotaChanges({ path }: { path: RoutePath }) {
+  return <QuotaChanges changes={useRouteChanges(path)} />
+}
+
+function QuotaMeter({ entry, change, now }: { entry: QuotaEntry; change?: QuotaChange; now: number }) {
+  const label = meterName(entry)
+  const pct = Math.round(entry.percent) + '%'
+  const pip = useRef<HTMLSpanElement>(null)
+  const prev = useRef(change)
+  useLayoutEffect(() => {
+    const last = prev.current
+    // 路由进度与额度快照分开发送，相差一帧时仍要从上次已显示的读数起算。
+    if (change) prev.current = change
+    const el = pip.current
+    if (!el || !change || last?.to === change.to || !motionEnabled() || el.closest('[data-paused="true"]')) return
+    const drop = quotaDrop(last?.from === change.from ? last.to : change.from, change.to)
+    if (drop <= 0) return
+    el.textContent = '−' + drop + '%'
+    // 中途暂停或关掉动画也要清掉浮标，恢复时不补播旧扣减。
+    el.onanimationend = el.onanimationcancel = () => {
+      el.classList.remove('rt-pop')
+      el.textContent = ''
+    }
+    el.classList.add('rt-pop')
+  }, [change])
+  const title = label + '已用 ' + pct + (entry.resetsAt ? ' · ' + resetFull(entry.resetsAt, now) : '')
+  return (
+    <span
+      className="rt-quota"
+      title={change ? title + '\n' + quotaChangeTitle(change) + '\n按账号窗口统计，可能包含并发调用' : title}
+    >
+      <span>
+        {label}
+        <span className="rt-used">已用</span>
+      </span>
+      <i>
+        <b style={{ transform: 'scaleX(' + entry.percent / 100 + ')' }} />
+        {change && <span key={change.to} aria-hidden="true" ref={pip} className="rt-drop" />}
+      </i>
+      <span className="rt-reading">
+        {pct}
+        {change && (
+          <span className="rt-delta" key={change.to}>
+            −{quotaDrop(change.from, change.to)}%
+          </span>
+        )}
+      </span>
+    </span>
+  )
+}
+
+function Quotas({ account, path, details = false }: { account: RouteAccount; path?: RoutePath; details?: boolean }) {
+  const changes = useRouteChanges(path, true)
+  const enabled = useQuotaChangesEnabled()
+  // 没有邮箱的 Antigravity 本机登录只订阅已有快照，不为路由图启动 /usage。
+  const cachedOnly = account.quota === 'google' && !account.email
+  const cached = useQuotaSnapshot(cachedOnly ? 'google' : null, null)
+  const source = useQuotaSource(cachedOnly ? null : (account.quota ?? null), account.email ?? null, account.accountId)
+  const quota = cachedOnly ? cached : source.quota
+  const loading = source.loading
   const now = useMinuteNow()
   const entries = quota ? quotaEntries(quota, now) : []
+  const balance = quota?.extras.balance
+  const balanceRow = account.quota === 'platform' && (
+    <span className="rt-no-meter">
+      {balance ? (
+        <>
+          {tr('quota.card.balance')}{' '}
+          <strong className="font-medium text-fg tabular-nums">
+            {formatBalance(balance.amount, balance.currency)}
+          </strong>
+        </>
+      ) : loading ? (
+        tr('quota.balance.loading')
+      ) : (
+        tr('account.AccountMenu.balanceIsTemporarilyUnavailable')
+      )}
+    </span>
+  )
   const message = loading ? '正在读取额度…' : '暂无额度数据'
   if (details)
     return (
       <div className="rt-resets">
         <b>{[account.group, account.name, account.plan].filter(Boolean).join(' · ')}</b>
+        {balanceRow}
         {entries.map(e => (
           <div key={e.id}>
             <span>
@@ -97,37 +193,35 @@ function Quotas({ account, details = false }: { account: RouteAccount; details?:
             {e.resetsAt && <span>{resetFull(e.resetsAt, now)}</span>}
           </div>
         ))}
-        {!entries.length && account.quota && <span>{message}</span>}
+        {!entries.length && account.quota && !balanceRow && <span>{message}</span>}
       </div>
     )
   const meters = entries.filter(e => e.kind === 'window')
   const short = meters.find(e => e.durationMins === QUOTA_WINDOW_MINS.fiveHour)
   const week = meters.find(e => e.durationMins === QUOTA_WINDOW_MINS.week)
   const shown = short && week ? [short, week] : meters.slice(0, 2)
-  if (!shown.length) return <span className="rt-no-meter">{entries.length ? '查看模型额度' : message}</span>
+  if (!shown.length)
+    return balanceRow || <span className="rt-no-meter">{entries.length ? '查看模型额度' : message}</span>
   return (
-    <span className="rt-meters">
-      {shown.map(e => {
-        const label = meterName(e),
-          pct = Math.round(e.percent) + '%'
-        return (
-          <span
-            key={e.id}
-            className="rt-quota"
-            title={label + '已用 ' + pct + (e.resetsAt ? ' · ' + resetFull(e.resetsAt, now) : '')}
-          >
-            <span>
-              {label}
-              <span className="rt-used">已用</span>
-            </span>
-            <i>
-              <b style={{ width: pct }} />
-            </i>
-            <span>{pct}</span>
-          </span>
-        )
-      })}
-    </span>
+    <>
+      {balanceRow}
+      <span className="rt-meters">
+        {shown.map(e => (
+          <QuotaMeter
+            key={path?.turnId + ':' + e.id + ':' + e.resetsAt + ':' + enabled}
+            entry={e}
+            now={now}
+            change={
+              enabled && quota?.status === 'ok' && !e.expired
+                ? changes?.find(
+                    c => c.durationMins === e.durationMins && c.resetsAt === e.resetsAt && c.to === e.percent,
+                  )
+                : undefined
+            }
+          />
+        ))}
+      </span>
+    </>
   )
 }
 
@@ -413,7 +507,7 @@ export function RouteBoard({ paths, onOpenSession }: { paths: RoutePath[]; onOpe
                             )}
                             <AccountStatus paths={attached} />
                           </span>
-                          <Quotas account={account} />
+                          <Quotas account={account} path={attached[attached.length - 1]} />
                         </Info>
                       </div>
                     )

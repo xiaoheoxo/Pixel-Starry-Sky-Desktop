@@ -16,7 +16,8 @@ import { defaultCallView } from '@/features/usage/settings/CallsTable'
 import { outcomes, RecordDetail, sessionTitle } from '@/features/usage/settings/LocalRecord'
 import { prettyModelName } from './models/menuModelRules'
 import { SpeedCell } from '@/features/usage/settings/UsageTable'
-import { LiveOutputCells, RouteBoard, RouteDetails } from './RouteBoard'
+import { QuotaChangeSwitch, RecordQuotaChanges } from '@/features/usage/settings/QuotaChanges'
+import { LiveOutputCells, LiveQuotaChanges, RouteBoard, RouteDetails } from './RouteBoard'
 import { agentName, agents, routePaths, type RoutePath } from './routeModel'
 import './route.css'
 
@@ -128,7 +129,10 @@ function History({
                   {engine ? agentName(engine) : row.engine}
                 </span>
                 <span title={row.model ?? undefined}>{row.model ? prettyModelName(row.model) : '默认模型'}</span>
-                <span title={name}>{name}</span>
+                <span className="rt-identity" title={name}>
+                  <span>{name}</span>
+                  {'outcome' in row ? <RecordQuotaChanges record={row} /> : <LiveQuotaChanges path={row} />}
+                </span>
                 <span>
                   {r ? formatDuration(r.durationMs) : row.startedAt ? <Elapsed startedAt={row.startedAt} /> : '—'}
                 </span>
@@ -235,6 +239,7 @@ export function RouteSection({ onOpenSession }: { onOpenSession: OnOpen }) {
             fitContent
           />
         )}
+        <QuotaChangeSwitch />
         <div className="rt-updates">
           <span>{live.length ? '实时调用' : '当前通道'}</span>
           <button type="button" onClick={() => setPaused(!paused)} aria-pressed={paused}>

@@ -477,7 +477,8 @@
   height: 4px;
   background: var(--bg-selected);
   border-radius: 3px;
-  overflow: hidden;
+  position: relative;
+  min-width: 10px;
   flex: 1;
 }
 .rt-quota > i > b {
@@ -485,6 +486,7 @@
   display: block;
   background: var(--branch);
   border-radius: 3px;
+  transform-origin: left;
 }
 .rt-quota > span:last-child {
   min-width: 3ch;
@@ -497,6 +499,117 @@
 }
 .rt-account[data-idle='true'] .rt-quota span {
   color: var(--text-muted);
+}
+.rt-tools .quota-toggle {
+  margin-left: auto;
+}
+.rt-tools .quota-toggle + .rt-updates {
+  margin-left: 6px;
+}
+.rt-identity > span:first-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rt-reading {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: end;
+}
+.rt-delta,
+.rt-drop {
+  padding: 1px 4px;
+  background: var(--quota-fill);
+  border-radius: 5px;
+  font-style: normal;
+}
+.rt-drop {
+  opacity: 0;
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+.rt-account-btn:has(.rt-delta) {
+  gap: 12px;
+}
+@keyframes rt-deduct {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 3px) scale(0.92);
+  }
+  20%,
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -1px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+.rt-pop {
+  animation: rt-deduct 1.1s ease-out both;
+}
+.rt-quota:has(.rt-delta) i > b {
+  transition: transform 0.48s ease-out;
+}
+@container route (max-width: 1040px) {
+  .rt-meters:has(.rt-delta) {
+    gap: 12px;
+  }
+  .rt-quota:has(.rt-delta) {
+    gap: 4px;
+  }
+  .rt-reading {
+    gap: 3px;
+  }
+}
+@container route (max-width: 915px) {
+  .rt .rt-meters:has(.rt-delta) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+  }
+  .rt .rt-account-btn:has(.rt-delta) {
+    gap: 8px;
+  }
+  .rt-drop {
+    bottom: auto;
+    top: -6px;
+  }
+  .rt-tools .rt-updates > span {
+    display: none;
+  }
+}
+@container route (max-width: 680px) {
+  .rt .rt-tools .rt-updates {
+    width: auto;
+    margin-left: auto;
+    gap: 4px;
+  }
+  .rt-tools .quota-toggle {
+    margin-left: 0;
+  }
+  .rt-tools .rt-scope {
+    margin-left: auto;
+  }
+  .rt-tools .rt-scope + .quota-toggle {
+    margin-right: auto;
+  }
+}
+@container route (max-width: 505px) {
+  .rt .rt-quota .rt-reading > span {
+    min-width: 0;
+  }
+  .rt .rt-quota:has(.rt-delta) {
+    gap: 3px;
+  }
+  .rt .rt-quota .rt-delta {
+    font-size: 10px;
+    padding-inline: 2px;
+  }
 }
 .rt .rt-history[data-usage-details] {
   margin-top: 5px;
@@ -669,6 +782,13 @@
   }
   .rt-line > span:nth-child(5) {
     display: none;
+  }
+  /* 有扣减信息时优先保留账号列，沿用原来智能体列的宽度。 */
+  .rt-list:has(.quota-changes) .rt-line > span:nth-child(3) {
+    display: none;
+  }
+  .rt-list:has(.quota-changes) .rt-line > span:nth-child(5) {
+    display: block;
   }
   .rt-source {
     gap: 10px;
