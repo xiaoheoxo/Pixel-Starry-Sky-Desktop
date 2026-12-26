@@ -1,16 +1,9 @@
 import { useI18n } from '@/i18n/I18nProvider'
-import { tr } from '../../../i18n/core'
-import { Fragment, useState, type HTMLAttributes, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, CircleHelp } from 'lucide-react'
-import { IconButton, cn } from '@/ui'
+import type { HTMLAttributes, ReactNode } from 'react'
+import { CircleHelp } from 'lucide-react'
+import { cn } from '@/ui'
 
-/**
- * 用量页的表格（明细两张 + 分布表，docs/ui/usage.md §9.4）。
- * - 自动布局、不换行：数字和表头不截断，多出来的宽度各列按内容分，不再全给名称列。
- * - 不用分割线：隔行底色分行，组之间多留白，上面一行写组名。
- * - 放不下时按 `hideBelow` 隐藏次要列（容器查询，看表格自己的宽度；用 em，跟着字号缩放）。
- * - 点一行展开详情，展开 / 收起带动画（globals.css .usage-expand）。
- */
+/** 用量分布表与明细共用的单元格定义。 */
 export interface UsageColumn<T> {
   key: string
   label: string
@@ -57,9 +50,6 @@ export type UsageBreakpoint = keyof typeof HIDE_BELOW
 
 const CELL_PAD = 'px-[1.08em] first:pl-2 last:pr-2 @max-[80em]:px-[0.7em]'
 const GROUP_GAP = 'pl-[2.6em] @max-[80em]:pl-[1.6em]'
-/** 一组里排在前面的列隐藏后，留白要由剩下的第一列接上（56 是速度列的 hideBelow） */
-export const GROUP_GAP_WITHOUT_SPEED = '@max-[56em]:pl-[1.6em]'
-
 export interface GroupCell {
   key: string
   label: string
@@ -114,14 +104,11 @@ export function UsageGrid<T>({
   rows,
   rowKey,
   rowProps,
-  after,
 }: {
   columns: Array<UsageColumn<T>>
   rows: T[]
   rowKey: (row: T) => string
   rowProps?: (row: T) => HTMLAttributes<HTMLTableRowElement>
-  /** 这一行下面再放的内容（展开的详情） */
-  after?: (row: T) => ReactNode
 }) {
   return (
     // 字号调到最大、窗口又最小时才用得上横向滚动，其余宽度靠隐藏列放下
@@ -162,118 +149,26 @@ export function UsageGrid<T>({
           {rows.map((row, r) => {
             const { className, ...props } = rowProps?.(row) ?? {}
             return (
-              <Fragment key={rowKey(row)}>
-                <tr {...props} className={cn('cursor-default', r % 2 === 0 && 'bg-subtle', className)}>
-                  {columns.map((c, i) => (
-                    <td
-                      key={c.key}
-                      title={c.title?.(row)}
-                      className={cn(
-                        'h-[2.9em] py-0.5',
-                        columnClass(columns, i),
-                        c.fill && 'w-[26%] max-w-0 min-w-[11em] truncate',
-                        c.cellClass?.(row) ?? 'text-fg-secondary',
-                      )}
-                    >
-                      {c.render(row)}
-                    </td>
-                  ))}
-                </tr>
-                {after?.(row)}
-              </Fragment>
+              <tr key={rowKey(row)} {...props} className={cn('cursor-default', r % 2 === 0 && 'bg-subtle', className)}>
+                {columns.map((c, i) => (
+                  <td
+                    key={c.key}
+                    title={c.title?.(row)}
+                    className={cn(
+                      'h-[2.9em] py-0.5',
+                      columnClass(columns, i),
+                      c.fill && 'w-[26%] max-w-0 min-w-[11em] truncate',
+                      c.cellClass?.(row) ?? 'text-fg-secondary',
+                    )}
+                  >
+                    {c.render(row)}
+                  </td>
+                ))}
+              </tr>
             )
           })}
         </tbody>
       </table>
-    </div>
-  )
-}
-
-interface UsageTableProps<T> {
-  title: string
-  rows: T[]
-  rowKey: (row: T) => string
-  columns: Array<UsageColumn<T>>
-  /** 展开后的详情 */
-  detail: (row: T) => ReactNode
-  /** 分页 */
-  offset: number
-  total: number
-  pageSize: number
-  onPage: (offset: number) => void
-}
-
-export function UsageTable<T>({
-  title,
-  rows,
-  rowKey,
-  columns,
-  detail,
-  offset,
-  total,
-  pageSize,
-  onPage,
-}: UsageTableProps<T>) {
-  useI18n()
-  const [open, setOpen] = useState<string | null>(null)
-  // 详情那一行跨当前显示的列数：多写的话表格会多出空列，别的列被挤窄
-  const [span, setSpan] = useState(columns.length)
-  const from = total === 0 ? 0 : offset + 1
-  const to = Math.min(offset + rows.length, total)
-
-  return (
-    // 容器查询的 em 按这个元素的字号算，和表格一样
-    <div className="@container min-w-0 text-list">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h4 className="min-w-0 truncate text-ui font-medium text-fg">{title}</h4>
-        <div className="flex shrink-0 items-center gap-1 text-meta text-fg-muted tabular-nums">
-          <span className="mr-1">
-            {from}–{to} / {total}
-          </span>
-          <IconButton
-            icon={ChevronLeft}
-            label={tr('settings.usage.UsageTable.previousPage')}
-            disabled={offset === 0}
-            onClick={() => onPage(Math.max(0, offset - pageSize))}
-          />
-          <IconButton
-            icon={ChevronRight}
-            label={tr('settings.usage.UsageTable.nextPage')}
-            disabled={to >= total}
-            onClick={() => onPage(offset + pageSize)}
-          />
-        </div>
-      </div>
-
-      <UsageGrid
-        columns={columns}
-        rows={rows}
-        rowKey={rowKey}
-        rowProps={row => {
-          const id = rowKey(row)
-          const expanded = open === id
-          return {
-            onClick: e => {
-              setSpan([...e.currentTarget.children].filter(c => getComputedStyle(c).display !== 'none').length)
-              setOpen(expanded ? null : id)
-            },
-            'aria-expanded': expanded,
-            className: cn('hover:bg-selected', expanded && 'bg-selected!'),
-          }
-        }}
-        after={row =>
-          open === rowKey(row) && (
-            <tr className="bg-selected">
-              {/* max-w-0：详情里的长标题不能把列撑宽 */}
-              <td colSpan={span} className="max-w-0 p-0! whitespace-normal">
-                <div className="usage-expand overflow-hidden rounded-b-md">
-                  <div className="min-w-0 overflow-hidden p-3 pt-1">{detail(row)}</div>
-                </div>
-              </td>
-            </tr>
-          )
-        }
-      />
     </div>
   )
 }
@@ -308,54 +203,6 @@ export function CostCell({ text }: { text: string }) {
   )
 }
 export const COST_CELL_CLASS = 'font-semibold text-fg'
-
-/** 结果：前面一个状态点 */
-export function ResultCell({ text, dot }: { text: string; dot: string }) {
-  return (
-    <>
-      <span aria-hidden className={cn('mr-1.5 inline-block size-1.5 rounded-full align-[1.5px]', dot)} />
-      {text}
-    </>
-  )
-}
-
-/** 分开日期和时刻：「Nov 5, 7:30 PM」的时刻是「7:30 PM」，不能按最后一个空格切 */
-export function splitTime(text: string): [string, string] {
-  const i = text.search(/\d{1,2}:\d{2}/)
-  return i < 0 ? ['', text] : [text.slice(0, i), text.slice(i)]
-}
-
-/** 时间单元格：「10-02 18:24」，表格窄时只剩「18:24」，日期在悬停提示和详情里 */
-export function TimeCell({ text }: { text: string }) {
-  useI18n()
-  const [date, clock] = splitTime(text)
-  return (
-    <>
-      <span className="@max-[74em]:hidden">{date}</span>
-      {clock}
-    </>
-  )
-}
-
-/**
- * 模型单元格：上面模型，表格窄时省掉「claude-」前缀（claude-opus-5-5 → opus-5-5）；
- * 下面一行写会话或客户端。两行各自截断，完整内容在悬停提示里。
- */
-export function ModelCell({ model, source }: { model: string; source: string }) {
-  useI18n()
-  const claude = model.startsWith('claude-')
-  return (
-    <>
-      <div className="truncate font-mono text-meta text-fg-secondary" title={model}>
-        {claude && <span className="@max-[76em]:hidden">claude-</span>}
-        {claude ? model.slice('claude-'.length) : model}
-      </div>
-      <div className="truncate text-meta text-fg-muted" title={source}>
-        {source}
-      </div>
-    </>
-  )
-}
 
 /** 详情卡片：字段网格（窄时两列）+ 底部一行（ID、按钮） */
 export function UsageDetailCard({ fields, footer }: { fields: Array<[string, string]>; footer: ReactNode }) {

@@ -41,6 +41,7 @@ import type {
   McpOpResult,
   TaskOutput,
   UsagePage,
+  UsagePaging,
   UsageSummary,
 } from '@pixelsky/protocol'
 import type { MagpieAccount, UsageQuery, SessionPatch } from '../shared/types/engine'
@@ -294,7 +295,7 @@ export interface EngineBridge {
   /** 热力图：最近 53 周每天的合计（docs/ui/usage-learn.md §2） */
   usageDaily(q: { filter: UsageQuery['filter']; now: number }): Promise<import('@pixelsky/protocol').UsageBucket[]>
   /** 用量明细，最新在前，分页 */
-  usageList(q: UsageQuery & { now: number; offset: number; limit: number }): Promise<UsagePage>
+  usageList(q: UsageQuery & { now: number } & UsagePaging): Promise<UsagePage>
   /** 弹出保存对话框导出 CSV；取消时返回 false */
   usageExport(q: UsageQuery & { now: number }): Promise<boolean>
   usageClear(): Promise<void>

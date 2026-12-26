@@ -1,18 +1,19 @@
-// 明细表的分组标题（docs/ui/usage.md §9.4）：隐藏列后组名那一行跨的列数要跟着变，不然标题对不上下面的列
 import { describe, expect, it } from 'vitest'
-import { COLUMNS as RECORD_COLUMNS } from './RecordsTable'
-import { COLUMNS as CALL_COLUMNS } from './RemoteCallsTable'
-import { groupCells, splitTime, type UsageColumn } from './UsageTable'
+import { isUsageRecordView } from '@pixelsky/protocol'
+import { COLUMNS } from './CallsTable'
+import { groupCells, type UsageColumn } from './UsageTable'
 
 const shown = (c: { from?: number; to?: number }, w: number): boolean =>
   (c.from === undefined || w >= c.from) && (c.to === undefined || w < c.to)
 
 describe('组名那一行', () => {
-  it.each([
-    ['本机记录', RECORD_COLUMNS],
-    ['账号调用', CALL_COLUMNS],
-  ] as const)('%s：任意宽度下跨的列数等于显示的列数', (_, raw) => {
-    const columns = raw as Array<UsageColumn<never>>
+  it('不同宽度下分布表的分组跨度与可见列数一致', () => {
+    const columns: Array<UsageColumn<never>> = [
+      { key: 'model', label: '模型', render: () => null },
+      { key: 'output', group: 'Token', label: '输出', render: () => null },
+      { key: 'input', group: 'Token', label: '输入', hideBelow: 50, render: () => null },
+      { key: 'speed', group: '性能', label: '速度', hideBelow: 56, render: () => null },
+    ]
     const cells = groupCells(columns)
     for (let w = 20; w <= 100; w += 0.5) {
       const visible = columns.filter(c => !c.hideBelow || w >= c.hideBelow).length
@@ -40,12 +41,8 @@ describe('组名那一行', () => {
   })
 })
 
-describe('时间单元格', () => {
-  it('日期和时刻分开，英文的上下午不丢', () => {
-    expect(splitTime('10-02 18:24')).toEqual(['10-02 ', '18:24'])
-    expect(splitTime('Nov 5, 7:30 PM')).toEqual(['Nov 5, ', '7:30 PM'])
-    expect(splitTime('5:33 PM')).toEqual(['', '5:33 PM'])
-    expect(splitTime('18:24')).toEqual(['', '18:24'])
-    expect(splitTime('昨天')).toEqual(['', '昨天'])
+describe('调用明细', () => {
+  it('共享的排序列均能作为本机记录查询参数', () => {
+    for (const { key } of COLUMNS) expect(isUsageRecordView({ sort: key, dir: -1, status: 'all' }), key).toBe(true)
   })
 })

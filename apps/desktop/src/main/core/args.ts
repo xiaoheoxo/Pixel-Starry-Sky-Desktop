@@ -1,7 +1,7 @@
 // 渲染进程 / 远端调用传来的参数校验：本机 IPC 和远端辅助进程共用同一份（docs/restructure.md §8.3 P6）
 import { isAbsolute } from 'node:path'
 import type { UsageQuery } from '@pixelsky/engine'
-import { COST_MISSING, COST_STATES, USAGE_CUSTOM_MAX_DAYS, customDays } from '@pixelsky/protocol'
+import { COST_MISSING, COST_STATES, USAGE_CUSTOM_MAX_DAYS, customDays, isUsageRecordView } from '@pixelsky/protocol'
 import type {
   AccountAutoSwitch,
   AccountPatch,
@@ -11,6 +11,7 @@ import type {
   McpOp,
   UsageDimension,
   UsageFilter,
+  UsagePaging,
   UsageRange,
   UsageRangeId,
 } from '@pixelsky/protocol'
@@ -147,9 +148,14 @@ export function usageQuery(v: unknown): UsageQuery {
 }
 
 /** 调用记录分页：用量查询 + offset / limit */
-export function usageListQuery(v: unknown): UsageQuery & { offset: number; limit: number } {
-  const o = (v ?? {}) as { offset?: unknown; limit?: unknown }
-  return { ...usageQuery(v), offset: int(o.offset, 0, Number.MAX_SAFE_INTEGER), limit: int(o.limit, 50, 500) }
+export function usageListQuery(v: unknown): UsageQuery & UsagePaging {
+  const o = (v ?? {}) as { offset?: unknown; limit?: unknown; view?: unknown }
+  return {
+    ...usageQuery(v),
+    offset: int(o.offset, 0, Number.MAX_SAFE_INTEGER),
+    limit: int(o.limit, 50, 500),
+    ...(isUsageRecordView(o.view) ? { view: o.view } : {}),
+  }
 }
 
 /** 产物接口的参数：会话 id + 绝对路径 / 条目 id */

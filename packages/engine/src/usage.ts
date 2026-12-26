@@ -15,6 +15,7 @@ import {
   type UsageBucket,
   type UsageFilter,
   type UsagePage,
+  type UsagePaging,
   type UsageRange,
   type UsageRecord,
   type UsageSummary,
@@ -143,9 +144,9 @@ export class UsageStore {
     return summarize(this.load(w.prevFrom), q.range, q.filter, q.now)
   }
 
-  list(q: UsageQuery & { offset: number; limit: number }): UsagePage {
+  list(q: UsageQuery & UsagePaging): UsagePage {
     const w = rangeWindow(q.range, q.now)
-    return listRecords(this.load(w.from), q.range, q.filter, q.now, q.offset, q.limit)
+    return listRecords(this.load(w.from), q.range, q.filter, q.now, q.offset, q.limit, q.view)
   }
 
   csv(q: UsageQuery): string {

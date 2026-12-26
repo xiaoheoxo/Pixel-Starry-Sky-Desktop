@@ -18,7 +18,7 @@ import {
 import { withCallTiming } from '@/features/usage/remoteSummary'
 import { USAGE_METRICS, type UsageMetric } from '@/features/usage/chartGeometry'
 import { setChartMetric, useChartPrefs } from '@/features/usage/chartStyle'
-import { COST_MISSING } from '@pixelsky/protocol'
+import { COST_MISSING, type UsageRecordView } from '@pixelsky/protocol'
 import { DIMENSION_LABEL, dimLabel } from '@/features/usage/format'
 import type { UsageBucket, UsageDimension, UsageFilter, UsageRange, UsageRangeId } from '@/features/usage/types'
 import { CustomRangeButton } from './CustomRange'
@@ -27,8 +27,8 @@ import { UsageChart, metricLabel } from './UsageChart'
 import { UsageHeatmap } from './UsageHeatmap'
 import { Distribution } from './Distribution'
 import { KpiCards } from './KpiCards'
-import { RecordsTable } from './RecordsTable'
 import {
+  RecordsTable,
   RemoteCallsPlaceholder,
   RemoteCallsSignInPlaceholder,
   RemoteCallsTable,
@@ -36,7 +36,7 @@ import {
   defaultCallView,
   needsCallRange,
   type CallView,
-} from './RemoteCallsTable'
+} from './CallsTable'
 
 const MODE_OPTIONS: Array<SegmentedOption<'local' | 'account'>> = [
   {
@@ -96,6 +96,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const [offset, setOffset] = useState(0)
   const [chosenMode, setMode] = useState<'local' | 'account' | null>(null)
   const [view, setView] = useState<CallView>(defaultCallView)
+  const [localView, setLocalView] = useState<UsageRecordView>(defaultCallView)
   const [accountOffset, setAccountOffset] = useState(0)
   const [confirmClear, setConfirmClear] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -106,7 +107,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const [busy, setBusy] = useState(false)
   /** 导出 / 清空没做成的原因（清空失败时记录还在，不能看起来像清掉了） */
   const [actionError, setActionError] = useState<string | null>(null)
-  const { summary, page, error } = useUsage({ range, filter }, offset)
+  const { summary, page, error, loading, models } = useUsage({ range, filter }, offset, localView)
   const { exportCsv, clear } = useUsageActions()
   const acc = useAccount()
   const signedIn = acc.status === 'signed-in' || (acc.status === 'signing-in' && acc.user !== null)
@@ -139,6 +140,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   )
 
   const changeRange = (r: UsageRange) => {
+    setLocalView(defaultCallView)
     setRange(r)
     setOffset(0)
     setAccountOffset(0)
@@ -150,6 +152,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
     setAccountOffset(0)
   }
   const changeMode = (m: 'local' | 'account') => {
+    setLocalView(defaultCallView)
     setMode(m)
     setView(defaultCallView)
     setOffset(0)
@@ -371,10 +374,22 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
                 />
               )}
             </Panel>
-            <div data-usage-details="">
-              <Panel>
-                <RecordsTable page={page} pageSize={PAGE_SIZE} onPage={setOffset} onOpenSession={onOpenSession} />
-              </Panel>
+            <div className="account-usage" data-usage-details="">
+              <RecordsTable
+                page={page}
+                pageSize={PAGE_SIZE}
+                onPage={setOffset}
+                onOpenSession={onOpenSession}
+                loading={loading}
+                view={localView}
+                change={v => {
+                  setLocalView(v)
+                  setOffset(0)
+                }}
+                models={models}
+                model={filter.model}
+                onPickModel={model => changeFilter({ ...filter, model })}
+              />
             </div>
             <p className="text-meta text-fg-faint">{tr('settings.usage.UsageSection.recordsStayOnThis')} </p>
           </div>

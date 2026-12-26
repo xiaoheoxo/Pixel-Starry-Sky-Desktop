@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   CalendarDays,
   ChevronDown,
@@ -17,18 +17,30 @@ import {
   CodeXml,
   CircleHelp,
 } from 'lucide-react'
-import { CopyButton, EngineIcon, IconButton, Popover, Segmented, Select } from '@/ui'
+import { ENGINES, inputTokens, sortUsageRows, type UsageRecordView } from '@pixelsky/protocol'
+import { readStoredFlag, readStoredJson } from '@/features/settings/storedValue'
+import { RecordDetail, outcomes, RecordProvider, sessionTitle } from './LocalRecord'
+import { CopyButton, EngineIcon, IconButton, Popover, Segmented, Select, Switch } from '@/ui'
 import { scrollInPane, scrollPaneOf } from '@/ui/scrollInPane'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, getLocale, type TranslationKey } from '@/i18n/core'
 import { prettyModelName } from '@/features/settings/models/menuModelRules'
-import { cacheHitRate } from '../aggregate'
+import { cacheHitRate, costState, outputSpeed } from '../aggregate'
 import { callSpeed } from '../remoteSummary'
-import { actualMoney, dimLabel, formatCost, formatDuration, formatTokens, formatFirstToken } from '../format'
+import {
+  costHint,
+  formatRecordCost,
+  actualMoney,
+  dimLabel,
+  formatCost,
+  formatDuration,
+  formatTokens,
+  formatFirstToken,
+} from '../format'
 import { tokenMixText } from '../tokenKinds'
 import type { RemoteCall, RemoteCallPage, CallStatus } from '../remote-types'
-import type { UsageRange, UsageRangeId } from '../types'
-import { SpeedCell, UsageDetailCard, type UsageColumn } from './UsageTable'
+import type { UsagePage, UsageRecord, UsageRange, UsageRangeId } from '../types'
+import { CostCell, SpeedCell, UsageDetailCard, type UsageColumn } from './UsageTable'
 import './remoteCalls.css'
 
 const CLIENT_LABEL: Record<RemoteCall['client'], string> = {
@@ -52,11 +64,20 @@ const statuses: Record<CallStatus, TranslationKey> = {
 const clientIcons = { 'pixelsky-desktop': Monitor, 'jucode-cli': Terminal, api: CodeXml, unknown: CircleHelp }
 const count = (n: number) => n.toLocaleString('en-US')
 const short = (n: number) => formatTokens(n).replace('k', 'K')
-const input = (c: RemoteCall) => c.input + c.cacheRead + c.cacheWrite
-const agent = (c: RemoteCall) =>
-  c.engine ? dimLabel('engine', c.engine) : (CLIENT_LABEL[c.client] ?? CLIENT_LABEL.unknown)
-const requested = (c: RemoteCall) => c.requestedModel || c.model
-const actual = (c: RemoteCall) => c.actualModel || (c.requestedModel ? c.model : null)
+type CallRow = RemoteCall | UsageRecord
+const local = (c: CallRow): c is UsageRecord => 'outcome' in c
+const time = (c: CallRow) => (local(c) ? c.endedAt : c.createdAt)
+const speed = (c: CallRow) => (local(c) ? outputSpeed(c) : callSpeed(c))
+const fast = (c: CallRow) => (local(c) ? c.tier?.endsWith('+fast') : c.fast)
+const engines = Object.values(ENGINES)
+const engineInfo = (c: CallRow) => engines.find(e => e.id === c.engine)
+const agent = (c: CallRow) => {
+  if (c.engine === 'pixel') return dimLabel('engine', c.engine)
+  if (c.engine) return engineInfo(c)?.name ?? c.engine
+  return local(c) ? CLIENT_LABEL.unknown : (CLIENT_LABEL[c.client] ?? CLIENT_LABEL.unknown)
+}
+const requested = (c: CallRow) => (local(c) ? c.model : c.requestedModel || c.model)
+const actual = (c: CallRow) => c.actualModel || (!local(c) && c.requestedModel ? c.model : null)
 const protocol = (c: RemoteCall) =>
   [
     c.protocol,
@@ -74,18 +95,19 @@ const plan = (c: RemoteCall) =>
 const profile = (c: RemoteCall) => c.keyName?.replace(/^像素星空 · /, '') || tr('usageCalls.account')
 const provider = (c: RemoteCall) => tr('modelChannels.short.platform') + ' · ' + profile(c)
 const money = (c: RemoteCall) => (c.status === 'success' ? c.costUsd : null)
-const timestamp = (c: RemoteCall) => new Date(c.createdAt).toLocaleString(getLocale(), { hour12: false })
+const timestamp = (c: CallRow) => new Date(time(c)).toLocaleString(getLocale(), { hour12: false })
 const datePart = (t: number) =>
   new Date(t).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }).replace('/', '-')
 
-function AgentCell({ call }: { call: RemoteCall }) {
-  const Icon = clientIcons[call.client] ?? CircleHelp
+function AgentCell({ call }: { call: CallRow }) {
+  const engine = engineInfo(call)?.id
+  const Icon = local(call) ? Monitor : (clientIcons[call.client] ?? CircleHelp)
   return (
     <span className="agent">
-      {call.engine === 'codex' ? (
+      {engine === 'codex' ? (
         <CodexMark />
-      ) : call.engine ? (
-        <EngineIcon engine={call.engine} size={18} />
+      ) : engine ? (
+        <EngineIcon engine={engine} size={18} />
       ) : (
         <Icon size={17} strokeWidth={1.6} />
       )}
@@ -127,13 +149,15 @@ function ProviderCell({ call: c }: { call: RemoteCall }) {
   )
 }
 
-type CallColumn = UsageColumn<RemoteCall> & {
+// 仅账号账单在渲染进程排序。本机由引擎用相同的列键先排序再分页。
+type CallColumn = UsageColumn<CallRow> & {
+  key: UsageRecordView['sort']
   weight: number
   compact: number
   value: (c: RemoteCall) => number | string | null
 }
 function column(
-  key: string,
+  key: CallColumn['key'],
   label: TranslationKey | 'AGENT',
   weight: number,
   compact: number,
@@ -166,10 +190,10 @@ export const COLUMNS: CallColumn[] = [
     4,
     c => c.createdAt,
     c => {
-      const d = new Date(c.createdAt)
+      const d = new Date(time(c))
       return (
         <span className="time-value">
-          {d.toDateString() !== new Date().toDateString() && <small>{datePart(c.createdAt)}</small>}
+          {d.toDateString() !== new Date().toDateString() && <small>{datePart(time(c))}</small>}
           {d.toTimeString().slice(0, 8)}
         </span>
       )
@@ -184,7 +208,7 @@ export const COLUMNS: CallColumn[] = [
     7.35,
     requested,
     c => <span>{prettyModelName(requested(c))}</span>,
-    c => c.requestedModel || tr('usageCalls.bill') + ' · ' + c.model,
+    c => (local(c) ? c.model : c.requestedModel || tr('usageCalls.bill') + ' · ' + c.model),
   ),
   column(
     'provider',
@@ -192,8 +216,8 @@ export const COLUMNS: CallColumn[] = [
     2.48,
     12.1,
     provider,
-    c => <ProviderCell call={c} />,
-    c => [provider(c), plan(c), protocol(c)].filter(Boolean).join(' · '),
+    c => (local(c) ? <RecordProvider record={c} /> : <ProviderCell call={c} />),
+    c => (local(c) ? undefined : [provider(c), plan(c), protocol(c)].filter(Boolean).join(' · ')),
   ),
   column(
     'actual',
@@ -204,18 +228,20 @@ export const COLUMNS: CallColumn[] = [
     c => (
       <span className="effective">
         <span>{actual(c) ? prettyModelName(actual(c)!) : '—'}</span>
-        {c.fast && <Zap size={12} fill="currentColor" aria-label={tr('usageCalls.fast')} />}
+        {fast(c) && <Zap size={12} fill="currentColor" aria-label={tr('usageCalls.fast')} />}
       </span>
     ),
-    c => c.actualModel || (c.requestedModel ? tr('usageCalls.bill') + ' · ' + c.model : tr('usageCalls.noActual')),
+    c =>
+      c.actualModel ||
+      (!local(c) && c.requestedModel ? tr('usageCalls.bill') + ' · ' + c.model : tr('usageCalls.noActual')),
   ),
   column(
     'total',
     'usageCalls.input',
     1.3,
     6.6,
-    input,
-    c => short(input(c)),
+    inputTokens,
+    c => short(inputTokens(c)),
     c => tokenMixText(c, count, '\n'),
     'usageCalls.inputHint',
   ),
@@ -238,7 +264,7 @@ export const COLUMNS: CallColumn[] = [
       const rate = cacheHitRate(c)
       return rate === null ? '—' : (rate * 100).toFixed(2) + '%'
     },
-    c => count(c.cacheRead) + ' / ' + count(input(c)),
+    c => count(c.cacheRead) + ' / ' + count(inputTokens(c)),
     'usageColumns.cacheHitHelp',
   ),
   column(
@@ -247,15 +273,29 @@ export const COLUMNS: CallColumn[] = [
     1.08,
     5.35,
     money,
-    c => (money(c) === null ? '—' : <span className="money">{actualMoney(c.costUsd!)}</span>),
-    c => formatCost(money(c), 'platform', c.billing),
+    c =>
+      local(c) ? (
+        <span className={c.costUsd === null ? 'missing' : 'money'}>
+          <CostCell text={formatRecordCost(c)} />
+        </span>
+      ) : money(c) === null ? (
+        '—'
+      ) : (
+        <span className="money">{actualMoney(c.costUsd!)}</span>
+      ),
+    c =>
+      local(c)
+        ? c.costUsd === null
+          ? costHint(costState(c))
+          : formatRecordCost(c)
+        : formatCost(money(c), 'platform', c.billing),
   ),
   column(
     'firstTokenMs',
     'usageCalls.first',
     0.84,
     4,
-    c => c.firstTokenMs,
+    c => c.firstTokenMs ?? null,
     c => formatFirstToken(c.firstTokenMs),
     c => (c.firstTokenMs == null ? '—' : count(c.firstTokenMs) + ' ms'),
     'usageColumns.firstTokenHelp',
@@ -267,7 +307,7 @@ export const COLUMNS: CallColumn[] = [
     2.66,
     c => c.durationMs,
     c => (
-      <span className={c.durationMs >= 30000 ? 'slow' : c.durationMs >= 18000 ? 'warm' : ''}>
+      <span className={local(c) ? '' : c.durationMs >= 30000 ? 'slow' : c.durationMs >= 18000 ? 'warm' : ''}>
         {c.durationMs < 10000 ? formatFirstToken(c.durationMs) : formatDuration(c.durationMs)}
       </span>
     ),
@@ -282,63 +322,63 @@ export const COLUMNS: CallColumn[] = [
     callSpeed,
     c => (
       <span>
-        <SpeedCell speed={callSpeed(c)} />
+        <SpeedCell speed={speed(c)} />
       </span>
     ),
     c => {
-      const v = callSpeed(c)
+      const v = speed(c)
       return v === null ? '—' : v.toFixed(2) + ' tok/s'
     },
     'usageColumns.speedHelp',
   ),
   column(
-    'httpStatus',
+    'status',
     'usageCalls.status',
     0.61,
     3,
     c => c.httpStatus,
     c => (
-      <span className={'result ' + c.status}>
+      <span className={'result ' + (local(c) ? c.outcome : c.status)}>
         <i />
-        {c.httpStatus || '—'}
+        {local(c) ? tr(outcomes[c.outcome]) : c.httpStatus || '—'}
       </span>
     ),
-    c => tr(statuses[c.status] ?? statuses.error),
+    c => tr(local(c) ? outcomes[c.outcome] : (statuses[c.status] ?? statuses.error)),
     'usageCalls.statusHint',
   ),
 ]
 
-export interface CallView {
-  status: CallStatus | 'all'
-  sort: string
-  dir: number
-}
-export const defaultCallView: CallView = { status: 'all', sort: 'time', dir: -1 }
-export const needsCallRange = (v: CallView) => v.status !== 'all' || v.sort !== 'time' || v.dir !== -1
+type TableView<S extends string> = Omit<UsageRecordView, 'status'> & { status: S | 'all' }
+export type CallView = TableView<CallStatus>
+export const defaultCallView = { status: 'all', sort: 'time', dir: -1 } as const
+export const needsCallRange = (v: TableView<string>) => v.status !== 'all' || v.sort !== 'time' || v.dir !== -1
 
 function sortedCalls(calls: RemoteCall[], view: CallView, locale: string) {
   const field = COLUMNS.find(c => c.key === view.sort) ?? COLUMNS[0]
-  return calls
-    .filter(c => view.status === 'all' || c.status === view.status)
-    .map(c => ({ call: c, v: field.value(c) }))
-    .sort(({ v: x }, { v: y }) => {
-      if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1
-      return (
-        view.dir * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), locale))
-      )
-    })
-    .map(r => r.call)
+  return sortUsageRows(
+    calls.filter(c => view.status === 'all' || c.status === view.status),
+    field.value,
+    view.dir,
+    locale,
+  )
 }
-const allKeys = COLUMNS.map(c => c.key)
-const columnPreference = 'pixelsky.usage-hidden-columns'
-function readColumns(): string[] {
-  try {
-    const hidden: unknown = JSON.parse(localStorage.getItem(columnPreference) ?? '[]')
-    if (Array.isArray(hidden)) return allKeys.filter(k => !hidden.includes(k))
-  } catch {
-    /* 损坏的配置使用默认列。 */
-  }
-  return allKeys
+const allKeys: string[] = COLUMNS.map(c => c.key)
+const sessionPreference = 'pixelsky.usage-show-session'
+function readColumns(key: string): string[] {
+  const hidden = readStoredJson<unknown>(key, [])
+  return Array.isArray(hidden)
+    ? allKeys.filter(k => !hidden.includes(k) && !(k === 'status' && hidden.includes('httpStatus')))
+    : allKeys
+}
+const localHelp: Partial<Record<CallColumn['key'], TranslationKey>> = {
+  speed: 'usageColumns.speedHelpLocal',
+  firstTokenMs: 'usageColumns.firstTokenHelpLocal',
+  durationMs: 'usageColumns.durationHelpLocal',
+  status: 'settings.usage.RecordsTable.outcome',
+}
+function columnHelp(col: CallColumn, records: boolean) {
+  const key = records && localHelp[col.key]
+  return key ? tr(key) : col.help
 }
 const pairs = [[0, 1], [2, 4], [3], [5], [6], [7], [8], [9, 10], [11], [12]]
 const pairWeights = [7.8, 7.65, 12.24, 6.65, 3, 5.15, 4.6, 4.43, 4.56, 2.97]
@@ -347,9 +387,30 @@ function pairLabel(first: CallColumn, second: CallColumn) {
   if (first.key === 'firstTokenMs') return tr('usageCalls.timingPair')
   return first.label + ' / ' + second.label
 }
-function layout(cols: string[]) {
+// 本机的一轮常持续数分钟，耗时比平台单次调用长。展示所属时把更多宽度留给模型列。
+const localWidths: Partial<Record<CallColumn['key'], number>> = {
+  agent: 1.6,
+  requested: 1.57,
+  provider: 2.32,
+  actual: 1.1,
+  output: 0.65,
+  durationMs: 0.88,
+  status: 0.69,
+}
+const sessionWidths = { ...localWidths, requested: 2.06, provider: 2.04, actual: 0.95 }
+
+function layout(cols: string[], records: boolean, withSession: boolean) {
   const present = (i: number) => cols.includes(COLUMNS[i].key)
-  const tracks = (key: 'weight' | 'compact') => COLUMNS.flatMap((c, i) => (present(i) ? [c[key] + 'fr'] : [])).join(' ')
+  const widths = withSession ? sessionWidths : localWidths
+  const tracks = (key: 'weight' | 'compact') =>
+    COLUMNS.filter((_, i) => present(i))
+      .map(c => {
+        const width = records ? (widths[c.key] ?? c.weight) : c[key]
+        if (records && c.key === 'agent') return `minmax(97px, ${width}fr)`
+        if (records && c.key === 'total') return `minmax(80px, ${width}fr)`
+        return width + 'fr'
+      })
+      .join(' ')
   const folded: Record<number, { label: string | null; extra: boolean; style: CSSProperties }> = {}
   const paired: string[] = []
   for (const [n, group] of pairs.entries()) {
@@ -377,7 +438,9 @@ function layout(cols: string[]) {
   }
 }
 type CallGrid = ReturnType<typeof layout>
-function ColumnChooser({
+function ColumnChooser<S extends string>({
+  records,
+  options,
   cols,
   update,
   status,
@@ -385,12 +448,14 @@ function ColumnChooser({
 }: {
   cols: string[]
   update: (v: string[]) => void
-  status: CallView['status']
-  onStatus: (v: CallView['status']) => void
+  records: boolean
+  options: Array<{ value: S; label: string }>
+  status: S | 'all'
+  onStatus: (v: S | 'all') => void
 }) {
-  const displayOptions: Array<{ value: CallView['status']; label: string }> = [
+  const displayOptions: Array<{ value: S | 'all'; label: string }> = [
     { value: 'all', label: tr('usageCalls.all') },
-    ...(['success', 'rate_limited', 'error'] as const).map(value => ({ value, label: tr(statuses[value]) })),
+    ...options,
   ]
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
@@ -412,7 +477,9 @@ function ColumnChooser({
         <Columns3 size={14} strokeWidth={1.7} />
         <span>{tr('usageCalls.columns')}</span>
         {!isAll && <span className="chosen-count">{cols.length}</span>}
-        {status !== 'all' && <span className="current-status">{tr(statuses[status])}</span>}
+        {status !== 'all' && (
+          <span className="current-status">{options.find(option => option.value === status)?.label}</span>
+        )}
         <ChevronDown size={14} strokeWidth={1.5} />
       </button>
       <Popover
@@ -437,13 +504,13 @@ function ColumnChooser({
           </button>
         </div>
         <div className="check-grid">
-          {COLUMNS.map(({ key: id, label, help: desc }) => (
-            <label key={id} title={desc}>
-              <input type="checkbox" checked={cols.includes(id)} onChange={() => toggle(id)} />
+          {COLUMNS.map(col => (
+            <label key={col.key} title={columnHelp(col, records)}>
+              <input type="checkbox" checked={cols.includes(col.key)} onChange={() => toggle(col.key)} />
               <span aria-hidden="true">
                 <Check size={12} strokeWidth={2.8} />
               </span>
-              {label}
+              {col.label}
             </label>
           ))}
         </div>
@@ -465,10 +532,22 @@ function ColumnChooser({
   )
 }
 
-function Head({ view, change, grid }: { view: CallView; change: (v: CallView) => void; grid: CallGrid }) {
+function Head<S extends string>({
+  view,
+  change,
+  grid,
+  records,
+}: {
+  view: TableView<S>
+  change: (v: TableView<S>) => void
+  grid: CallGrid
+  records: boolean
+}) {
   return (
     <div role="row" className="record-grid record-head">
-      {COLUMNS.map(({ key: id, label, help }, i) => {
+      {COLUMNS.map((col, i) => {
+        const { key: id, label } = col
+        const help = columnHelp(col, records)
         if (!grid.present(i)) return null
         const active = view.sort === id
         const Icon = active ? (view.dir === 1 ? ArrowUp : ArrowDown) : ChevronsUpDown
@@ -483,7 +562,7 @@ function Head({ view, change, grid }: { view: CallView; change: (v: CallView) =>
           >
             <button
               type="button"
-              onClick={() => change({ ...view, sort: id, dir: active ? -view.dir : i > 0 && i < 5 ? 1 : -1 })}
+              onClick={() => change({ ...view, sort: id, dir: (active ? view.dir === -1 : i > 0 && i < 5) ? 1 : -1 })}
               title={[help || label, tr('usageCalls.sort')].join(' · ')}
             >
               <span className={folded ? 'full-label' : ''}>{label}</span>
@@ -497,14 +576,12 @@ function Head({ view, change, grid }: { view: CallView; change: (v: CallView) =>
   )
 }
 
-interface TableProps {
-  page: RemoteCallPage
+interface TableProps<S extends string> {
   pageSize: number
-  offset: number
   loading: boolean
   onPage: (offset: number) => void
-  view: CallView
-  change: (v: CallView) => void
+  view: TableView<S>
+  change: (v: TableView<S>) => void
   model?: string
   models: string[]
   onPickModel: (model?: string) => void
@@ -512,8 +589,57 @@ interface TableProps {
 
 export function RemoteCallsTable({
   page,
-  pageSize,
   offset,
+  ...props
+}: TableProps<CallStatus> & { page: RemoteCallPage; offset: number }) {
+  const { locale } = useI18n()
+  const { view, pageSize } = props
+  const all = needsCallRange(view)
+  const list = useMemo(
+    () => (all ? sortedCalls(page.calls, view, locale) : page.calls),
+    [all, page.calls, view, locale],
+  )
+  const start = all ? offset : page.offset
+  return (
+    <CallsTable
+      {...props}
+      models={all ? [...props.models, ...page.calls.map(c => c.model)] : props.models}
+      rows={all ? list.slice(start, start + pageSize) : list.slice(0, pageSize)}
+      total={all ? list.length : page.total}
+      start={start}
+      options={(['success', 'rate_limited', 'error'] as const).map(value => ({ value, label: tr(statuses[value]) }))}
+      detail={c => <CallDetail c={c} />}
+    />
+  )
+}
+
+export function RecordsTable({
+  page,
+  onOpenSession,
+  ...props
+}: TableProps<UsageRecord['outcome']> & {
+  page: UsagePage
+  onOpenSession: (sessionId: string) => void
+}) {
+  useI18n()
+  return (
+    <CallsTable
+      {...props}
+      rows={page.records}
+      start={page.offset}
+      total={page.total}
+      options={(['completed', 'interrupted', 'failed'] as const).map(value => ({ value, label: tr(outcomes[value]) }))}
+      detail={r => <RecordDetail r={r} onOpenSession={onOpenSession} />}
+      conversation={sessionTitle}
+    />
+  )
+}
+
+function CallsTable<R extends CallRow, S extends string>({
+  rows,
+  total,
+  start,
+  pageSize,
   loading,
   onPage,
   view,
@@ -521,28 +647,50 @@ export function RemoteCallsTable({
   model,
   models,
   onPickModel,
-}: TableProps) {
-  const { locale } = useI18n()
-  const [cols, update] = useState(readColumns)
+  detail,
+  options,
+  conversation,
+}: TableProps<S> & {
+  rows: R[]
+  total: number
+  start: number
+  options: Array<{ value: S; label: string }>
+  detail: (row: R) => ReactNode
+  conversation?: (row: R) => string
+}) {
+  useI18n()
+  const records = !!conversation
+  const title = tr(
+    records ? 'settings.usage.UsageSection.localRecords' : 'settings.usage.RemoteCallsTable.accountRequests',
+  )
+  const columnPreference = records ? 'pixelsky.usage-hidden-local-columns' : 'pixelsky.usage-hidden-columns'
+  const [cols, update] = useState(() => readColumns(columnPreference))
+  const [showTitle, setShowTitle] = useState(() => records && readStoredFlag(sessionPreference))
+  const withSession = showTitle && cols.includes('requested')
   const [open, setOpen] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
-  const grid = layout(cols)
-  const all = needsCallRange(view)
-  const list = useMemo(
-    () => (all ? sortedCalls(page.calls, view, locale) : page.calls.slice(0, pageSize)),
-    [all, page.calls, view, locale, pageSize],
-  )
-  const total = all ? list.length : page.total
-  const start = all ? offset : page.offset
-  const rows = all ? list.slice(start, start + pageSize) : list
+  const grid = layout(cols, records, withSession)
   const end = start + rows.length
+  function toggleSession(on: boolean) {
+    if (on && !cols.includes('requested')) setColumns([...cols, 'requested'])
+    saveSession(on)
+  }
+  function saveSession(on: boolean) {
+    setShowTitle(on)
+    try {
+      localStorage.setItem(sessionPreference, String(on))
+    } catch {
+      /* 存储不可用时保留当前选择 */
+    }
+  }
   const modelOptions = [
     { value: '', label: tr('usageCalls.allModels') },
-    ...Array.from(new Set([...models, ...page.calls.map(c => c.model), model]))
+    ...Array.from(new Set([...models, ...rows.map(c => c.model), model]))
       .filter((id): id is string => !!id)
       .map(id => ({ value: id, label: prettyModelName(id) })),
   ]
   function setColumns(v: string[]) {
+    if (withSession && !v.includes('requested')) saveSession(false)
     update(v)
     try {
       localStorage.setItem(columnPreference, JSON.stringify(allKeys.filter(k => !v.includes(k))))
@@ -561,15 +709,21 @@ export function RemoteCallsTable({
     resetPosition()
     onPage(target)
   }
-  function changeView(next: CallView) {
+  function changeView(next: TableView<S>) {
     resetPosition()
     change(next)
   }
   return (
-    <div ref={box} className="call-panel" data-call-table="" aria-busy={loading}>
+    <div ref={box} className="call-panel" data-call-table={records ? 'local' : 'account'} aria-busy={loading}>
       <div className="call-toolbar">
-        <h3>{tr('settings.usage.RemoteCallsTable.accountRequests')}</h3>
+        <h3>{title}</h3>
         <div className="filters">
+          {records && (
+            <label className="scope-select ownership" title={tr('usageCalls.sessionHint')}>
+              <span>{tr('usageCalls.showSession')}</span>
+              <Switch checked={withSession} label={tr('usageCalls.showSession')} size="sm" onChange={toggleSession} />
+            </label>
+          )}
           <Select
             className={'scope-select ' + (model ? 'active-filter' : '')}
             label={tr('usageCalls.modelFilter')}
@@ -581,6 +735,8 @@ export function RemoteCallsTable({
             }}
           />
           <ColumnChooser
+            records={records}
+            options={options}
             cols={cols}
             update={setColumns}
             status={view.status}
@@ -613,19 +769,22 @@ export function RemoteCallsTable({
           <div
             className={
               'calls' +
+              (withSession ? ' with-session' : '') +
               (cols.length !== COLUMNS.length ? ' customized' : '') +
               (cols.includes('provider') ? '' : ' lean')
             }
             role="table"
-            aria-label={tr('settings.usage.RemoteCallsTable.accountRequests')}
+            aria-label={title}
             aria-colcount={cols.length}
             style={grid.style}
           >
-            <Head view={view} change={changeView} grid={grid} />
+            <Head records={records} view={view} change={changeView} grid={grid} />
             {loading && (
               <div className="call-busy" role="status">
                 {tr('usageCalls.loading')}
-                {all && <button onClick={() => changeView(defaultCallView)}>{tr('usageCalls.stop')}</button>}
+                {!records && needsCallRange(view) && (
+                  <button onClick={() => changeView(defaultCallView)}>{tr('usageCalls.stop')}</button>
+                )}
               </div>
             )}
             {rows.map(c => {
@@ -662,6 +821,11 @@ export function RemoteCallsTable({
                             key={col.key}
                           >
                             {col.render(c)}
+                            {withSession && conversation && col.key === 'requested' && (
+                              <span className="session-title" title={conversation(c)}>
+                                {conversation(c)}
+                              </span>
+                            )}
                           </div>
                         ),
                     )}
@@ -669,7 +833,7 @@ export function RemoteCallsTable({
                   {active && (
                     <div className="call-detail usage-expand" role="row">
                       <div role="cell" aria-colspan={cols.length}>
-                        <CallDetail c={c} />
+                        {detail(c)}
                       </div>
                     </div>
                   )}
