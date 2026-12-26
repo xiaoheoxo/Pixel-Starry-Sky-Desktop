@@ -2,6 +2,7 @@
 // @路径 是项目里存在的文件时显示成文件标签，单击打开、双击在文件夹中显示（判断和打开由 PathLinksProvider 提供，docs/ui/path-click.md）；
 // 从编辑器引用的代码（docs/ui/editor-quote.md）开头那行「路径#L12-18」和 @路径#L12-18 也是文件标签，带行号，点击跳到第一行。
 import { FileText } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { pathData, usePathClick, usePathTarget } from '@/ui/markdown/pathLinks'
 import { quoteHeading } from '../quote'
 
@@ -86,7 +87,15 @@ function Mention({ text, path, lines }: { text: string; path: string; lines?: { 
   )
 }
 
-export function UserText({ text, leading = true }: { text: string; leading?: boolean }) {
+export function UserText({
+  text,
+  leading = true,
+  renderText,
+}: {
+  text: string
+  leading?: boolean
+  renderText?: (text: string) => ReactNode
+}) {
   return (
     <>
       {userTextParts(text, leading).map((p, i) =>
@@ -96,6 +105,8 @@ export function UserText({ text, leading = true }: { text: string; leading?: boo
           </span>
         ) : p.kind === 'mention' ? (
           <Mention key={i} text={p.text} path={p.path} lines={p.lines} />
+        ) : renderText ? (
+          <span key={i}>{renderText(p.text)}</span>
         ) : (
           p.text
         ),
