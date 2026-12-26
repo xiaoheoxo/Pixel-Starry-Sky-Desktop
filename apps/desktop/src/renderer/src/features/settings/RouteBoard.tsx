@@ -1,0 +1,397 @@
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, X } from 'lucide-react'
+import { QUOTA_WINDOW_MINS, type UsageRecord } from '@pixelsky/protocol'
+import { EngineIcon, IconButton, Logo, Popover, Button } from '@/ui'
+import { useMinuteNow, useQuotaSource } from '@/features/session/quota/quotaStore'
+import { quotaEntries, resetFull, windowShort, type QuotaEntry } from '@/features/session/quota/quotaModel'
+import { useNow } from '@/features/session/live/stepClock'
+import { formatDuration } from '@/features/usage/format'
+import { SpeedCell, UsageDetailCard } from '@/features/usage/settings/UsageTable'
+import { agentName, recentSpeeds, type RouteAccount, type RoutePath } from './routeModel'
+
+type OnOpen = (sessionId: string) => void
+
+function Equalizer() {
+  return (
+    <span className="rt-eq" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  )
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  const id = useId()
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const heights = values.map(value => (max === min ? 13 : 21 - (16 * (value - min)) / (max - min)))
+  const points = heights.map((y, i) => (63 * i) / (values.length - 1) + ',' + y).join(' ')
+  return (
+    <svg aria-hidden="true" className="rt-spark" width="66" height="26" viewBox="0 0 66 26">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".20" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={'0,26 ' + points + ' 63,26'} fill={'url(#' + id + ')'} />
+      <polyline points={points} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" fill="none" />
+      <circle r="2.2" cx="63" cy={heights[heights.length - 1]} fill="currentColor" />
+    </svg>
+  )
+}
+
+function meterName(entry: QuotaEntry) {
+  if (entry.durationMins === QUOTA_WINDOW_MINS.fiveHour) return '5 小时'
+  if (entry.durationMins === QUOTA_WINDOW_MINS.week) return '7 天'
+  return windowShort(entry.durationMins) || entry.label
+}
+
+function Quotas({ account, details = false }: { account: RouteAccount; details?: boolean }) {
+  const { quota, loading } = useQuotaSource(account.quota ?? null, account.email ?? null, account.accountId)
+  const now = useMinuteNow()
+  const entries = quota ? quotaEntries(quota, now) : []
+  const message = loading ? '正在读取额度…' : '暂无额度数据'
+  if (details)
+    return (
+      <div className="rt-resets">
+        <b>{[account.group, account.name, account.plan].filter(Boolean).join(' · ')}</b>
+        {entries.map(e => (
+          <div key={e.id}>
+            <span>
+              {e.model ? e.label : meterName(e)}已用 {Math.round(e.percent)}%
+            </span>
+            {e.resetsAt && <span>{resetFull(e.resetsAt, now)}</span>}
+          </div>
+        ))}
+        {!entries.length && account.quota && <span>{message}</span>}
+      </div>
+    )
+  const meters = entries.filter(e => e.kind === 'window')
+  const short = meters.find(e => e.durationMins === QUOTA_WINDOW_MINS.fiveHour)
+  const week = meters.find(e => e.durationMins === QUOTA_WINDOW_MINS.week)
+  const shown = short && week ? [short, week] : meters.slice(0, 2)
+  if (!shown.length) return <span className="rt-no-meter">{entries.length ? '查看模型额度' : message}</span>
+  return (
+    <span className="rt-meters">
+      {shown.map(e => {
+        const label = meterName(e),
+          pct = Math.round(e.percent) + '%'
+        return (
+          <span
+            key={e.id}
+            className="rt-quota"
+            title={label + '已用 ' + pct + (e.resetsAt ? ' · ' + resetFull(e.resetsAt, now) : '')}
+          >
+            <span>
+              {label}
+              <span className="rt-used">已用</span>
+            </span>
+            <i>
+              <b style={{ width: pct }} />
+            </i>
+            <span>{pct}</span>
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+export function RouteDetails({ path, onOpenSession }: { path: RoutePath; onOpenSession: OnOpen }) {
+  const now = useNow(!!path.startedAt)
+  return (
+    <UsageDetailCard
+      fields={[
+        ['智能体', agentName(path.engine)],
+        ['模型', path.model || '默认模型'],
+        ['推理强度', path.effort || '默认'],
+        ['调用账号', path.account.name],
+        ['开始时间', path.startedAt ? new Date(path.startedAt).toLocaleTimeString() : '—'],
+        ['耗时', path.startedAt ? formatDuration(Math.max(0, now - path.startedAt)) : '—'],
+      ]}
+      footer={
+        <div className="rt-foot">
+          <span>进行中</span>
+          <Button variant="ghost" onClick={() => onOpenSession(path.id)}>
+            打开对话
+          </Button>
+        </div>
+      }
+    />
+  )
+}
+
+function Info({
+  path,
+  accountRow = false,
+  children,
+  onOpenSession,
+}: {
+  path: RoutePath
+  accountRow?: boolean
+  children: ReactNode
+  onOpenSession: OnOpen
+}) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const { account } = path
+  return (
+    <>
+      <button
+        type="button"
+        ref={anchor}
+        className={accountRow ? 'rt-account-btn' : 'rt-agent-btn'}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+      >
+        {children}
+      </button>
+      <Popover
+        anchor={anchor}
+        role="dialog"
+        aria-label={accountRow ? '账号额度' : '调用详情'}
+        open={open}
+        onClose={() => setOpen(false)}
+        offset={8}
+        align={accountRow ? 'end' : 'start'}
+        className="rt-info"
+        bare
+      >
+        <div className="rt-heading">
+          <EngineIcon engine={accountRow ? account.icon : path.engine} size={19} />
+          <strong>{accountRow ? account.name : path.task}</strong>
+          <IconButton icon={X} label="关闭详情" onClick={() => setOpen(false)} />
+        </div>
+        {!accountRow && path.live && <RouteDetails path={path} onOpenSession={onOpenSession} />}
+        <Quotas account={account} details />
+      </Popover>
+    </>
+  )
+}
+type Wire = { d: string; key: string; call: RoutePath }
+function Wires({ visible, folded, focus }: { visible: RoutePath[]; folded: string[]; focus: string | null }) {
+  const surface = useRef<SVGSVGElement>(null)
+  const [paths, setPaths] = useState<Wire[]>([])
+  useLayoutEffect(() => {
+    const el = surface.current?.parentElement
+    if (!el) return
+    const draw = () => {
+      const rect = el.getBoundingClientRect()
+      if (!rect.width) return
+      const sx = el.offsetWidth / rect.width,
+        sy = el.offsetHeight / rect.height
+      const pins = new Map<string, { x: number; y: number }>()
+      for (const pin of el.querySelectorAll<HTMLElement>('[data-pin]')) {
+        const r = pin.getBoundingClientRect()
+        if (r.width)
+          pins.set(pin.dataset.pin!, {
+            x: ((r.left + r.right) / 2 - rect.left) * sx,
+            y: ((r.top + r.bottom) / 2 - rect.top) * sy,
+          })
+      }
+      const next: Wire[] = []
+      for (const [index, call] of visible.entries()) {
+        for (const [from, to] of [
+          ['source', 'in'],
+          ['out', 'account'],
+        ]) {
+          const a = pins.get(call.id + from),
+            b = pins.get(call.id + to)
+          if (!a || !b) continue
+          const mx = (a.x + b.x) / 2
+          // 窄窗的起点在任务上方，沿左侧留白绕到任务卡。每条线留在画布内。
+          const x = b.x - (8 + index * Math.min(9, rect.width / 44, 20 / visible.length))
+          const d =
+            from === 'source' && a.x >= b.x - 2
+              ? `M${a.x} ${a.y} Q${x} ${a.y} ${x} ${a.y + 12} V${b.y - 12} Q${x} ${b.y} ${b.x} ${b.y}`
+              : `M${a.x} ${a.y} C${mx} ${a.y} ${mx} ${b.y} ${b.x} ${b.y}`
+          next.push({ d, key: call.id + from, call })
+        }
+      }
+      setPaths(next)
+    }
+    const ro = new ResizeObserver(draw)
+    ro.observe(el)
+    for (const node of el.querySelectorAll('.rt-group,.rt-agent,.rt-account,.rt-source')) ro.observe(node)
+    draw()
+    return () => ro.disconnect()
+  }, [visible, folded])
+  return (
+    <svg ref={surface} className="rt-wires" aria-hidden="true">
+      {paths.map(({ key, d, call }) => (
+        <g key={key} data-tone={call.tone} data-dim={!!focus && focus !== call.id && focus !== call.account.key}>
+          <path d={d} className="rt-wire" />
+          {call.live && <path d={d} pathLength={100} className="rt-beam" />}
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+function Pins({ items, which }: { items: RoutePath[]; which: 'source' | 'account' }) {
+  return (
+    <span
+      className={'rt-pins rt-' + which + '-pins'}
+      style={{ height: (items.length - 1) * (which === 'source' ? 25 : 17) }}
+      aria-hidden="true"
+    >
+      {items.map((c, index) => (
+        <i
+          key={c.id}
+          data-pin={c.id + which}
+          data-tone={c.tone}
+          style={{ top: (index / Math.max(1, items.length - 1)) * 100 + '%' }}
+        />
+      ))}
+    </span>
+  )
+}
+
+function AccountStatus({ paths, records }: { paths: RoutePath[]; records: UsageRecord[] }) {
+  const first = paths[0]
+  if (!first.live) return <span className="rt-idle">空闲</span>
+  if (paths.length > 1) return <span className="rt-idle">{paths.length} 路调用</span>
+  const speeds = recentSpeeds(first.account, records)
+  if (!speeds.length) return <span className="rt-idle">进行中</span>
+  return (
+    <span className="rt-speed" title="本账号最近已完成调用的输出速度">
+      {speeds.length > 1 && <Sparkline values={speeds} />}
+      <b>
+        <SpeedCell speed={speeds[speeds.length - 1]} />
+      </b>
+    </span>
+  )
+}
+
+export function RouteBoard({
+  paths,
+  records,
+  onOpenSession,
+}: {
+  paths: RoutePath[]
+  records: UsageRecord[]
+  onOpenSession: OnOpen
+}) {
+  const [folded, setFolded] = useState<string[]>([])
+  const [focus, setFocus] = useState<string | null>(null)
+  const focused = paths.find(p => p.id === focus || p.account.key === focus)
+  const activeFocus = focused ? focus : null
+  const highlight = (p: RoutePath, accountRow = false) => {
+    const key = accountRow ? p.account.key : p.id
+    const hit = accountRow ? focused?.account.key === key : activeFocus === p.id || activeFocus === p.account.key
+    return {
+      'data-tone': p.tone,
+      'data-dim': !!activeFocus && !hit,
+      'data-hit': hit,
+      onMouseEnter: () => setFocus(key),
+      onMouseLeave: () => setFocus(null),
+      onFocus: () => setFocus(key),
+      onBlur: () => setFocus(null),
+    }
+  }
+  const groups = new Set(paths.map(p => p.account.group))
+  const live = paths.some(p => p.live)
+  return (
+    <div className="rt-stage">
+      <div className="rt-board" data-count={paths.length} data-live={live} aria-label="当前调用路径">
+        <Wires visible={paths} folded={folded} focus={activeFocus} />
+        <div className="rt-source">
+          <Logo size={42} />
+          <div>
+            <strong>像素星空</strong>
+            <span className="rt-total">
+              <i />
+              {!live ? '空闲' : paths.length === 1 ? '单路调用' : paths.length + ' 路并行'}
+            </span>
+          </div>
+          <Pins items={paths} which="source" />
+        </div>
+        <div className="rt-agents">
+          {paths.map(p => (
+            <div key={p.id} className="rt-agent" {...highlight(p)}>
+              <i data-pin={p.id + 'in'} />
+              <Info path={p} onOpenSession={onOpenSession}>
+                <span className="rt-headline">
+                  <EngineIcon engine={p.engine} size={21} />
+                  <strong>{agentName(p.engine)}</strong>
+                  {p.live && <Equalizer />}
+                </span>
+                <span className="rt-name" title={p.task}>
+                  {p.task}
+                </span>
+                <span className="rt-model" title={p.model ?? undefined}>
+                  {p.model ?? (p.live ? '默认模型' : p.account.group)}
+                </span>
+              </Info>
+              <i data-pin={p.id + 'out'} />
+            </div>
+          ))}
+        </div>
+        <div className="rt-groups">
+          {Array.from(groups, group => {
+            const items = paths.filter(p => p.account.group === group)
+            const rows = new Set(items.map(p => p.account.key))
+            const closed = folded.includes(group)
+            return (
+              <div key={group} className="rt-group">
+                <button
+                  type="button"
+                  className="rt-provider"
+                  aria-expanded={!closed}
+                  onClick={() => {
+                    setFocus(null)
+                    setFolded(closed ? folded.filter(x => x !== group) : [...folded, group])
+                  }}
+                >
+                  <EngineIcon engine={items[0].account.icon} size={20} />
+                  <strong>{group}</strong>
+                  <span>{rows.size} 个账号</span>
+                  {closed && (
+                    <>
+                      <Pins items={items} which="account" />
+                      <small>{live ? items.length + ' 路调用' : '空闲'}</small>
+                    </>
+                  )}
+                  <ChevronDown size={16} strokeWidth={1.65} />
+                </button>
+                {!closed &&
+                  Array.from(rows, key => {
+                    const attached = items.filter(p => p.account.key === key)
+                    const first = attached[0],
+                      account = first.account
+                    return (
+                      <div
+                        key={key}
+                        className="rt-account"
+                        data-route-account={account.icon}
+                        data-idle={!live}
+                        {...highlight(first, true)}
+                      >
+                        <Pins items={attached} which="account" />
+                        <Info path={first} accountRow onOpenSession={onOpenSession}>
+                          <span className="rt-account-line">
+                            <b title={account.name}>{account.name}</b>
+                            {account.plan && (
+                              <span className="rt-plan" title={account.plan}>
+                                {account.plan}
+                              </span>
+                            )}
+                            <AccountStatus paths={attached} records={records} />
+                          </span>
+                          <Quotas account={account} />
+                        </Info>
+                      </div>
+                    )
+                  })}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -37,6 +37,7 @@ import {
   SquareArrowOutUpRight,
   TerminalSquare,
   UserRound,
+  Waypoints,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -50,6 +51,7 @@ import { scrollInPane } from '@/ui/scrollInPane'
 import { runMainAction } from './windowBridge'
 import { useTheme } from '../appearance/ThemeProvider'
 import { UsageSection } from '../usage/settings/UsageSection'
+import { RouteSection } from './RouteSection'
 import { ModelsSection } from './models/ModelsSection'
 import { EnginesSection } from './engines/EnginesSection'
 import { openEngineDetail, useEngineDetail } from './engines/nav'
@@ -233,6 +235,13 @@ const SECTIONS: Array<{ id: SectionId; label: string; nav?: string; icon: Lucide
     icon: ChartColumn,
   },
   {
+    id: 'route',
+    get label() {
+      return tr('projectTools.pick.route')
+    },
+    icon: Waypoints,
+  },
+  {
     id: 'engines',
     get label() {
       return tr('settings.engines.EnginesSection.localEngines')
@@ -268,7 +277,7 @@ const MAIN_NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
     get label() {
       return tr('settingsNav.group.account')
     },
-    ids: ['account', 'usage'],
+    ids: ['account', 'usage', 'route'],
   },
   {
     get label() {
@@ -299,7 +308,7 @@ const MAIN_NAV_GROUPS: Array<{ label: string; ids: SectionId[] }> = [
 const FOOTER_NAV_IDS: readonly SectionId[] = ['logs', 'feedback', 'about']
 
 /** 需要宽容器展示图表、多列表格、商店网格或双栏预览的页面；其余表单页限制在 920px × 字号的阅读宽度内 */
-const WIDE_SECTIONS = new Set<SectionId>(['usage', 'projects', 'models', 'subagents', 'extensions', 'plugins', 'logs'])
+const WIDE_SECTIONS = new Set<SectionId>(['projects', 'models', 'subagents', 'extensions', 'plugins', 'logs'])
 
 const sectionInfo = (id: SectionId) => SECTIONS.find(s => s.id === id)!
 const sectionLabel = (id: SectionId): string => sectionInfo(id)?.label ?? id
@@ -362,20 +371,20 @@ export function SettingsContent({
   const menuRef = useRef<HTMLButtonElement>(null)
   const [compact, setNarrow] = useState(false)
   const [usageWide, setUsageWide] = useState(false)
-  const usage = section === 'usage'
-  const narrow = compact || (usage && usageWide)
+  const hasChartTools = section === 'usage' || section === 'route'
+  const narrow = compact || (hasChartTools && usageWide)
   const [navOpen, setNavOpen] = useState(false)
 
   // 浮层可单独拖窄，按设置容器的实际宽度决定是否收起导航。
   useLayoutEffect(() => {
     const node = containerRef.current
     if (!node) return
-    const measure = () => setNarrow(node.clientWidth <= (usage ? 1200 : 860))
+    const measure = () => setNarrow(node.clientWidth <= (section === 'usage' ? 1200 : 860))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [usage])
+  }, [section])
 
   const setSection = (id: SectionId): void => {
     setQuery('')
@@ -507,9 +516,13 @@ export function SettingsContent({
   useEffect(() => {
     if (searching) contentRef.current?.querySelector('[data-hit-selected]')?.scrollIntoView({ block: 'nearest' })
   }, [searching, safeHitIdx])
+  const openSession = (sessionId: string) => {
+    runMainAction({ kind: 'openSession', sessionId })
+    if (!standalone) onClose()
+  }
   // 阅读宽度跟着字号放大（docs/ui/settings-page-templates.md §2）：100% 时和原来一样，150% 时不会被挤成窄栏
   const contentWidthClass =
-    usage && !searching
+    hasChartTools && !searching
       ? 'max-w-[1790px]'
       : WIDE_SECTIONS.has(section) && !searching
         ? 'max-w-[calc(1160px*var(--font-scale,1))]'
@@ -528,7 +541,7 @@ export function SettingsContent({
           narrow && !navOpen && !searching ? 'hidden' : 'flex',
           narrow && searching
             ? 'w-full [&>div]:hidden [&>label]:mb-0'
-            : usage && !narrow
+            : hasChartTools && !narrow
               ? 'w-[clamp(188px,15%,253px)]'
               : 'w-[calc(196px+32px*var(--font-scale,1))]',
           drawer && 'absolute inset-y-0 left-0 z-30 shadow-popover',
@@ -720,7 +733,7 @@ export function SettingsContent({
           </div>
 
           <div className="absolute right-2.5 flex shrink-0 items-center gap-1">
-            {usage && !searching && (
+            {hasChartTools && !searching && (
               <UsageTools
                 pane={contentRef}
                 scrolled={scrolled}
@@ -745,17 +758,21 @@ export function SettingsContent({
           <div
             ref={contentRef}
             data-settings-pane=""
-            data-usage-pane={usage && !searching ? '' : undefined}
+            data-usage-pane={hasChartTools && !searching ? '' : undefined}
             onScroll={event => setScrolled(event.currentTarget.scrollTop > 4)}
             className={cn(
               'min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-8 py-6 [scrollbar-gutter:stable] @max-[640px]/pane:px-5',
-              !usage && '@container',
+              !hasChartTools && '@container',
               !searching && 'has-[[data-settings-tabs]]:pt-1',
             )}
           >
             {/* 用量按内容宽度响应，避免滚动区只改变高度时也重新计算整张表的容器查询。 */}
             <div
-              className={cn('mx-auto w-full [&_[data-section-title]+p]:mt-0', contentWidthClass, usage && '@container')}
+              className={cn(
+                'mx-auto w-full [&_[data-section-title]+p]:mt-0',
+                contentWidthClass,
+                hasChartTools && '@container',
+              )}
             >
               {searching && (
                 <SettingGroup title={tr('settingsLayout.searchHint')}>
@@ -813,12 +830,7 @@ export function SettingsContent({
                   <ProjectsSection jump={jump} />
                 ) : section === 'storage' ? (
                   <>
-                    <StorageSection
-                      onOpenSession={sessionId => {
-                        runMainAction({ kind: 'openSession', sessionId })
-                        if (!standalone) onClose()
-                      }}
-                    />
+                    <StorageSection onOpenSession={openSession} />
                     <SettingGroup className="mt-5">
                       <DataLocationRow />
                     </SettingGroup>
@@ -859,12 +871,9 @@ export function SettingsContent({
                 ) : section === 'engines' ? (
                   <EnginesSection />
                 ) : section === 'usage' ? (
-                  <UsageSection
-                    onOpenSession={sessionId => {
-                      runMainAction({ kind: 'openSession', sessionId })
-                      if (!standalone) onClose()
-                    }}
-                  />
+                  <UsageSection onOpenSession={openSession} />
+                ) : section === 'route' ? (
+                  <RouteSection onOpenSession={openSession} />
                 ) : section === 'notifications' ? (
                   <NotificationsSection />
                 ) : section === 'appearance' ? (

@@ -434,6 +434,10 @@ describe('宿主的账号列表', () => {
     await host.send(first, '原账号排队')
     await host.update(first, { subscription: b })
     expect(host.open(first).execution?.subscription).toEqual(a)
+    expect(host.sessions().find(s => s.record.id === first)?.activeRoute).toMatchObject({
+      accountId: a.id,
+      subscription: a,
+    })
     expect(host.open(first).queue.find(q => q.text === '原账号排队')?.settings.subscription).toEqual(a)
     await host.send(second, '其它对话')
     await vi.waitFor(() => expect(sends).toHaveLength(2))

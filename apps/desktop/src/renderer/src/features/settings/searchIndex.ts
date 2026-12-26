@@ -491,6 +491,11 @@ export const SETTINGS_INDEX: SearchEntry[] = [
 
   { section: 'usage', title: '用量', keywords: '调用记录 token 费用 导出 csv 账号调用 本机记录 统计' },
   {
+    section: 'route',
+    title: '路由',
+    keywords: '并行调用 单路调用 智能体 账号 调用路径 Codex Claude Gemini route routing',
+  },
+  {
     section: 'usage',
     title: '用量图表样式',
     keywords: '图表 折线 节点 柱状 堆叠 趋势 图例 隐藏系列 chart line bar trend legend',
