@@ -93,8 +93,11 @@ export function RouteLine({
         .catch(e => toast(translateMessage((e as Error).message)))
     }
     return (
-      <div data-route-default className="flex min-w-0 items-center gap-1.5 pb-1 text-meta text-fg-faint">
-        <span className="shrink-0">{tr('channels.route.defaultLabel')}</span>
+      <div
+        data-route-default
+        title={tr('channels.route.defaultLabel')}
+        className="ml-1 flex min-w-0 items-center border-l border-line pl-2 text-meta text-fg-muted"
+      >
         <Select<string>
           label={tr('channels.route.defaultLabel')}
           className="h-6! w-auto! min-w-0 text-meta"
@@ -107,7 +110,7 @@ export function RouteLine({
       </div>
     )
   }
-  if (!route) return <div className="h-7 pb-1" aria-hidden />
+  if (!route) return threadId ? <div className="h-7 pb-1" aria-hidden /> : null
   const { chip, hint, tone } = routeText(route, nameOf, planOn)
   const pickOptions = [
     // 没改时这一项就是按钮上的字（「改这一条」），改过后是「按频道默认」（撤销）

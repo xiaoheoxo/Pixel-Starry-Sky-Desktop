@@ -1,4 +1,4 @@
-// 频道区顶上的一条（docs/ui/channels-unify.md §1、§2）：谁能看到的标记、项目、「消息 / 任务」切换、成员（头像组，点开是成员卡，里面有「添加 AI 成员」）。频道名在窗口顶栏里，这里不重复
+// 频道名、可见范围、项目、「消息 / 任务」切换和成员菜单。窄栏优先保留可见范围与操作。
 import { useRef, useState } from 'react'
 import {
   ArrowLeftRight,
@@ -7,6 +7,7 @@ import {
   Copy,
   Ellipsis,
   FolderClosed,
+  Hash,
   Lock,
   Pencil,
   Settings,
@@ -83,27 +84,31 @@ function MembersPill({
         aria-expanded={open}
         data-channel-members=""
         onClick={() => setOpen(o => !o)}
-        className="press flex h-7 shrink-0 items-center gap-2 rounded-full border border-line bg-surface py-0.5 pr-2.5 pl-1 text-meta text-fg-secondary hover:bg-hover"
+        title={summary}
+        aria-label={summary}
+        className="press flex h-9 shrink-0 items-center gap-2 rounded-lg px-1.5 text-meta text-fg-secondary hover:bg-hover"
       >
         <span className="flex items-center pl-1">
-          {agents.length === 0 ? (
+          {others.length === 0 ? (
             <span className="inline-flex size-[22px] items-center justify-center rounded-full border border-dashed border-line text-fg-faint">
               <Bot size={12} strokeWidth={1.5} />
             </span>
           ) : (
-            members
+            others
               .slice(0, 4)
               .map((m, i) => (
                 <MemberAvatar
                   key={m.id}
                   member={m}
-                  size={22}
+                  size={24}
                   className={cn('ring-2 ring-surface', i > 0 && '-ml-1.5')}
                 />
               ))
           )}
         </span>
-        <span className="whitespace-nowrap">{summary}</span>
+        <span className="whitespace-nowrap">
+          {others.length === 0 ? summary : tr('channels.work.members', { count: members.length })}
+        </span>
       </button>
       <Popover
         open={open}
@@ -337,7 +342,7 @@ export function ChannelBar({
   allMembers?: readonly ChannelMember[]
   /** 归档的频道只读：成员卡上不能改、复制、移出 */
   archived?: boolean
-  /** 右侧面板是否已经打开（打开了就不出 ⚙） */
+  /** 详情或成员面板打开时隐藏设置按钮，保留位置以免顶栏左右移动。 */
   membersShown?: boolean
   /** 成员卡上 AI 成员行尾的 @；没有时不出 @ */
   onMention?: (member: AgentMember) => void
@@ -379,7 +384,14 @@ export function ChannelBar({
   const hint = tr(shared ? 'unify.aud.teamBody' : 'unify.aud.meBody')
   const others = addableAgents(channel, allMembers ?? [])
   return (
-    <div data-channel-bar="" className="flex h-12 shrink-0 items-center gap-3 border-b border-line pr-3 pl-5">
+    <div data-channel-bar="" className="flex h-15 shrink-0 items-center gap-3 border-b border-line-subtle pr-3 pl-5">
+      <h2
+        className="flex max-w-[24%] min-w-0 items-center gap-1.5 text-prose font-semibold text-fg"
+        title={channel.name}
+      >
+        <Hash size={18} className="shrink-0 text-accent-fg" />
+        <span className="truncate">{channel.name}</span>
+      </h2>
       {actions.length > 0 ? (
         <button
           type="button"
@@ -451,8 +463,15 @@ export function ChannelBar({
           onRemoveAgent={setRemoving}
         />
       )}
-      {onOpenPanel && !membersShown && (
-        <IconButton icon={Settings2} label={tr('channels.bar.panel')} size={28} iconSize={15} onClick={onOpenPanel} />
+      {onOpenPanel && (
+        <IconButton
+          icon={Settings2}
+          label={tr('channels.bar.panel')}
+          className={membersShown ? 'invisible' : undefined}
+          size={28}
+          iconSize={15}
+          onClick={onOpenPanel}
+        />
       )}
       {menu && (
         <ActionMenu
