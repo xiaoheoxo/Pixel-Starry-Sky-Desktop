@@ -1,3 +1,4 @@
+import { tr, translateMessage, type TranslationKey } from '@/i18n/core'
 import { useEffect, useRef, useState } from 'react'
 import { useUnsavedCheck } from '../unsavedEdits'
 import {
@@ -16,8 +17,7 @@ import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { EngineIcon } from '@/ui/EngineIcon'
 import { envLines } from '../engines/envLines'
 import type { WorkspaceRef } from '../../../../../shared/types/workspace'
-import { usePluginText } from './text'
-import { tr } from '@/i18n/core'
+import { useI18n } from '@/i18n/I18nProvider'
 export type FormMode = 'save' | 'local' | 'git' | 'json'
 export interface FormTarget {
   kind: ExtensionKind
@@ -36,7 +36,7 @@ const pairs = (value: string): Record<string, string> =>
       .filter(line => line.trim())
       .map(line => {
         const i = line.indexOf('=')
-        if (i < 1) throw new Error('每行使用 KEY=value')
+        if (i < 1) throw new Error(tr('plugins.invalidPair'))
         return [line.slice(0, i).trim(), line.slice(i + 1)]
       }),
   )
@@ -56,8 +56,8 @@ export function ExtensionForm({
   onDone: (note?: string) => void
   onCancel: () => void
 }) {
-  const t = usePluginText(),
-    e = target.entry,
+  const { t } = useI18n()
+  const e = target.entry,
     copy = target.copy,
     bridge = window.pixelsky?.extensions
   const mcp = target.kind === 'mcp'
@@ -84,9 +84,7 @@ export function ExtensionForm({
   const [location, setLocation] = useState(copy?.path ?? ''),
     [subdir, setSubdir] = useState(''),
     [json, setJson] = useState(''),
-    [source, setSource] = useState(
-      '---\nname: my-skill\ndescription: 描述技能的用途\n---\n\n# 执行步骤\n\n在这里填写技能说明。\n',
-    )
+    [source, setSource] = useState(() => t('plugins.skillTemplate'))
   const [version, setVersion] = useState<string>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null)
@@ -130,7 +128,7 @@ export function ExtensionForm({
         .finally(() => setBusy(false))
     }
   }, [bridge, e?.id, e?.kind])
-  const field = (label: string, value: string, set: (v: string) => void, multiline = false) => (
+  const field = (label: TranslationKey, value: string, set: (v: string) => void, multiline = false) => (
     <label className="flex min-w-0 flex-col gap-1.5 text-meta text-fg-secondary">
       <span className={mcp ? 'font-medium text-fg' : undefined}>{t(label)}</span>
       {multiline ? (
@@ -176,8 +174,8 @@ export function ExtensionForm({
       if (testing) {
         const result = await bridge.checkMcpDraft(readConfig(), refTarget, e?.id)
         if (result.status === 'connected')
-          setTest(t('连接成功') + ' · ' + tr('connectors.toolCount', { count: result.tools?.length ?? 0 }))
-        else setError(result.message)
+          setTest(t('mcp.success') + ' · ' + t('connectors.toolCount', { count: result.tools?.length ?? 0 }))
+        else setError(translateMessage(result.message))
         return
       }
       let note: string | undefined
@@ -194,7 +192,7 @@ export function ExtensionForm({
         })
         // 带命令钩子的插件主进程导入后不启用，告诉用户去列表里开
         if (imported.kind === 'plugin' && !imported.enabled && imported.hooks?.length)
-          note = tr('plugins.hooks.imported')
+          note = t('plugins.hooks.imported')
       } else {
         await bridge.save({
           id: e?.id,
@@ -212,14 +210,14 @@ export function ExtensionForm({
       }
       onDone(note)
     } catch (error) {
-      setError(error instanceof SyntaxError ? t('参数需要填写 JSON 字符串数组。') : t((error as Error).message))
+      setError(error instanceof SyntaxError ? t('plugins.invalidArgs') : translateMessage((error as Error).message))
     } finally {
       setBusy(false)
     }
   }
   const engineFields = (
     <fieldset className="flex flex-wrap items-center gap-2 text-meta text-fg-secondary">
-      <legend className="mb-2 font-medium text-fg">{tr('codex.targets')}</legend>
+      <legend className="mb-2 font-medium text-fg">{t('codex.targets')}</legend>
       {(mcp ? MCP_ENGINES : ENGINES_NO_AGY).map(engine => {
         const excluded = mcp && !supportsMcpTransport(engine, type)
         return (
@@ -247,26 +245,26 @@ export function ExtensionForm({
               }
             />
             {mcp && <EngineIcon engine={engine} size={14} />}
-            {engine === 'pixel' ? tr('engine.pixel.name') : ENGINES[engine].name}
+            {engine === 'pixel' ? t('engine.pixel.name') : ENGINES[engine].name}
           </label>
         )
       })}
-      {mcp && type === 'sse' && <p className="w-full text-meta text-fg-muted">{t('Codex 只支持 stdio 和 HTTP。')}</p>}
+      {mcp && type === 'sse' && <p className="w-full text-meta text-fg-muted">{t('mcp.codexTransport')}</p>}
     </fieldset>
   )
   if (mcp) {
     const importing = target.mode === 'json'
     const range = (
       <label className="flex min-w-0 flex-col gap-1.5 text-meta">
-        <span className="font-medium text-fg">{t('作用范围')}</span>
+        <span className="font-medium text-fg">{t('connectors.configScope')}</span>
         <select
           className={INPUT}
           value={toProject ? 'project' : 'global'}
           onChange={ev => setToProject(ev.target.value === 'project')}
         >
-          <option value="global">{t('全局')}</option>
+          <option value="global">{t('plugins.import.global')}</option>
           <option value="project" disabled={!project?.path}>
-            {t('当前项目')}
+            {t('plugins.import.currentProject')}
             {project?.name ? ' · ' + project.name : ''}
           </option>
         </select>
@@ -275,16 +273,16 @@ export function ExtensionForm({
     return (
       <ConfirmDialog
         wide
-        title={t(importing ? '导入 MCP JSON' : e ? '编辑服务器' : copy ? '复制为新配置' : '添加 MCP 服务器')}
+        title={t(importing ? 'mcp.importJson' : e ? 'mcp.edit' : copy ? 'mcp.duplicate' : 'mcp.addTitle')}
         busy={busy}
         dirty={dirty}
         error={error}
         focusInput={!importing}
         onCancel={onCancel}
-        confirmLabel={t(importing ? '导入' : e ? '保存更改' : '添加服务器')}
-        cancelLabel={t('取消')}
+        confirmLabel={t(importing ? 'plugins.importAction' : e ? 'mcp.saveChanges' : 'mcp.add')}
+        cancelLabel={t('plugins.import.cancel')}
         confirmDisabled={!importing && !selectedEngines.length}
-        extra={importing ? undefined : { label: t('测试连接'), onClick: () => void submit(true) }}
+        extra={importing ? undefined : { label: t('customApi.test'), onClick: () => void submit(true) }}
         onConfirm={() => void submit()}
         description={
           <fieldset
@@ -299,7 +297,7 @@ export function ExtensionForm({
             {importing ? (
               <>
                 {range}
-                {field('JSON 配置', json, setJson, true)}
+                {field('mcp.json', json, setJson, true)}
                 <Button
                   className="self-start"
                   disabled={!!json.trim()}
@@ -313,23 +311,21 @@ export function ExtensionForm({
                     )
                   }
                 >
-                  {t('填入示例')}
+                  {t('mcp.insertExample')}
                 </Button>
-                <p className="text-meta text-fg-muted">
-                  {t('导入后默认供 Claude Code 使用，可在编辑时选择其他引擎。')}
-                </p>
+                <p className="text-meta text-fg-muted">{t('mcp.importEngines')}</p>
               </>
             ) : (
               <>
                 <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                  {field('服务器名称', name, setName)}
+                  {field('mcp.name', name, setName)}
                   {range}
                 </div>
-                {field('描述', description, setDescription)}
+                {field('plugins.description', description, setDescription)}
                 <div className="flex flex-col gap-1.5 text-meta">
-                  <span className="font-medium text-fg">{t('传输方式')}</span>
+                  <span className="font-medium text-fg">{t('mcp.transport')}</span>
                   <Segmented
-                    label={t('传输方式')}
+                    label={t('mcp.transport')}
                     value={type}
                     onChange={v => {
                       setType(v)
@@ -347,28 +343,24 @@ export function ExtensionForm({
                 {type === 'stdio' ? (
                   <>
                     <div className="flex flex-wrap items-end gap-2 [&>label]:min-w-28 [&>label]:flex-1">
-                      {field('命令或程序路径', command, setCommand)}
-                      <Button onClick={() => void choose('program')}>{t('选择程序')}</Button>
+                      {field('plugins.command', command, setCommand)}
+                      <Button onClick={() => void choose('program')}>{t('plugins.chooseProgram')}</Button>
                     </div>
-                    {field('参数（JSON 数组）', args, setArgs)}
-                    {field('环境变量（每行 KEY=value）', env, setEnv, true)}
+                    {field('terminal.profileArgs', args, setArgs)}
+                    {field('mcp.environment', env, setEnv, true)}
                   </>
                 ) : (
                   <>
-                    {field('服务地址', url, setUrl)}
-                    {field('请求头（每行 KEY=value）', headers, setHeaders, true)}
+                    {field('mcp.url', url, setUrl)}
+                    {field('mcp.headers', headers, setHeaders, true)}
                   </>
                 )}
-                {e && (
-                  <p className="text-meta text-fg-muted">{t('保留遮掩值表示沿用已有凭据；清空某行会移除该项。')}</p>
-                )}
-                {copy && <p className="text-meta text-warn">{t('副本不会沿用原凭据，请重新填写或移除遮掩值。')}</p>}
+                {e && <p className="text-meta text-fg-muted">{t('mcp.keepSecrets')}</p>}
+                {copy && <p className="text-meta text-warn">{t('mcp.copySecrets')}</p>}
                 {engineFields}
               </>
             )}
-            {(importing || type === 'stdio') && (
-              <p className="text-meta text-warn">{t('本地命令会在测试或连接时运行，请确认来源可信。')}</p>
-            )}
+            {(importing || type === 'stdio') && <p className="text-meta text-warn">{t('mcp.localCommand')}</p>}
             {test && (
               <p ref={resultRef} role="status" className="rounded-lg bg-accent-soft px-3 py-2 text-ui text-accent-fg">
                 {test}
@@ -388,35 +380,37 @@ export function ExtensionForm({
         <h4 className="text-section font-semibold">
           {t(
             e
-              ? '详情'
+              ? 'plugins.details'
               : target.kind === 'plugin'
-                ? '插件目录'
+                ? 'plugins.directory'
                 : target.kind === 'skill'
-                  ? '创建或导入技能'
-                  : '添加命令行工具',
+                  ? 'plugins.createSkill'
+                  : 'plugins.addCli',
           )}
         </h4>
         <span className="text-meta text-fg-muted">
-          {t((e?.scope ?? scope).kind === 'global' ? '全局' : '当前项目')}
+          {t((e?.scope ?? scope).kind === 'global' ? 'plugins.import.global' : 'plugins.import.currentProject')}
         </span>
       </div>
-      {field(target.mode === 'save' ? '名称' : '副本名称（可选，冲突时改名）', name, setName)}
+      {field(target.mode === 'save' ? 'plugins.name' : 'plugins.copyName', name, setName)}
       {target.mode === 'local' || target.mode === 'git' ? (
         <>
-          {field('来源目录或 Git 仓库', location, setLocation)}
-          {target.mode === 'local' && <Button onClick={() => void choose('directory')}>{t('选择目录')}</Button>}
-          {field('仓库内子目录（可选）', subdir, setSubdir)}
+          {field('plugins.location', location, setLocation)}
+          {target.mode === 'local' && (
+            <Button onClick={() => void choose('directory')}>{t('plugins.chooseDirectory')}</Button>
+          )}
+          {field('plugins.subdirectory', subdir, setSubdir)}
         </>
       ) : (
         <>
-          {field('描述', description, setDescription)}
+          {field('plugins.description', description, setDescription)}
           {target.kind === 'skill' ? (
-            field('技能正文', source, setSource, true)
+            field('plugins.skillContent', source, setSource, true)
           ) : (
             <>
-              {field('命令或程序路径', command, setCommand)}
-              <Button onClick={() => void choose('program')}>{t('选择程序')}</Button>
-              {field('参数（JSON 数组）', args, setArgs)}
+              {field('plugins.command', command, setCommand)}
+              <Button onClick={() => void choose('program')}>{t('plugins.chooseProgram')}</Button>
+              {field('terminal.profileArgs', args, setArgs)}
             </>
           )}
         </>
@@ -429,10 +423,10 @@ export function ExtensionForm({
       )}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" disabled={busy} onClick={() => void submit()}>
-          {t(busy ? '操作中…' : target.mode === 'save' ? '保存' : '导入')}
+          {t(busy ? 'plugins.working' : target.mode === 'save' ? 'extensions.mcp.save' : 'plugins.importAction')}
         </Button>
         <Button disabled={busy} onClick={onCancel}>
-          {t('取消')}
+          {t('plugins.import.cancel')}
         </Button>
       </div>
     </section>

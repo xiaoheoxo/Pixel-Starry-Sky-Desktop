@@ -3,7 +3,7 @@ import type { ExtensionScope, ImportApp, ImportAppScan, ImportItem } from '@pixe
 import type { WorkspaceRef } from '../../../../../shared/types/workspace'
 import { Button, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
-import { usePluginText } from './text'
+import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
 
 // 从本机其他软件导入（docs/ui/extension-remaining-plan.md §H，示意图 docs/ui/import-from-apps-mockup.html）：
@@ -29,7 +29,7 @@ export function ImportApps({
   onDone(note: string): void
   onCancel(): void
 }) {
-  const t = usePluginText()
+  useI18n()
   const bridge = window.pixelsky?.extensions
   const [scans, setScans] = useState<ImportAppScan[] | null>(null)
   const [app, setApp] = useState<ImportApp | null>(null)
@@ -108,7 +108,7 @@ export function ImportApps({
               ‹ {tr('plugins.import.back')}
             </button>
           ) : mcpOnly ? (
-            t('选择软件以导入 MCP 服务器。原配置不会被修改。')
+            tr('mcp.importApps')
           ) : (
             tr('plugins.import.intro')
           )}
