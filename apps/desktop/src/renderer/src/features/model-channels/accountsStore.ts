@@ -71,17 +71,19 @@ export async function loadAccounts(engine: AccountEngine): Promise<void> {
 }
 
 /** 各账号额度：打开账号下拉 / 子菜单 / 子页面时取（主进程缓存 60 秒） */
-export async function loadAccountsQuota(engine: AccountEngine, force = false): Promise<void> {
+export async function loadAccountsQuota(engine: AccountEngine, force = false): Promise<boolean> {
   if (isDemo) {
     set({ quota: { ...state.quota, [engine]: demo().accounts[engine].quota } })
-    return
+    return true
   }
-  if (!bridge) return
+  if (!bridge) return false
   try {
     const rows = await bridge.accountsQuota(engine, force)
     set({ quota: { ...state.quota, [engine]: rows } })
+    return true
   } catch {
-    // 读不到额度不影响切换
+    // 保留上次的额度，手动刷新时由调用方提示失败。
+    return false
   }
 }
 
