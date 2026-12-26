@@ -14,6 +14,8 @@ export const extensionCenterMessages = {
   'extensions.statusFilter': { zh: '扩展状态', en: 'Status' },
   'extensions.updatesAvailable': { zh: '{n} 个扩展有更新', en: 'Updates available ({n})' },
   'extensions.removeTitle': { zh: '移除「{name}」？', en: 'Remove "{name}"?' },
+  'extstore.featured': { zh: '推荐扩展', en: 'Featured extensions' },
+  'extstore.moreExtensions': { zh: '更多扩展', en: 'More extensions' },
   'extensions.keywords': {
     zh: '扩展 插件 扩展包 语法 高亮 主题 图标 代码片段 任务 提示词 开发者',
     en: 'extensions plugins packs grammar highlight theme icons snippets tasks prompts developer',

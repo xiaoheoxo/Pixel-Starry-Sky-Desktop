@@ -124,10 +124,9 @@ describe('DiscoverTab', () => {
     seed({ q: 'swift', category: 'grammars', sort: 'updated' })
     const html = wrap(<DiscoverTab />)
     expect(html).toContain('value="swift"')
-    expect(html).toMatch(
-      /data-store-category="grammars"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-store-category="grammars"/,
-    )
-    expect(html).toMatch(/aria-checked="true"[^>]*>最新</)
+    expect(html).toContain('语法高亮')
+    expect(html).toContain('最新')
+    expect(html).not.toContain('data-store-category=')
   })
 
   it('搜索框最多 100 字；有下一页时有「加载更多」', () => {

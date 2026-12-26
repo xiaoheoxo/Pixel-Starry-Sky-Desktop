@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { Download } from 'lucide-react'
 import type { ExtPackContributionKind, ExtStoreItem } from '@pixelsky/protocol'
-import { cn } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, type TranslationKey } from '@/i18n/core'
 import { cardAction, cardFields, formatDownloads } from '@/features/extstore/storeModel'
@@ -41,16 +40,9 @@ export interface CardHandlers {
   onCancel(id: string): void
 }
 
-/** 贡献种类小标签（只显示认识的种类） */
-function KindTags({ kinds }: { kinds: ExtPackContributionKind[] }) {
-  const { t } = useI18n()
-  return (
-    <>
-      {kinds.map(kind => (
-        <PackBadge key={kind}>{t(KIND_KEYS[kind])}</PackBadge>
-      ))}
-    </>
-  )
+/** 悬停时查看贡献种类，保留窄窗里的说明空间。 */
+function kindsLabel(kinds: ExtPackContributionKind[]) {
+  return kinds.map(kind => tr(KIND_KEYS[kind])).join(' · ')
 }
 
 function Downloads({ n }: { n: number }) {
@@ -78,7 +70,7 @@ function Heading({
 }) {
   const { t } = useI18n()
   const badge = official && <PackBadge tone="info">{t('extstore.official')}</PackBadge>
-  const by = <span className="truncate text-meta text-fg-faint">{publisher}</span>
+  const by = <span className="truncate text-meta text-fg-faint @max-[440px]:hidden">{publisher}</span>
   return stacked ? (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-ui font-medium text-fg">{name}</span>
@@ -89,7 +81,7 @@ function Heading({
     </span>
   ) : (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate text-ui font-medium text-fg">{name}</span>
+      <span className="min-w-0 truncate text-ui font-medium text-fg">{name}</span>
       {by}
       {badge}
     </span>
@@ -115,25 +107,23 @@ export function StoreFeaturedCard({
     <li
       data-store-item={item.id}
       data-store-card="featured"
-      className="flex min-w-0 flex-col gap-2 rounded-xl bg-surface p-3.5 shadow-sm transition-colors hover:bg-hover"
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-line-card bg-surface p-4 shadow-sm transition-colors hover:bg-hover"
     >
       <button
         type="button"
         onClick={() => handlers.onOpen(item.id)}
-        className="no-drag flex min-w-0 flex-1 flex-col gap-2 text-left"
+        className="no-drag flex min-w-0 flex-1 items-start gap-3 text-left"
       >
-        <span className="flex items-center gap-2.5">
-          <PackIcon src={f.iconSrc} name={f.name} size={32} />
+        <PackIcon src={f.iconSrc} name={f.name} size={38} />
+        <span className="min-w-0 flex-1" title={kindsLabel(f.kinds)}>
           <Heading name={f.name} publisher={f.publisher} official={f.official} stacked />
+          <span className="mt-1 line-clamp-2 min-h-[2.8em] text-meta break-words text-fg-muted">{f.description}</span>
         </span>
-        <span className="line-clamp-2 min-h-[2.8em] text-meta text-fg-muted">{f.description}</span>
       </button>
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         {footer ?? (
           <>
-            <span className="flex min-w-0 flex-wrap items-center gap-1">
-              <KindTags kinds={f.kinds} />
-            </span>
+            <Downloads n={f.downloads} />
             <InstallButton
               id={item.id}
               version={item.version}
@@ -154,27 +144,23 @@ export function StoreRow({ item, state, handlers }: { item: ExtStoreItem; state:
   const f = cardFields(item)
   const action = cardAction(state)
   return (
-    <li
-      data-store-item={item.id}
-      data-store-card="row"
-      className={cn('px-3 py-2.5 first:rounded-t-lg last:rounded-b-lg hover:bg-hover')}
-    >
+    <li data-store-item={item.id} data-store-card="row" className="px-4 py-3 hover:bg-hover @max-[440px]:px-3">
       <div className="flex items-center gap-3">
         <button
           type="button"
+          title={kindsLabel(f.kinds)}
           onClick={() => handlers.onOpen(item.id)}
           className="no-drag flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          <PackIcon src={f.iconSrc} name={f.name} size={32} />
+          <PackIcon src={f.iconSrc} name={f.name} size={38} />
           <span className="min-w-0 flex-1">
             <Heading name={f.name} publisher={f.publisher} official={f.official} />
             <span className="mt-0.5 block truncate text-meta text-fg-muted">{f.description}</span>
-            <span className="mt-1 flex flex-wrap items-center gap-1">
-              <KindTags kinds={f.kinds} />
-              <Downloads n={f.downloads} />
-            </span>
           </span>
         </button>
+        <span className="mr-2 @max-[560px]:hidden">
+          <Downloads n={f.downloads} />
+        </span>
         <InstallButton
           id={item.id}
           version={item.version}
