@@ -1,9 +1,10 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Minus, X } from 'lucide-react'
 import { cn, DiffStat, Spinner } from '@/ui'
 import type { ChannelTask } from '@/data/types'
+import { useReducedMotion } from '@/features/appearance/ThemeProvider'
 import { useNow } from '@/features/session/live/stepClock'
 import { durText } from './format'
 import { taskElapsed, type ActivityLine, type ActivityView } from './taskActivity'
@@ -74,6 +75,65 @@ export function ActivityLines({
       )}
       {children}
     </div>
+  )
+}
+
+/** 只在没有执行阶段可报时轮换。分工与汇总的文案留给牵头成员。 */
+function RunningPhrases({ lead }: { lead: boolean }) {
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setTurn(n => n + 1), 3000)
+    return () => clearInterval(timer)
+  }, [])
+  const phrases = [
+    tr('channels.task.thinking'),
+    ...(lead ? [tr('channels.task.coordinating'), tr('channels.task.collecting')] : []),
+    tr('channels.task.rethinking'),
+    tr('channels.task.checking'),
+    tr('channels.task.wording'),
+  ]
+  const current = turn % phrases.length
+  const previous = (turn - 1) % phrases.length
+  return (
+    <>
+      <span className="sr-only">{tr('channels.task.running')}</span>
+      <span aria-hidden="true" className="channel-task-phrases grid min-w-0 select-none">
+        {phrases.map((text, i) => (
+          <span
+            key={text}
+            className={cn(
+              'col-start-1 row-start-1 truncate',
+              i === current && turn > 0 && 'channel-phrase-in',
+              i === previous && 'channel-phrase-out',
+              i !== current && i !== previous && 'invisible',
+            )}
+          >
+            {text}
+          </span>
+        ))}
+      </span>
+    </>
+  )
+}
+
+export function RunningTaskStatus({ lead, phase, detail }: { lead: boolean; phase?: string; detail?: string | null }) {
+  useI18n()
+  const reduced = useReducedMotion()
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-accent-fg">
+      <span
+        className={cn(
+          'mx-1 size-1.5 shrink-0 rounded-full bg-accent ring-[3px] ring-accent-soft',
+          !reduced && 'channel-task-dot',
+        )}
+      />
+      {phase || reduced ? (
+        <span className="truncate">{phase ?? tr('channels.task.running')}</span>
+      ) : (
+        <RunningPhrases lead={lead} />
+      )}
+      {detail && <span className="shrink-0">· {detail}</span>}
+    </span>
   )
 }
 

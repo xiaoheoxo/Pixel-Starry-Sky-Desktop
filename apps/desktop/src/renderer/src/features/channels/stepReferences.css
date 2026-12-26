@@ -1,0 +1,92 @@
+.flow-number {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--step-size, 20px);
+  height: var(--step-size, 20px);
+  color: var(--accent-on);
+  background: var(--accent);
+  border-radius: 30%;
+  font: 600 11px/1 var(--font-sans);
+}
+.flow-number > svg {
+  width: 54%;
+  height: 60%;
+  overflow: visible;
+}
+.flow-number[data-status='pending'],
+.flow-number[data-status='stopped'] {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.flow-number[data-status='delivered'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.flow-number:is([data-status='asking'], [data-status='gated'], [data-status='reviewing']) {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn-text);
+}
+.flow-number[data-status='failed'] {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+.flow-ref {
+  --step-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  max-width: min(100%, 10rem);
+  gap: 5px;
+  vertical-align: middle;
+  margin: 0 3px;
+  padding: 2px 7px 2px 2px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  font-size: var(--text-meta, 12px);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.flow-ref:has(> :only-child) {
+  --step-size: 18px;
+  padding: 1px;
+  margin-inline: 2px;
+}
+.flow-ref:is(:hover, :focus-visible, [data-linked]) {
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg-surface));
+  box-shadow: 0 0 0 1px var(--accent-border);
+}
+.flow-assignment {
+  --step-size: 19px;
+  position: relative;
+  overflow-wrap: anywhere;
+  padding-left: calc(var(--step-size) + 9px);
+}
+.flow-assignment > .flow-marker {
+  position: absolute;
+  inset: 0 auto 0 0;
+  padding-top: calc((1.6em - var(--step-size)) / 2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.flow-marker > .flow-number {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.flow-assignment:has(.flow-goal) > .flow-marker::after {
+  content: '';
+  flex: 1;
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(var(--accent-border), color-mix(in srgb, var(--accent) 8%, transparent));
+  margin: 5px 0 0.37em;
+}
+.flow-goal:has(.flow-ref) {
+  line-height: 1.97;
+}
+.flow-goal .flow-ref {
+  transform: translateY(-1px);
+}

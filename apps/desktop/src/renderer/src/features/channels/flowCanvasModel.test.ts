@@ -50,13 +50,14 @@ describe('审核：有审查步骤才审，没填就不审', () => {
   })
 
   it('审查步骤并进被审的那一步，不单独成节点；依赖审查的改成依赖被审的', () => {
-    const nodes = canvasNodes(
-      flow([step('a'), step('r', ['a'], { kind: 'review', target: 'a', memberId: 'rev' }), step('b', ['r'])]),
-    )
+    const steps = [step('a'), step('r', ['a'], { kind: 'review', target: 'a', memberId: 'rev' }), step('b', ['r'])]
+    const nodes = canvasNodes(flow(steps))
     expect(nodes.map(n => n.step.id)).toEqual(['a', 'b'])
     expect(nodes[0].reviews.map(r => r.memberId)).toEqual(['rev'])
     expect(nodes[1].step.deps).toEqual(['a'])
     expect(nodes[1].stage).toBe(1)
+    expect(neighbours(steps, steps[2]).up).toEqual([steps[1]])
+    expect(neighbours(steps, steps[1])).toEqual({ up: [steps[0]], down: [steps[2]] })
   })
 
   it('交付了、审查还没结论是审核中；通过才完成；打回回到干活那一步的状态', () => {
@@ -86,9 +87,8 @@ describe('审核：有审查步骤才审，没填就不审', () => {
 
 describe('连线', () => {
   it('需求接起点，终点接交付；颜色看上下游状态', () => {
-    const nodes = canvasNodes(
-      flow([step('a', [], { status: 'delivered' }), step('b', ['a'], { status: 'running' }), step('c', ['a'])]),
-    )
+    const steps = [step('a', [], { status: 'delivered' }), step('b', ['a'], { status: 'running' }), step('c', ['a'])]
+    const nodes = canvasNodes(flow(steps))
     const wires = canvasWires(nodes, false)
     expect(wires).toEqual([
       { from: IN, to: 'a', state: 'done' },
@@ -97,7 +97,7 @@ describe('连线', () => {
       { from: 'b', to: OUT, state: 'idle' },
       { from: 'c', to: OUT, state: 'idle' },
     ])
-    expect(neighbours(nodes, 'a').down.map(n => n.step.id)).toEqual(['b', 'c'])
+    expect(neighbours(steps, steps[0]).down.map(s => s.id)).toEqual(['b', 'c'])
   })
 
   it('流程完成：最后一段也是完成色', () => {

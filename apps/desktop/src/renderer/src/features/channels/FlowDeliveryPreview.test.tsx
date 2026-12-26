@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n/I18nProvider'
+import { ThemeProvider } from '@/features/appearance/ThemeProvider'
 
 vi.hoisted(() => {
   if (typeof globalThis.window === 'undefined') {
@@ -11,14 +12,22 @@ vi.hoisted(() => {
     }
   }
 })
-vi.mock('./store', () => ({ channelActions: {}, useChannels: () => undefined, selfIdIn: () => null }))
+vi.mock('./store', () => ({
+  channelActions: {},
+  useChannels: (select: (state: object) => unknown) =>
+    select({ channels: [], teams: [], messages: {}, imagePending: [] }),
+  channelsLive: false,
+  selfIdIn: () => null,
+}))
 vi.mock('@/features/engine', () => ({ useEngineState: () => undefined }))
 vi.mock('@/features/engine/catalog', () => ({ useEngineCatalog: () => undefined }))
 vi.mock('@/features/account/platform', () => ({ usePlatformCatalog: () => ({ email: null, groups: [] }) }))
 vi.mock('@/features/account/providers', () => ({ useProviders: () => ({ providers: [] }) }))
 
 import type { ChannelMember, ChannelTask, ChannelTextMessage } from '@/data/types'
-import type { FlowUsage } from '../../../../shared/types/channels'
+import type { FlowStep, FlowUsage } from '../../../../shared/types/channels'
+import { ChannelFlowCard } from './ChannelFlowCard'
+import { StepText } from './StepReferences'
 import { FlowCanvas } from './FlowCanvas'
 import { FlowReceipt } from './FlowReceipt'
 
@@ -62,6 +71,92 @@ const u = (input: number, cacheRead: number, output: number, costUsd: number): F
   turns: 1,
   unrecorded: 0,
   why: {},
+})
+
+describe('ChannelTimeline', () => {
+  const people: ChannelMember[] = [
+    { kind: 'human', id: 'u:me', name: '我', you: true },
+    { kind: 'human', id: 'u:other', name: '同事' },
+    { ...opus, status: 'running', mine: true },
+  ]
+  const source: ChannelTextMessage = {
+    kind: 'message',
+    id: 'request',
+    channelId: 'c',
+    at: 1000,
+    authorId: 'u:me',
+    text: '排查卡单',
+    format: 'plain',
+  }
+  it('汇总等待原编号的审查和验证，先交付哪一支都只保留另一项引用', () => {
+    const step = (id: string, deps: string[], status: FlowStep['status']): FlowStep => ({
+      id,
+      deps,
+      status,
+      title: id,
+      memberId: opus.id,
+      taskId: null,
+      rejects: 0,
+      kind: 'work',
+    })
+    const card = (review: FlowStep['status'], check: FlowStep['status']) =>
+      renderToStaticMarkup(
+        <I18nProvider>
+          <ThemeProvider>
+            <ChannelFlowCard
+              panel
+              message={{
+                ...source,
+                id: 'plan',
+                flow: {
+                  title: '流程',
+                  status: 'running',
+                  maxRejects: 2,
+                  steps: [
+                    step('dev', [], 'delivered'),
+                    { ...step('review', ['dev'], review), kind: 'review', target: 'dev' },
+                    step('check', ['dev'], check),
+                    {
+                      ...step(
+                        'merge',
+                        ['check', 'review'],
+                        review === 'delivered' && check === 'delivered' ? 'running' : 'pending',
+                      ),
+                      kind: 'summary',
+                    },
+                  ],
+                },
+              }}
+              membersById={members}
+              channelMembers={people}
+            />
+          </ThemeProvider>
+        </I18nProvider>,
+      )
+    const refs = (html: string) => Array.from(html.matchAll(/data-step-ref="([^"]+)"/g), m => m[1])
+    const both = card('running', 'running')
+    expect(refs(both)).toEqual(['review', 'check'])
+    expect(both).toContain('第 2 步 · review')
+    expect(refs(card('delivered', 'gated'))).toEqual(['check'])
+    expect(refs(card('running', 'delivered'))).toEqual(['review'])
+    const ready = card('delivered', 'delivered')
+    expect(refs(ready)).toEqual([])
+    expect(ready).not.toContain('交付后开始')
+  })
+
+  it('分派目标只链接直接上游，保留示例、行内代码和无关步骤', () => {
+    const html = renderToStaticMarkup(
+      <StepText
+        text={'等②③结束，参考第 2、3 步，保留①和第 4 步、0、1、99、100 与 `第 2 步`。\n```txt\n第 3 步\n```'}
+        deps={[2, 3].map(n => ({ id: 's' + n, number: n, title: '任务' + n, memberName: 'Team' + n }))}
+        onOpen={() => {}}
+      />,
+    )
+    expect(html.match(/data-step-ref="s[23]"/g)).toHaveLength(4)
+    expect(html).toContain('保留①和第 4 步、0、1、99、100 与 `第 2 步`。')
+    expect(html).toContain('```txt\n第 3 步\n```')
+  })
+
 })
 
 describe('FlowReceipt 一句话版', () => {
