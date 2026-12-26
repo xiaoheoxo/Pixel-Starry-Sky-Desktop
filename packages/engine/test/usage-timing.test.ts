@@ -341,6 +341,29 @@ describe('UsageStore 按天合计', () => {
     expect(s.daily({ filter: { model: 'n' }, now }).at(-1)).toMatchObject({ records: 1 })
   })
 
+  it('多选在同一维度取并集、跨维度取交集，汇总、热力图、分页和导出一致', () => {
+    const s = store()
+    s.append([
+      record({ id: 'a', model: 'first', account: 'work' }),
+      record({ id: 'b', model: 'second', account: 'work', endedAt: now - 600 }),
+      record({ id: 'c', turnId: 'old', model: 'second', endedAt: now - 700 }),
+      record({ id: 'd', model: 'other-model', account: 'work' }),
+      record({ id: 'e', model: 'first', account: 'other-account' }),
+      record({ id: 'f', model: 'first', account: 'work', route: 'api-key' }),
+    ])
+    const q = {
+      range: 'today' as const,
+      filter: { model: ['first', 'second'], account: ['work', ''], route: 'cli' },
+      now,
+    }
+    expect(s.summary(q).totals).toMatchObject({ records: 3, turns: 2 })
+    expect(s.daily(q).at(-1)).toMatchObject({ records: 3, turns: 2 })
+    expect(s.list({ ...q, offset: 1, limit: 1 })).toMatchObject({ total: 3, records: [{ id: 'b' }] })
+    const csv = s.csv(q)
+    expect(csv.trim().split(/\r?\n/)).toHaveLength(4)
+    expect(csv).not.toMatch(/other-model|other-account|api-key/)
+  })
+
   it('文件没变不重读，追加之后读到新的，清空之后没有', () => {
     const s = store()
     s.append([record({ id: 'a' })])

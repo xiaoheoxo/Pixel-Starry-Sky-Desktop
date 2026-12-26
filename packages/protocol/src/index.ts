@@ -295,6 +295,7 @@ export {
   SPEED_MIN_GEN_MS,
   USAGE_ACCOUNT_PIXELSKY,
   USAGE_CUSTOM_MAX_DAYS,
+  USAGE_MULTI_DIMENSIONS,
   averageFirstToken,
   cacheHitRate,
   costState,

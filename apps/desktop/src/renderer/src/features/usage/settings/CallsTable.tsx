@@ -22,6 +22,7 @@ import { readStoredFlag, readStoredJson } from '@/features/settings/storedValue'
 import { RecordDetail, outcomes, RecordProvider, sessionTitle } from './LocalRecord'
 import { CopyButton, EngineIcon, IconButton, Popover, Segmented, Select, Switch } from '@/ui'
 import { QuotaChangeSwitch } from './QuotaChanges'
+import { UsageFilterSelect } from './UsageFilterSelect'
 import { scrollInPane, scrollPaneOf } from '@/ui/scrollInPane'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, getLocale, type TranslationKey } from '@/i18n/core'
@@ -582,9 +583,9 @@ interface TableProps<S extends string> {
   onPage: (offset: number) => void
   view: TableView<S>
   change: (v: TableView<S>) => void
-  model?: string
+  model?: string | string[]
   models: string[]
-  onPickModel: (model?: string) => void
+  onPickModel: (model?: string | string[]) => void
 }
 
 export function RemoteCallsTable({
@@ -683,12 +684,6 @@ function CallsTable<R extends CallRow, S extends string>({
       /* 存储不可用时保留当前选择 */
     }
   }
-  const modelOptions = [
-    { value: '', label: tr('usageCalls.allModels') },
-    ...Array.from(new Set([...models, ...rows.map(c => c.model), model]))
-      .filter((id): id is string => !!id)
-      .map(id => ({ value: id, label: prettyModelName(id) })),
-  ]
   function setColumns(v: string[]) {
     if (withSession && !v.includes('requested')) saveSession(false)
     update(v)
@@ -725,14 +720,17 @@ function CallsTable<R extends CallRow, S extends string>({
               <Switch checked={withSession} label={tr('usageCalls.showSession')} size="sm" onChange={toggleSession} />
             </label>
           )}
-          <Select
-            className={'scope-select ' + (model ? 'active-filter' : '')}
+          <UsageFilterSelect
+            className={'scope-select ' + (model !== undefined ? 'active-filter' : '')}
             label={tr('usageCalls.modelFilter')}
-            options={modelOptions}
-            value={model ?? ''}
+            multiple={records}
+            allLabel={tr('usageCalls.allModels')}
+            keys={[...models, ...rows.map(c => c.model)].filter(Boolean)}
+            format={prettyModelName}
+            value={model}
             onChange={v => {
               resetPosition()
-              onPickModel(v || undefined)
+              onPickModel(v)
             }}
           />
           <ColumnChooser

@@ -29,6 +29,7 @@ import type {
   UsageSummary,
 } from '@/features/usage/types'
 import { CustomRangeButton } from './CustomRange'
+import { filterKeys, filterValue } from '../aggregate'
 import { SectionTitle } from '../../settings/SettingRow'
 import { UsageChart, metricLabel } from './UsageChart'
 import { UsageHeatmap } from './UsageHeatmap'
@@ -122,7 +123,8 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const query = mode === 'local' ? local : account
   const setQuery = mode === 'local' ? setLocal : setAccount
   const { range, filter } = query
-  const remoteQuery = { range: account.range, model: account.filter.model ?? null }
+  const accountModel = typeof account.filter.model === 'string' ? account.filter.model : undefined
+  const remoteQuery = { range: account.range, model: accountModel ?? null }
   const rm = useRemoteCalls(
     { ...remoteQuery, offset: accountOffset, limit: PAGE_SIZE },
     needsCallRange(view),
@@ -131,9 +133,8 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const rs = useRemoteSummary(remoteQuery)
   const [modelChoices, setModelChoices] = useState<string[]>([])
   useEffect(() => {
-    if (rs.status === 'ready' && rs.summary && !account.filter.model)
-      setModelChoices(rs.summary.groups.model.map(r => r.key))
-  }, [rs, account.filter.model])
+    if (rs.status === 'ready' && rs.summary && !accountModel) setModelChoices(rs.summary.groups.model.map(r => r.key))
+  }, [rs, accountModel])
   const localDays = useUsageDaily(local.filter, mode === 'local' && typeof range === 'string')
   const accountDays = useRemoteDaily(remoteQuery.model, mode === 'account' && typeof range === 'string')
   const timing = useRemoteCallTiming(remoteQuery, mode === 'account')
@@ -172,9 +173,13 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
     setConfirmClear(false)
   }
 
-  const chips = (Object.entries(filter) as Array<[UsageDimension, string | undefined]>).filter(
-    (e): e is [UsageDimension, string] => e[1] !== undefined,
+  const chips = (Object.keys(filter) as UsageDimension[]).flatMap(dim =>
+    filterKeys(filter[dim]).map(key => ({ dim, key })),
   )
+  function removeFilter(dim: UsageDimension, key: string) {
+    const remaining = filterKeys(filter[dim]).filter(value => value !== key)
+    changeFilter({ ...filter, [dim]: filterValue(remaining) })
+  }
   const empty = mode === 'local' && summary !== null && summary.totals.records === 0
   const accountEmpty = mode === 'account' && rm.page !== null && rm.page.total === 0
 
@@ -278,19 +283,22 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
         </div>
         {chips.length > 0 && (
           <div className="flex w-full flex-wrap items-center gap-2">
-            {chips.map(([d, v]) => (
+            {chips.map(({ dim, key }) => (
               <span
-                key={d}
+                key={dim + ':' + key}
                 className="inline-flex h-7 max-w-full items-center gap-1 rounded-full border border-accent-line bg-accent-soft pr-1 pl-2.5 text-meta text-accent-fg"
               >
-                {DIMENSION_LABEL[d]}：
-                <span className="max-w-56 truncate" title={dimLabel(d, v)}>
-                  {(d === 'session' && summary?.groups.session?.find(r => r.key === v)?.title) || dimLabel(d, v)}
+                {DIMENSION_LABEL[dim]}：
+                <span className="max-w-56 truncate" title={dimLabel(dim, key)}>
+                  {(dim === 'session' && summary?.groups.session?.find(r => r.key === key)?.title) ||
+                    dimLabel(dim, key)}
                 </span>
                 <button
                   type="button"
-                  aria-label={tr('settings.usage.UsageSection.removeFilter', { p0: DIMENSION_LABEL[d] })}
-                  onClick={() => changeFilter({ ...filter, [d]: undefined })}
+                  aria-label={tr('settings.usage.UsageSection.removeFilter', {
+                    p0: DIMENSION_LABEL[dim] + ' ' + dimLabel(dim, key),
+                  })}
+                  onClick={() => removeFilter(dim, key)}
                   className="inline-flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-hover"
                 >
                   <X size={12} strokeWidth={2} />
@@ -328,7 +336,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
           metricRow={metricRow}
           days={accountDays}
           timing={timing}
-          model={filter.model}
+          model={accountModel}
           onPickModel={model => changeFilter({ ...filter, model })}
           empty={accountEmpty}
           signedIn={signedIn}
@@ -456,7 +464,7 @@ function AccountModeBody({
   days: UsageBucket[] | null
   timing: ReturnType<typeof useRemoteCallTiming>
   model: string | undefined
-  onPickModel: (model?: string) => void
+  onPickModel: (model?: string | string[]) => void
   empty: boolean
   signedIn: boolean
   available: boolean

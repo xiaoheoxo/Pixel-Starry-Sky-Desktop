@@ -1,7 +1,14 @@
 // 渲染进程 / 远端调用传来的参数校验：本机 IPC 和远端辅助进程共用同一份（docs/restructure.md §8.3 P6）
 import { isAbsolute } from 'node:path'
 import type { UsageQuery } from '@pixelsky/engine'
-import { COST_MISSING, COST_STATES, USAGE_CUSTOM_MAX_DAYS, customDays, isUsageRecordView } from '@pixelsky/protocol'
+import {
+  COST_MISSING,
+  COST_STATES,
+  USAGE_CUSTOM_MAX_DAYS,
+  USAGE_MULTI_DIMENSIONS,
+  customDays,
+  isUsageRecordView,
+} from '@pixelsky/protocol'
 import type {
   AccountAutoSwitch,
   AccountPatch,
@@ -104,16 +111,7 @@ export function goalAction(v: unknown): GoalAction {
 }
 
 const RANGES: readonly UsageRangeId[] = ['today', '7d', '30d', '90d']
-const DIMENSIONS: readonly UsageDimension[] = [
-  'model',
-  'project',
-  'engine',
-  'route',
-  'cost',
-  'session',
-  'account',
-  'tier',
-]
+const DIMENSIONS: readonly UsageDimension[] = [...USAGE_MULTI_DIMENSIONS, 'project', 'cost', 'session', 'tier']
 /** 费用情况只认这几个值（docs/ui/usage.md §12） */
 const COST_VALUES: readonly string[] = [COST_MISSING, ...COST_STATES]
 
@@ -142,7 +140,16 @@ export function usageQuery(v: unknown): UsageQuery {
   const range = usageRange(q.range)
   const filter: UsageFilter = {}
   const raw = (q.filter ?? {}) as Record<string, unknown>
-  for (const d of DIMENSIONS) if (typeof raw[d] === 'string') filter[d] = raw[d] as string
+  for (const d of DIMENSIONS) {
+    const value = raw[d]
+    if (typeof value === 'string') filter[d] = value
+  }
+  for (const d of USAGE_MULTI_DIMENSIONS) {
+    const values = raw[d]
+    if (!Array.isArray(values)) continue
+    const keys = [...new Set(values.filter((v): v is string => typeof v === 'string'))]
+    if (keys.length) filter[d] = keys.length === 1 ? keys[0] : keys
+  }
   if (filter.cost !== undefined && !COST_VALUES.includes(filter.cost)) delete filter.cost
   const now = typeof q.now === 'number' && Number.isFinite(q.now) ? q.now : Date.now()
   return { range, filter, now }

@@ -5691,6 +5691,7 @@ export const catalog = {
     en: 'Custom filters',
   },
   'usage.range.channel': { zh: '渠道', en: 'Channel' },
+  'usage.range.multiple': { zh: '可多选', en: 'Select multiple' },
   'usage.range.model': { zh: '使用模型', en: 'Model' },
   'usage.range.reset': { zh: '重置', en: 'Reset' },
   'usage.range.invalidTime': { zh: '请检查起止时间', en: 'Check the start and end times' },
