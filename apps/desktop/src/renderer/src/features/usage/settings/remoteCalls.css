@@ -291,7 +291,7 @@
   .record-grid > div.numeric {
     text-align: right;
   }
-  .record-grid > div.col-httpStatus {
+  .record-grid > div.col-status {
     text-align: left;
     justify-self: end;
   }
@@ -461,13 +461,15 @@
   .record .result i {
     background: var(--c-dot);
   }
+  .record .result.failed,
   .record .result.error {
     color: var(--c-slow);
   }
+  .record .result.interrupted,
   .record .result.rate_limited {
     color: var(--c-warn);
   }
-  .record .result:not(.success) i {
+  .record .result:not(.success, .completed) i {
     background: currentColor;
   }
   .record .missing {
@@ -695,7 +697,7 @@
       text-align: right;
       align-self: center;
     }
-    .record-grid.record > .col-httpStatus {
+    .record-grid.record > .col-status {
       grid-area: 1 / 12 / 2 / 13;
     }
     .record-grid.record > .col-requested {
@@ -812,7 +814,7 @@
     .record-grid.record > .col-time {
       grid-area: 1 / 8 / 2 / 11;
     }
-    .record-grid.record > .col-httpStatus {
+    .record-grid.record > .col-status {
       grid-area: 1 / 11 / 2 / 13;
     }
     .record-grid.record > .col-firstTokenMs,
@@ -886,10 +888,132 @@
       gap: 4px;
     }
   }
+  .ownership,
   .choose-cols {
     display: inline-flex;
     align-items: center;
     white-space: nowrap;
+  }
+  .ownership {
+    flex-shrink: 0;
+    font-weight: 500;
+    padding-inline: 7px;
+    gap: 9px;
+  }
+  .ownership .ui-switch {
+    cursor: pointer;
+  }
+  .ownership:has([aria-checked='true']) {
+    color: var(--accent-text);
+  }
+  .record .col-requested .session-title {
+    margin-top: 0.3em;
+    font-size: max(11px, 0.9em);
+    line-height: 1.45;
+    color: var(--c-muted);
+    cursor: help;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+  [data-call-table='local'] .call-detail dl > div:first-child {
+    grid-column: 1/-1;
+  }
+  [data-call-table='local'] .call-detail dl > div:first-child dd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+  }
+  @container style(--call-layout: table) {
+    .calls.with-session.lean .record {
+      height: clamp(61px, 4.59em, 71px);
+    }
+  }
+  @container style(--call-layout: paired) {
+    .calls.with-session .record {
+      height: 78px;
+      grid-template-rows: auto auto;
+      align-content: center;
+    }
+    .calls.with-session .record .session-title {
+      margin-top: 0.15em;
+    }
+  }
+  @container style(--call-layout: cards) {
+    .with-session:not(.customized) .record .col-requested {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 2px 5px;
+    }
+    .with-session:not(.customized) .record .col-requested:before {
+      max-width: none;
+    }
+    .with-session .record .col-requested .session-title {
+      grid-column: 1/-1;
+      margin: 0;
+    }
+  }
+  @container (max-width:680px) {
+    .ownership {
+      margin-right: auto;
+    }
+    .filters:has(.ownership) {
+      flex-wrap: nowrap;
+    }
+    .filters .ownership.scope-select {
+      padding-left: 0;
+      padding-right: 2px;
+      background: transparent;
+      gap: 6px;
+    }
+    .filters:has(.ownership) .choose-cols .current-status {
+      display: none;
+    }
+    .filters:has(.ownership) .scope-select {
+      min-width: 0;
+    }
+  }
+  @container (max-width:556px) {
+    .with-session:not(.customized) .record .col-requested {
+      display: block;
+    }
+    .with-session:not(.customized) .record .col-requested::before {
+      display: none;
+    }
+    .with-session:not(.customized) .record .col-requested > span:first-child {
+      font-weight: 500;
+      color: var(--c-strong);
+      font-size: 13px;
+    }
+    .with-session:not(.customized) .record .col-requested .session-title {
+      margin-top: 3px;
+    }
+    [data-call-table='local'] .calls:not(.customized) .record-grid.record > .col-costUsd {
+      grid-area: 1/5/2/9;
+    }
+    [data-call-table='local'] .calls:not(.customized) .record-grid.record > .col-time {
+      grid-area: 1/9/2/11;
+    }
+    [data-call-table='local'] .calls:not(.customized) .record-grid.record > .col-agent {
+      grid-area: 1/1/2/5;
+    }
+    [data-call-table='local'] .record .time-value {
+      font-size: 10px;
+    }
+  }
+  @container (max-width:370px) {
+    .filters:has(.ownership) .scope-select {
+      padding-inline: 4px;
+      font-size: 11.5px;
+    }
+    .filters .ownership.scope-select {
+      padding-inline: 0;
+    }
+    .filters:has(.ownership) .choose-cols svg:first-child {
+      display: none;
+    }
+    [data-call-table='local'] .record .time-value {
+      font-size: 9.4px;
+    }
   }
   .choose-cols[aria-expanded='true'] > svg:last-child {
     transform: rotate(180deg);

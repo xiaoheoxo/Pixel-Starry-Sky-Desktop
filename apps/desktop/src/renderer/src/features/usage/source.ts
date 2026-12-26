@@ -6,6 +6,7 @@ import { isDemo } from '@/data'
 import { groupByDay, heatmapDays, listRecords, summarize, toCsv } from './aggregate'
 import type { UsageBucket, UsageFilter, UsagePage, UsageRange, UsageRecord, UsageSummary, UsageTotals } from './types'
 import { demo } from '@/data/demo'
+import type { UsagePaging, UsageRecordView } from '@pixelsky/protocol'
 
 export interface UsageQuery {
   range: UsageRange
@@ -15,7 +16,7 @@ export interface UsageQuery {
 /** 引擎层约定的接口（§6.3）；实现前这些方法不存在 */
 interface UsageBridge {
   usageSummary?: (q: UsageQuery & { now: number; tzOffset: number }) => Promise<UsageSummary>
-  usageList?: (q: UsageQuery & { now: number; offset: number; limit: number }) => Promise<UsagePage>
+  usageList?: (q: UsageQuery & { now: number } & UsagePaging) => Promise<UsagePage>
   /** 旧版远端辅助进程没有这个通道：调用会报错，页面不显示热力图 */
   usageDaily?: (q: { filter: UsageFilter; now: number }) => Promise<UsageBucket[]>
   usageExport?: (q: UsageQuery & { now: number }) => Promise<boolean>
@@ -38,11 +39,13 @@ const notify = () => listeners.forEach(l => l())
 export const PAGE_SIZE = 50
 
 /** 读取汇总和一页明细；记录变化（新的一轮结束、清空）时自动刷新 */
-export function useUsage(query: UsageQuery, offset: number) {
+export function useUsage(query: UsageQuery, offset: number, view: UsageRecordView) {
   const [summary, setSummary] = useState<UsageSummary | null>(null)
   const [page, setPage] = useState<UsagePage | null>(null)
   const [version, setVersion] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [models, setModels] = useState<string[]>([])
 
   useEffect(() => {
     const bump = () => setVersion(v => v + 1)
@@ -64,29 +67,39 @@ export function useUsage(query: UsageQuery, offset: number) {
     const now = Date.now()
     const b = bridge()
     setError(null)
+    function finish(s: UsageSummary, p: UsagePage) {
+      if (cancelled) return
+      if (!filter.model) setModels(s.groups.model.map(row => row.key))
+      setSummary(s)
+      setPage(p)
+      setLoading(false)
+    }
     if (b?.usageSummary && b.usageList) {
+      setLoading(true)
       Promise.all([
         b.usageSummary({ range, filter, now, tzOffset: new Date().getTimezoneOffset() }),
-        b.usageList({ range, filter, now, offset, limit: PAGE_SIZE }),
+        b.usageList({ range, filter, now, offset, limit: PAGE_SIZE, view }),
       ])
-        .then(([s, p]) => {
+        .then(([s, p]) => finish(s, p))
+        .catch((e: unknown) => {
           if (cancelled) return
-          setSummary(s)
-          setPage(p)
+          setLoading(false)
+          setError(String((e as Error)?.message ?? e))
         })
-        .catch((e: unknown) => !cancelled && setError(String((e as Error)?.message ?? e)))
     } else {
-      setSummary(summarize(localRecords, range, filter, now))
-      setPage(listRecords(localRecords, range, filter, now, offset, PAGE_SIZE))
+      finish(
+        summarize(localRecords, range, filter, now),
+        listRecords(localRecords, range, filter, now, offset, PAGE_SIZE, view),
+      )
     }
     return () => {
       cancelled = true
     }
     // filterKey 代替 filter 对象做依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, filterKey, offset, version])
+  }, [range, filterKey, offset, version, view])
 
-  return { summary, page, error }
+  return { summary, page, error, loading, models }
 }
 
 /** 热力图：最近 53 周每天的合计；读不到时为 null，页面不显示这一块 */

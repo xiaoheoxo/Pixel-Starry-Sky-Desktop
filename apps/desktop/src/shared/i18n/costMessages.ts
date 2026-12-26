@@ -9,6 +9,11 @@ export const costMessages = {
   'usageCalls.first': { zh: '首字耗时', en: 'TTFT' },
   'usageCalls.status': { zh: '状态', en: 'Status' },
   'usageCalls.columns': { zh: '显示列', en: 'Columns' },
+  'usageCalls.showSession': { zh: '查看所属', en: 'Show chat' },
+  'usageCalls.sessionHint': {
+    zh: '在请求模型下方显示所属对话名称',
+    en: 'Show the conversation title below the requested model',
+  },
   'usageCalls.restore': { zh: '全部显示', en: 'Show all' },
   'usageCalls.noColumns': { zh: '所有列均已隐藏', en: 'All columns are hidden' },
   'usageCalls.statusFilter': { zh: '状态筛选', en: 'Status filter' },

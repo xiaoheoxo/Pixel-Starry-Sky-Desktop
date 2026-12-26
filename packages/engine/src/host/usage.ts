@@ -7,6 +7,7 @@ import type {
   TurnOutcome,
   TurnUsage,
   UsagePage,
+  UsagePaging,
   UsageRecord,
   UsageBucket,
   UsageSummary,
@@ -446,7 +447,7 @@ export class HostUsage {
     return this.ctx.usage.summary(q)
   }
 
-  usageList(q: UsageQuery & { offset: number; limit: number }): UsagePage {
+  usageList(q: UsageQuery & UsagePaging): UsagePage {
     return this.ctx.usage.list(q)
   }
 

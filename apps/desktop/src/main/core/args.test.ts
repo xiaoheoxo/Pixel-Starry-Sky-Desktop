@@ -47,6 +47,10 @@ describe('shared argument checks', () => {
     expect(typeof q.now).toBe('number')
     expect(usageListQuery({ now: 1, offset: -1, limit: 9999 })).toMatchObject({ offset: 0, limit: 500 })
     expect(usageListQuery(null)).toMatchObject({ offset: 0, limit: 50 })
+    const view = { status: 'failed', sort: 'costUsd', dir: -1 }
+    expect(usageListQuery({ view }).view).toEqual(view)
+    expect(usageListQuery({ view: { ...view, sort: 'constructor' } }).view).toBeUndefined()
+    expect(usageListQuery({ view: { ...view, status: 'success' } }).view).toBeUndefined()
   })
 
   it('keeps the cost filter only for known values (GitHub #22)', () => {

@@ -63,6 +63,7 @@ import type {
   SessionGoal,
   TaskOutput,
   UsagePage,
+  UsagePaging,
   UsageBucket,
   UsageSummary,
 } from '@pixelsky/protocol'
@@ -1241,7 +1242,7 @@ export class EngineHost {
     return this.m.usage.backfillPlatformCosts(account, signal)
   }
 
-  usageList(q: UsageQuery & { offset: number; limit: number }): UsagePage {
+  usageList(q: UsageQuery & UsagePaging): UsagePage {
     return this.m.usage.usageList(q)
   }
 

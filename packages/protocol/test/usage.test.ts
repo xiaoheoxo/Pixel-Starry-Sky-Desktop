@@ -250,6 +250,25 @@ describe('listRecords', () => {
     expect(p.records.map(r => r.id)).toEqual(['z'])
     expect(mixed.map(r => r.id)).toEqual(['x', 'y', 'z'])
   })
+  it('状态和模型一起筛选，按含缓存的输入量跨页排序', () => {
+    const data = [
+      rec({ id: 'done', input: 900 }),
+      rec({ id: 'other', outcome: 'failed', model: 'haiku', input: 800 }),
+      rec({ id: 'new', outcome: 'failed', input: 200 }),
+      rec({ id: 'cached', outcome: 'failed', input: 1, cacheRead: 190, cacheWrite: 50 }),
+    ]
+    const at = (offset: number) =>
+      listRecords(data, 'today', { model: 'sonnet' }, NOW, offset, 1, { sort: 'total', dir: -1, status: 'failed' })
+    expect(at(0)).toMatchObject({ total: 2, records: [{ id: 'cached' }] })
+    expect(at(1).records[0].id).toBe('new')
+  })
+  it('没有首字耗时的旧记录始终排在最后', () => {
+    const data = [rec({ id: 'unknown' }), rec({ id: 'slow', firstTokenMs: 800 }), rec({ id: 'fast', firstTokenMs: 20 })]
+    const ids = (dir: 1 | -1) =>
+      listRecords(data, 'today', {}, NOW, 0, 3, { sort: 'firstTokenMs', dir, status: 'all' }).records.map(r => r.id)
+    expect(ids(1)).toEqual(['fast', 'slow', 'unknown'])
+    expect(ids(-1)).toEqual(['slow', 'fast', 'unknown'])
+  })
 })
 
 describe('toCsv', () => {

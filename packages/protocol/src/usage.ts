@@ -160,6 +160,18 @@ export interface UsagePage {
   offset: number
 }
 
+export interface UsageRecordView {
+  status: UsageOutcome | 'all'
+  sort: keyof typeof recordValues
+  dir: 1 | -1
+}
+
+export interface UsagePaging {
+  offset: number
+  limit: number
+  view?: UsageRecordView
+}
+
 const DAY = 24 * 60 * 60 * 1000
 const HOUR = 60 * 60 * 1000
 
@@ -299,14 +311,18 @@ export function dimValue(r: UsageRecord, dim: UsageDimension): string {
   return r[dim]
 }
 
-/** 总 token：输入 + 缓存读 + 缓存写 + 输出 */
+/** 全部输入包含缓存读和缓存写 */
+export function inputTokens(t: Pick<UsageTotals, 'input' | 'cacheRead' | 'cacheWrite'>): number {
+  return t.input + t.cacheRead + t.cacheWrite
+}
+
 export function totalTokens(t: Pick<UsageTotals, 'input' | 'cacheRead' | 'cacheWrite' | 'output'>): number {
-  return t.input + t.cacheRead + t.cacheWrite + t.output
+  return inputTokens(t) + t.output
 }
 
 /** 缓存命中率 = 缓存读 / 全部输入；没有输入时为 null */
 export function cacheHitRate(t: Pick<UsageTotals, 'input' | 'cacheRead' | 'cacheWrite'>): number | null {
-  const all = t.input + t.cacheRead + t.cacheWrite
+  const all = inputTokens(t)
   return all > 0 ? t.cacheRead / all : null
 }
 
@@ -435,7 +451,50 @@ export function heatmapDays(parts: UsageBucket[], now: number): UsageBucket[] {
   return out
 }
 
-/** 明细：最新在前，分页 */
+const recordValues = {
+  time: r => r.endedAt,
+  agent: r => r.engine,
+  requested: r => r.model,
+  provider: r => [r.route, r.account].join(' '),
+  actual: r => r.actualModel,
+  total: inputTokens,
+  output: r => r.output,
+  hit: cacheHitRate,
+  costUsd: r => r.costUsd,
+  firstTokenMs: r => r.firstTokenMs,
+  durationMs: r => r.durationMs,
+  speed: outputSpeed,
+  status: r => r.outcome,
+} satisfies Record<string, (r: UsageRecord) => number | string | null | undefined>
+
+export function isUsageRecordView(value: unknown): value is UsageRecordView {
+  if (!value || typeof value !== 'object') return false
+  const { sort, dir, status } = value as Partial<UsageRecordView>
+  return (
+    typeof sort === 'string' &&
+    Object.hasOwn(recordValues, sort) &&
+    (dir === 1 || dir === -1) &&
+    (status === 'all' || status === 'completed' || status === 'interrupted' || status === 'failed')
+  )
+}
+
+/** 本机记录和平台账单都按原始值排序，缺失值在两个方向上均置底。 */
+export function sortUsageRows<T>(
+  rows: T[],
+  value: (row: T) => string | number | null | undefined,
+  dir: 1 | -1,
+  locale?: string,
+): T[] {
+  return rows
+    .map(row => ({ row, key: value(row) }))
+    .sort(({ key: a }, { key: b }) => {
+      if (a == null || b == null) return a == null && b == null ? 0 : a == null ? 1 : -1
+      return dir * (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), locale))
+    })
+    .map(item => item.row)
+}
+
+/** 先筛选和排序再分页。明细的状态筛选独立于汇总和导出。 */
 export function listRecords(
   records: UsageRecord[],
   range: UsageRange,
@@ -443,11 +502,20 @@ export function listRecords(
   now: number,
   offset: number,
   limit: number,
+  view?: UsageRecordView,
 ): UsagePage {
   const w = rangeWindow(range, now)
-  const all = records
-    .filter(r => r.endedAt >= w.from && r.endedAt <= w.to && matches(r, filter))
-    .sort((a, b) => b.endedAt - a.endedAt)
+  const filtered = records.filter(
+    r =>
+      r.endedAt >= w.from &&
+      r.endedAt <= w.to &&
+      matches(r, filter) &&
+      (!view || view.status === 'all' || r.outcome === view.status),
+  )
+  const all =
+    !view || view.sort === 'time'
+      ? filtered.sort((a, b) => (view?.dir ?? -1) * (a.endedAt - b.endedAt))
+      : sortUsageRows(filtered, recordValues[view.sort], view.dir)
   return { records: all.slice(offset, offset + limit), total: all.length, offset }
 }
 
