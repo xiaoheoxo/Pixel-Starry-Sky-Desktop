@@ -25,19 +25,21 @@ export function VersionRow({
   const reason = versionReason(version)
   const tone = versionTone(version.status)
   return (
-    <li data-version={version.version} data-status={version.status} className="border-t border-line px-3 py-2">
+    <li data-version={version.version} data-status={version.status} className="border-t border-line-subtle px-4 py-2.5">
       <div className="flex items-start gap-3">
         <button
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="no-drag flex min-w-0 flex-1 items-start gap-3 text-left"
+          className="no-drag flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1 text-left"
         >
-          <span className="w-16 shrink-0 font-mono text-ui text-fg">{version.version}</span>
+          <span className="min-w-16 break-all font-mono text-ui text-fg">{version.version}</span>
           <PackBadge tone={tone === 'danger' ? 'danger' : tone === 'warn' ? 'warn' : 'neutral'}>
             {t(VERSION_STATUS_KEY[version.status])}
           </PackBadge>
-          <span className={cn('min-w-0 flex-1 text-meta break-words', reason ? 'text-fg-muted' : 'text-fg-faint')}>
+          <span
+            className={cn('min-w-0 flex-1 basis-28 text-meta break-words', reason ? 'text-fg-muted' : 'text-fg-faint')}
+          >
             {reason}
             {version.hints > 0 && (
               <span data-hints className={cn(reason && 'ml-2')}>
@@ -58,7 +60,7 @@ export function VersionRow({
         )}
       </div>
       {open && report !== undefined && (
-        <div className="mt-2 pl-[4.75rem]">
+        <div className="mt-2 @min-[500px]:pl-[4.75rem]">
           <CheckReport report={report} />
         </div>
       )}
