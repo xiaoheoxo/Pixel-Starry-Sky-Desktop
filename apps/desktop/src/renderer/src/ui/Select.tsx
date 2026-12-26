@@ -1,4 +1,5 @@
 import { scrollInPane } from './scrollInPane'
+import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 // 主题下拉框：替代原生 <select>（原生弹出层由系统绘制，不跟随浅色 / 深色主题和设计变量）。
 // 写法同 features/search/ProjectFilter.tsx：焦点留在触发按钮上，方向键 / Home / End / Enter / Esc / 首字母跳转，
@@ -20,23 +21,10 @@ export interface SelectOption<V extends string> {
 
 const ROW = 32
 
-export function Select<V extends string>({
-  label,
-  value,
-  options,
-  onChange,
-  disabled,
-  placeholder,
-  mono,
-  className,
-  icon,
-  fitContent = false,
-}: {
+type SelectProps<V extends string> = {
   /** 无障碍名称（屏幕阅读器读的） */
   label: string
-  value: V
   options: readonly SelectOption<V>[]
-  onChange: (value: V) => void
   disabled?: boolean
   /** 选项里没有当前值时显示的文字 */
   placeholder?: string
@@ -46,18 +34,39 @@ export function Select<V extends string>({
   icon?: ReactNode
   /** Menus launched by compact icon buttons may need more width than their trigger. */
   fitContent?: boolean
-}) {
+} & (
+  | { multiple?: false; value: V; onChange: (value: V) => void }
+  | {
+      multiple: true
+      value: readonly V[]
+      onChange: (values: V[]) => void
+      /** 代表不限的选项，选中时清空其余值。 */
+      allValue: V
+    }
+)
+
+export function Select<V extends string>(props: SelectProps<V>) {
   useI18n()
+  const { label, options, disabled, placeholder, mono, className, icon, fitContent = false } = props
   const listId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const selected = options.findIndex(o => o.value === value)
+  const checked = props.multiple ? new Set(props.value.length ? props.value : [props.allValue]) : null
+  const isSelected = (o: SelectOption<V>) => (checked ? checked.has(o.value) : o.value === props.value)
+  const selected = options.findIndex(isSelected)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(Math.max(0, selected))
   const [position, setPosition] = useState({ left: 0, top: 0, width: 220, maxHeight: 280 })
   const typeahead = useRef({ text: '', at: 0 })
   const activeIndex = Math.min(active, options.length - 1)
   const current = selected >= 0 ? options[selected] : null
+  const summary = checked && checked.size > 1 ? tr('ui.select.selectedCount', { n: checked.size }) : undefined
+  const title = summary
+    ? options
+        .filter(isSelected)
+        .map(o => o.label)
+        .join(', ')
+    : (current?.label ?? placeholder)
   // 带说明的选项会折成两行：行高按内容撑开、按实际高度算菜单位置（不然说明会叠到下一项上）
   const tall = fitContent || options.some(o => o.description)
 
@@ -76,9 +85,16 @@ export function Select<V extends string>({
   const choose = (index: number): void => {
     const o = options[index]
     if (!o || o.disabled) return
-    setOpen(false)
     trigger.current?.focus({ preventScroll: true })
-    if (o.value !== value) onChange(o.value)
+    if (props.multiple) {
+      setActive(index)
+      if (o.value === props.allValue) props.onChange([])
+      else if (isSelected(o)) props.onChange(props.value.filter(v => v !== o.value))
+      else props.onChange([...props.value, o.value])
+    } else {
+      setOpen(false)
+      if (o.value !== props.value) props.onChange(o.value)
+    }
   }
   const step = (from: number, dir: 1 | -1): number => {
     for (let i = 1; i <= options.length; i++) {
@@ -226,7 +242,7 @@ export function Select<V extends string>({
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${activeIndex}` : undefined}
         disabled={disabled}
-        title={current?.label ?? placeholder}
+        title={title}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={keydown}
         // 焦点去了界面里别的控件才关；没有 relatedTarget 的（焦点落回 body、窗口失焦）这里不管：点外面、Tab、Esc 各自会关，窗口失焦由上面的 effect 关
@@ -243,8 +259,9 @@ export function Select<V extends string>({
       >
         {icon}
         <span className={cn('min-w-0 flex-1 truncate', mono && 'font-mono text-meta', !current && 'text-fg-muted')}>
-          {current?.label ?? placeholder ?? ''}
+          {title ?? ''}
         </span>
+        {summary && <span className="shrink-0 rounded bg-accent-soft px-1.5 text-label text-accent-fg">{summary}</span>}
         <ChevronDown
           size={14}
           strokeWidth={1.5}
@@ -258,6 +275,7 @@ export function Select<V extends string>({
             id={listId}
             role="listbox"
             aria-label={label}
+            aria-multiselectable={props.multiple || undefined}
             className="pop-in no-drag fixed z-[90] overflow-y-auto rounded-lg border border-line-card bg-popover p-1 shadow-menu"
             style={position}
             onMouseDown={e => e.preventDefault()}
@@ -267,7 +285,7 @@ export function Select<V extends string>({
                 key={o.value}
                 id={`${listId}-${i}`}
                 role="option"
-                aria-selected={i === selected}
+                aria-selected={isSelected(o)}
                 aria-disabled={o.disabled || undefined}
                 data-index={i}
                 title={o.description ? `${o.label} — ${o.description}` : o.label}
@@ -278,9 +296,20 @@ export function Select<V extends string>({
                   tall ? 'min-h-8 py-1.5' : 'h-8',
                   o.disabled ? 'cursor-default text-fg-faint' : 'cursor-pointer',
                   !o.disabled && (i === activeIndex ? 'bg-selected text-fg' : 'text-fg-secondary'),
-                  i === selected && 'font-medium text-fg',
+                  isSelected(o) && 'font-medium text-fg',
                 )}
               >
+                {props.multiple && (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'inline-flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border',
+                      isSelected(o) ? 'border-accent bg-accent text-accent-on' : 'border-line-strong',
+                    )}
+                  >
+                    {isSelected(o) && <Check size={12} strokeWidth={2.5} />}
+                  </span>
+                )}
                 <span className="min-w-0 flex-1">
                   <span
                     data-select-label
@@ -299,11 +328,13 @@ export function Select<V extends string>({
                   )}
                 </span>
                 {o.hint && <span className="shrink-0 text-meta text-fg-faint">{o.hint}</span>}
-                <Check
-                  size={14}
-                  strokeWidth={2}
-                  className={cn('shrink-0 text-accent-fg', i !== selected && 'invisible')}
-                />
+                {!props.multiple && (
+                  <Check
+                    size={14}
+                    strokeWidth={2}
+                    className={cn('shrink-0 text-accent-fg', i !== selected && 'invisible')}
+                  />
+                )}
               </div>
             ))}
           </div>,

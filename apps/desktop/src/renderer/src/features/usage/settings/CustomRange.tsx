@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { USAGE_MULTI_DIMENSIONS } from '@pixelsky/protocol'
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
-import { Button, Popover, Select, cn } from '@/ui'
+import { Button, Popover, cn } from '@/ui'
 import { FIELD } from '@/features/panel/ToolsUi'
 import { DIMENSION_LABEL, dimLabel } from '../format'
 import { readUsageSummary, type UsageQuery } from '../source'
 import type { UsageSummary } from '../types'
 import { customRangeProblem, customRangeText, dayTime, dayValue, parseRange, rangeFields } from './customRangeText'
+import { UsageFilterSelect } from './UsageFilterSelect'
 
 interface Props {
   query: UsageQuery
@@ -64,7 +66,6 @@ export function CustomRangeButton(props: Props) {
   )
 }
 
-const localFields = ['route', 'engine', 'model', 'account'] as const
 const accountFields = ['model'] as const
 
 function FilterForm({ query, onChange, summary, accountModels }: Props) {
@@ -114,7 +115,10 @@ function FilterForm({ query, onChange, summary, accountModels }: Props) {
       className="flex flex-col gap-3 text-meta text-fg-secondary"
     >
       <div className="flex items-center justify-between gap-2">
-        <strong className="text-ui font-medium text-fg">{tr('usage.range.customTitle')}</strong>
+        <div className="flex items-center gap-2">
+          <strong className="text-ui font-medium text-fg">{tr('usage.range.customTitle')}</strong>
+          {local && <span className="text-label text-fg-muted">{tr('usage.range.multiple')}</span>}
+        </div>
         <button
           type="button"
           className="text-fg-muted hover:text-fg"
@@ -156,26 +160,21 @@ function FilterForm({ query, onChange, summary, accountModels }: Props) {
         )
       })}
       <div className="flex flex-col gap-3 border-y border-line py-3">
-        {(local ? localFields : accountFields).map(dim => {
+        {(local ? USAGE_MULTI_DIMENSIONS : accountFields).map(dim => {
           const label = dim === 'model' ? tr(local ? 'usage.range.model' : 'usageCalls.bill') : DIMENSION_LABEL[dim]
-          const keys = new Set(accountModels ?? groups?.[dim]?.map(row => row.key))
-          const value = filter[dim]
-          if (value !== undefined) keys.add(value)
-          // 空串是旧记录的「未知账号」，与「全部」分开编码。
-          const options = [
-            { value: '', label: tr('usageCalls.all') },
-            ...Array.from(keys, key => ({ value: ':' + key, label: dimLabel(dim, key) })),
-          ]
           return (
             <div key={dim} className="flex items-center gap-2">
               <span className="w-16 shrink-0">{label}</span>
-              <Select
+              <UsageFilterSelect
                 label={label}
                 className="w-full!"
                 fitContent
-                value={value === undefined ? '' : ':' + value}
-                options={options}
-                onChange={v => setFilter({ ...filter, [dim]: v ? v.slice(1) : undefined })}
+                multiple={local}
+                allLabel={tr('usageCalls.all')}
+                keys={accountModels ?? groups?.[dim]?.map(row => row.key) ?? []}
+                format={key => dimLabel(dim, key)}
+                value={filter[dim]}
+                onChange={value => setFilter({ ...filter, [dim]: value })}
               />
             </div>
           )

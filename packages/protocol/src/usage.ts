@@ -95,8 +95,18 @@ export type UsageRange = UsageRangeId | UsageCustomRange
 export const USAGE_CUSTOM_MAX_DAYS = 366
 export type UsageDimension = 'model' | 'project' | 'engine' | 'route' | 'cost' | 'session' | 'account' | 'tier'
 
-/** 筛选条件：每个维度一个值，可以叠加；费用情况（cost）多一个值 'missing' = 所有没有费用的记录 */
-export type UsageFilter = Partial<Record<UsageDimension, string>>
+/** 本机自定义筛选支持多选的维度，按表单顺序排列。 */
+export const USAGE_MULTI_DIMENSIONS = [
+  'route',
+  'engine',
+  'model',
+  'account',
+] as const satisfies readonly UsageDimension[]
+
+/** 同一维度内任一值匹配即可，维度之间同时满足。单选仍传字符串，空数组和未指定均不限制。 */
+export type UsageFilter = {
+  [D in UsageDimension]?: D extends (typeof USAGE_MULTI_DIMENSIONS)[number] ? string | string[] : string
+}
 
 /**
  * 费用情况（docs/ui/usage.md §12，GitHub #22）：没有费用的记录为什么没有。
@@ -321,12 +331,25 @@ function add(t: UsageTotals, r: UsageRecord, turns: Set<string>): void {
   }
 }
 
-function matches(r: UsageRecord, filter: UsageFilter): boolean {
-  for (const [dim, value] of Object.entries(filter) as Array<[UsageDimension, string | undefined]>) {
-    if (value === undefined) continue
-    if (dim === 'cost' && value === COST_MISSING ? r.costUsd !== null : dimValue(r, dim) !== value) return false
+function usageMatcher(filter: UsageFilter) {
+  const conditions = new Map<UsageDimension, string | Set<string>>()
+  for (const dim of Object.keys(filter) as UsageDimension[]) {
+    const value = filter[dim]
+    if (Array.isArray(value)) {
+      if (value.length) conditions.set(dim, new Set(value))
+    } else if (value !== undefined) conditions.set(dim, value)
   }
-  return true
+  return (r: UsageRecord): boolean => {
+    for (const [dim, value] of conditions) {
+      if (dim === 'cost' && value === COST_MISSING) {
+        if (r.costUsd !== null) return false
+        continue
+      }
+      const key = dimValue(r, dim)
+      if (typeof value === 'string' ? key !== value : !value.has(key)) return false
+    }
+    return true
+  }
 }
 
 /** 记录在某个维度上的值；项目为空时归为「未归属项目」 */
@@ -385,8 +408,9 @@ export function summarize(records: UsageRecord[], range: UsageRange, filter: Usa
   }
   const sessionLatest = new Map<string, number>()
 
+  const matches = usageMatcher(filter)
   for (const r of records) {
-    if (!matches(r, filter)) continue
+    if (!matches(r)) continue
     if (r.endedAt >= w.prevFrom && r.endedAt < w.from) add(prevTotals, r, prevTurns)
     if (r.endedAt < w.from || r.endedAt > w.to) continue
     add(totals, r, turns)
@@ -453,8 +477,9 @@ export function heatmapStart(now: number): number {
 /** 按本地日期合计；只有有记录的日子。同一轮跨模型算一轮 */
 export function groupByDay(records: UsageRecord[], filter: UsageFilter): UsageBucket[] {
   const days = new Map<number, { bucket: UsageBucket; turns: Set<string> }>()
+  const matches = usageMatcher(filter)
   for (const r of records) {
-    if (!matches(r, filter)) continue
+    if (!matches(r)) continue
     const start = startOfDay(r.endedAt)
     let d = days.get(start)
     if (!d) days.set(start, (d = { bucket: { ...emptyTotals(), start }, turns: new Set() }))
@@ -532,11 +557,12 @@ export function listRecords(
   view?: UsageRecordView,
 ): UsagePage {
   const w = rangeWindow(range, now)
+  const matches = usageMatcher(filter)
   const filtered = records.filter(
     r =>
       r.endedAt >= w.from &&
       r.endedAt <= w.to &&
-      matches(r, filter) &&
+      matches(r) &&
       (!view || view.status === 'all' || r.outcome === view.status),
   )
   const all =

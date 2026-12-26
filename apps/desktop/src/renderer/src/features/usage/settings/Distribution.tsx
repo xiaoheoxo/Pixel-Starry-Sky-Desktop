@@ -5,7 +5,14 @@ import { EngineIcon } from '@/ui'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 import { Segmented, type SegmentedOption } from '@/ui'
-import { averageFirstToken, cacheHitRate, outputSpeed, successRate, totalTokens } from '@/features/usage/aggregate'
+import {
+  averageFirstToken,
+  cacheHitRate,
+  filterKeys,
+  outputSpeed,
+  successRate,
+  totalTokens,
+} from '@/features/usage/aggregate'
 import {
   DIMENSION_LABEL,
   costHint,
@@ -59,13 +66,14 @@ export function Distribution({
   account?: boolean
   rangeSelector?: ReactNode
   rows: UsageGroupRow[]
-  /** 这个维度当前的筛选值（有筛选时只剩这一行） */
-  activeKey: string | undefined
+  /** 这个维度当前的筛选值 */
+  activeKey: string | string[] | undefined
   onPick: (key: string) => void
   /** 点会话那一行：打开这个对话的用量，anchor 是那一行 */
   onSessionUsage?: (row: UsageGroupRow, anchor: HTMLElement) => void
 }) {
   useI18n()
+  const selectedKeys = new Set(filterKeys(activeKey))
   const sessions = useEngineState(s => s.sessions) // 会话增删时重新判断「已删除」
   const sum = rows.reduce((s, r) => s + totalTokens(r), 0)
   const session = dim === 'session'
@@ -231,7 +239,13 @@ export function Distribution({
   ]
   if (account)
     return (
-      <ModelSummary rows={rows} activeKey={activeKey} columns={columns} rangeSelector={rangeSelector} onPick={onPick} />
+      <ModelSummary
+        rows={rows}
+        selectedKeys={selectedKeys}
+        columns={columns}
+        rangeSelector={rangeSelector}
+        onPick={onPick}
+      />
     )
   return (
     // 容器查询的 em 按这里的字号算，和表格一样
@@ -256,7 +270,7 @@ export function Distribution({
           rowKey={r => r.key}
           rowProps={r => {
             const pickable = !(dim === 'session' && r.others)
-            const active = activeKey === r.key
+            const active = selectedKeys.has(r.key)
             return {
               onClick: e => {
                 if (opensUsage(r)) onSessionUsage?.(r, e.currentTarget)
@@ -281,13 +295,13 @@ export function Distribution({
 function ModelSummary({
   rows,
   columns,
-  activeKey,
+  selectedKeys,
   rangeSelector,
   onPick,
 }: {
   rows: UsageGroupRow[]
   columns: UsageColumn<UsageGroupRow>[]
-  activeKey?: string
+  selectedKeys: Set<string>
   rangeSelector?: ReactNode
   onPick: (key: string) => void
 }) {
@@ -323,7 +337,7 @@ function ModelSummary({
           </div>
           {rows.map(r => {
             const vendor = vendorOf(r.key)
-            const selected = activeKey === r.key
+            const selected = selectedKeys.has(r.key)
             return (
               <button
                 type="button"

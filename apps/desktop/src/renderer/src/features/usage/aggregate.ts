@@ -18,3 +18,12 @@ export {
   type CostState,
   type TimeWindow,
 } from '@pixelsky/protocol'
+
+/** 空串是旧记录的未知账号，只有 undefined 表示未筛选。 */
+export function filterKeys(value: string | string[] | undefined): string[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value]
+}
+
+export function filterValue(keys: string[]): string | string[] | undefined {
+  return keys.length > 1 ? keys : keys[0]
+}

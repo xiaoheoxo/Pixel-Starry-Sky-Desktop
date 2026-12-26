@@ -53,6 +53,24 @@ describe('shared argument checks', () => {
     expect(usageListQuery({ view: { ...view, status: 'success' } }).view).toBeUndefined()
   })
 
+  it('keeps multiple usage choices only on supported dimensions, including the unknown account', () => {
+    const filter = {
+      route: ['cli', 'pixelsky'],
+      engine: ['claude', 'codex'],
+      model: ['a', 'b', 'a', 42],
+      account: ['', 'work'],
+      session: ['other'],
+      cost: ['bogus'],
+    }
+    expect(usageListQuery({ filter }).filter).toEqual({
+      route: ['cli', 'pixelsky'],
+      engine: ['claude', 'codex'],
+      model: ['a', 'b'],
+      account: ['', 'work'],
+    })
+    expect(usageQuery({ filter: { model: [], account: [''] } }).filter).toEqual({ account: '' })
+  })
+
   it('keeps the cost filter only for known values (GitHub #22)', () => {
     expect(usageQuery({ filter: { cost: 'missing', model: 'm' }, now: 1 }).filter).toEqual({
       cost: 'missing',
