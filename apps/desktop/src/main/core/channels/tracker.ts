@@ -1,7 +1,15 @@
 // 协作频道任务的状态跟踪（docs/ui/channels-phase-b.md §5.1）：会话事件 / 会话快照 → 任务卡的变化。
 // 纯函数：输入一项活的运行信息和一个事件，返回新的运行信息、要改的任务卡字段，以及这一轮是不是结束了。
 import { codexPlainText, diffStat } from '@pixelsky/protocol'
-import type { ApprovalRequest, EngineEvent, Item, PermissionMode, SessionSnapshot } from '@pixelsky/protocol'
+import type {
+  ApprovalRequest,
+  ChannelOrigin,
+  EngineEvent,
+  Item,
+  MessageInput,
+  PermissionMode,
+  SessionSnapshot,
+} from '@pixelsky/protocol'
 import type {
   ChannelActivity,
   ChannelStep,
@@ -36,6 +44,9 @@ export interface TeamRunRef {
   final?: { patch: Record<string, unknown>; result?: { text: string; mentions: string[]; round?: number } }
 }
 
+/** 记下原始内容和实际作者，不能从格式化的提示词里反推。 */
+export type ChannelPost = Omit<ChannelOrigin['sources'][number], 'end'> & { text: string }
+
 /** 一项活这一轮的运行信息，存在 runs.json，重启后用来对账 */
 export interface TaskRun {
   taskId: string
@@ -55,6 +66,8 @@ export interface TaskRun {
   prompt: string
   /** 会话没有了、要新开一个时发的内容（带最近讨论） */
   freshPrompt: string
+  posts?: ChannelPost[]
+  followUpPosts?: ChannelPost[]
   /** 这一轮的 user 条目出现过（引擎开始做了） */
   started: boolean
   /** 这一轮真正开始的时间（不含排队；断线重连、自动重试不重算），运行记录算用时；旧数据没有 */
@@ -146,7 +159,7 @@ export interface FlowQuestion {
 /** 新的一轮运行信息（团队执行端用；本机频道在 service.ts 里自己拼） */
 export function newTaskRun(
   init: Pick<TaskRun, 'taskId' | 'channelId' | 'memberId' | 'queuedAt' | 'round' | 'prompt' | 'freshPrompt'> &
-    Partial<Pick<TaskRun, 'sessionId' | 'team' | 'wakeup' | 'attach'>>,
+    Partial<Pick<TaskRun, 'sessionId' | 'team' | 'wakeup' | 'attach' | 'posts'>>,
 ): TaskRun {
   return {
     sessionId: null,
@@ -201,6 +214,31 @@ export interface Tracked {
 }
 
 export const clientMessageId = (taskId: string, round: number): string => `ch-${taskId}-${round}`
+
+/** 只有频道服务知道消息的来源。没有原文的旧任务、远端旧版本和定时唤醒仍走原来的引擎输入。 */
+export function channelInput(
+  run: Pick<TaskRun, 'taskId' | 'channelId' | 'round' | 'posts' | 'wakeup'>,
+  prompt: string,
+  channel: Pick<
+    ChannelOrigin,
+    'channelName' | 'taskAt' | 'assigneeId' | 'assigneeName' | 'lead' | 'tools' | 'flow'
+  > | null,
+): MessageInput {
+  const id = clientMessageId(run.taskId, run.round)
+  if (!channel || !run.posts?.length || run.wakeup) return { text: prompt, clientMessageId: id }
+  let text = ''
+  const sources = run.posts.map(({ text: body, ...source }) => {
+    if (text && body) text += '\n\n'
+    text += body
+    return { ...source, end: text.length }
+  })
+  return {
+    text,
+    clientMessageId: id,
+    origin: { kind: 'channel', channelId: run.channelId, taskId: run.taskId, round: run.round, ...channel, sources },
+    channelPrompt: prompt,
+  }
+}
 /** 这条用户消息是频道发进会话的（包括它的 -retry-、-reconnect-），不是用户在会话里说的 */
 /** 程序自己发进会话的消息（PR 检查没过自动修、定时任务）的 id 开头：不当成你说的话 */
 export const AUTO_SENT = 'auto-'

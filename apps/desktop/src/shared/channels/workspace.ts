@@ -63,8 +63,17 @@ export function cleanRoles(raw: unknown, memberIds: readonly string[]): Record<s
  * 派活提示词里的「工作区」一段：主目录、每个文件夹的用途和能不能改、这个成员在哪个文件夹干活（here）。
  * 没有文件夹时空字符串
  */
-export function workspaceText(folders: readonly ChannelFolder[], here: string | null, en: boolean): string {
+export function workspaceText(
+  folders: readonly ChannelFolder[],
+  here: string | null,
+  en: boolean,
+  omitCurrent = false,
+): string {
   if (!folders.length) return ''
+  const main = folders[0]
+  // 会话已设置工作目录。只读限制、目录用途、额外目录都必须保留。
+  if (omitCurrent && folders.length === 1 && here && samePath(main.path, here) && !main.note && !main.readOnly)
+    return ''
   const lines = folders.map((f, i) => {
     const tags = [
       i === 0 ? (en ? 'main folder' : '主目录') : '',

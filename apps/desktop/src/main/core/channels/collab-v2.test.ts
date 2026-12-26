@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { MessageInput } from '@pixelsky/protocol'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary } from '@pixelsky/protocol'
 import type { AgentInput, ChannelTask, ChannelTextMessage } from '../../../shared/types/channels'
 import { ChannelStore } from './store'
@@ -83,7 +84,7 @@ const agent = (name: string, patch: Partial<AgentInput> = {}): AgentInput => ({
 const sends = () =>
   calls
     .filter(c => c.channel === 'engine:send')
-    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as { text: string; clientMessageId: string }) }))
+    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as MessageInput) }))
 const tasks = (c: Channels, id: string) => c.messages(id).messages.filter((m): m is ChannelTask => m.kind === 'task')
 const texts = (c: Channels, id: string) =>
   c.messages(id).messages.filter((m): m is ChannelTextMessage => m.kind === 'message')
@@ -287,7 +288,7 @@ describe('等你决定的，在哪回答都算（docs/ui/needs-answer-anywhere-m
 })
 
 describe('频道工具（§1）', () => {
-  it('本机成员：提示词只带最近 5 条并说明工具；SSH 机器上的成员和没开工具时照旧带 20 条', async () => {
+  it('本机成员按需查询讨论，SSH 保留内联背景', async () => {
     const c = await open()
     const a = await c.saveMember(null, agent('前端'))
     const r = await c.saveMember(null, agent('构建', { projectId: 'ssh-ab~p2' }))
@@ -296,9 +297,10 @@ describe('频道工具（§1）', () => {
     await c.post(ch, { text: '@前端 @构建 开工', clientId: 'go' })
     await settle()
     const [local, remote] = sends()
-    expect(local.text).toContain('你有频道工具（MCP 服务 pixelsky_channel）')
-    expect(local.text).toContain('第 7 句')
-    expect(local.text).not.toContain('第 2 句')
+    expect(local.text).toBe('@前端 @构建 开工')
+    expect(local.channelPrompt).toContain('pixelsky_channel')
+    expect(local.channelPrompt).not.toMatch(/第 [27] 句|可用成员|get_quota|D:\/web/)
+    expect(c.toolRead(local.sessionId, {})).toContain('第 7 句')
     expect(remote.text).not.toContain('pixelsky_channel')
     expect(remote.text).toContain('第 0 句')
     expect(c.sessionMember(local.sessionId)).toEqual({ memberId: a, tools: null })
@@ -505,7 +507,15 @@ describe('频道工具（§1）', () => {
     const taskId = await c.proposal(ch, proposal.id, true)
     await settle()
     expect(tasks(c, ch)[1]).toMatchObject({ id: taskId, authorId: SELF_ID, assigneeId: b, title: '更新 README 截图' })
-    expect(sends().at(-1)!.text).toContain('这次的要求：\n更新 README 截图')
+    expect(sends().at(-1)!).toMatchObject({
+      text: '更新 README 截图',
+      channelPrompt: expect.stringContaining('这次的要求：\n更新 README 截图'),
+      origin: {
+        taskId,
+        channelName: 'web',
+        sources: [{ kind: 'proposal', authorId: a, authorName: '前端', sourceMessageId: proposal.id }],
+      },
+    })
     expect(texts(c, ch).find(m => m.id === proposal.id)?.proposal).toMatchObject({ state: 'sent', taskId })
     // 再点不重复派
     expect(await c.proposal(ch, proposal.id, true)).toBe(taskId)
@@ -535,8 +545,9 @@ describe('频道工具（§1）', () => {
     expect(relay).toMatchObject({ authorId: a, assigneeId: b, relay: { chain: orig.id, hop: 1, held: null } })
     expect(texts(c, ch).at(-1)).toMatchObject({ authorId: a, threadId: orig.id, mentions: [b] })
     const handed = sends().at(-1)!
-    expect(handed.text).toContain('前端 在做「改按钮」，把这部分交给了你。')
-    expect(handed.text).not.toContain('的回复：')
+    expect(handed.text).toBe('先看一下样式')
+    expect(handed.channelPrompt).toContain('前端 在做「改按钮」，把这部分交给了你。')
+    expect(handed.channelPrompt).not.toContain('的回复：')
     await expect(c.toolHandover(s, '审查员', '再看')).rejects.toThrow('已经交给过')
 
     // 前端做完，回复里又 @ 了审查员：已经交过，不再开卡

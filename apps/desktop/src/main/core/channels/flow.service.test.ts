@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptySnapshot, type MessageInput } from '@pixelsky/protocol'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary, UsageRecord } from '@pixelsky/protocol'
 import type {
   AgentInput,
@@ -100,11 +101,12 @@ const agent = (name: string): AgentInput => ({
 const sends = () =>
   calls
     .filter(c => c.channel === 'engine:send')
-    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as { text: string; clientMessageId: string }) }))
+    .map(c => ({ sessionId: c.args[0] as string, ...(c.args[1] as MessageInput) }))
 const lastTo = (s: string) =>
   sends()
     .filter(x => x.sessionId === s)
     .at(-1)!
+const promptTo = (s: string) => lastTo(s).channelPrompt!
 const tasks = (c: Channels, id: string) => c.messages(id).messages.filter((m): m is ChannelTask => m.kind === 'task')
 const flowOf = (c: Channels, id: string): ChannelFlow =>
   c.messages(id).messages.find((m): m is ChannelTextMessage => m.kind === 'message' && !!m.flow)!.flow!
@@ -172,6 +174,41 @@ afterEach(async () => {
 })
 
 describe('流程调度', () => {
+  it('旧的流程首轮只按原会话和步骤恢复卡片，同文手输、其他会话和磁盘原文不动', async () => {
+    const { c, ch, a } = await setup()
+    const { messageId } = await c.flowAction(ch, {
+      type: 'create',
+      title: '未读消息角标',
+      steps: [{ id: 's1', kind: 'work', title: '检查边界', goal: '仅推演 99 和 100 条', memberId: a, deps: [] }],
+    })
+    await c.flowAction(ch, { type: 'start', messageId })
+    await settle()
+    const sent = lastTo(sessionOf(c, ch, 's1'))
+    const record = sessions.find(s => s.record.id === sent.sessionId)!.record
+    const old = { kind: 'user' as const, id: sent.clientMessageId, text: '旧版内部提示', createdAt: 1, turnId: 't' }
+    const typed = { ...old, id: 'manual' }
+    const opened = { snapshot: emptySnapshot(record, [old, typed]), seq: 1 }
+    const restored = c.restoreFlowTurns(opened)
+    expect(restored.snapshot.items[0]).toMatchObject({
+      text: '① 检查边界\n仅推演 99 和 100 条',
+      origin: sent.origin,
+    })
+    expect(restored.snapshot.items[1]).toBe(typed)
+    expect(opened.snapshot.items[0].kind === 'user' && opened.snapshot.items[0].text).toBe('旧版内部提示')
+    const other = { snapshot: emptySnapshot({ ...record, id: 'another' }, [old]), seq: 1 }
+    expect(c.restoreFlowTurns(other)).toBe(other)
+    expect(c.restoreFlowTurns(restored)).toBe(restored)
+
+    // 已显示为卡片的旧记录只补编号和引用，不把后来修改的计划套到原消息上。
+    const origin = { ...sent.origin!, flow: { ...sent.origin!.flow!, assignment: undefined } }
+    const card = { ...old, origin, text: sent.text }
+    const legacy = { snapshot: emptySnapshot(record, [card]), seq: 1 }
+    expect(c.restoreFlowTurns(legacy).snapshot.items[0]).toMatchObject({ text: sent.text, origin: sent.origin })
+    expect(card.origin.flow.assignment).toBeUndefined()
+    const changed = { snapshot: emptySnapshot(record, [{ ...card, text: '① 旧的目标' }]), seq: 1 }
+    expect(c.restoreFlowTurns(changed)).toBe(changed)
+  })
+
   it('① 交付 → ② 带着 ① 的结果开始 → ③ 打回 → ② 第 2 轮 → ③ 再审通过 → ④ 汇总 → 流程完成', async () => {
     const { c, a, b, r, ch } = await setup()
     const { messageId } = await c.flowAction(ch, {
@@ -189,7 +226,19 @@ describe('流程调度', () => {
     await settle()
     expect(sends()).toHaveLength(1)
     const s1 = sessionOf(c, ch, 's1')
-    expect(lastTo(s1).text).toContain('→ ① 画贴图 · 画师 · 进行中')
+    expect(lastTo(s1)).toMatchObject({
+      text: '① 画贴图',
+      origin: {
+        channelId: ch,
+        assigneeId: a,
+        flow: { messageId, stepId: 's1', title: '登录页新按钮' },
+        sources: [{ kind: 'step', authorId: SELF_ID, sourceMessageId: messageId, end: '① 画贴图'.length }],
+      },
+    })
+    expect(promptTo(s1)).toContain('① 画贴图')
+    expect(promptTo(s1)).not.toMatch(/程序员|审查员|整个流程|D:\/web|attachment_read|headline|git add -A/)
+    expect(c.toolThread(s1)).toContain('① 画贴图 · 画师 · 进行中')
+    expect(c.toolThread(s1)).toContain('② 写代码 · 程序员')
     expect(c.toolDone(s1, { summary: '贴图画好了', files: ['assets/btn.png'] })).toContain('已交付')
     expect(() => c.toolDone(s1, { summary: '再交一次' })).toThrow('已经交付过了')
     await endTurn(c, s1, '画好了')
@@ -198,8 +247,13 @@ describe('流程调度', () => {
     expect(stepOf(c, ch, 's1')).toMatchObject({ status: 'delivered', result: { summary: '贴图画好了' } })
 
     const s2 = sessionOf(c, ch, 's2')
-    expect(lastTo(s2).text).toContain('① 画贴图（画师）：贴图画好了')
-    expect(lastTo(s2).text).toContain('assets/btn.png')
+    expect(lastTo(s2).origin?.flow?.assignment).toEqual({
+      number: 2,
+      titleLength: '写代码'.length,
+      deps: [{ id: 's1', number: 1, title: '画贴图', memberName: '画师' }],
+    })
+    expect(promptTo(s2)).toContain('① 画贴图（画师）：贴图画好了')
+    expect(promptTo(s2)).toContain('assets/btn.png')
     // 这一步的临时设置用在新开的会话上
     const created = calls.filter(x => x.channel === 'engine:createSession').map(x => x.args[0] as { effort?: string })
     expect(created[1].effort).toBe('high')
@@ -207,30 +261,38 @@ describe('流程调度', () => {
     await endTurn(c, s2, '写好了')
 
     const s3 = sessionOf(c, ch, 's3')
-    expect(lastTo(s3).text).toContain('审查 ②「写代码」')
+    expect(lastTo(s3).text).toBe('③ 审查代码')
+    expect(promptTo(s3)).toContain('② 写代码（程序员）：按钮写好了')
+    expect(promptTo(s3)).toContain('只读审查')
+    expect(promptTo(s3)).not.toMatch(/git (add|commit|diff|status)|画师|贴图画好了/)
     // 审查自己跑检查、不自己改（docs/ui/channels-pipeline.md §12 第 4 条）
-    expect(lastTo(s3).text).toContain('不要采信前一步说的测试结果')
+    expect(promptTo(s3)).toContain('不要采信前一步说的测试结果')
     expect(() => c.toolDone(s3, { summary: '有问题' })).toThrow('verdict')
     expect(() => c.toolDone(s3, { summary: '有问题', verdict: 'reject' })).toThrow('issues')
     c.toolDone(s3, { summary: '有问题', verdict: 'reject', issues: ['按钮没对齐'] })
     await endTurn(c, s3, '打回')
     expect(stepOf(c, ch, 's2')).toMatchObject({ status: 'running', rejects: 1 })
     expect(stepOf(c, ch, 's3').status).toBe('pending')
-    expect(lastTo(s2).text).toContain('1. 按钮没对齐')
-    expect(lastTo(s2).text).toContain('第 1 / 3 次')
+    expect(lastTo(s2)).toMatchObject({
+      text: '按钮没对齐',
+      origin: { round: 2, sources: [{ kind: 'revision', authorId: r }] },
+    })
+    expect(promptTo(s2)).toContain('1. 按钮没对齐')
+    expect(promptTo(s2)).toContain('第 1 / 3 次')
 
     c.toolDone(s2, { summary: '对齐了' })
     await endTurn(c, s2, '改好了')
     // 再审用原来那张卡、原来的会话
     expect(tasks(c, ch).filter(t => t.flow?.stepId === 's3')).toHaveLength(1)
-    expect(lastTo(s3).text).toContain('按你的意见改过了')
-    expect(lastTo(s3).text).toContain('对齐了')
+    expect(lastTo(s3)).toMatchObject({ text: '对齐了', origin: { sources: [{ kind: 'reviewAgain', authorId: b }] } })
+    expect(promptTo(s3)).toContain('按你的意见改过了')
+    expect(promptTo(s3)).toContain('对齐了')
     c.toolDone(s3, { summary: '没问题了', verdict: 'pass' })
     await endTurn(c, s3, '通过')
 
     const s4 = sessionOf(c, ch, 's4')
     expect(s4).not.toBe(s3)
-    const prompt = lastTo(s4).text
+    const prompt = promptTo(s4)
     expect(prompt).toContain('这是最后一步')
     // 汇总分开验证过的和只是声称的（§12 第 5 条）
     expect(prompt).toContain('只是声称的分开写')
@@ -271,12 +333,12 @@ describe('流程调度', () => {
     expect(stepOf(c, ch, 's1')).toMatchObject({ status: 'running', rejects: 1 })
     expect(stepOf(c, ch, 's2').status).toBe('pending')
     expect(stepOf(c, ch, 's3').status).toBe('pending')
-    expect(lastTo(s1).text).toContain('1. 没处理空值')
+    expect(promptTo(s1)).toContain('1. 没处理空值')
 
     c.toolDone(s1, { summary: '补了空值' })
     await endTurn(c, s1, '改好了')
-    expect(lastTo(s2).text).toContain('补了空值')
-    expect(lastTo(s3).text).toContain('补了空值')
+    expect(promptTo(s2)).toContain('补了空值')
+    expect(promptTo(s3)).toContain('补了空值')
     c.toolDone(s2, { summary: '好了', verdict: 'pass' })
     await endTurn(c, s2, '通过')
     expect(tasks(c, ch).some(t => t.flow?.stepId === 's4')).toBe(false)
@@ -336,7 +398,8 @@ describe('流程调度', () => {
     await settle()
     const s1 = sessionOf(c, ch, 's1')
     await endTurn(c, s1, '画好了')
-    expect(lastTo(s1).text).toContain('还没有调用 task_done')
+    expect(lastTo(s1).origin?.sources[0].kind).toBe('reminder')
+    expect(promptTo(s1)).toContain('还没有调用 task_done')
     expect(sends()).toHaveLength(2)
     await endTurn(c, s1, '真的画好了')
     expect(sends()).toHaveLength(2)
@@ -374,22 +437,27 @@ describe('流程调度', () => {
     expect(sends().filter(x => x.sessionId === s1)).toHaveLength(1)
     c.toolDone(s1, { summary: '贴图好了' })
     await endTurn(c, s1, '画好了')
-    expect(lastTo(s1).text).toContain('程序员（流程里的另一个成员）问你')
-    expect(lastTo(s1).text).toContain('按钮多大？')
+    expect(lastTo(s1)).toMatchObject({
+      text: '按钮多大？',
+      origin: { sources: [{ kind: 'question', authorName: '程序员' }] },
+    })
+    expect(promptTo(s1)).toContain('程序员（流程里的另一个成员）问你')
+    expect(promptTo(s1)).toContain('按钮多大？')
     // 回答的那一轮不能 task_done
     expect(() => c.toolDone(s1, { summary: 'x' })).toThrow('回答别的成员')
     await endTurn(c, s1, '48 像素')
     expect(stepOf(c, ch, 's1').status).toBe('delivered')
     expect(stepOf(c, ch, 's2').status).toBe('running')
-    expect(lastTo(s2).text).toContain('画师 的回答')
-    expect(lastTo(s2).text).toContain('48 像素')
+    expect(lastTo(s2)).toMatchObject({ text: '48 像素', origin: { sources: [{ kind: 'result', authorName: '画师' }] } })
+    expect(promptTo(s2)).toContain('画师 的回答')
+    expect(promptTo(s2)).toContain('48 像素')
 
     // 画师已经交付、空闲：马上答
     const before = sends().length
     await c.toolAsk(s2, '画师', '颜色呢？')
     await settle()
     expect(sends()).toHaveLength(before + 1)
-    expect(lastTo(s1).text).toContain('颜色呢？')
+    expect(promptTo(s1)).toContain('颜色呢？')
     expect(flowOf(c, ch).asks).toHaveLength(2)
   })
 
@@ -403,8 +471,9 @@ describe('流程调度', () => {
     await settle()
     expect(flowOf(c, ch)).toMatchObject({ status: 'planning' })
     const s = tasks(c, ch)[0].sessionId!
-    expect(lastTo(s).text).toContain('做一个登录页新按钮')
-    expect(lastTo(s).text).toContain('- 程序员')
+    expect(lastTo(s)).toMatchObject({ text: '做一个登录页新按钮', origin: { flow: { stepId: '' } } })
+    expect(promptTo(s)).toContain('做一个登录页新按钮')
+    expect(promptTo(s)).toContain('- 程序员')
     expect(() => c.toolDone(s, { summary: '拆好了', steps: [{ title: '写', member: '路人' }] })).toThrow('不在频道里')
     c.toolDone(s, {
       summary: '拆好了',
@@ -460,11 +529,11 @@ describe('流程调度', () => {
     await c.flowAction(ch, { type: 'start', messageId })
     await settle()
     const s1 = sessionOf(c, ch, 's1')
-    expect(lastTo(s1).text).toContain('只调研')
+    expect(promptTo(s1)).toContain('只调研')
     c.toolDone(s1, { summary: '放在顶栏', files: ['src/Bar.tsx:10-20'] })
     await endTurn(c, s1, '好了')
     const s2 = sessionOf(c, ch, 's2')
-    expect(lastTo(s2).text).toContain('放在顶栏')
+    expect(promptTo(s2)).toContain('放在顶栏')
     c.toolDone(s2, { summary: '加好了' })
     await endTurn(c, s2, '好了')
     await settle()
@@ -528,7 +597,7 @@ describe('流程调度', () => {
     expect(stepOf(c, ch, 's1')).toMatchObject({ status: 'delivered', rejects: 3 })
     await c.flowAction(ch, { type: 'resume', messageId })
     await settle()
-    expect(lastTo(s1).text).toContain('第 4 / 4 次')
+    expect(promptTo(s1)).toContain('第 4 / 4 次')
     expect(stepOf(c, ch, 's1')).toMatchObject({ status: 'running', rejects: 4 })
 
     c.toolDone(s1, { summary: '第 5 版' })
@@ -638,7 +707,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     )
     await c.flowAction(ch, { type: 'gate', messageId, stepId: 's1', decision: 'reject', note: '按钮再圆一点' })
     await settle()
-    expect(lastTo(s1).text).toContain('按钮再圆一点')
+    expect(promptTo(s1)).toContain('按钮再圆一点')
     expect(stepOf(c, ch, 's1').status).toBe('running')
     c.toolDone(s1, { summary: '改圆了' })
     await endTurn(c, s1, '改好了')
@@ -651,7 +720,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     await settle()
     expect(stepOf(c, ch, 's1').status).toBe('delivered')
     expect(flowOf(c, ch).status).toBe('running')
-    expect(lastTo(sessionOf(c, ch, 's2')).text).toContain('改圆了')
+    expect(promptTo(sessionOf(c, ch, 's2'))).toContain('改圆了')
     await expect(c.flowAction(ch, { type: 'gate', messageId, stepId: 's1', decision: 'approve' })).rejects.toThrow(
       '不在等你确认',
     )
@@ -698,7 +767,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     await c.flowAction(ch, { type: 'resume', messageId })
     await settle()
     expect(sends()).toHaveLength(before + 1)
-    expect(lastTo(s2).text).toContain('还没有调用 task_done')
+    expect(promptTo(s2)).toContain('还没有调用 task_done')
     expect(flowOf(c, ch).since?.rounds).toBe(2)
     c.toolDone(s2, { summary: '写完了' })
     await endTurn(c, s2, '写完了')
@@ -794,7 +863,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
       .map(x => x.args[0] as { copyId?: string })
     expect(sessionsMade.map(x => x.copyId)).toEqual(['c1', 'c2'])
     const s1 = sessionOf(c, ch, 's1')
-    expect(lastTo(s1).text).toContain(`分支 pixelsky/flow-${tag}-a`)
+    expect(promptTo(s1)).toContain(`分支 pixelsky/flow-${tag}-a`)
     expect(stepOf(c, ch, 's1').copy).toMatchObject({ id: 'c1' })
     const reply = c.toolDone(s1, {
       summary: '图好了',
@@ -809,9 +878,9 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     const s3 = sessionOf(c, ch, 's3')
     const last = calls.filter(x => x.channel === 'engine:createSession').at(-1)!.args[0] as { copyId?: string }
     expect(last.copyId).toBeUndefined()
-    expect(lastTo(s3).text).toContain(`pixelsky/flow-${tag}-a`)
-    expect(lastTo(s3).text).toContain('git merge --no-ff')
-    expect(lastTo(s3).text.split('这是最后一步').length).toBe(2)
+    expect(promptTo(s3)).toContain(`pixelsky/flow-${tag}-a`)
+    expect(promptTo(s3)).toContain('git merge --no-ff')
+    expect(promptTo(s3).split('这是最后一步').length).toBe(2)
     c.toolDone(s3, { summary: '合好了' })
     await endTurn(c, s3, '合好了')
     expect(flowOf(c, ch).status).toBe('done')
@@ -870,7 +939,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     expect(stepOf(c, ch, 's3')).toMatchObject({ copy: { id: 'c3' }, mergeFrom: ['s1', 's2'] })
     expect(flowOf(c, ch).land).toMatchObject({ status: 'pending', branch: `pixelsky/flow-${tag}-c`, path: 'D:/web' })
     const s3 = sessionOf(c, ch, 's3')
-    const text = lastTo(s3).text
+    const text = promptTo(s3)
     expect(text).toContain(`分支 pixelsky/flow-${tag}-c`)
     expect(text).toContain(`pixelsky/flow-${tag}-a`)
     expect(text).toContain(`pixelsky/flow-${tag}-b`)
@@ -922,7 +991,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
     expect(created).toEqual([expect.objectContaining({ branch: `pixelsky/flow-${tag}-a`, base: '' })])
     expect(flowOf(c, ch).wip).toBe('D:/web')
     const s1 = sessionOf(c, ch, 's1')
-    expect(lastTo(s1).text).toContain(`分支 pixelsky/flow-${tag}-a`)
+    expect(promptTo(s1)).toContain(`分支 pixelsky/flow-${tag}-a`)
     c.toolDone(s1, { summary: '接口定好了' })
     await endTurn(c, s1, '好了')
     // 不停下；②③从 ① 的分支分出去，分之前替 ① 提交了一次
@@ -964,7 +1033,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
       await c.flowAction(ch, { type: 'start', messageId })
       await settle()
       const s1 = sessionOf(c, ch, 's1')
-      expect(lastTo(s1).text).not.toContain('后面的步骤会从这个目录')
+      expect(promptTo(s1)).not.toContain('后面的步骤会从这个目录')
       c.toolDone(s1, { summary: '接口定好了' })
       await endTurn(c, s1, '好了')
       expect(flowOf(c, ch).status).toBe('running')
@@ -1027,7 +1096,7 @@ describe('流程第二批（docs/ui/channels-pipeline.md §6）', () => {
       { path: 'src/shared/types.ts', steps: ['s1', 's2'] },
       { path: 'src/preload/index.ts', steps: ['s1', 's2'] },
     ])
-    const prompt = lastTo(sessionOf(c, ch, 's3')).text
+    const prompt = promptTo(sessionOf(c, ch, 's3'))
     expect(prompt).toContain('- src/shared/types.ts（①、②）')
     expect(prompt).toContain('· 导出走 `export:run`')
     expect(prompt).toContain('没做完 / 没验证：默认存到哪；大文件分块写没做')
@@ -1076,18 +1145,26 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     expect(plan.flow?.stepId).toBe('')
     expect(plan.sessionId).toBe(shared)
     expect(calls.filter(x => x.channel === 'engine:createSession')).toHaveLength(created)
-    expect(lastTo(shared).text).toContain('先拟计划，不要动手')
+    expect(promptTo(shared)).toContain('先拟计划，不要动手')
     // 切计划模式排在发消息前面
     const at = (pred: (x: (typeof calls)[number]) => boolean) => calls.findIndex(pred)
     expect(
       at(x => x.channel === 'engine:updateSession' && x.args[0] === shared) <
-        at(x => x.channel === 'engine:send' && (x.args[1] as { text: string }).text.includes('先拟计划，不要动手')),
+        at(
+          x =>
+            x.channel === 'engine:send' &&
+            (x.args[1] as MessageInput).channelPrompt?.includes('先拟计划，不要动手') === true,
+        ),
     ).toBe(true)
     expect(modes()).toEqual(['plan'])
 
     // 接着说的那一轮：先切回，再切计划模式发；结束后切回原来的权限
     await endTurn(c, shared, '两步验证用短信验证码就行。')
-    expect(lastTo(shared).text).toContain('顺便把注册页也改了吧谢谢')
+    expect(lastTo(shared)).toMatchObject({
+      text: '顺便把注册页也改了吧谢谢',
+      origin: { round: 2, sources: [{ kind: 'followUp', authorId: SELF_ID }] },
+    })
+    expect(promptTo(shared)).toContain('顺便把注册页也改了吧谢谢')
     expect(modes()).toEqual(['plan', 'edits', 'plan'])
     await endTurn(c, shared, '注册页也一样。')
     expect(modes()).toEqual(['plan', 'edits', 'plan', 'edits'])
@@ -1338,7 +1415,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     expect(flows()[0].flow).toMatchObject({ status: 'planning', planner: { memberId: a, auto: true } })
     expect(tasks(c, ch)[0].title).toContain('牵头处理')
     const s = tasks(c, ch)[0].sessionId!
-    expect(lastTo(s).text).toContain('你是这个频道的牵头成员')
+    expect(promptTo(s)).toContain('你是这个频道的牵头成员')
 
     // 拆的时候接着说的（p4）排在这一轮后面，交给牵头一起看
     await endTurn(c, s, '两步验证用短信验证码就行。')
@@ -1533,7 +1610,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     await c.post(ch, { text: '登录页按钮在深色模式下看不清', clientId: 'q1' })
     await settle()
     const lead = tasks(c, ch).at(-1)!
-    expect(lastTo(lead.sessionId!).text).toContain('changes 只写一项')
+    expect(promptTo(lead.sessionId!)).toContain('changes 只写一项')
     c.toolDone(lead.sessionId!, {
       summary: '样式问题',
       steps: [{ title: '改按钮对比度：样式归程序员', member: '程序员' }],
@@ -1562,7 +1639,7 @@ describe('流程第三批（docs/ui/channels-pipeline.md §8）', () => {
     await settle()
     const lead2 = tasks(c, ch).at(-1)!
     expect(lead2.assigneeId).toBe(a)
-    expect(lastTo(lead2.sessionId!).text).not.toContain('changes 只写一项')
+    expect(promptTo(lead2.sessionId!)).not.toContain('changes 只写一项')
     c.toolDone(lead2.sessionId!, { summary: '样式', steps: [{ title: '改注册页按钮', member: '程序员' }] })
     await endTurn(c, lead2.sessionId!, '拆好了')
     expect(flows().at(-1)?.flow?.status).toBe('draft')
@@ -1967,7 +2044,7 @@ describe('分工提案和问用户', () => {
     await settle()
     const plan = tasks(c, ch)[0]
     const s = plan.sessionId!
-    expect(lastTo(s).text).toContain('brief')
+    expect(promptTo(s)).toContain('brief')
     c.toolDone(s, {
       summary: '拆好了',
       steps: [
@@ -2001,8 +2078,8 @@ describe('分工提案和问用户', () => {
     expect(tasks(c, ch)).toHaveLength(1)
     expect(flowOf(c, ch).status).toBe('planning')
     expect(sends().length).toBe(before + 1)
-    expect(lastTo(s).text).toContain('持续 8 秒，特效小李出')
-    expect(lastTo(s).text).toContain('1. 定数值 · 画师')
+    expect(promptTo(s)).toContain('持续 8 秒，特效小李出')
+    expect(promptTo(s)).toContain('1. 定数值 · 画师')
     await expect(c.flowAction(ch, { type: 'start', messageId })).rejects.toThrow('只有草稿能开始')
     c.toolDone(s, {
       summary: '改好了',
@@ -2045,10 +2122,10 @@ describe('分工提案和问用户', () => {
     await c.flowAction(ch, { type: 'start', messageId })
     await settle()
     const s1 = sessionOf(c, ch, 's1')
-    expect(lastTo(s1).text).toContain('频道里大家定下来的要点')
-    expect(lastTo(s1).text).toContain('- 持续时间：8 秒')
-    expect(lastTo(s1).text).toContain('还没定的（按合理默认值定，交付时写明你定了什么）：攻击间隔')
-    expect(lastTo(s1).text).toContain('user_ask')
+    expect(promptTo(s1)).toContain('频道里大家定下来的要点')
+    expect(promptTo(s1)).toContain('- 持续时间：8 秒')
+    expect(promptTo(s1)).toContain('还没定的（按合理默认值定，交付时写明你定了什么）：攻击间隔')
+    expect(promptTo(s1)).toContain('user_ask')
   })
 
   it('user_ask：一步问你，卡上等你回答；回答记进要点、发回给它接着做；这一轮没结束时先存着', async () => {
@@ -2161,8 +2238,8 @@ describe('@ 派活先出计划', () => {
     // 没有直接派活：只有拟计划那一张卡
     expect(tasks(c, ch)).toHaveLength(1)
     const s = tasks(c, ch)[0].sessionId!
-    expect(lastTo(s).text).toContain('用户点名把这件事交给你')
-    expect(lastTo(s).text).toContain('questions')
+    expect(promptTo(s)).toContain('用户点名把这件事交给你')
+    expect(promptTo(s)).toContain('questions')
     const messageId = flows()[0].id
 
     expect(
@@ -2191,8 +2268,9 @@ describe('@ 派活先出计划', () => {
     const reply = c.messages(ch).messages.find(x => x.id === flowOf(c, ch).answersId) as ChannelTextMessage
     expect(reply).toMatchObject({ authorId: SELF_ID, text: '1. 管理软件\n2. 资产管理' })
     expect(tasks(c, ch)).toHaveLength(1)
-    expect(lastTo(s).text).toContain('1. 哪种数据中心？')
-    expect(lastTo(s).text).toContain('回答: 管理软件')
+    expect(lastTo(s).text).toBe(reply.text)
+    expect(promptTo(s)).toContain('1. 哪种数据中心？')
+    expect(promptTo(s)).toContain('回答: 管理软件')
     await expect(c.flowAction(ch, { type: 'answers', messageId, answers: ['a', 'b'] })).rejects.toThrow('没在等你回答')
 
     expect(() => c.toolDone(s, { summary: '再问', questions: [{ q: '再问一个？' }] })).toThrow('已经问过一轮了')
@@ -2258,7 +2336,7 @@ describe('@ 派活先出计划', () => {
     await settle()
     await c.flowAction(ch, { type: 'replan', messageId, memberId: a })
     await settle()
-    expect(lastTo(tasks(c, ch).at(-1)!.sessionId!).text).toContain('哪种？：管理软件')
+    expect(promptTo(tasks(c, ch).at(-1)!.sessionId!)).toContain('哪种？：管理软件')
   })
 
   it('拟计划在计划模式里用频道工具不用你批准：自动放行；别的工具照常等你确认', async () => {
@@ -2300,7 +2378,7 @@ describe('@ 派活先出计划', () => {
     // 只发了 @：前面那句一起交给它，也拿来当标题
     expect(flowOf(c, ch)).toMatchObject({ title: '我想设计一个数据中心', status: 'planning' })
     const s = tasks(c, ch)[0].sessionId!
-    expect(lastTo(s).text).toContain('我想设计一个数据中心')
+    expect(promptTo(s)).toContain('我想设计一个数据中心')
     await endTurn(
       c,
       s,
@@ -2365,7 +2443,7 @@ describe('@ 派活先出计划', () => {
     await settle()
     await c.flowAction(ch, { type: 'replan', messageId, memberId: b })
     await settle()
-    const text = lastTo(tasks(c, ch).at(-1)!.sessionId!).text
+    const text = promptTo(tasks(c, ch).at(-1)!.sessionId!)
     expect(text).toContain('先设计一个界面')
     expect(text).toContain('必须支持离线运行，数据不能上传到服务器')
   })
@@ -2406,7 +2484,7 @@ describe('@ 派活先出计划', () => {
     const next = tasks(c, ch).at(-1)!
     expect(next.assigneeId).toBe(b)
     expect(flowOf(c, ch).planner?.taskId).toBe(next.id)
-    expect(lastTo(next.sessionId!).text).toContain('哪种数据中心？：管理软件')
+    expect(promptTo(next.sessionId!)).toContain('哪种数据中心？：管理软件')
     expect(storeOf(c).runs.get(first.id)?.phase).toBe('ended')
   })
 
@@ -2558,7 +2636,8 @@ describe('牵头唤醒和同一目录排队（docs/multica-learn.md §11.2）', 
       wake: { from: ['程序员'] },
       relay: { chain: lead.id, hop: 2, held: null },
     })
-    const prompt = lastTo(wake.sessionId!).text
+    expect(lastTo(wake.sessionId!).text).toBe('改好了，按钮现在是蓝色。')
+    const prompt = lastTo(wake.sessionId!).channelPrompt
     expect(prompt).toContain('你是这个频道的牵头')
     expect(prompt).toContain('> 改好了，按钮现在是蓝色。')
     expect(prompt).not.toContain('只负责分派和协调')
@@ -2575,7 +2654,7 @@ describe('牵头唤醒和同一目录排队（docs/multica-learn.md §11.2）', 
     const { work } = await handed(c, ch)
     await endTurn(c, work.sessionId!, '改好了。')
     const wake = tasks(c, ch).at(-1)!
-    expect(lastTo(wake.sessionId!).text).toContain('只负责分派和协调')
+    expect(lastTo(wake.sessionId!).channelPrompt).toContain('只负责分派和协调')
     await endTurn(c, wake.sessionId!, '@审查员 看一下按钮')
     const review = tasks(c, ch).at(-1)!
     await endTurn(c, review.sessionId!, '没问题。')
@@ -2631,7 +2710,8 @@ describe('牵头唤醒和同一目录排队（docs/multica-learn.md §11.2）', 
     expect(tasks(c, ch).find(t => t.id === wake.id)?.wake).toEqual({ from: ['程序员', '审查员'] })
     // 这一轮做完接着发并进来的结果
     await endTurn(c, wake.sessionId!, '还差文案那边的结果。')
-    expect(lastTo(wake.sessionId!).text).toContain('审查员 做完「看文案」后把活交给了你。')
+    expect(lastTo(wake.sessionId!).text).toBe('文案没问题。')
+    expect(lastTo(wake.sessionId!).channelPrompt).toContain('审查员 做完「看文案」后把活交给了你。')
     expect(tasks(c, ch).find(t => t.id === wake.id)?.round).toBe(2)
   })
 

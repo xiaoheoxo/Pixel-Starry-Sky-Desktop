@@ -10,8 +10,6 @@ import { changeState } from './member-tools'
 
 /** 最近的讨论最多带这么多条 / 这么多字，先到哪个停在哪个 */
 export const HISTORY_MESSAGES = 20
-/** 会话有频道工具（channel_read 能往前翻）时只带这么多条（docs/ui/channels-collab-v2.md §1） */
-export const HISTORY_WITH_TOOLS = 5
 export const HISTORY_CHARS = 8000
 /** 任务卡标题、摘要的长度上限 */
 export const TITLE_MAX = 60
@@ -303,12 +301,10 @@ export interface DispatchInput {
   handoff?: Handoff | null
   /** 频道允许 AI 成员互相派活：频道里其他 AI 成员（名字、职责第一行）；不允许时 null */
   peers?: { name: string; role: string }[] | null
-  /** 牵头会话始终知道可用成员，与成员互相派活的开关无关。 */
-  leadMembers?: string[]
   leadWake?: boolean
   dispatchOnly?: boolean
-  /** 会话挂了频道工具（pixelsky_channel）：说明能翻更早的讨论、在串里回复、提议派活；relay 时还能直接交接 */
-  tools?: { relay: boolean; auto?: { perBatch: number } | null } | null
+  /** 工具由会话挂载，任务只给当前角色和必要的协作约束。 */
+  tools?: { relay: boolean; lead: boolean } | null
 }
 
 /** 看图走工具：没这句模型会自己开电脑控制去截屏 */
@@ -321,47 +317,43 @@ function attachmentHint(locale: Locale): string {
 /** Codex 不把 MCP 工具直接列给模型：gpt-5 系列要 tool_search，gpt-6 系列在代码模式的 exec 里（Claude 也可能藏在 ToolSearch 后面） */
 function toolLookup(locale: Locale): string {
   return en(locale)
-    ? 'Channel tools (task_done, member_ask, user_ask and the rest) may not be listed in your tools directly. Before deciding one is missing, look for it: with tool_search or ToolSearch, search for its name; in the exec tool that runs JavaScript, it is tools.mcp__pixelsky_channel__<name>.'
-    : '频道工具（task_done、member_ask、user_ask 等）不一定直接列在你的工具列表里。认定没有之前先找：有 tool_search 或 ToolSearch 就搜工具名；能跑 JavaScript 的 exec 工具里，它是 tools.mcp__pixelsky_channel__<工具名>。'
+    ? 'Find task_done via tool_search / ToolSearch or exec: tools.mcp__pixelsky_channel__task_done.'
+    : '找不到 task_done 时用 tool_search / ToolSearch，或 exec 的 tools.mcp__pixelsky_channel__task_done。'
 }
 
-/** 工具列表里找不到 task_done 时怎么交付（flowRoundEnded 认回复里带 task_done: true 的 JSON） */
+/** flowRoundEnded 也接受回复末尾带 task_done: true 的 JSON 交付。 */
 function deliveryFallback(locale: Locale): string {
   return en(locale)
-    ? `${toolLookup(locale)} If task_done really is unavailable, deliver by ending your reply with a fenced json block: {"task_done": true, "summary": "...", "files": ["..."]} (review steps also add "verdict" and "issues").`
-    : `${toolLookup(locale)}确实没有 task_done，就在回复最后写一个 json 代码块交付：{"task_done": true, "summary": "…", "files": ["…"]}（审查步骤另外写 verdict 和 issues）。`
+    ? `${toolLookup(locale)} If unavailable, end with a fenced json block containing the same fields and "task_done":true.`
+    : `${toolLookup(locale)}确实不可用时，末尾用 json 代码块交同样字段并加 "task_done":true。`
 }
 
-function toolsText(tools: { relay: boolean; auto?: { perBatch: number } | null }, locale: Locale): string {
-  if (en(locale))
-    return [
-      "You have the channel tools (MCP server pixelsky_channel): channel_read reads earlier messages in this channel (only the last few are above), thread_read reads the discussion thread of a task card, or one message in full (long AI replies above and in channel_read show only the beginning), session_read reads turns of a conversation linked to this channel, channel_reply posts a short note in this task's thread (progress, questions; it does not interrupt anyone), and task_propose suggests giving a task to another AI member (the user decides whether to send it).",
-      "member_list shows who is in this channel. If a member's model, effort or role does not fit the work, propose a change with member_update, or propose removing it from the channel with member_remove; both wait for the user to approve.",
-      toolLookup(locale),
-      attachmentHint(locale),
-      tools.relay
-        ? 'This channel lets AI members hand work to each other: task_handover gives part of the work to another member right away. For the same handoff use either task_handover or "@name" in your final reply, not both.'
-        : '',
-      tools.auto
-        ? `You lead this channel and it auto-approves your task_propose: each one is sent right away (up to ${tools.auto.perBatch} per turn; members you already gave the same request to are skipped). Every task opens work that costs tokens, so do not split what one member can finish, and write each request with the background the member needs so it does not have to read the channel.`
-        : '',
-    ]
-      .filter(Boolean)
-      .join('\n')
-  return [
-    '你有频道工具（MCP 服务 pixelsky_channel）：channel_read 读这个频道更早的消息（上面只带了最近几条），thread_read 读某张任务卡的讨论串或某条消息的全文（上面和 channel_read 里，AI 的长回复只有开头），session_read 读频道关联对话的原文，channel_reply 在这项活的串里写一句（进展、问题，不会打断别人），task_propose 提议把一项活交给别的 AI 成员（由用户决定派不派）。',
-    'member_list 看频道里有谁；觉得某个成员的模型、强度、职责不合适，用 member_update 提议改，用 member_remove 提议移出频道，都要用户点头。',
-    toolLookup(locale),
-    attachmentHint(locale),
-    tools.relay
-      ? '这个频道允许 AI 成员互相派活：task_handover 可以直接把一部分活交给别的成员。同一次交接用 task_handover 或在最后的回复里写「@名字」二选一，不要两样都用。'
-      : '',
-    tools.auto
-      ? `你是这个频道的牵头，频道开着自动放行：你用 task_propose 提的活会直接派出（一轮最多 ${tools.auto.perBatch} 项；同一个成员手上已有同样要求的不再派）。每项活都要花 token：一个成员能做完的不要拆；拆了的每项写清需要的背景，让成员不用再翻频道。`
-      : '',
+/** 工具用法由 MCP 提供，共用会话的角色、能否接力和自动唤醒则随任务变化。 */
+function collaboration({ tools, locale, leadWake, dispatchOnly, attached }: DispatchInput): string {
+  if (!tools) return ''
+  const english = en(locale)
+  const lines = [
+    english
+      ? `You are the channel ${tools.lead ? 'lead' : 'member'}. Use pixelsky_channel for discussion and collaboration as needed.`
+      : `你是频道${tools.lead ? '主 Agent' : '成员'}，按需通过 pixelsky_channel 查阅讨论或与成员协作。`,
   ]
-    .filter(Boolean)
-    .join('\n')
+  if (tools.lead) {
+    if (dispatchOnly) lines.push(english ? 'Coordinate only. Delegate edits.' : '只负责协调，修改交给成员。')
+    if (leadWake === false)
+      lines.push(
+        english
+          ? 'Auto-wake is off. Use get_status or wait for results.'
+          : '自动唤醒已关闭，用 get_status 或 wait 查看结果。',
+      )
+  } else if (tools.relay) {
+    lines.push(
+      english
+        ? 'Use either task_handover or @name for a handoff, never both.'
+        : '允许接力，同一次交接只用 task_handover 或 @成员 其中一种。',
+    )
+  }
+  if (attached?.images || attached?.files) lines.push(attachmentHint(locale))
+  return lines.join('\n')
 }
 
 function handoffText(h: Handoff, locale: Locale, tools: boolean): string {
@@ -415,33 +407,6 @@ function pinnedRefs(lines: string[]): string[] {
   return out
 }
 
-function leadContext({ locale, leadMembers = [], leadWake, dispatchOnly }: DispatchInput): string {
-  const english = en(locale)
-  return [
-    english
-      ? 'You lead this channel. Use pixelsky_channel to collaborate.'
-      : '你是这个频道的主 Agent，可通过 pixelsky_channel 协作。',
-    english
-      ? 'member_list shows permissions and shared accounts. get_quota reads member quotas without assigning work.'
-      : 'member_list 可查看成员权限和账号共享关系，get_quota 可直接查询成员额度，无需派活。',
-    dispatchOnly &&
-      (english
-        ? 'The user wants you to coordinate only. Delegate edits.'
-        : '用户指定你只负责协调，修改工作请交给成员。'),
-    leadWake === false
-      ? english
-        ? 'Auto-wake is off. Use get_status or wait for results.'
-        : '自动唤醒已关闭，可用 get_status 或 wait 查看结果。'
-      : english
-        ? 'Results of assign_task come back automatically.'
-        : 'assign_task 派出的任务会自动回传结果。',
-    english ? 'Available members' : '可用成员',
-    ...(leadMembers.length ? leadMembers.map(line => '- ' + line) : [english ? '(none)' : '（暂无）']),
-  ]
-    .filter(Boolean)
-    .join('\n')
-}
-
 /** 第一次派给一个会话的提示词（§4.2） */
 export function dispatchPrompt(input: DispatchInput): string {
   const { locale, channel } = input
@@ -466,9 +431,11 @@ export function dispatchPrompt(input: DispatchInput): string {
     parts.push(
       `The request:\n${[input.request.trim(), attachedNote(input.attached?.images ?? 0, input.attached?.files ?? 0, locale)].filter(Boolean).join('\n')}`,
     )
-    if (input.leadMembers) return [...parts, leadContext(input)].join('\n\n')
+    if (input.tools) {
+      parts.push(collaboration(input))
+      if (input.tools.lead) return parts.join('\n\n')
+    }
     if (input.peers?.length) parts.push(peersText(input.peers, locale))
-    if (input.tools) parts.push(toolsText(input.tools, locale))
     parts.push(
       'When you are done, end with one or two paragraphs summarizing what you did, which files you changed and anything left unfinished.\nIf you cannot go on until a person makes a choice, put the question on its own line starting with "Needs your decision:". If there is nothing to decide, leave that line out. Things to review, accept or note belong in the summary.',
     )
@@ -490,9 +457,11 @@ export function dispatchPrompt(input: DispatchInput): string {
     parts.push(
       `这次的要求：\n${[input.request.trim(), attachedNote(input.attached?.images ?? 0, input.attached?.files ?? 0, locale)].filter(Boolean).join('\n')}`,
     )
-    if (input.leadMembers) return [...parts, leadContext(input)].join('\n\n')
+    if (input.tools) {
+      parts.push(collaboration(input))
+      if (input.tools.lead) return parts.join('\n\n')
+    }
     if (input.peers?.length) parts.push(peersText(input.peers, locale))
-    if (input.tools) parts.push(toolsText(input.tools, locale))
     parts.push(
       '做完后，最后用一两段话总结：做了什么、改了哪些文件、有没有没做完的。\n如果有人不选就没法继续的事，单独写一行，以「需要你决定：」开头；没有就不要写这一行。请对方过目、验收、知道一下的，写在总结里。',
     )
@@ -505,14 +474,14 @@ export const isSilent = (text: string): boolean => /^\s*\[silent\]\s*$/i.test(te
 
 /**
  * 牵头被成员交回的结果叫起来：这次的要求（交回的结果在交接那一段里）。
- * propose：频道不允许互相派活、靠自动放行叫醒的（回复里 @ 不会派活），接着做的活用 task_propose 派
+ * propose：频道不允许互相派活、靠自动放行叫醒的（回复里 @ 不会派活），接着做的活用 assign_task 派
  */
 export function leadWakeRequest(locale: Locale, dispatchOnly: boolean, propose = false): string {
   if (en(locale))
     return [
       'You lead this channel. A member has handed back the result above (without @-ing anyone). Decide what happens next:',
       propose
-        ? '- More work is needed: give it to the right member with task_propose (it is sent right away) and say clearly what they should do;'
+        ? '- More work is needed: give it to the right member with assign_task (check for pending approval) and say clearly what they should do;'
         : '- More work is needed: @ the right member and say clearly what they should do;',
       '- You cannot go on until a person makes a choice: put the question on its own line starting with "Needs your decision:" (not for things to review or note);',
       '- The work is finished: sum up the outcome in a sentence or two;',
@@ -524,7 +493,7 @@ export function leadWakeRequest(locale: Locale, dispatchOnly: boolean, propose =
   return [
     '你是这个频道的牵头。上面是成员交回的结果（回复里没有 @ 别人）。决定下一步：',
     propose
-      ? '- 还要接着做：用 task_propose 派给对应的成员（会直接派出），写清楚要他做什么；'
+      ? '- 还要接着做：用 assign_task 派给对应的成员（留意是否需要批准），写清楚要他做什么；'
       : '- 还要接着做：@ 对应的成员，写清楚要他做什么；',
     '- 人不选就没法继续：单独写一行，以「需要你决定：」开头（请人过目、知道一下的不算）；',
     '- 这件事做完了：用一两句话总结结果；',
@@ -654,16 +623,6 @@ export const continuePrompt = (locale: Locale): string => (en(locale) ? 'Try aga
 // 流程（docs/ui/channels-pipeline.md §4.4）
 // ---------------------------------------------------------------------------
 
-/** 流程概览里的一行：「② 写代码 · 程序员 · 已交付」 */
-export interface FlowLine {
-  no: string
-  title: string
-  member: string
-  status: string
-  /** 这一行就是收到提示词的这一步 */
-  self?: boolean
-}
-
 /** 依赖步骤交上来的东西 */
 export interface FlowInput {
   no: string
@@ -689,7 +648,7 @@ export interface FlowStepPromptInput {
   flow: string
   /** 分工提案里定下来的要点和还没定的 */
   brief?: FlowBriefInput | null
-  lines: FlowLine[]
+  attached?: boolean
   step: {
     no: string
     title: string
@@ -701,8 +660,6 @@ export interface FlowStepPromptInput {
   inputs: FlowInput[]
   /** 审查步骤：被审的那一步 */
   target?: FlowInput | null
-  /** 流程里别的成员（member_ask 能问的） */
-  peers: string[]
   /** 这一步在独立的 Git 副本里做（第 11 项）：分支、基于哪个分支（null 是主目录的当前提交） */
   copy?: { branch: string; base: string | null } | null
   /** 汇合步骤：前面的步骤各在哪个分支上，要合并进主目录 */
@@ -766,104 +723,89 @@ function roleHint(role: FlowStepPromptInput['step']['role'], locale: Locale): st
   if (!role) return ''
   if (en(locale))
     return role === 'research'
-      ? 'This step only looks into things: do not change any files. In task_done, summary is the overall conclusion in one or two sentences, points holds the individual conclusions (one short sentence each), and files lists the relevant files as path:start-end line ranges; the next steps read exactly those.'
+      ? 'Research only. No edits. Give conclusions in points and file:line-range references in files.'
       : role === 'brief'
-        ? 'Write the change brief from the research above: which files to change, what each should become, and the acceptance criteria. Do not change files and do not repeat the research. In task_done, summary is the brief and files are the files to change.'
-        : 'Follow the brief above. Read the files and line ranges listed under the earlier steps first instead of searching the whole project. The app runs the checks (typecheck / tests) after you deliver, so do not paste their output; in task_done keep summary to one or two lines.'
+        ? 'No edits. Write the change brief and acceptance criteria in summary, affected files in files.'
+        : 'Follow the brief and read the cited lines first. The app runs checks after delivery. Omit logs.'
   return role === 'research'
-    ? '这一步只调研，不改任何文件。task_done 的 summary 用一两句写总的结论，分项的结论放 points（一条一句短话），files 写相关文件，每个写成「路径:起-止」行号范围；后面的步骤就读这些。'
+    ? '只调研，不改文件。points 写分项结论，files 给出路径:起止行。'
     : role === 'brief'
-      ? '根据上面的调研写改动说明：改哪些文件、各改成什么样、验收标准。不改文件，也不用复述调研。task_done 的 summary 就是改动说明，files 写要改的文件。'
-      : '按上面的说明改。先读前面步骤列出的文件和行号范围，不要全项目搜。交付后软件会跑检查（typecheck / 测试），不用贴输出；task_done 的 summary 写一两句就行。'
+      ? '不改文件。summary 写各处改动和验收标准，files 列要改的文件。'
+      : '按说明修改，先读所列文件和行号。交付后软件跑检查，无需贴日志。'
 }
 
-/** 流程里一步的提示词：流程概览、这一步要做什么、依赖交上来的东西、怎么交付 */
+/** 工具参数由 MCP 描述。当前步骤只需要自己的目标、约束和上游交付。 */
 export function flowStepPrompt(input: FlowStepPromptInput): string {
-  const { locale, channel, step } = input
+  const { locale, channel, step, target, copy, merge, overlap } = input
+  const english = en(locale)
   const pinned = pinnedRefs(input.pinned ?? [])
-  const overview = input.lines
-    .map(l => `${l.self ? '→ ' : '  '}${l.no} ${l.title} · ${l.member} · ${l.status}`)
-    .join('\n')
-  const peers = input.peers.length ? input.peers.join(en(locale) ? ', ' : '、') : null
-  if (en(locale))
-    return [
-      `You are doing one step of the flow "${input.flow}" in the channel #${channel.name}.${channel.topic ? ` (Channel topic: ${channel.topic})` : ''}`,
-      input.instructions.trim() ? `Your role:\n${input.instructions.trim()}` : '',
-      input.duty?.trim() ? `Your part in this channel:\n${input.duty.trim()}` : '',
-      input.workspace ?? '',
-      input.notes?.trim() ? `Channel guidelines:\n${input.notes.trim()}` : '',
-      pinned.length ? `Pinned reference:\n${pinned.map(p => `- ${p}`).join('\n')}` : '',
-      linkedSessionsText(input.linkedSessions, locale),
-      briefText(input.brief, locale),
-      `The flow (→ is your step):\n${overview}`,
-      input.inputs.length
-        ? `Delivered by earlier steps:\n${input.inputs.map(i => inputText(i, locale)).join('\n')}`
-        : '',
-      input.target
-        ? `Review ${input.target.no} "${input.target.title}" by ${input.target.member}. Look at the actual changes with git diff / git status. Run the checks you need yourself; do not take the earlier step's word for test results. If something is wrong, reject it so they fix it; do not change the code yourself. When done, call task_done with verdict "pass", or "reject" plus issues (one problem per item, concrete enough to fix).`
-        : '',
-      step.kind === 'summary'
-        ? 'This is the final step: read what every step delivered, check that the pieces fit together, and write a summary for the user (what was done, which files, anything unresolved). Keep what you or a reviewer actually verified separate from what earlier steps only claimed, and list every "not done" item they handed over as is.'
-        : '',
-      input.copy
-        ? `You work in a separate Git copy on branch ${input.copy.branch}${input.copy.base ? ` (based on ${input.copy.base})` : ''}. Do not switch branches and do not touch the project's main folder. Before task_done, commit your changes and output files to this branch (git add -A && git commit): later steps take your work from the branch. Anything left uncommitted is committed for you when the next step starts.`
-        : '',
-      input.merge?.length
-        ? `Earlier steps worked on their own branches:\n${input.merge.map(m => `- ${m.no} ${m.title}: ${m.branch}`).join('\n')}\nFirst check with git status that this folder is clean, then git merge --no-ff each branch. Resolve conflicts yourself and explain them in the task_done summary; run the checks after merging, then call task_done.`
-        : '',
-      input.overlap?.length
-        ? `These files were changed on more than one branch; take extra care when merging them:\n${input.overlap.map(o => `- ${o.path} (${o.steps.join(', ')})`).join('\n')}`
-        : '',
-      input.forks
-        ? 'The next steps branch off from the current commit of this folder. Before task_done, commit the files you changed in this step (only yours, not git add -A); otherwise the next steps will not see them.'
-        : '',
-      `Your step: ${step.no} ${step.title}`,
-      step.goal ? `Deliver: ${step.goal}` : '',
-      roleHint(step.role, locale),
-      `When you are really done, call the task_done tool (summary, files you changed); the flow moves on only after task_done. The channel shows your task_done headline (or summary) as a single line on the step's receipt: write headline as one short plain sentence on what was accomplished (no file paths, no test logs; files go in files). Put up to 3 short key points in points, up to 2 unfinished/unverified items in open, and anything only the user can decide in decide as "Question? | Option A (recommended) | Option B" so the receipt shows decision buttons. Your reply text itself stays short too, two or three lines at most; do not repeat the summary or list every detail. If you need something from another member${peers ? ` (${peers})` : ''}, call member_ask and then end your turn; the answer will be sent to you as a new message. If something only the user can decide is missing (it changes the result and you cannot infer it), call user_ask and end your turn instead of guessing or stopping; keep doing the parts that do not depend on it.`,
-      deliveryFallback(locale),
-      attachmentHint(locale),
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-  return [
-    `你在协作频道 #${channel.name} 里做流程「${input.flow}」的一步。${channel.topic ? `（频道主题：${channel.topic}）` : ''}`,
-    input.instructions.trim() ? `你的职责：\n${input.instructions.trim()}` : '',
-    input.duty?.trim() ? `你在这个频道里负责：\n${input.duty.trim()}` : '',
-    input.workspace ?? '',
-    input.notes?.trim() ? `频道说明：\n${input.notes.trim()}` : '',
-    pinned.length ? `频道里置顶的资料：\n${pinned.map(p => `- ${p}`).join('\n')}` : '',
+  const roles = [...new Set([input.instructions.trim(), input.duty?.trim()].filter(Boolean))]
+  const readOnly = step.kind === 'review' || step.role === 'research' || step.role === 'brief'
+  const title = `#${channel.name} · ${input.flow} · ${step.no} ${step.title}`
+  const parts = [
+    title,
+    step.goal && step.goal !== step.title ? step.goal : '',
+    channel.topic,
+    roles.length ? (english ? 'Role: ' : '职责：') + roles.join('\n') : '',
+    input.workspace,
+    input.notes?.trim() ? (english ? 'Channel rules: ' : '频道约定：') + input.notes.trim() : '',
+    pinned.length ? (english ? 'Pinned references:\n' : '置顶参考：\n') + pinned.join('\n') : '',
     linkedSessionsText(input.linkedSessions, locale),
     briefText(input.brief, locale),
-    `整个流程（→ 是你这一步）：\n${overview}`,
-    input.inputs.length ? `前面的步骤交上来的：\n${input.inputs.map(i => inputText(i, locale)).join('\n')}` : '',
-    input.target
-      ? `审查 ${input.target.no}「${input.target.title}」（${input.target.member} 做的）。用 git diff / git status 看实际改动。需要的检查自己跑一遍，不要采信前一步说的测试结果；有问题打回给它改，不要自己动手改代码。审完调用 task_done：verdict 写 "pass"（通过）或 "reject"（打回），打回时 issues 一条写一个问题，要具体到能照着改。`
+    input.inputs.length
+      ? (english ? 'Prior work:\n' : '上游交付：\n') + input.inputs.map(i => inputText(i, locale)).join('\n')
       : '',
-    step.kind === 'summary'
-      ? '这是最后一步：读每一步交上来的东西，确认它们接得上，给用户写一份总结（做了什么、改了哪些文件、还有什么没解决）。亲自验证过的（你或审查跑过的）和前面步骤只是声称的分开写；前面交上来的「没做完」原样列出。'
-      : '',
-    input.copy
-      ? `你在独立的 Git 副本里做这一步（分支 ${input.copy.branch}${input.copy.base ? `，基于 ${input.copy.base}` : ''}）。别切换分支，别动项目主目录。调用 task_done 之前把改动和产出的文件提交到这个分支（git add -A && git commit），后面的步骤按分支取你的东西；漏了的，下一步开始时会替你提交。`
-      : '',
-    input.merge?.length
-      ? `前面的步骤各在自己的分支上：\n${input.merge.map(m => `- ${m.no} ${m.title}：${m.branch}`).join('\n')}\n先用 git status 确认当前目录干净，再逐个 git merge --no-ff 这些分支；有冲突自己解决，并在 task_done 的摘要里说明；合并后跑一遍检查再调用 task_done。`
-      : '',
-    input.overlap?.length
-      ? `这些文件在好几个分支上都改了，合并时格外留意：\n${input.overlap.map(o => `- ${o.path}（${o.steps.join('、')}）`).join('\n')}`
-      : '',
-    input.forks
-      ? '后面的步骤会从这个目录的当前提交分出去。调用 task_done 之前把你这一步改的文件提交（只提交你改的，别用 git add -A），不然后面的步骤看不到。'
-      : '',
-    `你这一步：${step.no} ${step.title}`,
-    step.goal ? `要交付：${step.goal}` : '',
-    roleHint(step.role, locale),
-    `确实做完了再调用 task_done 工具交付（摘要、你改的文件）；流程只在 task_done 之后往下走。频道只在交付气泡外露出一句话：把最重要的一句结果写进 headline（没有就用 summary），写大白话、不写文件路径和测试输出（文件放 files 里）。展开细节放 points（最多 3 条短句），没做完或没验证的放 open（最多 2 条）。要用户拍板的放 decide，格式「问题？｜选项1（建议）｜选项2」，气泡上会直接生成按钮。回复正文也要短，最多两三行，不要把摘要再说一遍或逐条列细节。需要别的成员${peers ? `（${peers}）` : ''}提供东西时，调用 member_ask，然后结束这一轮，回答会作为新消息发给你。缺了只有用户能定的信息（影响结果、又推不出来）时，调用 user_ask 问用户再结束这一轮，不要瞎猜，也不要直接停下；不依赖它的部分先做。`,
-    deliveryFallback(locale),
-    attachmentHint(locale),
   ]
-    .filter(Boolean)
-    .join('\n\n')
+  if (target) {
+    parts.push(
+      english
+        ? 'Review the following work read-only. Verify it independently within scope. Report verdict pass or reject with specific issues.'
+        : '只读审查以下交付。在允许范围内独立核验，不要采信前一步说的测试结果。verdict 填 pass 或 reject，打回时用 issues 列出具体问题。',
+      inputText(target, locale),
+    )
+  }
+  if (step.kind === 'summary')
+    parts.push(
+      english
+        ? 'Final step: check the combined result, summarize changes and files, distinguish verified facts from claims and retain all unresolved items.'
+        : '这是最后一步。核对整体结果，汇总改动和文件，把已核实的和只是声称的分开写，保留所有未完成项。',
+    )
+  if (copy) {
+    const base = copy.base ? (english ? ` from ${copy.base}` : `，基于 ${copy.base}`) : ''
+    parts.push(
+      english
+        ? `Stay on branch ${copy.branch}${base} in this copy. Do not touch the main folder.`
+        : `仅在副本分支 ${copy.branch}${base} 工作，别切分支或改主目录。`,
+    )
+  }
+  if (merge?.length) {
+    parts.push(
+      english
+        ? 'Before editing, check for a clean working tree. Run git merge --no-ff for each branch, resolve and report conflicts, then verify.'
+        : '先检查工作区干净，再逐个 git merge --no-ff，解决并说明冲突，合并后验证。',
+      ...merge.map(m => `- ${m.no} ${m.title}: ${m.branch}`),
+    )
+  }
+  if (overlap?.length)
+    parts.push(
+      english ? 'Files changed on multiple branches:' : '多分支重叠文件：',
+      ...overlap.map(o => (english ? `- ${o.path} (${o.steps.join(', ')})` : `- ${o.path}（${o.steps.join('、')}）`)),
+    )
+  if (!readOnly && (copy || input.forks))
+    parts.push(
+      english
+        ? 'If you made file changes, commit only your changes before delivery so downstream steps can use them.'
+        : '若改了文件，交付前只提交自己的改动，供后续步骤使用。',
+    )
+  parts.push(
+    roleHint(step.role, locale),
+    english
+      ? 'Use thread_read for flow progress. If blocked, ask via member_ask or user_ask and end the turn. When done, call task_done (summary, files, open). Keep the reply brief.'
+      : '进度按需查 thread_read。需确认时用 member_ask 或 user_ask 后结束本轮。完成后用 task_done 交付（summary、files、open），简短回复。',
+    deliveryFallback(locale),
+    input.attached ? attachmentHint(locale) : '',
+  )
+  return parts.filter(Boolean).join('\n\n')
 }
 
 /** 让成员拆流程的提示词 */
@@ -884,59 +826,52 @@ export function flowPlanPrompt(input: {
   workspace?: string
   linkedSessions?: LinkedSessionRef[]
 }): string {
-  const sep = en(input.locale) ? ': ' : '：'
+  const english = en(input.locale)
+  const sep = english ? ': ' : '：'
+  // 规划时要从本机可执行的成员中选人，执行步骤不再附带名单。
   const list = input.members.map(m => `- ${m.name}${m.role ? `${sep}${m.role}` : ''}`).join('\n')
-  if (en(input.locale))
-    return [
-      `In the channel #${input.channel}, the user wants this done by several AI members as a flow:\n${input.request}`,
-      `Members you can use:\n${list}`,
-      input.workspace ?? '',
-      linkedSessionsText(input.linkedSessions, input.locale),
-      'You are in plan mode (read-only): look, do not change anything. Deliver through task_done; do not call ExitPlanMode or ask to leave plan mode. Look into things yourself: do not start subagents (Agent / Task tools), and do not end your turn to wait for results; call task_done in this same turn.',
-      'Pick a template and fill in its blanks; the app builds the steps, checks and the final report (do not add a summary step, and do not write steps). template: "small" (clear and small: just change), "std" (look first, then change; the default) or "big" (several things to look into in parallel, then change). research: what to look into, each {title (at most 12 characters), goal (one line: what conclusion to deliver), member}; leave member empty to do it yourself (preferred for a single topic); "small" has none, "std" uses only the first. changes: who changes what, each {title (at most 12 characters), goal (one line: what to deliver), member}; changes run in parallel, so they must not touch the same files. review: leave empty by default (no review); fill in the reviewing member only when the user asks for a review (it may be you or the member who made the change). With several research items you write the change brief yourself before the changes start. Do not do the work yourself.',
-      'Ask first, all at once: if something changes the result and cannot be inferred, call task_done once with summary and questions (at most 6, each {q, options}: 2-4 short options where possible) and no steps. The answers will be sent to you. Ask only what really matters; if nothing, skip this.',
-      'Then deliver the complete plan in one go, without asking again: template, research, changes, review, and brief: goal (one line), facts (what was decided, {k, v}; things you decided for the user get suggested: true, e.g. acceptance criteria or tech stack nobody named). Leave open empty. Also give title: a short name for the plan (at most 20 characters), not a copy of the request. Nobody starts yet: the user can edit it or ask for changes, and starts it when ready.',
-      toolLookup(input.locale),
-      'If the task_done tool is not available to you, put exactly the same JSON (summary, title, questions or template, research, changes, review and brief) in a ```json block at the end of your reply instead; the app reads it from there.',
-      input.auto && input.route
-        ? 'You are the lead of this channel and the user did not name anyone. If this is just a question, do not call task_done: answer directly in your reply. If one member can finish it in one go, use template "small" with exactly one changes item assigned to the member whose role fits best (when two fit equally, prefer the one marked less busy; it may be you); its goal says what to do and, briefly, why that member. The app assigns it right away, no draft. Use more only when it really needs several members.'
-        : input.auto
-          ? 'You are the lead of this channel and the user did not name anyone. If this is just a question, or one member can finish it in one go, do not call task_done: answer directly in your reply.'
-          : '',
-      input.mention
-        ? 'The user named you for this. Plan it before doing anything; if you can do it alone, a one-step plan assigned to yourself is fine. If it is only a question that needs no changes, answer directly and do not call task_done.'
-        : '',
-      input.handover
-        ? `You are taking over from another member. Where they got to:\n${input.handover}\nKeep the user's answers and decisions; deliver the complete plan.`
-        : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-  return [
-    `用户想在频道 #${input.channel} 里让几个 AI 成员按流程做这件事：\n${input.request}`,
-    `能用的成员：\n${list}`,
-    input.workspace ?? '',
+  const parts = [
+    `#${input.channel}\n${input.request}`,
+    list && (english ? 'Eligible members:\n' : '可分派成员：\n') + list,
+    input.workspace,
     linkedSessionsText(input.linkedSessions, input.locale),
-    '你现在在计划模式（只读）：只看不改。计划用 task_done 交，不要调用 ExitPlanMode，也不要申请退出计划模式。自己看代码，不要开子智能体（Agent / Task 工具），也不要结束这一轮去等结果；在这一轮里就调用 task_done。',
-    '选一个模板、填空；步骤、检查和最后的交付报告由软件生成（不要加汇总步骤，也不要写 steps）。template："small"（简单：需求明确、改动小，直接修改）、"std"（标准：先调研再修改，默认用它）、"big"（复杂：多个方向并行调研再修改）。research：调研什么，每项 {title（12 字以内）, goal（一句话：交付什么结论）, member}；member 留空就是你自己调研（只有一个方向时优先你自己）；small 不写，std 只用第一项。changes：谁改什么，每项 {title（12 字以内）, goal（一句话：交付什么）, member}；修改会同时做，不要让两项改同一批文件。review：默认留空，不审查；只有用户要求审查时才填审修改的成员（可以是你自己或执行修改的成员）。调研有好几项时，开始修改前由你写一份改动说明。不要自己动手做这件事。',
-    '先问、一次问完：有影响结果、又推不出来的事要用户定时，先只调用一次 task_done，写 summary 和 questions（最多 6 个，每个 {q, options}，尽量给 2–4 个简短选项），不写 steps。用户答完会发给你。只问真正要紧的，没有就跳过这一步。',
-    '然后一次交出完整计划，不要再追问：template、research、changes、review 和 brief：goal（一句话目标）、facts（定下来的，{k, v}；你替用户定的标 suggested: true，比如没人提的验收标准、技术栈），open 留空。再写 title：给计划起个短名字（20 字以内），不要照抄用户的原话。现在不会开工：用户可以直接改、或说要改哪里，确认后才开始。',
-    toolLookup(input.locale),
-    '如果你这边没有 task_done 工具，就把一模一样的 JSON（summary、title、questions 或 template、research、changes、review 和 brief）放在回复最后的 ```json 代码块里，软件会从那里读取。',
-    input.auto && input.route
-      ? '你是这个频道的牵头成员，用户没有点名交给谁。如果这只是个问题，不要调用 task_done，直接在回复里回答。如果一个成员一次就能做完，用 "small" 模板、changes 只写一项，交给职责最合适的那个成员（两个一样合适时挑标着手上活少的；也可以是你自己），goal 写做什么、再简短说为什么交给他。软件会直接派活，不出草稿。真要几个人分工时才多写。'
-      : input.auto
-        ? '你是这个频道的牵头成员，用户没有点名交给谁。如果这只是个问题，或者一个成员一次就能做完，不要调用 task_done，直接在回复里回答。'
-        : '',
-    input.mention
-      ? '用户点名把这件事交给你。先拟计划，不要动手；你一个人能做完的，计划可以只有一步、交给你自己。如果只是个问题、不用改东西，直接在回复里回答，不要调用 task_done。'
-      : '',
-    input.handover
-      ? `你接手另一个成员拟的计划。它做到这里：\n${input.handover}\n保留用户的回答和定下的东西，交出完整计划。`
-      : '',
+    english
+      ? 'Plan only. No edits, ExitPlanMode or subagents. Use task_done this turn. For essential unknowns, submit only summary and questions once.'
+      : '只读拟计划，不改文件、不开子智能体、不退出计划模式。本轮用 task_done 提交。必须用户决定的事一次问完，只交 summary 和 questions。',
+    english
+      ? 'Otherwise submit title, summary, template (small: direct, std: research first, big: parallel research), research, changes, review and brief. No steps or final report. Parallel changes must not touch the same files. Review only if requested. Mark inferred facts suggested:true and leave open empty.'
+      : '否则一次提交 title、summary、brief 和分工。选一个模板、填空：template 用 small（直接改）、std（先调研）或 big（并行调研）；填 research、changes、review，不写 steps，不要加汇总步骤。修改并行，不要让两项改同一批文件。仅用户要求时审查。代定的 facts 标 suggested:true，open 留空。',
+    deliveryFallback(input.locale),
   ]
-    .filter(Boolean)
-    .join('\n\n')
+  if (input.auto) {
+    parts.push(
+      english
+        ? 'You are the channel lead. Answer simple questions directly without task_done.'
+        : '你是这个频道的牵头成员。纯问答直接回复，不用 task_done。',
+    )
+    parts.push(
+      input.route
+        ? english
+          ? 'For one-person work, use small with one changes item. Pick the best fit, preferring lower load on ties. Explain why in goal. The app dispatches immediately.'
+          : '单人能做完时用 small，changes 只写一项。按职责匹配，同等优先空闲者，goal 简述理由，软件直接派活。'
+        : english
+          ? 'Handle one-person work directly without task_done.'
+          : '单人能完成的直接回复，不用 task_done。',
+    )
+  }
+  if (input.mention)
+    parts.push(
+      english
+        ? 'The user named you. Plan first. You may assign yourself one step. Answer simple questions directly without task_done.'
+        : '用户点名把这件事交给你。先拟计划，不要动手，可只给自己一步。纯问答直接回复，不用 task_done。',
+    )
+  if (input.handover)
+    parts.push(
+      english
+        ? `Keep the previous decisions and answers:\n${input.handover}`
+        : `接手已有计划，保留已定事项和回答：\n${input.handover}`,
+    )
+  return parts.filter(Boolean).join('\n\n')
 }
 
 const quote = (text: string): string => `> ${text.trim().replace(/\n/g, '\n> ')}`
