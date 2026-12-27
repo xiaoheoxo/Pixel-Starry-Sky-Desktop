@@ -19,6 +19,19 @@ export const channelSlashMessages = {
   'channels.slash.members': { zh: '成员', en: 'members' },
   'channels.slash.members.desc': { zh: '打开成员面板', en: 'Open the members panel' },
   'channels.slash.digest': { zh: '简报', en: 'digest' },
+  'channels.slash.review': { zh: '回顾', en: 'review' },
+  'channels.slash.review.desc': {
+    zh: '让牵头盘点近期会话（消耗模型额度）',
+    en: 'Ask the lead to review recent sessions (uses tokens)',
+  },
+  'channels.slash.reviewRequest': {
+    zh: '请回顾授权范围内最近 {days} 天的全部会话。先列需要我决定的事，再按项目归纳进展、下一步与依赖，注明实际覆盖的会话数。只汇报，不派活、不改文件。',
+    en: 'Review all authorized sessions from the last {days} days. Start with decisions I need to make, then summarize progress, next steps and dependencies by project. Report how many sessions you covered. Do not assign work or edit files.',
+  },
+  'channels.slash.reviewFocus': {
+    zh: '请在授权范围内按下面的要求回顾会话，并注明实际覆盖范围。只汇报，不派活、不改文件。\n\n{focus}',
+    en: 'Review authorized sessions according to the request below. State the actual coverage. Do not assign work or edit files.\n\n{focus}',
+  },
   'channels.slash.digest.desc': {
     zh: '让牵头成员写一份今天的简报（会花 token）',
     en: 'Ask the lead to write today’s digest (uses tokens)',

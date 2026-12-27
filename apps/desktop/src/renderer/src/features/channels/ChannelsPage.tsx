@@ -274,7 +274,13 @@ export function ChannelsPage({
   // 斜杠命令（docs/ui/channels-local-rest.md §3.3 a）：只给本机频道的主输入框
   const lead = channel.lead ? channelMembers.find(m => m.id === channel.lead) : undefined
   // 代码模式里频道页没有成员面板：不列 /成员
-  const slashAvailable = SLASH_IDS.filter(id => (id !== 'digest' || !!lead) && (id !== 'members' || appMode !== 'code'))
+  const review = channel.leadReview
+  const slashAvailable = SLASH_IDS.filter(
+    id =>
+      (id !== 'digest' || !!lead) &&
+      (id !== 'members' || appMode !== 'code') &&
+      (id !== 'review' || (lead && review && review.scope !== 'off' && !channel.sideOf)),
+  )
   const runSlash = async (id: SlashId, arg: string): Promise<void> => {
     if (id === 'flow')
       await channelActions.flow(channel.id, { type: 'create', title: arg || tr('channels.slash.flowTitle') })
@@ -288,6 +294,7 @@ export function ChannelsPage({
     else if (id === 'members') showMembers()
     else if (id === 'digest' && lead)
       await channelActions.send(channel.id, tr('channels.slash.digestRequest', { name: lead.name }))
+    else if (id === 'review' && lead && review) await channelActions.review(channel.id, lead.id, review.days, arg)
   }
   const closeMembers = () => {
     onToggleMembers()

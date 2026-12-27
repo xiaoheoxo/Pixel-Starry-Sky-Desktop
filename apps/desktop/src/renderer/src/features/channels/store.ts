@@ -569,6 +569,10 @@ export const channelActions = {
     const members = state.members.filter(m => channel.memberIds.includes(m.id))
     return demoRoute(channel, members, input.text, input.route ?? null, !!input.threadId)
   },
+  async review(channelId: string, lead: string, days: number, focus?: string): Promise<void> {
+    const request = focus ? tr('channels.slash.reviewFocus', { focus }) : tr('channels.slash.reviewRequest', { days })
+    await channelActions.postText(channelId, request, null, lead)
+  },
   async send(
     channelId: string,
     text: string,
@@ -626,13 +630,19 @@ export const channelActions = {
     set({ messages: appendMessage(state.messages, message), ...keepReply })
   },
   /** 从频道页以外发一条消息（会话评论交给成员、事项派活）：不动输入框的引用回复 */
-  async postText(channelId: string, text: string, threadId: string | null = null): Promise<ChannelTextMessage | null> {
+  async postText(
+    channelId: string,
+    text: string,
+    threadId: string | null = null,
+    reviewLead?: string,
+  ): Promise<ChannelTextMessage | null> {
     const body = text.trim()
     if (!body) return null
     if (channelsBridge) {
       const { message } = await channelsBridge.post(channelId, {
         text: body,
         clientId: crypto.randomUUID(),
+        ...(reviewLead ? { route: reviewLead, review: true } : {}),
         ...(threadId ? { threadId } : {}),
       })
       const list = state.messages[channelId]

@@ -914,6 +914,8 @@ export interface ChannelAttachments {
 
 /** 派给 AI 成员的一项活；状态变化时原地更新，不追加新消息 */
 export interface ChannelTask extends ChannelMessageBase {
+  /** /回顾 专用的只读任务，不复用成员自己的会话。 */
+  review?: boolean
   /** 交接请求已发出，原会话确认停止前仍由原成员负责。 */
   transferTo?: string | null
   /** 改派前的轮次仍计入原成员的用量。 */
@@ -1601,6 +1603,8 @@ export interface PostSnapshotInput {
 
 export interface PostInput {
   text: string
+  /** 本机频道的 /回顾 命令。route 必须是当前牵头。 */
+  review?: boolean
   /** 只改这一条交给谁（docs/ui/channels-simplify.md §5.1） */
   route?: ChannelRoutePick | null
   /** 输入框的「拟计划」开关（你点过才传）：不传按默认，交给的 AI 在这个频道里第一次接活时拟计划，之后不拟 */

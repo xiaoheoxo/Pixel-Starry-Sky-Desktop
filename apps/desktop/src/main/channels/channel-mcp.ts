@@ -665,6 +665,8 @@ export function channelToolsServer(channels: () => Channels | null): ChannelTool
       if (!member) return null
       // 队友派来的活：不挂频道工具（团队频道没有），也不带我的扩展和 MCP（docs/multica-learn.md §11.4）
       if (member.isolated) return { tools: member.tools, entry: null, isolated: true }
+      // /回顾 只用会话查询工具，不挂频道派活、改成员或回复工具。
+      if (member.review) return { tools: member.tools, entry: null }
       return { tools: member.tools, entry: await http.entry(record.id) }
     },
     ownsSession: sessionId => channels()?.ownsSession(sessionId) ?? false,

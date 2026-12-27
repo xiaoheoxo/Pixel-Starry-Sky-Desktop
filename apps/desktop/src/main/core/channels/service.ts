@@ -1817,7 +1817,10 @@ export class Channels {
     /** 聊天里没 @ 谁、接着这条聊天上一次派的活时：交给了谁（docs/ui/im-channel-ease.md §2 A） */
     routed?: { memberId: string; title: string } | null
   }> {
-    if (this.isTeam(channelId)) return this.postTeam(channelId, input)
+    if (this.isTeam(channelId)) {
+      if (input.review) throw new Error('团队频道不支持牵头回顾')
+      return this.postTeam(channelId, input)
+    }
     const c = this.writable(channelId)
     const text = typeof input?.text === 'string' ? input.text.trim() : ''
     const images = validateImages(input?.attachments),
@@ -1839,12 +1842,29 @@ export class Channels {
     const pick = typeof input.route === 'string' && input.route ? input.route : null
     const note = pick === 'note'
     const picked = pick && !note ? pick : null
+    const review = input.review === true
+    if (review) {
+      const lead = c.lead && this.member(c.lead)
+      if (
+        !lead ||
+        c.sideOf ||
+        only ||
+        via ||
+        picked !== c.lead ||
+        threadId ||
+        replyToId ||
+        !c.leadReview ||
+        !this.hasChannelTools(lead) ||
+        reviewScope(c.leadReview, lead.engine, this.deps.engineConfig?.()) === 'off'
+      )
+        throw new Error('请在本机引擎和频道设置中允许当前牵头回顾其他会话')
+    }
     if (picked && !this.channelAgent(c, picked)) throw new Error('选的成员不在这个频道里')
     // 输入框的「拟计划」开关：你点过才有，没点按默认（planSlot）
     const planPick = typeof input.plan === 'boolean' ? input.plan : null
     // 正文里明写了 @ 哪个 AI 成员：按正文的，不按「改」选的
     const parsed = parseMentions(text, members).filter(id => id !== SELF_ID)
-    const toPicked = !!picked && !parsed.some(id => this.member(id))
+    const toPicked = !!picked && (review || !parsed.some(id => this.member(id)))
     const now = this.now()
     const id = randomUUID()
     const message: ChannelTextMessage = {
@@ -1862,6 +1882,7 @@ export class Channels {
     }
     const agents = (message.mentions ?? []).filter(id => this.member(id))
     const transfer =
+      !review &&
       !only &&
       !note &&
       !threadId &&
@@ -1934,7 +1955,9 @@ export class Channels {
     }
     const tasks: string[] = []
     let planning = false
-    if (target && following) {
+    if (review && picked) {
+      tasks.push(this.newTask(c, message, picked, null, undefined, [], { review: true }))
+    } else if (target && following) {
       this.followUp(c, target, message)
       tasks.push(target.id)
     } else if (!only && this.soloable(c, message, agents)) {
@@ -2299,7 +2322,7 @@ export class Channels {
     task: ChannelTask,
     reply: string,
   ): { target: string; request: string; relay: ChannelRelay }[] {
-    if (!c.relay || c.archivedAt || task.parentTaskId) return []
+    if (!c.relay || c.archivedAt || task.parentTaskId || task.review) return []
     // 主 Agent 已经派活或在卡上列出分工，回复里的 @ 不能重复派活或提前启动草稿。
     if (
       c.lead === run.memberId &&
@@ -2442,7 +2465,7 @@ export class Channels {
     inherit: string[] = [],
     /** 卡片上另外的字段（牵头唤醒卡的标题、wake；事项唤醒卡的标题、挂规则的人、AI 挂的接着算的接力）：开会话前就要在卡上 */
     fields?: Partial<
-      Pick<ChannelTask, 'title' | 'wake' | 'authorId' | 'relay' | 'routedBy' | 'batch' | 'parentTaskId'>
+      Pick<ChannelTask, 'title' | 'wake' | 'authorId' | 'relay' | 'routedBy' | 'batch' | 'parentTaskId' | 'review'>
     >,
     /** 这一轮另外的运行信息（事项唤醒：自己的提示词、wakeup 标记），盖过上面拼好的 */
     runExtra?: Partial<TaskRun>,
@@ -2492,7 +2515,7 @@ export class Channels {
       ...(task.wake ? { title: relay?.handoff?.title, taskId: source.taskId ?? undefined } : {}),
     }
     const partial = member.mode === 'shared' && !this.hasChannelTools(member)
-    const prompt = this.freshPrompt(c, source, member, replyToId, partial, relay)
+    const prompt = task.review ? source.text : this.freshPrompt(c, source, member, replyToId, partial, relay)
     const attach = [...new Set([...(source.attached ? [source.id] : []), ...inherit])]
     const run: TaskRun = {
       taskId: task.id,
@@ -3349,6 +3372,7 @@ export class Channels {
         // 流程里的步骤每步新开会话（docs/ui/channels-pipeline.md §4.2）；拟计划在成员设置的会话里做（D368）。
         // 共用会话开在成员自己的项目里：这次在别的目录做就新开
         const shared =
+          !task.review &&
           member.mode === 'shared' &&
           !rules &&
           project === member.projectId &&
@@ -3357,7 +3381,7 @@ export class Channels {
             (!planning && this.stepInShared(current, member)))
         sessionId = shared && this.sessionExists(member.sharedSessionId) ? member.sharedSessionId : null
         // 自动派出的活、牵头的唤醒卡：接着用成员在这个频道最近的对话（docs/ui/channels-lead-auto-approve.md §2.1）
-        if (!sessionId && !rules && !current.flow && !current.team) {
+        if (!sessionId && !rules && !current.flow && !current.team && !task.review) {
           const reuse = await this.reusableSession(current, member, task)
           const back = this.store.runs.get(run.taskId)
           if (!back || back.phase !== 'sent' || back.clientMessageId !== cmid) return
@@ -3371,7 +3395,7 @@ export class Channels {
           // 流程里的一步：先定在哪做（并行时建副本），提示词按实际的位置写
           const ws = current.flow?.stepId
             ? await this.flowWorkspace(current, member)
-            : !current.flow && !current.team
+            : !current.flow && !current.team && !task.review
               ? { copyId: await this.taskCopy(current, member), prompt: null }
               : guard?.copy
                 ? { copyId: guard.copy.id, prompt: null }
@@ -3379,19 +3403,21 @@ export class Channels {
           sessionId = await this.createSession(
             member,
             task.title,
-            rules
-              ? guard?.capped
-                ? { permissionMode: 'edits' }
-                : {}
-              : current.flow && !shared
-                ? current.flow.stepId
-                  ? (this.flowStepOf(current)?.settings ?? null)
-                  : // 拟计划一律开计划模式（只读，不管哪个引擎、哪个模型），开工后的步骤才按成员的权限做
-                    {
-                      ...this.flowMessage(current.channelId, current.flow.messageId)?.flow.planner?.settings,
-                      permissionMode: 'plan',
-                    }
-                : undefined,
+            task.review
+              ? { permissionMode: 'plan' }
+              : rules
+                ? guard?.capped
+                  ? { permissionMode: 'edits' }
+                  : {}
+                : current.flow && !shared
+                  ? current.flow.stepId
+                    ? (this.flowStepOf(current)?.settings ?? null)
+                    : // 拟计划一律开计划模式（只读，不管哪个引擎、哪个模型），开工后的步骤才按成员的权限做
+                      {
+                        ...this.flowMessage(current.channelId, current.flow.messageId)?.flow.planner?.settings,
+                        permissionMode: 'plan',
+                      }
+                  : undefined,
             ws?.copyId,
             project,
           )
@@ -3430,6 +3456,8 @@ export class Channels {
       if (current.handoff) text += '\n\n' + current.handoff
       if (sessionId) {
         const review = this.leadReviewFor(sessionId, true)
+        if (task.review && (!review || reviewScope(review, member.engine, this.deps.engineConfig?.()) === 'off'))
+          throw new Error('牵头或回顾权限已经变更，请重新发起回顾')
         if (review) text += '\n\n' + this.reviewPrompt(review, member, locale)
       }
       const input = this.taskInput(task, member, current, lost ? `${text}\n\n${lost}` : text)
@@ -3916,13 +3944,16 @@ export class Channels {
    * 会话属于哪个 AI 成员（频道派活开的、共用的、从已有会话加入的）；不是频道会话时 null。
    * 扩展准备时用：挂频道工具、按成员的设置筛扩展（从已有会话加入的成员不筛，那是你自己开的会话）
    */
-  sessionMember(sessionId: string): { memberId: string; tools: AgentTools | null; isolated?: boolean } | null {
+  sessionMember(
+    sessionId: string,
+  ): { memberId: string; tools: AgentTools | null; isolated?: boolean; review?: boolean } | null {
     // 队友派来的活（docs/multica-learn.md §11.4）：一个扩展都不挂，引擎也不读用户级 MCP
     for (const r of this.store.runs.values())
       if (r.team && r.sessionId === sessionId && r.guard?.isolate)
         return { memberId: r.memberId, tools: { mode: 'only', ids: [] }, isolated: true }
     const caller = this.toolCaller(sessionId)
     if (!caller) return null
+    if (caller.task?.review) return { memberId: caller.member.id, tools: { mode: 'only', ids: [] }, review: true }
     return { memberId: caller.member.id, tools: caller.member.bound ? null : (caller.member.tools ?? null) }
   }
 
@@ -4253,7 +4284,7 @@ export class Channels {
       (!preparing && !run.started)
     )
       return null
-    return { ...c.leadReview, send: c.leadReview.send && !run.flow, turn: run.clientMessageId }
+    return { ...c.leadReview, send: c.leadReview.send && !run.flow && !task.review, turn: run.clientMessageId }
   }
 
   private reviewPrompt(rules: NonNullable<StoredChannel['leadReview']>, member: AgentConfig, locale: Locale): string {

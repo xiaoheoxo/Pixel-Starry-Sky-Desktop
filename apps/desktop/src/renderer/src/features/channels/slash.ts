@@ -3,10 +3,10 @@ import { allMessages, tr } from '../../i18n/core'
 import type { ChannelMessage } from '@/data/types'
 import type { Quotable } from './ChannelMessage'
 
-export type SlashId = 'flow' | 'archive' | 'pin' | 'notify' | 'members' | 'digest'
+export type SlashId = 'flow' | 'archive' | 'pin' | 'notify' | 'members' | 'digest' | 'review'
 
 /** 菜单顺序 */
-export const SLASH_IDS: readonly SlashId[] = ['flow', 'archive', 'pin', 'notify', 'members', 'digest']
+export const SLASH_IDS: readonly SlashId[] = ['flow', 'archive', 'pin', 'notify', 'members', 'digest', 'review']
 
 /** 中英两套名字（界面语言是哪种都认） */
 const names = (id: SlashId): string[] => {

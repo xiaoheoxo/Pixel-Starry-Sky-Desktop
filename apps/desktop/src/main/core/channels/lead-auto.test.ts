@@ -179,6 +179,28 @@ describe('牵头回顾', () => {
     await expect(c.update(ch, { leadReview: { ...rules, days: 0 } })).rejects.toThrow('回顾')
   })
 
+  it('/回顾 单开计划会话，不使用频道工具或外派，报告引用成员名也不会触发接力', async () => {
+    const c = await open({ engineConfig })
+    const { ch, lead, s } = await withLead(c)
+    finish(c, s, '完成')
+    await settle()
+    const input = { text: '回顾近期对话', review: true, route: lead, clientId: 'review' }
+    await expect(c.post(ch, input)).rejects.toThrow('回顾')
+    await c.update(ch, { leadReview: rules, relay: true })
+    await c.post(ch, input)
+    await settle()
+    const r = sends()[1]
+    expect(r.sessionId).not.toBe(s.sessionId)
+    expect(records[r.sessionId].permissionMode).toBe('plan')
+    expect(c.sessionMember(r.sessionId)).toMatchObject({ review: true })
+    expect(c.leadReviewFor(r.sessionId, true)).toMatchObject({ send: false })
+    expect(r.channelPrompt).not.toContain('send_thread')
+    finish(c, r, '@前端 上次说还有问题')
+    await settle()
+    expect(sends()).toHaveLength(2)
+    expect(c.leadReviewFor(r.sessionId)).toBeNull()
+  })
+
   it('每日汇总在本机按范围统计，同一天并发巡检只发一次，不带原文或错误', async () => {
     const c = await open({ engineConfig })
     const lead = await c.saveMember(null, agent('牵头'))
