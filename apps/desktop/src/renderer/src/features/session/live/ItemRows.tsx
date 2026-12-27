@@ -194,7 +194,8 @@ export function UserBubble({ item, actions }: { item: ItemOf<'user'>; actions?: 
   // 时间在气泡下面留一行（对话块有绘制裁剪，不能浮进消息之间的空隙）；没开就没有这一行
   return (
     <div className="flex flex-col items-end">
-      <div className={cn('flex items-end justify-end gap-1', item.origin && 'w-full')}>
+      {/* 气泡的百分比上限以整行计算，不能再按短消息自身的宽度缩一次。 */}
+      <div className="flex w-full items-end justify-end gap-1">
         {actions}
         {bubble}
       </div>

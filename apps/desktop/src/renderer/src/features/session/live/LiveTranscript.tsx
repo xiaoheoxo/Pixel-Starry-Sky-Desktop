@@ -112,7 +112,7 @@ import { foldBlocks, foldPoint, samePoint, type FoldEntry, type FoldPoint } from
 import { useOlderFoldOff } from './olderFoldSwitch'
 import { SubagentCompletionBox, SubagentDispatchBox } from './SubagentBox'
 import { approvalWaiting } from './subagentBoxModel'
-import { LiveStatusLine } from './LiveStatusLine'
+import { LiveStatusLine, WaitingText } from './LiveStatusLine'
 import { RunningChangesRow, useRunningChanges } from '../RunningChangesRow'
 import { LiveOwnerContext } from './liveOwner'
 import { useNativeCheck } from '@/features/resume/useNativeCheck'
@@ -420,8 +420,6 @@ export function LiveTranscript({
   const highlight = useItemLocation(snapshot?.record.id ?? null, scroller, !!snapshot, detachForSearch)
   const running = !!snapshot && snapshot.state !== 'idle'
   const items = snapshot?.items ?? []
-  // 新出现的条目淡入（docs/ui/motion-v2.md §2）
-  useEnterNewItems(stream, snapshot ? snapshot.items : null, snapshot?.record.id ?? null)
   // 轮次跳转条（docs/ui/turn-rail.md）
   const showTurns = useTurnRailOn()
   const sessionId = snapshot?.record.id ?? null
@@ -582,7 +580,7 @@ export function LiveTranscript({
       gateway: (compactionExecution?.engine ?? compactionRecord.engine) === 'claude' && viaGateway(source),
     }
   }, [compactionRecord, compactionExecution, compactionTurn, compactionProgress, compactionRetry])
-  // 运行中底部一直有一行状态（转圈 + 在做什么 + 本轮用时 + ›）；等你批准 / 回答时（state 为 waiting）不显示，
+  // 运行中底部一直有一行状态；等你批准 / 回答时（state 为 waiting）不显示，
   // 免得一边写「正在……」一边在等你，批准卡片自己就是提示。
   // 状态行显示时它独占「在动」：上面还在跑的行（工具、思考、子智能体小框）不再脉冲 / 闪光 / 自己计时（liveOwner.ts）
   const showLive = snapshot?.state === 'running' && !compacting
@@ -637,7 +635,9 @@ export function LiveTranscript({
         }
       : null
   // 空闲时直接发送的消息在引擎启动期间先显示在对话里（不是排队），开始执行后由正式的用户消息替换
-  const starting = snapshot ? snapshot.queue.filter(q => isStarting(q, snapshot.queuePaused)) : []
+  const queue = snapshot?.queue
+  const paused = snapshot?.queuePaused
+  const starting = useMemo(() => queue?.filter(q => isStarting(q, !!paused)) ?? [], [queue, paused])
 
   // 最近一轮（最后一条用户消息之后）的最后一条错误：给一键按钮（docs/ui/source-switch.md §3.5）
   let actionNoticeId: string | null = null
@@ -669,6 +669,9 @@ export function LiveTranscript({
     // followToEnd 只读 ref、调 setState，每次渲染新建也不影响
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocks, entries, showLive, starting.length])
+
+  // 贴底之后再量新消息与输入区的距离。
+  useEnterNewItems(stream, snapshot, starting)
 
   // 显示更早的一批：补出来的内容在上面，屏幕上正在看的位置不动。
   // 记下补之前最上面那条可见条目的位置，补完在布局阶段把滚动位置加上它挪动的距离（不依赖浏览器自己的滚动锚定）
@@ -1063,6 +1066,7 @@ export function LiveTranscript({
       <div
         key={item.id}
         data-search-item={item.id}
+        data-current-user={(isUser && b === blocks[latestFrom]) || undefined}
         style={placeholder(nested ? rowHeight(item, viewMode.mode) : estimate(item))}
         className={[
           'group/message',
@@ -1203,30 +1207,44 @@ export function LiveTranscript({
                   )}
                   <PortTip />
                   {footer}
-                  {starting.map(q => (
-                    <div key={q.id} data-starting-message={q.id} className="flex flex-col gap-3">
-                      <div className={cn('conversation-user-row', blocks.length > 0 && 'mt-4')}>
-                        <UserBubble
-                          item={{
-                            kind: 'user',
-                            id: q.id,
-                            text: q.text,
-                            origin: q.origin,
-                            attachments: q.attachments,
-                            files: q.files,
-                            createdAt: q.createdAt,
-                          }}
-                        />
-                      </div>
-                      <div className="conversation-message flex h-[30px] items-center gap-2 px-2 text-list text-fg-muted">
-                        <Spinner size={13} />
-                        {/* 导入的终端会话：引擎要先解析整份记录，大的要几秒 */}
-                        {importedEngine
-                          ? tr('resume.starting', { engine: RESUME_ENGINE_NAMES[importedEngine] })
-                          : tr('session.queue.starting')}
-                      </div>
-                    </div>
-                  ))}
+                  {starting.map(q => {
+                    const item: Extract<Item, { kind: 'user' }> = {
+                      kind: 'user',
+                      id: q.id,
+                      text: q.text,
+                      origin: q.origin,
+                      attachments: q.attachments,
+                      files: q.files,
+                      createdAt: q.createdAt,
+                    }
+                    return (
+                      <Fragment key={q.id}>
+                        <div
+                          data-starting-message={q.id}
+                          className={cn('conversation-user-row', blocks.length > 0 && 'mt-4')}
+                        >
+                          {/* 先为操作栏留出与正式消息相同的位置，启动中不可操作。 */}
+                          <UserBubble
+                            item={item}
+                            actions={
+                              <div inert className="invisible shrink-0">
+                                <UserMessageActions item={item} />
+                              </div>
+                            }
+                          />
+                        </div>
+                        <div className="conversation-message fade-in flex h-[30px] items-center text-list text-fg-muted">
+                          <WaitingText
+                            text={
+                              importedEngine
+                                ? tr('resume.starting', { engine: RESUME_ENGINE_NAMES[importedEngine] })
+                                : tr('session.queue.starting')
+                            }
+                          />
+                        </div>
+                      </Fragment>
+                    )
+                  })}
                   {terminalLive && (
                     <p
                       data-terminal-live

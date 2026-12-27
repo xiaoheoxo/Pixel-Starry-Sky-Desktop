@@ -1,7 +1,6 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
-// 运行中这一轮的状态行（docs/ui/motion-proposal.html ②）：转圈 + 在做什么 + 本轮用时 + ›，
-// 代替以前「执行」行写动作、底部另写「正在思考…」两处轮流出现。点一下展开 / 收起这一轮的「执行」详情
+// 运行中的状态行：普通等待只显示文字，执行操作时保留图标和本轮用时。点一下展开 / 收起执行详情。
 import { useMemo } from 'react'
 import { ChevronRight } from 'lucide-react'
 import type { EngineId, Item } from '@pixelsky/protocol'
@@ -10,6 +9,21 @@ import { formatDuration } from './agentTrace'
 import { clockText, liveIcon, liveStatus, turnElapsed, turnWindow } from './currentStep'
 import { quietFor, useNow } from './stepClock'
 import { QUIET_SHOW_MS, activityKey, quietReason, quietWarn } from './quietModel'
+
+/** 只替换译文末尾的省略号，状态和回复进度仍由引擎决定。 */
+export function WaitingText({ text }: { text: string }) {
+  if (!text.endsWith('…')) return text
+  return (
+    <>
+      {text.slice(0, -1)}
+      <span className="conversation-wait-dots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+    </>
+  )
+}
 
 export function LiveStatusLine({
   items,
@@ -23,15 +37,17 @@ export function LiveStatusLine({
   turnId: string | null
   /** 这一轮有「执行」块时给出展开状态和切换；没有可展开的内容时为 null，行末不画 › */
   fold: { open: boolean; toggle: () => void } | null
-  /** 这个会话的引擎：思考时显示它的标志（docs/ui/running-icons.md） */
+  /** 并行操作的通用运行图标按会话引擎显示。 */
   engine?: EngineId | null
 }) {
   useI18n()
   const turn = useMemo(() => turnWindow(items, turnId), [items, turnId])
   const status = liveStatus(turn.items)
+  const icon = liveIcon(turn.items)
+  const simple = icon === 'think' && status.more === 0
   const now = useNow(true)
   const elapsed = turnElapsed(turn.startedAt, now)
-  // 这一轮多久没动静了（docs/ui/session-stall.md §2）：30 秒起在用时后面说在等什么
+  // 这一轮多久没动静了（docs/ui/session-stall.md §2）：30 秒起说在等什么
   const key = useMemo(() => activityKey(turn.items, turnId), [turn.items, turnId])
   const quietMs = quietFor(key, now)
   const quiet = quietMs >= QUIET_SHOW_MS ? quietReason(turn.items) : null
@@ -41,15 +57,17 @@ export function LiveStatusLine({
   const text = [status.object ? `${status.verb} ${status.object}` : status.verb, quietText].filter(Boolean).join(' · ')
   const body = (
     <>
-      <RunIcon kind={liveIcon(turn.items)} engine={engine} size={13} />
-      <span className={cn('text-fg-secondary', status.object ? 'shrink-0' : 'min-w-0 truncate')}>{status.verb}</span>
+      {!simple && <RunIcon kind={icon} engine={engine} size={13} />}
+      <span className={cn(!simple && 'text-fg-secondary', status.object ? 'shrink-0' : 'min-w-0 truncate')}>
+        {simple ? <WaitingText text={status.verb} /> : status.verb}
+      </span>
       {status.object && (
         <span className="min-w-0 truncate font-mono text-meta text-fg-secondary" title={status.object}>
           {status.object}
         </span>
       )}
       {status.more > 0 && <span className="shrink-0 text-fg-faint">{tr('session.step.more', { n: status.more })}</span>}
-      {elapsed !== null && (
+      {!simple && elapsed !== null && (
         <span className="shrink-0 text-meta text-fg-faint tabular-nums">
           <span aria-hidden className="mr-1.5">
             ·
@@ -92,7 +110,13 @@ export function LiveStatusLine({
           />
         </button>
       ) : (
-        <div className="flex h-[30px] max-w-full min-w-0 items-center gap-2 px-2 text-list text-fg-muted" title={text}>
+        <div
+          className={cn(
+            'flex h-[30px] max-w-full min-w-0 items-center gap-2 text-list text-fg-muted',
+            !simple && 'px-2',
+          )}
+          title={text}
+        >
           {body}
         </div>
       )}
