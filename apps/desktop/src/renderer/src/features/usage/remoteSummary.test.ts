@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RemoteCall, RemoteUsageSummary } from '@pixelsky/protocol'
 import { formatTotalCost } from './format'
-import { callSpeed, callTiming, summarizeCalls, toUsageSummary } from './remoteSummary'
+import { callSpeed, callSpeedResult, callTiming, summarizeCalls, toUsageSummary } from './remoteSummary'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -127,6 +127,22 @@ describe('账号调用的速度（docs/ui/usage-learn.md §7）', () => {
   })
   it('正常流式：输出 ÷（耗时 − 首字）', () => {
     expect(callSpeed(call(1436, 862, 17_207))).toBeCloseTo(87.9, 1)
+  })
+  it('明细区分无法计速的原因，边界值仍可显示', () => {
+    const valid = call(100, 800, 1000)
+    expect(callSpeedResult(valid)).toBe(500)
+    expect(callSpeedResult({ ...valid, status: 'rate_limited' })).toBe('unsuccessful')
+    expect(callSpeedResult({ ...valid, stream: false })).toBe('nonStreaming')
+    expect(callSpeedResult(call(100, null, 1000))).toBe('noFirstToken')
+    expect(callSpeedResult(call(100, 0, 0))).toBe('noDuration')
+    expect(callSpeedResult(call(100, 100, 299))).toBe('tooShort')
+    expect(callSpeedResult(call(100, 1601, 2000))).toBe('lateFirstToken')
+    expect(callSpeedResult(call(99, 800, 1000))).toBe('lowOutput')
+  })
+  it('短回复单条不显示速度，有效计时仍计入合计', () => {
+    const short = call(60, 0, 1000)
+    expect(callSpeed(short)).toBeNull()
+    expect(callTiming([short, short]).total).toMatchObject({ genMs: 2000, genOutput: 120 })
   })
   it('首字后只剩几毫秒、首字晚于耗时 80%：量不了，也不进合计', () => {
     expect(callSpeed(call(1641, 21_055, 21_064))).toBeNull()

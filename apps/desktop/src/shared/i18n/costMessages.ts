@@ -78,6 +78,16 @@ export const costMessages = {
   },
   'usageColumns.hitRate': { zh: '命中率 {p0}', en: 'Hit rate {p0}' },
   'usageColumns.speed': { zh: '速度', en: 'Speed' },
+  'usageColumns.speedReason.unsuccessful': { zh: '请求未成功', en: 'Request unsuccessful' },
+  'usageColumns.speedReason.nonStreaming': { zh: '非流式响应', en: 'Non-streaming response' },
+  'usageColumns.speedReason.noFirstToken': { zh: '未记录首字时间', en: 'First token time missing' },
+  'usageColumns.speedReason.noDuration': { zh: '未记录有效耗时', en: 'Duration unavailable' },
+  'usageColumns.speedReason.tooShort': { zh: '首字后不足 200 ms', en: 'Under 200 ms after first token' },
+  'usageColumns.speedReason.lateFirstToken': {
+    zh: '首字等待超过总耗时的 80%',
+    en: 'First token took over 80% of total time',
+  },
+  'usageColumns.speedReason.lowOutput': { zh: '输出不足 100 个 Token', en: 'Under 100 output tokens' },
   'usageColumns.speedHelp': {
     zh: '每秒输出多少 token，不含等待和跑工具的时间；输出少于 100 token 不算。首字几乎和结束同时到（思考不可见、上游整段返回）时量不了，显示「—」',
     en: 'Output tokens per second, excluding waiting and tool time. Not shown under 100 output tokens, or when the first token arrives almost at the end (hidden thinking or a buffered upstream)',
