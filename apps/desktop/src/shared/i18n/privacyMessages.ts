@@ -16,8 +16,8 @@ export const privacyMessages = {
   },
   'privacy.level': { zh: '隐藏多少', en: 'How much to hide' },
   'privacy.levelDesc': {
-    zh: '严格会再藏起其他对话、项目的名称和图片',
-    en: 'Strict also hides the names of other chats and projects, and images',
+    zh: '标准档给会话终端打码，严格档遮住整个终端，还会隐藏其他对话、项目的名称和图片',
+    en: 'Standard masks session terminals. Strict covers them and also hides other chat and project names and images.',
   },
   'privacy.levelCustom': { zh: '已按下面的选择自定义', en: 'Customized below' },
   'privacy.standard': { zh: '标准', en: 'Standard' },
@@ -48,8 +48,8 @@ export const privacyMessages = {
   'privacy.kind.pathDesc': { zh: '用户文件夹显示成 ~', en: 'Your home folder is shown as ~' },
   'privacy.kind.terminal': { zh: '终端', en: 'Terminal' },
   'privacy.kind.terminalDesc': {
-    zh: '整块遮住，可以在直播中放行',
-    en: 'Covered entirely. You can show it during a stream',
+    zh: '标准档给本机会话终端打码，特殊格式可能漏掉。普通终端默认整块遮住',
+    en: 'Standard masks local session terminals. Unusual formats may be missed. Shells are covered by default.',
   },
   'privacy.kind.browser': { zh: '内置浏览器', en: 'Built-in browser' },
   'privacy.kind.browserDesc': {
@@ -87,7 +87,28 @@ export const privacyMessages = {
   'privacy.onHint': { zh: '敏感内容已从画面里藏起来', en: 'Sensitive content is hidden' },
   'privacy.offHint': { zh: '打开后，敏感内容会从画面里藏起来', en: 'Turn on to hide sensitive content' },
   'privacy.more': { zh: '更多设置', en: 'More settings' },
-  'privacy.allowTerminal': { zh: '终端正在直播中显示', en: 'The terminal is visible to viewers' },
+  'privacy.allowTerminal': { zh: '普通终端正在直播中显示', en: 'Shell terminals are visible to viewers' },
+  'privacy.tui.count': { zh: '会话终端 · 已打码 {n} 处', en: 'Session terminal · {n} masked' },
+  'privacy.tui.hint': {
+    zh: '特殊格式可能漏掉。敏感操作前请隐藏终端或切换至严格档。复制和发送仍使用原文。',
+    en: 'Unusual formats may be missed. Hide the terminal or use Strict before sensitive operations. Copy and send use the original.',
+  },
+  'privacy.tui.hide': { zh: '隐藏终端', en: 'Hide terminal' },
+  'privacy.tui.restore': { zh: '恢复打码显示', en: 'Show masked terminal' },
+  'privacy.tui.file': { zh: '〔已隐藏敏感文件内容〕', en: '[Sensitive file contents hidden]' },
+  'privacy.tui.code': {
+    zh: '检测到可能的登录码或二维码，离开此画面后自动恢复打码显示',
+    en: 'Possible sign-in or QR code. Masked view resumes when this screen clears.',
+  },
+  'privacy.tui.unsafe': {
+    zh: '当前画面无法可靠打码，已暂时遮挡。命令还在运行。',
+    en: 'Cannot reliably mask this screen. Commands are still running.',
+  },
+  'privacy.tui.covered': {
+    zh: '命令仍在运行。本机会话可切到标准档打码显示。',
+    en: 'Commands are still running. Use Standard mode for a masked view of local sessions.',
+  },
+  'privacy.showShells': { zh: '这次直播显示所有普通终端', en: 'Show all shells during this stream' },
   'privacy.allowBrowser': { zh: '网页正在直播中显示', en: 'The browser is visible to viewers' },
   'privacy.hideAgain': { zh: '重新隐藏', en: 'Hide again' },
   'privacy.showAll': { zh: '这次直播都显示', en: 'Show during this stream' },

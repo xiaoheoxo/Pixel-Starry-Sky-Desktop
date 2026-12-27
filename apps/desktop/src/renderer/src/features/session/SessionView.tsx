@@ -646,6 +646,39 @@ function LiveSessionView({
     ),
   }
 
+  const renderTuiBanner = (privacy?: ReactNode) => (
+    <div
+      className={cn(
+        'tui-banner relative flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 text-meta text-fg-muted',
+        !!privacy && 'bg-accent-soft/50',
+      )}
+    >
+      {privacy ?? (
+        <span className="min-w-0 flex-1 truncate">
+          {tr(record?.engine === 'antigravity' ? 'session.tui.bannerAgy' : 'session.tui.bannerShort')}
+        </span>
+      )}
+      {tuiTerminal && <TuiVoice key={tuiTerminal.id} record={tuiTerminal} />}
+      {tuiTerminal && (
+        <button
+          type="button"
+          title={tr('terminal.repairHint')}
+          className="press shrink-0 rounded px-1.5 text-fg-muted hover:bg-hover hover:text-fg"
+          onClick={() => screens.get(tuiTerminal.id)?.repair()}
+        >
+          {tr('terminal.repair')}
+        </button>
+      )}
+      <button
+        type="button"
+        className="press shrink-0 rounded px-1.5 text-accent-fg hover:bg-hover"
+        onClick={() => switchTui('ui')}
+      >
+        {tr('session.tui.switchBack')}
+      </button>
+    </div>
+  )
+
   return (
     <PathLinksProvider sessionId={sessionId}>
       <TurnCommentsContext.Provider value={turnComments}>
@@ -703,47 +736,22 @@ function LiveSessionView({
                       items={snapshot?.items}
                       onBack={() => switchTui('ui')}
                     />
+                  ) : tuiTerminal ? (
+                    <TerminalView
+                      key={tuiTerminal.id}
+                      record={tuiTerminal}
+                      visible
+                      renderTuiBanner={renderTuiBanner}
+                      // 粘贴走终端面板同一套（多行先确认、超长拒绝）；搜索条长在右侧终端面板里，这里不开
+                      onPaste={(id, text) => terminalUi?.paste(id, text)}
+                      onFind={() => {}}
+                      onCycle={() => {}}
+                    />
                   ) : (
                     <>
-                      <div className="tui-banner relative flex shrink-0 items-center gap-2 border-b border-line px-3 py-1 text-meta text-fg-muted">
-                        <span className="min-w-0 flex-1 truncate">
-                          {tr(record?.engine === 'antigravity' ? 'session.tui.bannerAgy' : 'session.tui.bannerShort')}
-                        </span>
-                        {tuiTerminal && <TuiVoice key={tuiTerminal.id} record={tuiTerminal} />}
-                        {tuiTerminal && (
-                          <button
-                            type="button"
-                            title={tr('terminal.repairHint')}
-                            className="press shrink-0 rounded px-1.5 text-fg-muted hover:bg-hover hover:text-fg"
-                            onClick={() => screens.get(tuiTerminal.id)?.repair()}
-                          >
-                            {tr('terminal.repair')}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="press shrink-0 rounded px-1.5 text-accent-fg hover:bg-hover"
-                          onClick={() => switchTui('ui')}
-                        >
-                          {tr('session.tui.switchBack')}
-                        </button>
-                      </div>
-                      {/* TerminalView 的根是 flex-1：这层要是 flex 容器，不然终端高度跟着内容走、卡在起步的 24 行 */}
-                      <div className="flex min-h-0 flex-1 flex-col">
-                        {tuiTerminal ? (
-                          <TerminalView
-                            record={tuiTerminal}
-                            visible
-                            // 粘贴走终端面板同一套（多行先确认、超长拒绝）；搜索条长在右侧终端面板里，这里不开
-                            onPaste={(id, text) => terminalUi?.paste(id, text)}
-                            onFind={() => {}}
-                            onCycle={() => {}}
-                          />
-                        ) : (
-                          <div className="flex h-full items-center justify-center text-ui text-fg-muted">
-                            {tr('session.tui.opening')}
-                          </div>
-                        )}
+                      {renderTuiBanner()}
+                      <div className="flex flex-1 items-center justify-center text-ui text-fg-muted">
+                        {tr('session.tui.opening')}
                       </div>
                     </>
                   )}

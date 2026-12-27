@@ -21,7 +21,7 @@ export function PrivacyLevelPicker({ size }: { size?: 'sm' }) {
         { value: 'strict', label: t('privacy.strict') },
       ]}
       value={levelOf(hide) ?? ''}
-      onChange={level => level && setPrivacy({ hide: levelHide(level) })}
+      onChange={level => level && setPrivacy({ hide: levelHide(level), allow: { terminal: false } })}
     />
   )
 }

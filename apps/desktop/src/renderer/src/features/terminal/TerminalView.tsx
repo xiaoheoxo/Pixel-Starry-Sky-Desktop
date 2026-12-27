@@ -4,7 +4,7 @@ import '@xterm/xterm/css/xterm.css'
 import { Terminal, type ILink, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TerminalRecord } from '../../../../shared/types/terminal'
 import { consumeTerminal, demoWrite, noteTerminalEnter, setTerminalShown, terminalError, terminalState } from './store'
 import { rowsText } from './history'
@@ -51,6 +51,7 @@ import {
   MINIMUM_CONTRAST_RATIO,
 } from './protocol'
 import { attachTuiWheel } from './tuiWheel'
+import { useTuiPrivacy } from './useTuiPrivacy'
 import { remeasureCharSize, watchTerminalFont } from './fontMeasure'
 
 const ansi = [
@@ -127,6 +128,7 @@ export function TerminalView({
   onFind,
   onCycle,
   onAltArrow,
+  renderTuiBanner,
 }: {
   record: TerminalRecord
   visible: boolean
@@ -135,6 +137,7 @@ export function TerminalView({
   onCycle: (delta: number) => void
   /** Alt+方向键（分屏间切焦点）：处理了返回 true，按键就不发给 Shell */
   onAltArrow?: (key: string) => boolean
+  renderTuiBanner?: (privacy?: ReactNode) => ReactNode
 }) {
   const { t } = useI18n()
   const toast = useToast()
@@ -666,19 +669,28 @@ export function TerminalView({
     })
   }
   const remote = machineOf(record.projectId) !== 'local'
-  return (
+  const session = !!record.sessionId || !!renderTuiBanner
+  const privacy = useTuiPrivacy(record.id, session, remote, instance)
+  const view = (
     <div
       className={visible ? 'relative flex min-h-0 min-w-0 flex-1 flex-col' : 'hidden'}
       inert={!visible}
+      onWheel={e => {
+        // 滚回历史遇到二维码等遮挡时仍能离开这一屏，不把点击传给看不见的终端。
+        if (privacy && (e.target as Element).closest('[data-privacy-cover]'))
+          instance.current?.scrollLines(Math.sign(e.deltaY) * 3)
+      }}
       onMouseMove={hover}
       onMouseLeave={() => {
         hoverRow.current = -1
         setFix(null)
       }}
     >
-      <PrivacyLiveBar topic="terminal" />
+      {!session && <PrivacyLiveBar topic="terminal" />}
       <div
         ref={host}
+        data-tui={session || undefined}
+        style={privacy ? { opacity: 0 } : undefined}
         data-terminal-input={record.id}
         onFocus={() => window.pixelsky?.terminal.focused(true)}
         onBlur={e => {
@@ -686,7 +698,7 @@ export function TerminalView({
         }}
         className="terminal-xterm min-h-0 flex-1 font-mono text-list"
       />
-      <PrivacyCover topic="terminal" />
+      {session ? privacy?.layer : <PrivacyCover topic="terminal" />}
       {bar && (
         <SelectionBar
           x={bar.x}
@@ -750,5 +762,11 @@ export function TerminalView({
         />
       )}
     </div>
+  )
+  return (
+    <>
+      {renderTuiBanner?.(privacy?.banner)}
+      {view}
+    </>
   )
 }
