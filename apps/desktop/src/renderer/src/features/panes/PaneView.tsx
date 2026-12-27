@@ -303,7 +303,7 @@ function HeaderBar({
   areaSize: PaneViewProps['areaSize']
 }) {
   useI18n()
-  // 最右上那组的「⋯」跟在顶栏工具后面（固定在窗口按钮左边，docs/ui/panel-close-open-with.md §6 A）
+  // 最右上那组的「⋯」跟在顶栏工具后面
   const moreHost = useMoreHost()
   const toMore = useToolsPane() === leaf.id && moreHost
   const more = <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />

@@ -13,7 +13,7 @@ import {
   MINIMAL_HEADER,
   useSidebarPrefs,
 } from '@/features/appearance/sidebar'
-import { useMinimal } from '@/features/appearance/ThemeProvider'
+import { useTheme } from '@/features/appearance/ThemeProvider'
 import { useAppMode } from '@/features/coding/mode'
 import { useChannelUnreadTotal } from '@/features/channels/store'
 import { tr } from '@/i18n/core'
@@ -66,9 +66,9 @@ export function SessionHeader({
   const { layout } = useSidebarPrefs()
   const channelUnread = useChannelUnreadTotal()
   // 极简模式的会话页（对话模式）：顶栏默认摆上概况和常用工具（docs/ui/minimal-mode.md §12 C）；看板、频道页不变
-  const minimalOn = useMinimal()
+  const { minimal, workbenchFrame } = useTheme()
   const appMode = useAppMode()
-  const headerItems = headerActions(layout, minimalOn && appMode !== 'code' && panelToggle === undefined)
+  const headerItems = headerActions(layout, minimal === 'on' && appMode !== 'code' && panelToggle === undefined)
   // 顶栏放对话标签（docs/ui/titlebar-tabs.md）：每个最上面一排的窗格在顶栏有一组标签，「⋯」跟着窗格走；
   // 量不到窗格区（右侧面板放大了）时照旧
   const headerRef = useRef<HTMLElement>(null)
@@ -80,10 +80,11 @@ export function SessionHeader({
   // 「打开方式」在对话的「⋯」里
   // （docs/ui/top-rows-relayout-mockup.html「重复的入口」）
   const items = paneTabs ? headerItems.filter(action => !hiddenOnConversationHeader(action)) : headerItems
-  // 工具固定在顶栏最右、窗口按钮左边：面板开不开、开合动画中途都不挪（docs/ui/panel-close-open-with.md §6 A）。
-  // 两块独立时面板标签和它们在同一行，面板标签行按它们的宽度让位（globals.css --header-tools-w）
-  const right = useRef<HTMLDivElement>(null)
-  useToolsWidth(right, paneMode)
+  // 两块独立时，工具贴着对话卡片的右边，面板收起时仍要让开窗口按钮。
+  const toolsRight =
+    paneMode && workbenchFrame === 'block'
+      ? `max(var(--titlebar-reserve) + 12px, 100% - ${box.areaRight}px + 8px)`
+      : undefined
   const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   const moreLabel = text('更多')
   const menu = useSessionMenu(paneMode ? null : sessionId, paneMode ? null : (tui ?? null), menuOpenIn)
@@ -206,9 +207,12 @@ export function SessionHeader({
         )}
       </div>
       <div
-        ref={right}
         data-header-right
-        className="header-tools no-drag relative z-10 ml-auto flex shrink-0 items-center gap-0.5"
+        className={cn(
+          'header-tools no-drag z-10 ml-auto flex shrink-0 items-center gap-0.5',
+          toolsRight ? 'absolute' : 'relative',
+        )}
+        style={{ right: toolsRight }}
       >
         {tools}
       </div>
@@ -229,21 +233,4 @@ function MoreHost() {
     return () => clearMoreHost(el)
   }, [])
   return <span ref={ref} data-header-more-host className="flex shrink-0 items-center empty:hidden" />
-}
-
-/** 顶栏右边工具有多宽：写到根元素的 --header-tools-w，两块独立时面板标签行按它让位 */
-function useToolsWidth(ref: { current: HTMLElement | null }, enabled: boolean): void {
-  useLayoutEffect(() => {
-    const el = ref.current
-    const root = document.documentElement
-    if (!enabled || !el) return
-    const update = (): void => root.style.setProperty('--header-tools-w', `${Math.ceil(el.offsetWidth)}px`)
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(el)
-    return () => {
-      observer.disconnect()
-      root.style.removeProperty('--header-tools-w')
-    }
-  }, [ref, enabled])
 }

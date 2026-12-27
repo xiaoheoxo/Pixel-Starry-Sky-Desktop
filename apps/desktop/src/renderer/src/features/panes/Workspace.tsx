@@ -68,7 +68,7 @@ const snapStyle = (r: Rect) => ({
   height: `calc(${pct(r.h)} - 8px)`,
 })
 
-/** 全局顶栏跨过会话区与右侧面板，右侧工具位置不随面板开合移动。 */
+/** 全局顶栏跨过会话区与右侧面板。 */
 export function WorkspaceHeader({ membersShown = false, ...props }: WorkspaceProps & { membersShown?: boolean }) {
   useI18n()
   const current = usePaneState(s => focusedTab(s.layout))
