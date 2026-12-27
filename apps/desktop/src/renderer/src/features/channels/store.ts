@@ -47,7 +47,12 @@ import type {
 import { folderName } from '../../../../shared/channels/workspace'
 import { SNAPSHOT_FILE_NAME } from '../../../../shared/channels/snapshot'
 import { normalizeDecisions } from '../../../../shared/channels/decisions'
-import { DEFAULT_TEAMMATE, type LeadAutoPolicy, type LeadAutoRules } from '../../../../shared/types/channels'
+import {
+  DEFAULT_TEAMMATE,
+  type LeadAutoPolicy,
+  type LeadAutoRules,
+  type LeadReviewRules,
+} from '../../../../shared/types/channels'
 import { cleanWakeupAdd, endWakeup, wakeupFirst } from '../../../../shared/channels/wakeup'
 import { dayKey } from '../../../../shared/channels/memberLimits'
 import { getPage, setPageGuard, subscribePage } from '@/features/layout/page'
@@ -803,6 +808,7 @@ export const channelActions = {
       leadDispatchOnly?: boolean
       /** 牵头派活自动放行（docs/ui/channels-lead-auto-approve.md） */
       leadAuto?: LeadAutoRules
+      leadReview?: LeadReviewRules
       /** 每天定时运行的流程（§10.3）：整份列表，主进程按 id 保留运行时字段 */
       schedules?: FlowScheduleInput[]
     },
@@ -822,6 +828,7 @@ export const channelActions = {
       channels: state.channels.map(c => {
         if (c.id !== id) return c
         const next = { ...c, ...rest, ...(nextSchedules ? { schedules: nextSchedules } : {}) }
+        if (rest.lead !== undefined && c.lead !== rest.lead) next.leadReview = rest.leadReview
         if (rest.folders) next.project = rest.folders[0] ? folderName(rest.folders[0].path) : null
         if (archived !== undefined) next.archivedAt = archived ? Date.now() : null
         return archived ? { ...next, unread: 0, mentioned: false } : next

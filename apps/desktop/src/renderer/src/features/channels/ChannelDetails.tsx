@@ -44,6 +44,8 @@ import { AgentDialog, ScheduleList } from './ChannelDialogs'
 import { LinkSessionDialog } from './LinkSessionDialog'
 import { AlertRulesEditor } from './AlertRules'
 import { LeadAutoEditor } from './LeadAutoEditor'
+import { LeadReviewDialog } from './LeadReviewDialog'
+import { reviewScope } from '../../../../shared/channels/leadReview'
 import { SavePresetDialog } from './ChannelPresets'
 import { addableAgents } from './model'
 import { useNeeds } from './needs'
@@ -310,7 +312,7 @@ export function ChannelDetails({
   const roles = channel.roles ?? {}
   const [open, setOpen] = useState<string | null>(null)
   const [dialog, setDialog] = useState<
-    | { kind: 'alerts' | 'schedules' | 'lead' | 'preview' | 'savePreset' | 'delete' | 'link' }
+    | { kind: 'alerts' | 'schedules' | 'lead' | 'review' | 'preview' | 'savePreset' | 'delete' | 'link' }
     | { kind: 'agent'; editing: AgentConfig | null }
     | { kind: 'remove'; member: AgentMember }
     | null
@@ -379,6 +381,18 @@ export function ChannelDetails({
 
   const alertsOn = Object.values(alertRulesOf(channel)).filter(Boolean).length
   const leader = agents.find(a => a.id === channel.lead)
+  const engineConfig = useEngineState(s => s.config)
+  const effectiveReview =
+    leader && channel.leadReview ? reviewScope(channel.leadReview, leader.engine, engineConfig) : 'off'
+  const reviewRow = leader && !channel.sideOf && (
+    <NavRow
+      icon={<BookOpen size={14} />}
+      title={tr('channels.review.title')}
+      value={tr(`channels.review.${effectiveReview}`)}
+      disabled={archived}
+      onClick={() => setDialog({ kind: 'review' })}
+    />
+  )
 
   return (
     <aside
@@ -883,6 +897,7 @@ export function ChannelDetails({
               onClick={() => setDialog({ kind: 'lead' })}
             />
           )}
+          {reviewRow}
           {(channel.pinned?.length ?? 0) > 0 && (
             <NavRow
               icon={<Pin size={14} />}
@@ -979,6 +994,9 @@ export function ChannelDetails({
           description={<ScheduleList channelId={channel.id} />}
         />
       )}
+      {dialog?.kind === 'review' && leader && !channel.sideOf && (
+        <LeadReviewDialog key={leader.id} channel={channel} leader={leader} onClose={() => setDialog(null)} />
+      )}
       {dialog?.kind === 'lead' && leader && (
         <ConfirmDialog
           hideConfirm
@@ -990,6 +1008,7 @@ export function ChannelDetails({
           onCancel={() => setDialog(null)}
           description={
             <div className="flex flex-col gap-1">
+              {reviewRow}
               {channel.planFirst && (
                 <Toggle
                   title={tr('channels.dialog.leadRoute')}
