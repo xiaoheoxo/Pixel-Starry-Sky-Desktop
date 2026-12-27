@@ -10,6 +10,7 @@ import type {
   FileChange,
   ImageAttachment,
   Item,
+  PeekScope,
   SearchFragment,
   SessionSettings,
   TodoStep,
@@ -357,6 +358,8 @@ export interface Channel {
   leadDispatchOnly?: boolean
   /** 牵头派活自动放行（docs/ui/channels-lead-auto-approve.md）：生效的规则（全局一律人工复核时 on 是 false）；只有本机频道有 */
   leadAuto?: LeadAutoRules
+  /** 仅本机频道的当前牵头可以回顾其他会话。更换牵头后重新授权。 */
+  leadReview?: LeadReviewRules
   /** 这个频道设过自动放行（升级前的频道没设过：设了牵头时提示一次可以打开） */
   leadAutoSet?: boolean
   /** @ 一个 AI 派新活时先让它出计划，商量好、点开工才动手；默认由成员自主决定 */
@@ -1198,6 +1201,53 @@ export interface LeadAutoRules {
 
 /** 全局策略：新频道默认开 / 默认关 / 一律人工复核（所有频道都关，频道设置里改不了） */
 export type LeadAutoPolicy = 'on' | 'off' | 'locked'
+
+export interface LeadReviewRules {
+  scope: PeekScope
+  days: number
+  read: boolean
+  unfinished: boolean
+  conflicts: boolean
+  daily: boolean
+  send: boolean
+  excluded: string[]
+}
+
+export const DEFAULT_LEAD_REVIEW: LeadReviewRules = {
+  scope: 'off',
+  days: 7,
+  read: false,
+  unfinished: true,
+  conflicts: true,
+  daily: false,
+  send: false,
+  excluded: [],
+}
+
+export function cleanLeadReview(raw: unknown): LeadReviewRules {
+  const r = raw as Partial<LeadReviewRules> | null
+  if (
+    !r ||
+    !['off', 'project', 'all'].includes(r.scope ?? '') ||
+    typeof r.days !== 'number' ||
+    !Number.isInteger(r.days) ||
+    r.days < 1 ||
+    r.days > 30 ||
+    !Array.isArray(r.excluded) ||
+    r.excluded.some(id => typeof id !== 'string' || !id.trim())
+  )
+    throw new Error('牵头回顾设置无效')
+  return {
+    scope: r.scope === 'project' || r.scope === 'all' ? r.scope : 'off',
+    days: r.days,
+    read: r.read === true,
+    unfinished: r.unfinished === true,
+    conflicts: r.conflicts === true,
+    daily: r.daily === true,
+    send: r.send === true,
+    excluded: [...new Set(r.excluded)],
+  }
+}
 
 export const DEFAULT_LEAD_AUTO: LeadAutoRules = {
   on: true,

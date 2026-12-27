@@ -198,6 +198,7 @@ export async function initChannels(ctx: AppContext): Promise<void> {
     deviceId,
     machineName: () => hostname() || '这台电脑',
     channelTools: true,
+    engineConfig: () => ctx.engine?.engineConfig(),
     // 成员能换的模型（docs/ui/channels-member-tools.md §1.2）：和添加成员对话框的 modelChoices 同一套来源
     memberModels: async member => {
       const s = member.settings

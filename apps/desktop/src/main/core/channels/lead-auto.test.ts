@@ -4,10 +4,16 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { MessageInput } from '@pixelsky/protocol'
+import type { EngineConfig, MessageInput } from '@pixelsky/protocol'
 import type { EngineEvent, HostEvent, ProjectRecord, SessionSummary, UsageRecord } from '@pixelsky/protocol'
 import type { AgentInput, ChannelTask, ChannelTextMessage } from '../../../shared/types/channels'
-import { DEFAULT_LEAD_AUTO, cleanLeadAuto, cleanLeadAutoPolicy, leadAutoOf } from '../../../shared/types/channels'
+import {
+  DEFAULT_LEAD_AUTO,
+  DEFAULT_LEAD_REVIEW,
+  cleanLeadAuto,
+  cleanLeadAutoPolicy,
+  leadAutoOf,
+} from '../../../shared/types/channels'
 import { ChannelStore } from './store'
 import { Channels, type ChannelsDeps } from './service'
 
@@ -143,6 +149,35 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const c of opened) await c.dispose()
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+})
+
+describe('牵头回顾', () => {
+  const engineConfig = () => ({ claude: { peekSessions: 'all', peerSend: true } }) as EngineConfig
+  const rules = { ...DEFAULT_LEAD_REVIEW, scope: 'all' as const, send: true, excluded: ['hidden'] }
+
+  it('共用会话的当前轮次才有权限，交接后不能凭旧卡继续读，新牵头也不继承', async () => {
+    const c = await open({ engineConfig })
+    const lead = await c.saveMember(null, agent('牵头', { mode: 'shared' }))
+    const next = await c.saveMember(null, agent('前端'))
+    const ch = await c.create({ name: 'web', memberIds: [lead, next] })
+    await c.update(ch, { lead, leadReview: rules })
+    await c.post(ch, { text: '@牵头 看进展', clientId: 'lead' })
+    await settle()
+    const s = sends()[0]
+    expect(s.channelPrompt).toContain('list_threads')
+    expect(c.leadReviewFor(s.sessionId)).toBeNull()
+    c.hostEvent(
+      ev(s.sessionId, {
+        type: 'item_completed',
+        item: { kind: 'user', id: s.clientMessageId, text: '', createdAt: now },
+      }),
+    )
+    expect(c.leadReviewFor(s.sessionId)).toMatchObject({ ...rules, turn: s.clientMessageId })
+    await c.update(ch, { lead: next })
+    expect(c.leadReviewFor(s.sessionId)).toBeNull()
+    expect(c.state().channels.find(x => x.id === ch)?.leadReview).toBeUndefined()
+    await expect(c.update(ch, { leadReview: { ...rules, days: 0 } })).rejects.toThrow('回顾')
+  })
 })
 
 describe('主 Agent 自主协作', () => {
@@ -369,8 +404,12 @@ describe('主 Agent 自主协作', () => {
       { member: '前端', title: '登录页接入', deps: [1] },
       { member: '文档', title: '检查登录流程', kind: 'review', target: 2 },
     ]
-    await expect(c.toolDraftFlow(s.sessionId, '登录', [{ ...steps[0], member: '其他频道' }])).rejects.toThrow('不在频道里')
-    await expect(c.toolDraftFlow(s.sessionId, '登录', [{ ...steps[0], deps: [2] }, steps[1]])).rejects.toThrow('绕成了圈')
+    await expect(c.toolDraftFlow(s.sessionId, '登录', [{ ...steps[0], member: '其他频道' }])).rejects.toThrow(
+      '不在频道里',
+    )
+    await expect(c.toolDraftFlow(s.sessionId, '登录', [{ ...steps[0], deps: [2] }, steps[1]])).rejects.toThrow(
+      '绕成了圈',
+    )
     const receipt = await c.toolDraftFlow(s.sessionId, '验证码登录', steps, { goal: '用验证码登录' })
     const card = texts(c, ch).find(m => m.flow)!
     expect(receipt).toContain(card.id)

@@ -12,6 +12,7 @@ import type {
   SessionSummary,
 } from '@pixelsky/protocol'
 import { ago, threadsScope, threadsServer, type ThreadsContext, type ThreadsServer } from './threads-mcp'
+import { DEFAULT_LEAD_REVIEW, type LeadReviewRules } from '../../shared/types/channels'
 
 const NOW = 1_800_000_000_000
 const MIN = 60_000
@@ -96,6 +97,8 @@ afterEach(async () => {
   server?.close()
   server = null
   engineConfig = config('project')
+  members.clear()
+  delete ctx.channels!.leadReviewFor
 })
 
 function seed(): void {
@@ -286,6 +289,127 @@ describe('查看别的会话 MCP 服务', () => {
     } finally {
       ;(ctx as { engine: ThreadsContext['engine'] }).engine = saved
     }
+  })
+})
+
+describe('牵头跨会话回顾', () => {
+  const lead = (patch: Partial<LeadReviewRules> = {}) => {
+    seed()
+    members.add(ME)
+    engineConfig = config('all', 'off', true)
+    const review = { ...DEFAULT_LEAD_REVIEW, scope: 'all' as const, days: 1, ...patch, turn: 'ch-review-1' }
+    ctx.channels!.leadReviewFor = () => review
+    return review
+  }
+
+  it('同一时间戳的会话跨过 50 条后还能接着列，插入新会话不影响下一页', async () => {
+    lead()
+    for (let i = 0; i < 54; i++) sessions.push(summary(record('same-' + String(i).padStart(2, '0'))))
+    const client = await connect()
+    const first = await call(client, 'list_threads', { limit: 50 })
+    expect(first.text).toContain('共 56 个')
+    const cursor = first.text.match(/cursor="([^"]+)"/)?.[1]
+    expect(cursor).toBeTruthy()
+    sessions.push(summary(record('latest', { updatedAt: NOW + 1 })))
+    const second = await call(client, 'list_threads', { limit: 50, cursor })
+    expect(second.text).toContain('本页 6 个')
+    expect(second.text).not.toContain('cursor=')
+    expect(second.text).not.toContain('latest')
+    expect(new Set((first.text + second.text).match(/id=same-\d+/g)).size).toBe(54)
+  })
+
+  it('按窗口限制轮次，排除项目、摘要开关、引擎上限和撤权对已连接客户端立即生效', async () => {
+    const review = lead({ excluded: ['p2'] })
+    const client = await connect()
+    const list = await call(client, 'list_threads')
+    expect(list.text).not.toMatch(/登录接口|刚建的|远程会话|归档的会话/)
+    expect((await call(client, 'list_threads', { days: 2 })).isError).toBe(true)
+    expect((await call(client, 'read_thread', { id: SIBLING })).isError).toBe(true)
+    expect((await call(client, 'list_threads', { includeFiles: true })).isError).toBe(true)
+    review.read = true
+    expect((await call(client, 'read_thread', { id: OTHER_PROJECT })).isError).toBe(true)
+    const recent = id(7)
+    sessions.push(summary(record(recent, { cwd: 'D:/web', planLeft: { itemId: 'a', left: 2, total: 3, next: null } })))
+    sessions[1].record.cwd = 'D:\\web'
+    itemsOf[recent] = [
+      user('范围外的老请求'),
+      assistant('旧内容'),
+      { ...user('本轮请求'), createdAt: NOW - 100 } as Item,
+      {
+        kind: 'file_change',
+        id: 'change',
+        status: 'completed',
+        changes: [{ kind: 'update', path: 'src/main.ts', diff: '', added: 1, removed: 0 }],
+      },
+    ]
+    const parallel = id(9)
+    sessions.push(summary(record(parallel, { cwd: 'D:/web' })))
+    itemsOf[parallel] = itemsOf[recent].slice(-2)
+    const details = await call(client, 'list_threads', { includeFiles: true })
+    expect(details.text).toContain('改过同一文件')
+    delete itemsOf[parallel]
+    expect(details.text).toContain('src/main.ts')
+    expect(details.text).toContain('同目录')
+    expect(details.text).toContain('计划还剩 2 步')
+    const read = await call(client, 'read_thread', { id: recent, turn: 1 })
+    expect(read.text).toContain('本轮请求')
+    expect(read.text).not.toMatch(/老请求|旧内容/)
+    review.excluded = []
+    engineConfig = config('project')
+    expect((await call(client, 'read_thread', { id: OTHER_PROJECT })).isError).toBe(true)
+    delete ctx.channels!.leadReviewFor
+    expect((await call(client, 'list_threads')).isError).toBe(true)
+    delete itemsOf[recent]
+  })
+
+  it('超长单轮可完整续读，读盘期间撤销授权不能交回内容', async () => {
+    const review = lead({ read: true })
+    const client = await connect()
+    const target = id(8)
+    sessions.push(summary(record(target)))
+    const question = { ...user('本轮问题'), createdAt: NOW } as Item
+    itemsOf[target] = [question, assistant('长'.repeat(21000) + '最后的答案')]
+    const first = await call(client, 'read_thread', { id: target })
+    const offset = Number(first.text.match(/offset=(\d+)/)?.[1])
+    expect(offset).toBeGreaterThan(0)
+    const end = await call(client, 'read_thread', { id: target, turn: 1, count: 2, offset })
+    expect(end.text).toContain('最后的答案')
+    const engine = ctx.engine!
+    const read = engine.historyItems
+    try {
+      engine.historyItems = async id => {
+        const history = await read(id)
+        review.read = false
+        return history
+      }
+      const refused = await call(client, 'read_thread', { id: target })
+      expect(refused.isError).toBe(true)
+      expect(refused.text).not.toContain('本轮问题')
+    } finally {
+      engine.historyItems = read
+      delete itemsOf[target]
+    }
+  })
+
+  it('向频道外派活要同时满足牵头和引擎两层开关，目标仍要在范围内且权限受限', async () => {
+    const review = lead()
+    sent.length = 0
+    const client = await connect()
+    const send = () => call(client, 'send_thread', { id: OTHER_PROJECT, text: '核对接口' })
+    sessions[2].record.permissionMode = 'ask'
+    expect((await send()).isError).toBe(true)
+    review.send = true
+    review.excluded = ['p2']
+    expect((await send()).isError).toBe(true)
+    review.excluded = []
+    engineConfig = config('all')
+    expect((await send()).isError).toBe(true)
+    engineConfig = config('all', 'off', true)
+    sessions[2].record.permissionMode = 'full'
+    expect((await send()).isError).toBe(true)
+    sessions[2].record.permissionMode = 'plan'
+    expect((await send()).isError).toBe(false)
+    expect(sent).toHaveLength(1)
   })
 })
 

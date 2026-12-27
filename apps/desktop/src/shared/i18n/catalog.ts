@@ -4065,8 +4065,8 @@ export const catalog = {
     en: 'View other sessions on this computer',
   },
   'settings.engines.EngineDetail.peekSessionsHint': {
-    zh: '开了以后 AI 多两个只读工具：list_threads 列出其他会话（标题、引擎、状态、最近活动），read_thread 读某个会话最近几轮。归档的和 SSH 机器上的不算。改了从下一条消息起生效。',
-    en: "When on, the AI gets two read-only tools: list_threads lists other sessions (title, engine, status, last activity) and read_thread reads a session's recent turns. Archived and SSH sessions are excluded. Takes effect from the next message.",
+    zh: '普通会话可以用 list_threads 查看其他会话的摘要，用 read_thread 读取对话。频道内需另外开启「牵头回顾」，范围以这里的设置为上限。归档和远程会话除外，下一条消息起生效。',
+    en: 'Regular sessions can list summaries with list_threads and read turns with read_thread. Channels also require Lead review and cannot exceed this scope. Archived and remote sessions are excluded. Takes effect from the next message.',
   },
   'settings.engines.EngineDetail.peekSessionsKeywords': {
     zh: '多会话 别的会话 其他会话 list_threads read_thread 只读 协作 threads',

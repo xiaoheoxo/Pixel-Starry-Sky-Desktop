@@ -24,6 +24,7 @@ import type {
   TeamRole,
   LeadAutoPolicy,
   LeadAutoRules,
+  LeadReviewRules,
 } from '../shared/types/channels'
 import type { ChannelAlertAction } from '../shared/channels/alerts'
 import type {
@@ -87,6 +88,7 @@ export interface ChannelsBridge {
       leadDispatchOnly?: boolean
       /** 牵头派活自动放行（docs/ui/channels-lead-auto-approve.md） */
       leadAuto?: LeadAutoRules
+      leadReview?: LeadReviewRules
       /** 每天定时运行的流程（docs/ui/channels-pipeline.md §10.3）：整个列表一起存 */
       schedules?: FlowScheduleInput[]
       /** 主动提醒的规则开关、每日简报几点发（docs/ui/channels-collab-v2.md §6） */
