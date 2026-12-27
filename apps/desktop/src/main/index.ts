@@ -2,6 +2,8 @@
 import './app/data-dir'
 import { DEFAULT_PRIVACY } from '../shared/privacy'
 import { initPrivacy } from './app/privacy'
+import { registerVisualize, VISUAL_PRIVILEGES } from './app/visualize'
+import { VISUAL_SCHEME } from '../shared/visualize'
 import { dirname, join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
@@ -328,6 +330,10 @@ function attachWindow(win: BrowserWindow, query: Record<string, string> = {}): v
     if (isWebUrl(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  // 交互图表只在固定页面内运行，禁止它导航到本地文件或外部网站。
+  wc.on('will-frame-navigate', event => {
+    if (!event.isMainFrame && event.frame?.url.startsWith(`${VISUAL_SCHEME}:`)) event.preventDefault()
+  })
   // 窗口不能被导航到应用以外的页面（否则那个页面也能用上预加载暴露的接口）
   wc.on('will-navigate', (event, url) => {
     if (isAppUrl(url)) return
@@ -525,7 +531,7 @@ function setAppMenu(locale: Locale = 'zh-CN'): void {
 if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.pixelsky.desktop' : process.execPath)
 
 // 扩展包的资源协议 pixelsky-ext:// 必须在 ready 之前登记
-protocol.registerSchemesAsPrivileged([EXT_SCHEME_PRIVILEGES, EXT_HOST_SCHEME_PRIVILEGES])
+protocol.registerSchemesAsPrivileged([EXT_SCHEME_PRIVILEGES, EXT_HOST_SCHEME_PRIVILEGES, VISUAL_PRIVILEGES])
 
 /** 托盘「重启像素星空」和换数据位置：走正常的退出流程（确认未保存文件、停掉运行中的任务），再重新打开 */
 function restartApp(): void {
@@ -579,6 +585,7 @@ app.whenReady().then(async () => {
     })
   // 卡顿诊断：窗口没响应、主进程卡住、内存过高时写日志（docs/ui/logging.md §4.9）
   allowCallStacks(session.defaultSession, isAppUrl)
+  registerVisualize()
   watchMainLoop(() => ctx.engine?.memoryStats())
   // 画面停住时分辨是不是驱动、锁屏、换显示器：启动后记显卡信息，锁屏和显示器变化各记一条
   logGpuInfo()

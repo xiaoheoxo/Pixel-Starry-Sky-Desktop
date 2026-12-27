@@ -1,10 +1,34 @@
 import { describe, expect, it } from 'vitest'
-import { citationName, replaceCodexDirectives } from './codexDirectives'
+import { citationName, codexMarkdownParts, replaceCodexDirectives } from './codexDirectives'
 import { replyPreview } from './replyPreview'
 
 const cite = (text: string): string => replaceCodexDirectives(text, c => `<${c.path}|${c.attributes.purpose ?? ''}>`)
 
 describe('Codex 行内标记', () => {
+  it('Visualize 独占一行才分段，保留顺序、标题和宽度，纯文字端仍得到文件引用', () => {
+    const a = { path: 'C:\\实验\\A B.html', title: '速率', mode: 'wide' }
+    const marker = '\uE200visualize\uE202' + JSON.stringify(a) + '\uE201'
+    const second = '\uE200visualize\uE202{"path":"/repo/b.html"}\uE201'
+    const text = ['开头', marker, '说明', second, '结束'].join('\r\n')
+    expect(codexMarkdownParts(text, c => c.path)).toEqual([
+      '开头\r\n',
+      { path: a.path, title: '速率', wide: true },
+      '\r\n说明\r\n',
+      { path: '/repo/b.html', wide: false },
+      '\r\n结束',
+    ])
+    expect(cite(marker)).toBe('<' + a.path + '|output>')
+    expect(codexMarkdownParts('正文\n' + marker.slice(0, -1), c => c.path, true)).toEqual(['正文\n'])
+    for (const sample of [
+      '~~~\n' + marker + '\n~~~',
+      '~~~~\n~~~\n' + marker + '\n~~~~',
+      '见' + marker,
+      marker + '。',
+      second.replace('/repo', 'https://example.org'),
+    ])
+      expect(codexMarkdownParts(sample, c => c.path)).toEqual([sample])
+  })
+
   it('文件引用：Windows 路径按字面读，1～3 个冒号都认，后面的文字留着', () => {
     const path = 'D:\\学习资料\\论文\\修改稿\\03_数值算例_修改稿06_润色.docx'
     expect(cite(`见 :codex-file-citation{path="${path}" purpose="output"} 。`)).toBe(`见 <${path}|output> 。`)

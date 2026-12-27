@@ -231,8 +231,8 @@ export { contextCount, contextDiagnostic, estimateTokens, TokenEstimate } from '
 export { REPLY_PREVIEW_MAX, replyPreview } from './replyPreview'
 export { mergeableRun, mergeQueuedMessages, sameQueueSettings } from './queueMerge'
 export { turnPlanLeft, type PlanLeft } from './planLeft'
-export { citationName, codexPlainText, replaceCodexDirectives } from './codexDirectives'
-export type { CodexCitation } from './codexDirectives'
+export { citationName, codexMarkdownParts, codexPlainText, replaceCodexDirectives } from './codexDirectives'
+export type { CodexCitation, CodexVisualization } from './codexDirectives'
 export type {
   SearchFragment,
   SearchKind,

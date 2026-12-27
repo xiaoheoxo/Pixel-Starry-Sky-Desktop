@@ -8,7 +8,7 @@ import remarkGfm from 'remark-gfm'
 import { cn } from '@/ui'
 import { enterIn, motionEnabled } from '@/ui/motion'
 import { CodeBlock } from '@/ui/code/CodeBlock'
-import { replaceCodexDirectives } from '@pixelsky/protocol'
+import { codexMarkdownParts, replaceCodexDirectives } from '@pixelsky/protocol'
 import { InlineCode, MarkdownLink, PathLinksContext, citationLink, keepLocalPaths } from './pathLinks'
 import { MarkdownGalleryContext, MarkdownImage } from './MarkdownImage'
 import { HtmlBlock } from './HtmlBlock'
@@ -20,6 +20,7 @@ import { createStreamSplitter, type StreamBlocks } from './streamBlocks'
 import { createTailThrottle, type TailThrottle } from './tailThrottle'
 import { rehypeHeadingIds, rehypeSourceLines, textOf } from './document'
 import { VisualTable } from './VisualTable'
+import { VisualizeBlock } from './VisualizeBlock'
 import type { Element } from 'hast'
 
 /** ```lang 围起来的代码块 → <pre><code class="language-lang">；取出语言和原文交给 CodeBlock 高亮 */
@@ -324,14 +325,22 @@ export const Markdown = memo(function Markdown({
   visualAnswers?: boolean
 }) {
   useI18n()
-  const text = useMemo(() => (document ? raw : replaceCodexDirectives(raw, citationLink)), [raw, document])
+  const parts = useMemo(() => {
+    if (document) return [raw]
+    if (visualAnswers) return codexMarkdownParts(raw, citationLink, streaming)
+    return [replaceCodexDirectives(raw, citationLink)]
+  }, [raw, document, visualAnswers, streaming])
   const box = useRef<HTMLDivElement>(null)
   return (
     <div ref={box} className={cn(PROSE, className)}>
-      {streaming ? (
-        <StreamingBody text={text} box={box} />
-      ) : (
-        <MarkdownChunk text={text} document={document} visualAnswers={visualAnswers} />
+      {parts.map((part, i) =>
+        typeof part !== 'string' ? (
+          <VisualizeBlock key={i} {...part} />
+        ) : streaming ? (
+          <StreamingBody key={i} text={part} box={box} />
+        ) : (
+          <MarkdownChunk key={i} text={part} document={document} visualAnswers={visualAnswers} />
+        ),
       )}
     </div>
   )

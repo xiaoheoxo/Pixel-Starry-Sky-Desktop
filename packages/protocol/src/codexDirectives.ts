@@ -10,25 +10,67 @@ export interface CodexCitation {
 }
 
 /** 粗略切出代码块（围栏只在行首开、行首关）和行内代码；行中间没配对的 ``` 是普通文字，不能把后面全当成代码 */
-const CODE = /((?<=^|\n)[ \t]*```[\s\S]*?(?:\n[ \t]*```|$)|(?<=^|\n)[ \t]*~~~[\s\S]*?(?:\n[ \t]*~~~|$)|`[^`\n]*`)/
+const CODE =
+  /(?<=^|\n)[ \t]*(?:(`{3,})(?!`)[\s\S]*?(?:\n[ \t]*\1`*[ \t]*(?=\r?\n|$)|$)|(~{3,})(?!~)[\s\S]*?(?:\n[ \t]*\2~*[ \t]*(?=\r?\n|$)|$))|`[^`\n]*`/
 /** 1～3 个冒号开头；前面紧挨着冒号的不算（Codex 同样的规则） */
 const MARK = /(?<!:)(:{1,3})(codex-file-citation|codex-followup)(?=[[{])/g
 const KEY = /[A-Za-z0-9_-]+/y
 const BARE = /[^ \t}\r\n]+/y
-const VISUALIZE = /^\uE200visualize\uE202(\{[^\r\n\uE201]*\})\uE201$/gm
+const VISUALIZE = /(?<=^|\n)\uE200visualize\uE202(?<json>\{[^\r\n\uE201]*\})\uE201[ \t]*(?=\r?\n|$)/
+const BLOCK = new RegExp(CODE.source + '|' + VISUALIZE.source, 'g')
+
+export interface CodexVisualization {
+  path: string
+  wide: boolean
+  title?: string
+}
+
+function visualization(json: string): CodexVisualization | null {
+  try {
+    const { path, mode, title } = JSON.parse(json)
+    if (typeof path !== 'string' || !/^(?:[a-z]:[\\/]|\/(?![\\/]))[^\p{Cc}]+\.html$/iu.test(path)) return null
+    return { path, wide: mode === 'wide', title: typeof title === 'string' ? title : undefined }
+  } catch {
+    return null
+  }
+}
 
 /** 把文字里的 Codex 行内标记换掉：文件引用换成 cite 的结果，下一步建议只留文字；没有标记时原样返回 */
 export function replaceCodexDirectives(text: string, cite: (c: CodexCitation) => string): string {
-  if (
-    !text.includes('codex-file-citation') &&
-    !text.includes(':codex-followup[') &&
-    !text.includes('\uE200visualize\uE202')
-  )
-    return text
-  return text
-    .split(CODE)
-    .map((part, i) => (i % 2 === 1 ? part : replacePart(part, cite)))
+  return codexMarkdownParts(text, cite)
+    .map(part =>
+      typeof part === 'string' ? part : cite({ path: part.path, attributes: { path: part.path, purpose: 'output' } }),
+    )
     .join('')
+}
+
+/** 只在原文独占一行的 Visualize 标记处分段。普通文件引用、代码示例和其它 Markdown 都是文字。 */
+export function codexMarkdownParts(
+  text: string,
+  cite: (c: CodexCitation) => string,
+  streaming = false,
+): (string | CodexVisualization)[] {
+  if (!text.includes('codex-file-citation') && !text.includes(':codex-followup[') && !text.includes('\uE200'))
+    return [text]
+  const parts: (string | CodexVisualization)[] = []
+  let markdown = ''
+  let from = 0
+  for (const match of text.matchAll(BLOCK)) {
+    markdown += replacePart(text.slice(from, match.index), cite)
+    const visual = match.groups?.json && visualization(match.groups.json)
+    if (visual) {
+      parts.push(markdown, visual)
+      markdown = ''
+    } else {
+      markdown += match[0]
+    }
+    from = match.index + match[0].length
+  }
+  // 路径还没接收完时别把私有标记和半截 JSON 闪在对话里。
+  const tail = text.slice(from)
+  const rest = streaming ? tail.replace(/(?<=^|\n)\uE200visualize\uE202[^\r\n\uE201]*$/, '') : tail
+  parts.push(markdown + replacePart(rest, cite))
+  return parts
 }
 
 /** 引用的文件名（链接文字）：路径最后一段 */
@@ -54,19 +96,7 @@ function replacePart(text: string, cite: (c: CodexCitation) => string): string {
     out += text.slice(from, m.index) + replacement
     from = MARK.lastIndex = parsed.end
   }
-  const result = from ? out + text.slice(from) : text
-  // Visualize 产物沿用本地文件引用，聊天正文不加载、执行片段里的脚本。
-  if (!result.includes('\uE200visualize\uE202')) return result
-  return result.replace(VISUALIZE, (raw, json: string) => {
-    let path: unknown
-    try {
-      path = JSON.parse(json)?.path
-    } catch {
-      return raw
-    }
-    if (typeof path !== 'string' || !/^(?:[a-z]:[\\/]|\/(?![\\/]))[^\p{Cc}]+\.html$/iu.test(path)) return raw
-    return cite({ path, attributes: { path, purpose: 'output' } })
-  })
+  return from ? out + text.slice(from) : text
 }
 
 /** 从 [ 或 { 开始解析：[文字]（只有下一步建议有）+ {属性}；值不能跨行，属性不能重复 */

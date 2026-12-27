@@ -178,7 +178,7 @@ const ItemView = memo(function ItemView({
           <Markdown
             text={item.text}
             streaming={item.status === 'running'}
-            visualAnswers={visualAnswers && item.status === 'completed'}
+            visualAnswers={visualAnswers && item.status !== 'interrupted'}
           />
           {item.status === 'interrupted' && (
             <div className="mt-1.5 text-meta text-fg-faint">{tr('session.live.ItemRows.interrupted')}</div>

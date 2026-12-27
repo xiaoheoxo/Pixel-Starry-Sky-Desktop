@@ -23,6 +23,8 @@ export type LinkTarget =
   | { kind: 'outside'; path: string; folder: boolean }
 
 export interface PathLinks {
+  /** 只给真实会话的 Visualize 标记读取项目内的片段。 */
+  readVisualization?(path: string): Promise<string | null>
   /** 一段文字恰好是项目里存在的文件（可带 :行 / :行:列）时给出目标，否则 null */
   resolve(text: string): Promise<PathTarget | null>
   open(target: PathTarget): void
@@ -87,9 +89,10 @@ export function linkPathText(href: string | undefined, anchors = true): string |
  */
 export function citationLink({ path }: CodexCitation): string {
   const label = citationName(path).replace(/[\\\x60*_[\]<>~|!#&$]/g, c => `&#${c.charCodeAt(0)};`)
-  const href = path.replace(/[%#&<>\\$|]/g, encodeURIComponent)
-  return `[${label}](<${href}>)`
+  return `[${label}](<${citationHref(path)}>)`
 }
+
+export const citationHref = (path: string): string => path.replace(/[%#&<>\\$|]/g, encodeURIComponent)
 
 /**
  * Markdown 链接地址的过滤（react-markdown 的 urlTransform）：默认只放行 http、https、mailto 等，

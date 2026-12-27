@@ -15,7 +15,7 @@ import { isRemoteRef, pathHint, revealPath } from './reveal'
 import { getChatFileOpen } from './chatFileOpen'
 import { chatFileTarget } from '../../../../shared/systemOpen'
 import { MarkdownImageContext, type MarkdownImageReader } from '@/ui/markdown/MarkdownImage'
-import { readMarkdownImage } from './markdownImages'
+import { readMarkdownImage, readVisualization } from './markdownImages'
 import type { WorkspaceRef } from '../../../../shared/types/workspace'
 
 export function PathLinksProvider({
@@ -43,6 +43,7 @@ export function PathLinksProvider({
     const ref: WorkspaceRef | null = sessionId ? { sessionId } : projectId ? { projectId } : null
     if (!ref || !window.pixelsky) return null
     return {
+      readVisualization: sessionId && !isDemo ? path => readVisualization(ref, path) : undefined,
       resolve: isDemo ? async text => demoTextFile(text) : text => wholeTextFile(ref, text),
       // HTML 没带行号时在右侧浏览器里看效果（本机项目），其余照旧在编辑器里打开
       open: target => {

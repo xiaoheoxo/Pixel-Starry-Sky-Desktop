@@ -1,0 +1,253 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        --font-size-base: 14px;
+        --background: light-dark(#fff, #202020);
+        --foreground: light-dark(#212225, #f3f3f3);
+        --muted-foreground: light-dark(#62656b, #b3b3b3);
+        --muted: color-mix(in srgb, currentColor 9%, transparent);
+        --border: color-mix(in srgb, currentColor 14%, transparent);
+        --input: var(--border);
+        --card: color-mix(in srgb, var(--foreground) 5%, var(--background));
+        --popover: var(--card);
+        --secondary: var(--card);
+        --card-foreground: var(--foreground);
+        --popover-foreground: var(--foreground);
+        --secondary-foreground: var(--foreground);
+        --blue: light-dark(#246cce, #78b6ff);
+        --orange: light-dark(#c36819, #ffad69);
+        --green: light-dark(#108059, #63d6ad);
+        --red: light-dark(#c53d47, #ff8189);
+        --purple: light-dark(#8455c0, #c3a2ff);
+        --yellow: light-dark(#a47b00, #eec65b);
+        --primary: var(--blue);
+        --primary-foreground: var(--background);
+        --accent: color-mix(in srgb, var(--primary) 14%, transparent);
+        --accent-foreground: var(--blue);
+        --ring: var(--blue);
+        --destructive: var(--red);
+        --viz-series-1: var(--blue);
+        --viz-series-2: var(--orange);
+        --viz-series-3: var(--green);
+        --viz-series-4: var(--purple);
+        --viz-series-5: var(--red);
+        --viz-series-6: var(--yellow);
+        color: var(--foreground);
+        font:
+          400 var(--font-size-base) / 1.5 system-ui,
+          sans-serif;
+        accent-color: var(--primary);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        display: flow-root;
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      h1 {
+        font-size: 1.4em;
+      }
+      h2 {
+        font-size: 1.25em;
+      }
+      h3 {
+        font-size: 1.14em;
+      }
+      .text-muted {
+        color: var(--muted-foreground);
+      }
+      .text-small {
+        font-size: 12px;
+      }
+      .text-destructive {
+        color: var(--red);
+      }
+      .text-center {
+        text-align: center;
+      }
+      .text-end {
+        text-align: end;
+      }
+      .text-nowrap {
+        white-space: nowrap;
+      }
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      .card {
+        padding: 12px;
+        border-radius: 12px;
+        background: var(--card);
+      }
+      .viz-stat-value {
+        font-size: 1.5em;
+        font-weight: 600;
+      }
+      .viz-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+        gap: 10px;
+      }
+      .viz-row,
+      .viz-controls,
+      .nav {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .nav-justified > * {
+        flex: 1;
+      }
+      .viz-badge {
+        background: var(--accent);
+        border-radius: 1em;
+        padding: 2px 8px;
+      }
+      .progress {
+        background: var(--muted);
+        height: 8px;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .progress-bar {
+        background: var(--primary);
+        height: 100%;
+      }
+      input,
+      select,
+      textarea,
+      button {
+        color: inherit;
+        font: inherit;
+        max-width: 100%;
+      }
+      .form-control,
+      .form-select,
+      .btn,
+      .nav-link {
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 5px 11px;
+      }
+      .btn,
+      .nav-link,
+      .cursor-interaction {
+        cursor: pointer;
+      }
+      .btn:hover,
+      .nav-link:hover,
+      .nav-link.active {
+        background: var(--muted);
+      }
+      .btn[aria-pressed='true'],
+      .btn[aria-selected='true'],
+      .btn.is-selected,
+      .btn-primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+        border-color: transparent;
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .form-label {
+        display: grid;
+        gap: 4px;
+      }
+      .form-range,
+      .table {
+        width: 100%;
+      }
+      .table {
+        border-collapse: collapse;
+        text-align: start;
+      }
+      .table :is(th, td) {
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      .table-responsive {
+        overflow-x: auto;
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--border);
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      // 此页面只运行在独立来源的 sandbox 中。每次挂载只收一次宿主消息。
+      window.addEventListener('message', function start(event) {
+        if (event.source !== parent || parent === window || !event.ports[0]) return
+        window.removeEventListener('message', start)
+        const port = event.ports[0]
+        const { html, theme, lang } = event.data
+        const root = document.documentElement
+        root.lang = lang
+        root.style.colorScheme = theme
+        port.onmessage = e => {
+          root.style.colorScheme = e.data
+        }
+        const failure = () => port.postMessage('error')
+        window.addEventListener('error', failure, true)
+        window.addEventListener('unhandledrejection', failure)
+        new ResizeObserver(() => port.postMessage(document.body.getBoundingClientRect().height)).observe(document.body)
+
+        // 选择只保留在当前图表内，既不写磁盘也不触发提问。
+        window.openai = {
+          widgetState: null,
+          async setWidgetState(state) {
+            this.widgetState = state
+          },
+        }
+        document.addEventListener('click', e => {
+          if (e.target.closest('a[href]')) e.preventDefault()
+          const tab = e.target.closest('.nav-link[role=tab]')
+          const group = tab?.closest('[role=tablist]')
+          if (!group || tab.matches(':disabled,[aria-disabled=true]')) return
+          for (const button of group.querySelectorAll('[role=tab]')) {
+            button.setAttribute('aria-selected', String(button === tab))
+            button.classList.toggle('active', button === tab)
+            const panel = document.getElementById(button.getAttribute('aria-controls'))
+            if (panel) panel.hidden = button.getAttribute('aria-controls') !== tab.getAttribute('aria-controls')
+          }
+        })
+        const source = html.replaceAll(
+          'https://persistent.oaistatic.com/plugins/visualize/',
+          'pixelsky-visual://runtime/',
+        )
+        const range = document.createRange()
+        range.selectNodeContents(document.body)
+        document.body.append(range.createContextualFragment(source))
+      })
+    </script>
+  </body>
+</html>

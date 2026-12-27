@@ -269,7 +269,7 @@ describe('正文图片', () => {
 })
 
 describe('Codex 文件引用', () => {
-  it('Visualize 的本地片段沿用文件引用，不执行脚本，不替换代码示例或远程地址', () => {
+  it('未开启可视化时沿用文件引用，不执行脚本，不替换代码示例或远程地址', () => {
     const path = 'E:\\图表示例\\wave-form.html'
     const marker = (file: string) => '\uE200visualize\uE202' + JSON.stringify({ path: file, mode: 'wide' }) + '\uE201'
     const out = html(marker(path))

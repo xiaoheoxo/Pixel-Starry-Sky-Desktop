@@ -16,12 +16,42 @@ const target = vi.fn(async (ref: { sessionId: string }) =>
 )
 vi.stubGlobal('window', { pixelsky: { platform: 'win32', files: { target, read, listExisting } } })
 
-const { readMarkdownImage } = await import('./markdownImages')
+const { readMarkdownImage, readVisualization } = await import('./markdownImages')
 let next = 0
 const session = (machine = 'wsl-a') => ({ sessionId: `${machine}~${++next}` })
 beforeEach(() => {
   read.mockReset().mockResolvedValue(image)
   listExisting.mockClear()
+})
+
+it('可视化按会话读工作区片段，不读项目外文件，不运行完整网页或超限片段', async () => {
+  const ref = session('local')
+  const path = 'D:/repo/work/chart.html'
+  const fragment = {
+    kind: 'text' as const,
+    path,
+    version: '1',
+    content: '<div>图</div>',
+    bytes: 14,
+    newline: 'lf' as const,
+    bom: false,
+  }
+  for (const unsafe of [
+    'D:/other/chart.html',
+    'D:/repo/../chart.html',
+    'D:/repo/::0/D:/other/chart.html',
+    'D:/repo/chart.js',
+  ])
+    expect(await readVisualization(ref, unsafe)).toBeNull()
+  expect(read).not.toHaveBeenCalled()
+  read
+    .mockResolvedValueOnce(fragment)
+    .mockResolvedValueOnce({ ...fragment, content: '<!DOCTYPE html><body>页面</body>' })
+    .mockResolvedValueOnce({ ...fragment, bytes: 1024 * 1024 + 1 })
+  expect(await readVisualization(ref, path)).toBe(fragment.content)
+  expect(read).toHaveBeenCalledWith(ref, 'work/chart.html')
+  expect(await readVisualization(ref, path)).toBeNull()
+  expect(await readVisualization(ref, path)).toBeNull()
 })
 
 describe('会话正文图片读取', () => {

@@ -40,6 +40,8 @@ export const viewModeMessages = {
     en: 'This chat only · Diagrams and interactive charts',
   },
   'visual.display': { zh: '数据视图', en: 'Data view' },
+  'visual.interactive': { zh: '交互图表', en: 'Interactive visualization' },
+  'visual.incomplete': { zh: '图表未能完整加载', en: 'Could not load the full visualization' },
   'visual.bars': { zh: '柱状图', en: 'Bars' },
   'visual.lines': { zh: '折线图', en: 'Lines' },
   'visual.table': { zh: '表格', en: 'Table' },
