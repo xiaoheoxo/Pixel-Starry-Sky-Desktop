@@ -264,9 +264,9 @@
 [data-tab-strip] [role='tab'][aria-selected='true']::after {
   content: '';
   position: absolute;
-  /* 定位从内边距框算，标签有 1px 透明边框：往外挪 1px 才贴着标签外沿和内容 */
+  /* 8px 圆弧向内多铺 1px，盖住标签的透明边框，避免小数缩放时边框和偏移量取整不同而露缝 */
   bottom: -1px;
-  width: 8px;
+  width: 9px;
   height: 8px;
   pointer-events: none;
 }

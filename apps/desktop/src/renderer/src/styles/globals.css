@@ -748,6 +748,14 @@
 :root[data-workbench-frame='block'] .session-header[data-pane-tabs] + [data-workbench-body] > .workbench-content {
   margin-top: calc(var(--frame-gap) - 40px);
 }
+/* 贴边的首个标签会盖住卡片左上角。让原有描边画在顶栏（40）上面，分屏的焦点边也能连上。 */
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper]) .pane-box > [data-header-row]::after {
+  z-index: 41;
+}
+/* 放大时只在过渡期间用 z-10 压住淡出的相邻窗格，停稳后解除层叠限制，描边才能越过顶栏。 */
+:root[data-workbench-frame='block']:not([data-glass], [data-wallpaper]) .pane-area:not([data-pane-moving]) > .pane-box {
+  z-index: auto;
+}
 /* 对话卡片里给顶栏那一行留 36，36 处一条细线把标签行和内容分开（只设背景图，底色照各自的规则，毛玻璃也一样） */
 :root[data-workbench-frame='block']
   .session-header[data-pane-tabs]
