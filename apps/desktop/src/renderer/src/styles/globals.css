@@ -184,9 +184,52 @@
   min-height: 0;
   width: 100%;
 }
-.terminal-xterm .xterm {
+.terminal-xterm .xterm,
+[data-tui-mirror] {
   height: 100%;
   padding: 4px 6px;
+}
+/* 整个原始栈（含输入法、辅助层）都不可见，仍接收按键和滚轮。副本不参与命中。 */
+:root[data-privacy~='terminal'] .terminal-xterm,
+:root[data-hide-tui] .terminal-xterm[data-tui] {
+  opacity: 0;
+}
+[data-tui-mirror] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--terminal-bg);
+}
+.tui-mask {
+  position: relative;
+  color: transparent;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 0 0.65em 0 1.65em;
+  text-shadow:
+    0 0 4px var(--accent-text),
+    0 0 5px var(--accent-text);
+}
+/* 终端的每格高度取决于字体，锁形标记跟着字号缩放。 */
+.tui-mask::before,
+.tui-mask::after {
+  content: '';
+  position: absolute;
+  border: 1px solid var(--accent-text);
+  border-radius: 0.14em;
+  left: 0.4em;
+  top: calc(50% - 0.08em);
+  width: 0.72em;
+  height: 0.48em;
+}
+.tui-mask::after {
+  left: 0.52em;
+  top: calc(50% - 0.42em);
+  width: 0.48em;
+  height: 0.35em;
+  border-bottom: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 }
 .terminal-xterm .xterm-viewport {
   background: var(--terminal-bg) !important;

@@ -10,6 +10,7 @@ import type { WorkspaceRef } from '../../../../shared/types/workspace'
 import { isDemo, projects } from '@/data'
 import { translateMessage, tr } from '@/i18n/core'
 import { demo } from '@/data/demo'
+import { getPrivacy, subscribePrivacy } from '@/ui/privacy/store'
 import { createHistory, HISTORY_LIMIT_BYTES, stripAnsi, type DataEvent, type TerminalHistory } from './history'
 import { applyPrompt, type PromptMarks } from './marks'
 import { endRun, reportsEnds, startRun, unseenAfterPrompt, type TerminalRun, type Unseen } from './pills'
@@ -36,6 +37,25 @@ let state: State = {
   unseen: {},
 }
 const listeners = new Set<() => void>()
+// 手动隐藏跟着终端走，切走再挂载也要遮着。终端关闭或本次隐私模式结束时失效。
+const hiddenTuis = new Set<string>()
+subscribePrivacy(() => {
+  if (!getPrivacy().on) hiddenTuis.clear()
+})
+export function useTuiHidden(id: string): boolean {
+  return useSyncExternalStore(
+    fn => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    () => hiddenTuis.has(id),
+  )
+}
+export function setTuiHidden(id: string, hide: boolean): void {
+  if (hide) hiddenTuis.add(id)
+  else hiddenTuis.delete(id)
+  listeners.forEach(fn => fn())
+}
 let init: Promise<void> | null = null
 const sinks = new Map<string, (event: DataEvent) => void>()
 const pending = new Map<string, DataEvent[]>()
@@ -304,6 +324,7 @@ export async function terminalClose(id: string, force = false): Promise<void> {
 }
 /** 主进程已经关掉的终端（会话 TUI 终端由 engine:tuiClose 关）从本地状态里去掉 */
 export function forgetTerminal(id: string): void {
+  hiddenTuis.delete(id)
   pending.delete(id)
   histories.delete(id)
   clearAnsweredSeq(id)

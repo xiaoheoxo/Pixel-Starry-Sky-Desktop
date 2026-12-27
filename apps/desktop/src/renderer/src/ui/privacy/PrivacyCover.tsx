@@ -83,7 +83,7 @@ export function PrivacyCover({
           className="mt-1.5"
           onClick={() => setPrivacy({ allow: { [topic]: true } as Record<PrivacyAllow, true> })}
         >
-          {t('privacy.showAll')}
+          {t(topic === 'terminal' ? 'privacy.showShells' : 'privacy.showAll')}
         </Button>
       )}
     </PrivacyBlur>

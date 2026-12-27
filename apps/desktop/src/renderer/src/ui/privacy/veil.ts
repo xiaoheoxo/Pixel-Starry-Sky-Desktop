@@ -21,8 +21,8 @@ const MASK = '••••••'
 const PEEK_MS = 10_000
 const ARM_MS = 3_000
 const LABELS = ['title', 'aria-label', 'placeholder', 'alt'] as const
-/** 终端有自己的整块遮挡，输出又多；mermaid 画图用的临时节点改了会把占位画进图里、还存进缓存 */
-const SKIP = 'script,style,noscript,.terminal-xterm,[id^="dmermaid-"]'
+/** 终端原画面和打码副本由终端自己处理；mermaid 临时节点改了会把占位画进图里、还存进缓存 */
+const SKIP = 'script,style,noscript,.terminal-xterm,[data-tui-mirror],[id^="dmermaid-"]'
 /** 代码编辑器不管能不能编辑都算（只读副本是 contenteditable=false）：它发现文字被改会写回来，两边互相改就卡死 */
 const EDITABLE = '.cm-content,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'
 /** 这些标签里的文字和旁边的连成一句：高亮把 KEY=值 切成了几个 span，要合起来认 */
@@ -56,11 +56,17 @@ interface Known {
   exact?: readonly string[]
 }
 const known = new Map<string, Known & { names: Set<string> }>()
+const knownListeners = new Set<() => void>()
+export function subscribeKnown(fn: () => void): () => void {
+  knownListeners.add(fn)
+  return () => knownListeners.delete(fn)
+}
 export function setKnown(source: string, value: Known): void {
   const before = known.get(source)
   if (before && String(before.anywhere) === String(value.anywhere) && String(before.exact) === String(value.exact))
     return
   known.set(source, { ...value, names: new Set(value.exact) })
+  for (const fn of knownListeners) fn()
   if (observer) refresh(document.body)
 }
 function knownRanges(text: string, label = false): PrivateRange[] {
@@ -78,7 +84,7 @@ function knownRanges(text: string, label = false): PrivateRange[] {
   }
   return out
 }
-const rangesOf = (text: string, label = false): PrivateRange[] =>
+export const rangesOf = (text: string, label = false): PrivateRange[] =>
   mergeRanges([...knownRanges(text, label), ...privateRanges(getPrivacy(), text)])
 
 const originalOf = (node: Text): string => {
@@ -412,6 +418,7 @@ function apply(): void {
   armed = null
   if (!state.on) {
     root.removeAttribute('data-privacy')
+    root.removeAttribute('data-hide-tui')
     if (!observer) return
     observer.disconnect()
     observer = null
@@ -422,6 +429,8 @@ function apply(): void {
     return
   }
   root.setAttribute('data-privacy', ['secret', 'code', ...PRIVACY_KINDS.filter(k => isHidden(state, k))].join(' '))
+  // 会话终端不跟着普通终端的临时放行走。同步盖住原画面，不等 React 挂好副本。
+  root.toggleAttribute('data-hide-tui', state.hide.terminal)
   if (!observer) {
     observer = new MutationObserver(onMutations)
     observer.observe(document.body, {
