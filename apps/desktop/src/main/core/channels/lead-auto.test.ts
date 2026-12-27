@@ -178,6 +178,35 @@ describe('牵头回顾', () => {
     expect(c.state().channels.find(x => x.id === ch)?.leadReview).toBeUndefined()
     await expect(c.update(ch, { leadReview: { ...rules, days: 0 } })).rejects.toThrow('回顾')
   })
+
+  it('每日汇总在本机按范围统计，同一天并发巡检只发一次，不带原文或错误', async () => {
+    const c = await open({ engineConfig })
+    const lead = await c.saveMember(null, agent('牵头'))
+    const ch = await c.create({ name: 'web', memberIds: [lead] })
+    await c.update(ch, { lead, leadReview: { ...rules, daily: true }, digestHour: 8 })
+    now = new Date(2026, 11, 27, 9).getTime()
+    for (const projectId of ['p1', 'hidden'])
+      sessions.push({
+        record: {
+          id: projectId,
+          projectId,
+          title: '私密任务',
+          lastReply: '敏感回复',
+          updatedAt: now,
+          lastOutcome: 'failed',
+          lastError: '错误详情',
+        },
+        state: 'idle',
+      } as SessionSummary)
+    await Promise.all([c.checkAlerts(), c.checkAlerts()])
+    const reports = texts(c, ch).filter(m => m.text.includes('会话回顾'))
+    expect(reports).toHaveLength(1)
+    expect(reports[0].text).toContain('pixel-web')
+    expect(reports[0].text).toContain('共 1 个会话')
+    expect(reports[0].text).toContain('1 个待跟进')
+    expect(reports[0].text).not.toMatch(/私密|敏感|错误详情/)
+    expect(sends()).toHaveLength(0)
+  })
 })
 
 describe('主 Agent 自主协作', () => {

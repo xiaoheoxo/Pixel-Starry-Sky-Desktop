@@ -71,6 +71,7 @@ export interface StoredChannel {
   /** 牵头派活自动放行（docs/ui/channels-lead-auto-approve.md）；旧数据没有（= 关，没设过） */
   leadAuto?: LeadAutoRules
   leadReview?: LeadReviewRules
+  lastReviewAt?: number
   /** 用量到上限后你点了「继续，这小时不再问」：到这个时间前不再按用量拦 */
   autoHourUntil?: number
   /** @ 一个 AI 派新活时先出计划；旧数据没有（= 按默认，开） */

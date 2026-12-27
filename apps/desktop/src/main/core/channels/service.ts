@@ -131,7 +131,7 @@ import { countsUnread, threadMessages, threadRootOf } from '../../../shared/chan
 import { cleanAvatar } from '../../../shared/channels/avatar'
 import { cleanMemberLimits, dailyState, dayKey } from '../../../shared/channels/memberLimits'
 import { cleanFolders, cleanRoles, folderName, samePath, workspaceText } from '../../../shared/channels/workspace'
-import { reviewScope, threadSettings } from '../../../shared/channels/leadReview'
+import { inReview, reviewScope, reviewStatus, threadSettings } from '../../../shared/channels/leadReview'
 import { addFlowReviewer, flowDependencies, removeFlowStep, removePlan } from '../../../shared/channels/flowEdit'
 import { checkProblems, fixRequest, type CheckRun } from '../../../shared/types/checks'
 import { FLOW_TEMPLATES, reviewSkippable } from '../../../shared/channels/flowTemplate'
@@ -8120,9 +8120,78 @@ export class Channels {
         if (!still) await this.closeAlert(m)
       }
       if (rules.digest) await this.digest(c, now)
+      if (c.leadReview?.daily) await this.reviewDigest(c.id, now)
       this.askTimeouts(c, now)
       await this.runSchedules(c, now)
     }
+  }
+
+  /** 沿用简报钟点。只在本机汇总状态，不把对话内容或工具输出自动贴进频道。 */
+  private async reviewDigest(id: string, now: number): Promise<void> {
+    const c = this.store.channels.get(id)
+    if (!c?.leadReview?.daily || c.archivedAt || c.sideOf || !c.lead || !c.memberIds.includes(c.lead)) return
+    const due = new Date(now).setHours(c.digestHour ?? DIGEST_HOUR, 0, 0, 0)
+    if (now < due || c.createdAt >= due || (c.lastReviewAt ?? 0) >= new Date(now).setHours(0, 0, 0, 0)) return
+    const lead = this.member(c.lead)
+    if (!lead || !this.hasChannelTools(lead)) return
+    const scope = reviewScope(c.leadReview, lead.engine, this.deps.engineConfig?.())
+    const project = this.workDirOf(c, lead).projectId
+    if (scope === 'off' || (scope === 'project' && !project)) return
+    const rules = { ...c.leadReview, scope }
+    const sessions = this.deps
+      .sessions()
+      .filter(
+        s =>
+          s.record.id !== lead.sharedSessionId &&
+          this.deps.machineOf(s.record.id) === 'local' &&
+          inReview(s.record, rules, project ?? '', now),
+      )
+    const en = this.deps.locale() === 'en-US'
+    const projects = new Map(this.deps.projects().map(p => [p.id, p.name]))
+    const counts = new Map<string, { total: number; busy: number; pending: number; overlap: number }>()
+    const active = sessions.filter(s => ['busy', 'waiting'].includes(reviewStatus(s)))
+    for (const s of sessions) {
+      const r = s.record
+      const status = reviewStatus(s)
+      const p = counts.get(r.projectId) ?? { total: 0, busy: 0, pending: 0, overlap: 0 }
+      p.total++
+      if (status === 'busy') p.busy++
+      else if (status !== 'idle') p.pending++
+      if (
+        rules.conflicts &&
+        r.cwd &&
+        active.includes(s) &&
+        active.some(o => o !== s && o.record.cwd && samePath(o.record.cwd, r.cwd))
+      )
+        p.overlap++
+      counts.set(r.projectId, p)
+    }
+    // saveChannel 同步占用今天的时段，避免巡检重叠时重复发送。
+    await this.store.saveChannel({ ...c, lastReviewAt: now })
+    const latest = this.store.channels.get(id)
+    if (!counts.size || latest?.archivedAt || latest?.leadReview !== c.leadReview || latest.lead !== c.lead) return
+    const lines = [
+      en
+        ? `**Session review** · ${sessions.length} sessions in ${rules.days} days`
+        : `**会话回顾** · 近 ${rules.days} 天共 ${sessions.length} 个会话`,
+    ]
+    for (const [pid, p] of [...counts].sort((a, b) => b[1].pending - a[1].pending).slice(0, 12)) {
+      const name = (projects.get(pid) ?? (en ? 'Chats' : '对话')).replace(/[\r\n`]/g, ' ').slice(0, 60)
+      lines.push(
+        '- `' +
+          name +
+          '` · ' +
+          [
+            en ? `${p.total} total, ${p.busy} running` : `${p.total} 个会话，${p.busy} 个运行中`,
+            rules.unfinished && (en ? `${p.pending} need review` : `${p.pending} 个待跟进`),
+            p.overlap && (en ? `${p.overlap} active in shared folders` : `${p.overlap} 个共用工作目录`),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+      )
+    }
+    if (counts.size > 12) lines.push(en ? `… ${counts.size - 12} more projects` : `… 还有 ${counts.size - 12} 个项目`)
+    await this.postAlert(latest, { rule: 'digest', state: 'open', sig: 'review-' + due }, lines.join('\n'))
   }
 
   /** 每日简报：到了这个频道设的钟点、今天还没发过就发（应用没开着错过了，下次巡检补发）；什么都没有就不发 */
