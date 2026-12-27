@@ -1,0 +1,187 @@
+/* 成员整页与添加成员弹窗共用控件。下方只调整整页的排列。 */
+[data-member-page] {
+  --member-line: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.member-heading,
+.member-content {
+  width: min(77rem, 100% - clamp(28px, 7cqi, 112px));
+  margin-inline: auto;
+}
+.member-heading {
+  border-bottom: 1px solid var(--member-line);
+}
+.member-content {
+  padding-top: 20px;
+}
+.member-grid,
+.member-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: start;
+}
+@container form (min-width: 880px) {
+  .member-grid {
+    grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr);
+  }
+  .member-grid-paired:not(:has(details[open])) .member-stack {
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    align-content: stretch;
+  }
+}
+.member-panel {
+  min-width: 0;
+  container-type: inline-size;
+  padding: 20px clamp(16px, 2.2cqi, 22px);
+  border-radius: var(--radius-xl, 14px);
+  background: var(--bg-surface);
+}
+.member-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: var(--text-section, 16px);
+  font-weight: 600;
+  line-height: 24px;
+}
+.member-section-title svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent-text);
+  stroke-width: 1.65;
+}
+.member-basic {
+  padding-bottom: 10px;
+}
+.member-duty {
+  min-height: 76px;
+  max-height: 14rem;
+  background: color-mix(in srgb, var(--bg-workbench) 65%, var(--bg-surface));
+}
+.member-fields > div {
+  grid-template-columns: minmax(70px, auto) minmax(0, 1fr);
+  padding: 5px 0;
+}
+.member-fields > div + div {
+  border-top: 1px solid var(--member-line);
+}
+.member-fields > div > span,
+.member-work > :is(div, label) > span > span:first-child {
+  font-size: var(--text-ui, 14px);
+  color: var(--text);
+}
+.member-fields > div > div {
+  justify-content: end;
+}
+.member-fields > div > div:empty {
+  display: none;
+}
+.member-fields [data-member-picker] {
+  width: fit-content;
+  max-width: 100%;
+  background: transparent;
+  font-size: var(--text-ui, 14px);
+}
+.member-fields [data-member-picker]:hover {
+  background: var(--bg-hover);
+}
+.member-fields [data-member-picker='folder'] > span:last-of-type {
+  max-width: 45%;
+  color: var(--text-muted);
+}
+.member-fields [data-member-model] {
+  border: 0;
+  background: transparent;
+}
+.member-fields [data-member-model] > div {
+  justify-content: end;
+}
+.member-fields [data-member-model] button {
+  min-width: 0;
+}
+.member-behavior {
+  padding-bottom: 4px;
+  display: grid;
+}
+.member-work {
+  display: flex;
+  flex-direction: column;
+}
+.member-session {
+  margin-block: 18px;
+}
+.member-session [role='radiogroup'] {
+  width: 100%;
+  flex-wrap: wrap;
+}
+.member-session [role='radio'] {
+  flex: 1;
+  justify-content: center;
+}
+.member-work > :is(div, label):not(.member-session) {
+  flex: 1;
+  min-height: 86px;
+  padding-block: 16px;
+  border-top: 1px solid var(--member-line);
+}
+.member-work > :is(div, label) > span {
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.member-work [role='combobox'] {
+  max-width: 48%;
+}
+.member-budget {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.member-panel [role='radiogroup'] {
+  max-width: 100%;
+}
+.member-panel [role='radio'][aria-checked='true'] {
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 0 0 1px var(--member-line);
+}
+.member-tools-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  padding-top: 8px;
+  margin-top: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--member-line);
+}
+.member-tools-list input {
+  accent-color: var(--accent);
+}
+@container (max-width: 400px) {
+  .member-tools-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .member-panel [role='radio'] {
+    padding-inline: 8px;
+  }
+  .member-work > :is(div, label):not(.member-session) {
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 0;
+  }
+  .member-work > :is(div, label) > span {
+    min-width: 135px;
+  }
+  .member-work [role='combobox'] {
+    max-width: 100%;
+  }
+  .member-fields > div {
+    column-gap: 4px;
+  }
+  .member-fields [data-member-picker] {
+    padding-inline: 5px;
+  }
+}

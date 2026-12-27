@@ -10,6 +10,39 @@ export const memberPageMessages = {
   'channels.memberPage.label': { zh: 'AI 成员 {name}', en: 'AI member {name}' },
   'channels.memberPage.close': { zh: '回到频道', en: 'Back to channel' },
   'channels.memberPage.gone': { zh: '这个成员已经不在了', en: 'This member no longer exists' },
+  'channels.memberPage.editProfile': { zh: '编辑成员资料', en: 'Edit member profile' },
+  'channels.memberPage.basic': { zh: '基本设置', en: 'Basic settings' },
+  'channels.memberPage.duty': { zh: '成员职责', en: 'Role' },
+  'channels.memberPage.shared': {
+    zh: '保留之前的对话上下文，适合持续跟进同一项工作。',
+    en: 'Keep the conversation history for ongoing work.',
+  },
+  'channels.memberPage.per-task': {
+    zh: '每项任务都有独立的上下文，互不干扰。',
+    en: 'Each task has its own conversation history.',
+  },
+  'channels.memberPage.queue': {
+    zh: '等其他成员用完这个目录再开始。',
+    en: 'Wait for other members to finish in this folder.',
+  },
+  'channels.memberPage.copy': {
+    zh: '使用独立副本同时工作，仅适用于 Git 仓库。',
+    en: 'Work in a separate copy. Requires a Git repository.',
+  },
+  'channels.memberPage.together': {
+    zh: '同时使用同一目录，改动可能互相覆盖。',
+    en: 'Work in the same folder. Changes may overwrite each other.',
+  },
+  'channels.memberPage.follow': {
+    zh: '优先用频道工作区，未设置时使用 {folder}。',
+    en: 'Use the channel workspace, falling back to {folder}.',
+  },
+  'channels.memberPage.pin': { zh: '始终在 {folder} 里创建会话。', en: 'Always start sessions in {folder}.' },
+  'channels.memberPage.globalTools': { zh: '使用全局已启用的 {n} 个工具', en: 'Using globally enabled tools ({n})' },
+  'channels.memberPage.toolsHint': {
+    zh: '频道工具始终可用。修改从下一项任务开始生效。',
+    en: 'Channel tools are always available. Changes apply from the next task.',
+  },
   'channels.memberPage.tab.settings': { zh: '设置', en: 'Settings' },
   'channels.memberPage.tab.activity': { zh: '动态', en: 'Activity' },
   'channels.memberPage.inChannels': { zh: '在 {n} 个频道', en: 'In {n} channels' },
@@ -57,6 +90,7 @@ export const memberPageMessages = {
     en: '{name} now uses {value} from the next task',
   },
   'channels.limits.title': { zh: '花费与守则', en: 'Spending' },
+  'channels.limits.switchPlatform': { zh: '切换到平台线路', en: 'Switch to PixelSky' },
   'channels.limits.daily': { zh: '每天花费上限', en: 'Daily spending cap' },
   'channels.limits.dailyHint': {
     zh: '按本机时间 0:00 分天；平台线路按实扣算，订阅登录按估算价算',

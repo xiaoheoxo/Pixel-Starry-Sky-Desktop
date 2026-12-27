@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronRight, Wallet } from 'lucide-react'
 import { ENGINES, type EngineId } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '@/i18n/core'
@@ -20,14 +21,16 @@ const NUMBER =
 
 /**
  * 成员设置页的「花费与守则」（docs/ui/member-page.md §2.3）：每天上限、80% 提醒，到上限和额度用完时怎么办写成说明。
- * 管不了的成员（远端、不报花费又没走平台线路）整块灰掉并写原因
+ * 管不了的成员（远端、不报花费又没走平台线路）只显示原因，能走平台时提供切换入口
  */
 export function MemberLimitsCard({
   value,
   onChange,
   block,
   engine,
+  onSwitchPlatform,
 }: {
+  onSwitchPlatform?: () => void
   value: AgentLimits | undefined
   onChange: (next: AgentLimits | undefined) => void
   block: LimitBlock
@@ -42,82 +45,96 @@ export function MemberLimitsCard({
   const [text, setText] = useState(cap !== undefined ? String(cap) : '')
   const choice: Choice = custom ? 'custom' : preset
   const set = (patch: Partial<AgentLimits>) => onChange(cleanMemberLimits({ ...value, ...patch }))
-  const off = !!block
+
   return (
-    <div data-member-limits="" className="flex flex-col gap-3 px-4 py-3">
-      <h3 className="text-list font-medium text-fg">{tr('channels.limits.title')}</h3>
-      {block && (
+    <div data-member-limits="" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="member-section-title">
+          <Wallet />
+          {tr('channels.limits.title')}
+        </h3>
+        {block === 'noCost' && onSwitchPlatform && (
+          <button
+            type="button"
+            onClick={onSwitchPlatform}
+            className="press flex items-center gap-1 text-meta text-accent-fg hover:underline"
+          >
+            {tr('channels.limits.switchPlatform')}
+            <ChevronRight size={14} />
+          </button>
+        )}
+      </div>
+      {block ? (
         <p data-member-limits-block={block} className="text-meta text-fg-muted">
           {block === 'remote'
             ? tr('channels.limits.remote')
             : tr('channels.limits.noCost', { engine: ENGINES[engine]?.name ?? engine })}
         </p>
-      )}
-      <div className={cn('flex flex-col gap-3', off && 'opacity-50')}>
-        <div className="flex flex-col gap-1.5">
-          <span className="flex flex-col">
-            <span className="text-list text-fg">{tr('channels.limits.daily')}</span>
-            <span className="text-meta text-fg-muted">{tr('channels.limits.dailyHint')}</span>
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented<Choice>
-              label={tr('channels.limits.daily')}
-              value={choice}
-              disabled={off}
-              options={[
-                { value: 'none', label: tr('channels.limits.none') },
-                ...DAILY_CHOICES.map(n => ({ value: String(n) as Choice, label: `$${n}` })),
-                { value: 'custom', label: tr('channels.limits.custom') },
-              ]}
-              onChange={v => {
-                setCustom(v === 'custom')
-                if (v === 'custom') setText(cap !== undefined ? String(cap) : '')
-                else if (v === 'none') set({ dailyUsd: undefined })
-                else set({ dailyUsd: Number(v) })
-              }}
-            />
-            {choice === 'custom' && (
-              <label className="flex items-center gap-1 text-meta text-fg-secondary">
-                $
-                <input
-                  type="number"
-                  data-member-limits-custom=""
-                  aria-label={tr('channels.limits.daily')}
-                  min={0.01}
-                  max={DAILY_MAX}
-                  step={0.5}
-                  disabled={off}
-                  className={NUMBER}
-                  value={text}
-                  onChange={e => {
-                    setText(e.target.value)
-                    const n = Number(e.target.value)
-                    set({ dailyUsd: e.target.value !== '' && n > 0 ? n : undefined })
-                  }}
-                />
-              </label>
-            )}
-          </div>
-        </div>
-        {cap !== undefined && (
-          <div className="flex items-center gap-3">
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-list text-fg">{tr('channels.limits.warn')}</span>
-              <span className="text-meta text-fg-muted">{tr('channels.limits.warnHint')}</span>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <span className="flex flex-col">
+              <span className="text-list text-fg">{tr('channels.limits.daily')}</span>
+              <span className="text-meta text-fg-muted">{tr('channels.limits.dailyHint')}</span>
             </span>
-            <Switch
-              label={tr('channels.limits.warn')}
-              checked={value?.warnAt80 !== false}
-              disabled={off}
-              onChange={on => set({ warnAt80: on ? undefined : false })}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Segmented<Choice>
+                label={tr('channels.limits.daily')}
+                className="max-w-full flex-wrap"
+                value={choice}
+                options={[
+                  { value: 'none', label: tr('channels.limits.none') },
+                  ...DAILY_CHOICES.map(n => ({ value: String(n) as Choice, label: `$${n}` })),
+                  { value: 'custom', label: tr('channels.limits.custom') },
+                ]}
+                onChange={v => {
+                  setCustom(v === 'custom')
+                  if (v === 'custom') setText(cap !== undefined ? String(cap) : '')
+                  else if (v === 'none') set({ dailyUsd: undefined })
+                  else set({ dailyUsd: Number(v) })
+                }}
+              />
+              {choice === 'custom' && (
+                <label className="flex items-center gap-1 text-meta text-fg-secondary">
+                  $
+                  <input
+                    type="number"
+                    data-member-limits-custom=""
+                    aria-label={tr('channels.limits.daily')}
+                    min={0.01}
+                    max={DAILY_MAX}
+                    step={0.5}
+                    className={NUMBER}
+                    value={text}
+                    onChange={e => {
+                      setText(e.target.value)
+                      const n = Number(e.target.value)
+                      set({ dailyUsd: e.target.value !== '' && n > 0 ? n : undefined })
+                    }}
+                  />
+                </label>
+              )}
+            </div>
           </div>
-        )}
-        <ul className="flex list-disc flex-col gap-1 pl-4 text-meta text-fg-muted">
-          {cap !== undefined && <li>{tr('channels.limits.onCap')}</li>}
-          <li>{tr('channels.limits.onQuota')}</li>
-        </ul>
-      </div>
+          {cap !== undefined && (
+            <div className="flex items-center gap-3">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-list text-fg">{tr('channels.limits.warn')}</span>
+                <span className="text-meta text-fg-muted">{tr('channels.limits.warnHint')}</span>
+              </span>
+              <Switch
+                label={tr('channels.limits.warn')}
+                checked={value?.warnAt80 !== false}
+                onChange={on => set({ warnAt80: on ? undefined : false })}
+              />
+            </div>
+          )}
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-meta text-fg-muted">
+            {cap !== undefined && <li>{tr('channels.limits.onCap')}</li>}
+            <li>{tr('channels.limits.onQuota')}</li>
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

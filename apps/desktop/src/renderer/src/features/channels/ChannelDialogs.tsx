@@ -2,7 +2,7 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ChevronRight, Trash2 } from 'lucide-react'
+import { ChevronRight, SlidersHorizontal, Trash2, Workflow } from 'lucide-react'
 import {
   defaultableEfforts,
   PERMISSION_MODES,
@@ -816,11 +816,15 @@ export function AgentDialog({
   onClose,
   onSaved,
   onCreated,
-  page = false,
+  renderPage,
   onRevert,
 }: {
   /** 放在 AI 成员整页里（docs/ui/member-page.md §2.1）：不套弹窗外框，两栏摆放，保存后不关、原地刷新 */
-  page?: boolean
+  renderPage?: (parts: {
+    profile: AgentMember
+    editProfile: (name: string, avatar?: AgentAvatar) => void
+    settings: ReactNode
+  }) => ReactNode
   /** 整页里「撤销修改」：外面换 key 重新挂载，表单回到成员现在的设置 */
   onRevert?: () => void
   /** null：还没有频道（新建频道时新建成员），只建成员不加进任何频道 */
@@ -903,6 +907,7 @@ export function AgentDialog({
   const [ai, setAi] = useState<Partial<Record<MemberDraftField, string>>>({})
   const [drafted, setDrafted] = useState(false)
   const [advancedOpen, setAdvanced] = useState(!!editing)
+  const page = !!renderPage
   const advanced = page || advancedOpen
   const unmark = (...keys: MemberDraftField[]) => {
     // 自己重新选了来源、模型、档位、权限：换引擎的那句说明不用再留着
@@ -1250,57 +1255,120 @@ export function AgentDialog({
       : tr(`channels.agent.sameDir.${sameDir}`),
     tools ? tr('channels.agent.toolsOnly') : tr('channels.agent.toolsFollow'),
   ].join(' · ')
+  const dutyField = (
+    <textarea
+      value={instructions}
+      maxLength={2000}
+      rows={2}
+      data-member-duty=""
+      aria-label={tr('channels.agent.instructions')}
+      placeholder={tr('channels.agent.dutyPlaceholder')}
+      onChange={e => {
+        setInstructions(e.target.value)
+        unmark('instructions')
+      }}
+      className={
+        page
+          ? 'member-duty field-sizing-content w-full min-w-0 resize-none rounded-md border border-line-composer px-3 py-2.5 text-ui leading-relaxed text-fg-secondary outline-none placeholder:text-fg-muted focus:border-accent-line focus:ring-2 focus:ring-composer-ring'
+          : 'min-h-[42px] min-w-0 flex-1 resize-none bg-transparent pt-0.5 text-ui leading-relaxed text-fg-secondary outline-none placeholder:text-fg-faint'
+      }
+    />
+  )
+  const effortPicker = (
+    <EffortPicker
+      engine={engine}
+      efforts={efforts}
+      value={effortValue}
+      onChange={v => {
+        setEffort(v)
+        unmark('effort')
+      }}
+      defaults={{
+        effort: panelDefaults.effort,
+        fast: panelDefaults.fast,
+        ultracode: panelDefaults.ultracode,
+      }}
+      fast={fastValue}
+      ultracode={ultraValue}
+      onFast={on => {
+        setFast(on === null ? 'follow' : on ? 'on' : 'off')
+        unmark('fast')
+      }}
+      onUltracode={on => {
+        setUltracode(on === null ? 'follow' : on ? 'on' : 'off')
+        unmark('ultracode')
+      }}
+    />
+  )
+  const permissionPicker = (
+    <PermissionPicker
+      value={permission}
+      modes={permModes}
+      defaultMode={engineDefaults?.permissionMode ?? null}
+      onChange={v => {
+        setPermission(v)
+        unmark('permission')
+      }}
+    />
+  )
+  const fullWarning = permission === 'full' && <p className="text-meta text-warn">{tr('channels.agent.fullWarning')}</p>
+  const toolsField = !editing?.bound && (
+    <MemberTools page={page} engine={engine} projectId={projectId} value={tools ?? null} onChange={setTools} />
+  )
   /** 名片和配置表：弹窗、整页共用 */
   const formEl = () => (
     <form
       hidden={!onNew}
       inert={fill.running}
-      className={cn('flex flex-col px-4 pt-3 pb-2', fill.running && 'opacity-60')}
+      className={cn('flex flex-col', !page && 'px-4 pt-3 pb-2', fill.running && 'opacity-60')}
       onSubmit={e => {
         e.preventDefault()
         submit()
       }}
     >
-      {/* 名片：头像、名字、职责；职责旁边让 AI 按它配好下面 */}
-      <div className="flex items-start gap-3">
-        <AvatarEditorButton
-          member={avatarPreview}
-          size={40}
-          value={resolvedAvatar}
-          layer="dialog"
-          onChange={next => setAvatar(next)}
-        />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <input
-            value={name}
-            maxLength={40}
-            data-member-name=""
-            aria-label={tr('channels.agent.name')}
-            placeholder={tr('channels.agent.namePlaceholder')}
-            onChange={e => {
-              setName(e.target.value)
-              unmark('name')
-            }}
-            className="bg-transparent py-0.5 text-[18px] leading-tight font-semibold text-fg outline-none placeholder:font-medium placeholder:text-fg-faint"
+      {page ? (
+        <>
+          <h3 className="member-section-title">
+            <SlidersHorizontal />
+            {tr('channels.memberPage.basic')}
+          </h3>
+          <label className="mt-4 mb-1.5 flex flex-col gap-2">
+            <span className="flex items-center justify-between text-ui text-fg">
+              {tr('channels.memberPage.duty')}
+              <span className="text-label text-fg-muted tabular-nums">{instructions.length} / 2000</span>
+            </span>
+            {dutyField}
+          </label>
+        </>
+      ) : (
+        <div className="flex items-start gap-3">
+          <AvatarEditorButton
+            member={avatarPreview}
+            size={40}
+            value={resolvedAvatar}
+            layer="dialog"
+            onChange={next => setAvatar(next)}
           />
-          <div className="flex items-start gap-2">
-            <textarea
-              value={instructions}
-              maxLength={2000}
-              rows={2}
-              data-member-duty=""
-              aria-label={tr('channels.agent.instructions')}
-              placeholder={tr('channels.agent.dutyPlaceholder')}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <input
+              value={name}
+              maxLength={40}
+              data-member-name=""
+              aria-label={tr('channels.agent.name')}
+              placeholder={tr('channels.agent.namePlaceholder')}
               onChange={e => {
-                setInstructions(e.target.value)
-                unmark('instructions')
+                setName(e.target.value)
+                unmark('name')
               }}
-              className="min-h-[42px] min-w-0 flex-1 resize-none bg-transparent pt-0.5 text-ui leading-relaxed text-fg-secondary outline-none placeholder:text-fg-faint"
+              className="bg-transparent py-0.5 text-[18px] leading-tight font-semibold text-fg outline-none placeholder:font-medium placeholder:text-fg-faint"
             />
-            {!editing && !from && <QuickFillButton fill={fill} text={instructions} />}
+            <div className="flex items-start gap-2">
+              {dutyField}
+              {!editing && !from && <QuickFillButton fill={fill} text={instructions} />}
+            </div>
           </div>
         </div>
-      </div>
+      )}
       {!editing && !from && (
         <MemberTemplateStrip
           activeId={activeTplId}
@@ -1323,7 +1391,7 @@ export function AgentDialog({
       <AiFilled field={tr('channels.agent.instructions')} reason={ai.instructions} />
 
       {/* 配置表 */}
-      <div className="mt-3 rounded-lg border border-line">
+      <div className={page ? 'member-fields' : 'mt-3 rounded-lg border border-line'}>
         <CfgRow
           label={tr('channels.agent.model')}
           below={
@@ -1372,52 +1440,30 @@ export function AgentDialog({
             <p className="text-meta text-warn">{tr('channels.agent.noEngine')}</p>
           )}
         </CfgRow>
-        <CfgRow
-          label={tr('channels.agent.effortPerm')}
-          below={
-            <>
-              <AiFilled field={tr('channels.agent.effort')} reason={ai.effort} />
-              <AiFilled field={tr('channels.agent.permission')} reason={ai.permission} />
-              {permission === 'full' && <p className="text-meta text-warn">{tr('channels.agent.fullWarning')}</p>}
-            </>
-          }
-        >
-          <div className="grid w-full grid-cols-2 gap-2">
-            <EffortPicker
-              engine={engine}
-              efforts={efforts}
-              value={effortValue}
-              onChange={v => {
-                setEffort(v)
-                unmark('effort')
-              }}
-              defaults={{
-                effort: panelDefaults.effort,
-                fast: panelDefaults.fast,
-                ultracode: panelDefaults.ultracode,
-              }}
-              fast={fastValue}
-              ultracode={ultraValue}
-              onFast={on => {
-                setFast(on === null ? 'follow' : on ? 'on' : 'off')
-                unmark('fast')
-              }}
-              onUltracode={on => {
-                setUltracode(on === null ? 'follow' : on ? 'on' : 'off')
-                unmark('ultracode')
-              }}
-            />
-            <PermissionPicker
-              value={permission}
-              modes={permModes}
-              defaultMode={engineDefaults?.permissionMode ?? null}
-              onChange={v => {
-                setPermission(v)
-                unmark('permission')
-              }}
-            />
-          </div>
-        </CfgRow>
+        {page ? (
+          <>
+            <CfgRow label={tr('channels.agent.effort')}>{effortPicker}</CfgRow>
+            <CfgRow label={tr('channels.agent.permission')} below={fullWarning}>
+              {permissionPicker}
+            </CfgRow>
+          </>
+        ) : (
+          <CfgRow
+            label={tr('channels.agent.effortPerm')}
+            below={
+              <>
+                <AiFilled field={tr('channels.agent.effort')} reason={ai.effort} />
+                <AiFilled field={tr('channels.agent.permission')} reason={ai.permission} />
+                {fullWarning}
+              </>
+            }
+          >
+            <div className="grid w-full grid-cols-2 gap-2">
+              {effortPicker}
+              {permissionPicker}
+            </div>
+          </CfgRow>
+        )}
         <CfgRow label={tr('channels.agent.project')}>
           {projectOptions.length ? (
             <FolderPicker
@@ -1436,27 +1482,44 @@ export function AgentDialog({
       <button type="submit" hidden />
     </form>
   )
+  const modeField = (
+    <Segmented
+      label={tr('channels.agent.mode')}
+      value={mode}
+      options={[
+        { value: 'per-task', label: tr('channels.agent.mode.perTask') },
+        { value: 'shared', label: tr('channels.agent.mode.shared') },
+      ]}
+      onChange={v => {
+        setMode(v)
+        unmark('mode')
+      }}
+    />
+  )
+  const dirName = projectOptions.find(option => option.value === projectId)?.label
   /** 高级：工作方式、Git 副本、同目录、执行机、工具（整页里一直展开） */
   const advancedEl = () => (
-    <div className="flex flex-col gap-3 px-4 pb-3">
-      <div className="flex items-center gap-3">
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-list text-fg">{tr('channels.agent.mode')}</span>
-          <span className="text-meta text-fg-muted">{tr('channels.agent.modeHint')}</span>
-        </span>
-        <Segmented
-          label={tr('channels.agent.mode')}
-          value={mode}
-          options={[
-            { value: 'per-task', label: tr('channels.agent.mode.perTask') },
-            { value: 'shared', label: tr('channels.agent.mode.shared') },
-          ]}
-          onChange={v => {
-            setMode(v)
-            unmark('mode')
-          }}
-        />
-      </div>
+    <div className={page ? 'member-work' : 'flex flex-col gap-3 px-4 pb-3'}>
+      {page ? (
+        <>
+          <h3 className="member-section-title">
+            <Workflow />
+            {tr('channels.agent.mode')}
+          </h3>
+          <div className="member-session">
+            {modeField}
+            <p className="mt-2.5 text-meta text-fg-muted">{tr(`channels.memberPage.${mode}`)}</p>
+          </div>
+        </>
+      ) : (
+        <div className="flex items-center gap-3">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-list text-fg">{tr('channels.agent.mode')}</span>
+            <span className="text-meta text-fg-muted">{tr('channels.agent.modeHint')}</span>
+          </span>
+          {modeField}
+        </div>
+      )}
       <AiFilled field={tr('channels.agent.mode')} reason={ai.mode} />
       {mode === 'per-task' && !copyId && machineOf(projectId) === 'local' && (
         <label className="flex items-center gap-3">
@@ -1471,7 +1534,9 @@ export function AgentDialog({
         <div className="flex items-center gap-3">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-list text-fg">{tr('channels.agent.sameDir')}</span>
-            <span className="text-meta text-fg-muted">{tr('channels.agent.sameDirHint')}</span>
+            <span className="text-meta text-fg-muted">
+              {page ? tr(`channels.memberPage.${sameDir}`) : tr('channels.agent.sameDirHint')}
+            </span>
           </span>
           <Select
             label={tr('channels.agent.sameDir')}
@@ -1490,7 +1555,11 @@ export function AgentDialog({
         <div className="flex items-center gap-3">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-list text-fg">{tr('channels.agent.workDir')}</span>
-            <span className="text-meta text-fg-muted">{tr('channels.agent.workDirHint')}</span>
+            <span className="text-meta text-fg-muted">
+              {page && dirName
+                ? tr(pinDir ? 'channels.memberPage.pin' : 'channels.memberPage.follow', { folder: dirName })
+                : tr('channels.agent.workDirHint')}
+            </span>
           </span>
           <Select
             label={tr('channels.agent.workDir')}
@@ -1524,9 +1593,7 @@ export function AgentDialog({
           />
         </div>
       )}
-      {!editing?.bound && (
-        <MemberTools engine={engine} projectId={projectId} value={tools ?? null} onChange={setTools} />
-      )}
+      {!page && toolsField}
     </div>
   )
 
@@ -1568,66 +1635,95 @@ export function AgentDialog({
   useEffect(() => (page ? () => channelActions.setMemberDirty(false) : undefined), [page])
   const leaveAsk = useChannels(s => (page ? s.memberLeave : null))
 
-  return page ? (
-    <div data-member-form="" className="flex flex-col gap-4 pb-16">
-      <div className="grid items-start gap-4 @[880px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <section className="rounded-xl border border-line-card bg-surface">{formEl()}</section>
-        <div className="flex flex-col gap-4">
-          <section className="rounded-xl border border-line-card bg-surface py-3">{advancedEl()}</section>
-          <section className="rounded-xl border border-line-card bg-surface">
-            <MemberLimitsCard
-              value={limits}
-              onChange={setLimits}
-              engine={engine}
-              block={limitBlock(machineOf(projectId), engine, source === 'platform')}
-            />
-          </section>
-        </div>
-      </div>
-      {error && (
-        <p role="alert" className="text-meta break-words text-danger">
-          {error}
-        </p>
-      )}
-      {(changedCount > 0 || leaveAsk) && (
-        <div
-          data-member-unsaved=""
-          className="pop-in sticky bottom-3 z-10 mx-auto flex max-w-full items-center gap-3 rounded-xl border border-line-card bg-popover py-1.5 pr-1.5 pl-4 text-ui shadow-menu"
-        >
-          <span className="min-w-0 truncate text-fg-secondary">
-            {leaveAsk ? tr('channels.memberPage.leaveAsk') : tr('channels.memberPage.unsaved', { n: changedCount })}
-          </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => (leaveAsk ? channelActions.answerMemberLeave(true) : onRevert?.())}
-            className="press h-8 shrink-0 rounded-md px-3 text-ui text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
-          >
-            {tr(leaveAsk ? 'channels.memberPage.discardLeave' : 'channels.memberPage.revert')}
-          </button>
-          {leaveAsk ? (
-            <button
-              type="button"
-              onClick={() => channelActions.answerMemberLeave(false)}
-              className="press h-8 shrink-0 rounded-md bg-primary px-3.5 text-ui font-medium text-primary-fg"
+  if (renderPage) {
+    const block = limitBlock(machineOf(projectId), engine, source === 'platform')
+    const platformModel =
+      block === 'noCost' && sourceCtx.email && ready.some(e => e.id === engine)
+        ? modelForSource(engine, 'platform', model, sourceCtx, ownModels)
+        : ''
+    // 绑定已有会话的成员没有工具卡，守则放到工作方式下面。
+    const budgetCard = (
+      <section className="member-panel member-budget">
+        <MemberLimitsCard
+          value={limits}
+          onChange={setLimits}
+          engine={engine}
+          block={block}
+          onSwitchPlatform={
+            platformModel
+              ? () => pickChoice({ engine, channel: 'platform', model: platformModel, providerId: null })
+              : undefined
+          }
+        />
+      </section>
+    )
+    // 收起守则和工具时两排对齐，展开时各栏按内容独立排列。
+    const pairRows = block && !editing?.bound && !tools && mode === 'shared' && !copyId && !instructions.includes('\n')
+    return renderPage({
+      profile: avatarPreview,
+      editProfile: (nextName, nextAvatar) => {
+        setName(nextName)
+        if (nextAvatar) setAvatar(nextAvatar)
+      },
+      settings: (
+        <div data-member-form="" className="flex flex-col gap-5 pb-10">
+          <div className={cn('member-grid', pairRows && 'member-grid-paired')}>
+            <div className="member-stack">
+              <section className="member-panel member-basic">{formEl()}</section>
+              {toolsField && budgetCard}
+            </div>
+            <div className="member-stack">
+              <section className="member-panel member-behavior">{advancedEl()}</section>
+              {toolsField ? <section className="member-panel">{toolsField}</section> : budgetCard}
+            </div>
+          </div>
+          {error && (
+            <p role="alert" className="text-meta break-words text-danger">
+              {error}
+            </p>
+          )}
+          {(changedCount > 0 || leaveAsk) && (
+            <div
+              data-member-unsaved=""
+              className="pop-in sticky bottom-3 z-10 mx-auto flex max-w-full items-center gap-3 rounded-xl border border-line-card bg-popover py-1.5 pr-1.5 pl-4 text-ui shadow-menu"
             >
-              {tr('channels.memberPage.stay')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-member-submit=""
-              disabled={busy || !canSave || changedCount === 0}
-              onClick={submit}
-              className="press h-8 shrink-0 rounded-md bg-primary px-3.5 text-ui font-medium text-primary-fg disabled:opacity-50"
-            >
-              {tr('channels.dialog.save')}
-            </button>
+              <span className="min-w-0 truncate text-fg-secondary">
+                {leaveAsk ? tr('channels.memberPage.leaveAsk') : tr('channels.memberPage.unsaved', { n: changedCount })}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => (leaveAsk ? channelActions.answerMemberLeave(true) : onRevert?.())}
+                className="press h-8 shrink-0 rounded-md px-3 text-ui text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
+              >
+                {tr(leaveAsk ? 'channels.memberPage.discardLeave' : 'channels.memberPage.revert')}
+              </button>
+              {leaveAsk ? (
+                <button
+                  type="button"
+                  onClick={() => channelActions.answerMemberLeave(false)}
+                  className="press h-8 shrink-0 rounded-md bg-primary px-3.5 text-ui font-medium text-primary-fg"
+                >
+                  {tr('channels.memberPage.stay')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-member-submit=""
+                  disabled={busy || !canSave || changedCount === 0}
+                  onClick={submit}
+                  className="press h-8 shrink-0 rounded-md bg-primary px-3.5 text-ui font-medium text-primary-fg disabled:opacity-50"
+                >
+                  {tr('channels.dialog.save')}
+                </button>
+              )}
+            </div>
           )}
         </div>
-      )}
-    </div>
-  ) : (
+      ),
+    })
+  }
+  return (
     <FormShell
       label={editing ? tr('channels.agent.editTitle', { name: editing.name }) : tr('channels.agent.addTitle')}
       dirty={dirty || !!pickRole.trim()}

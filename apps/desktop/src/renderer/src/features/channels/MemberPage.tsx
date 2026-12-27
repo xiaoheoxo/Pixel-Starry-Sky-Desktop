@@ -1,7 +1,7 @@
 // AI 成员整页（docs/ui/member-page.md §2.1、§2.2）：频道页中间代替时间线。头部、设置 / 动态两个页签；
 // 设置就是成员表单的整页模式（AgentDialog page），动态是用量和它在各个频道接过的活
 import { useMemo, useState } from 'react'
-import { ArrowUpRight, Copy, Ellipsis, MessageSquare, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, Copy, Ellipsis, MessageSquare, Pencil, Trash2, X } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage, type TranslationKey } from '@/i18n/core'
 import { relativeTime } from '@/features/engine/labels'
@@ -11,7 +11,17 @@ import { IconButton } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { cn } from '@/ui/cn'
-import type { AgentMember, Channel, ChannelTask, ChannelTaskStatus } from '../../../../shared/types/channels'
+import type {
+  AgentAvatar,
+  AgentMember,
+  Channel,
+  ChannelTask,
+  ChannelTaskStatus,
+} from '../../../../shared/types/channels'
+import { FormShell, CloseButton } from './AgentFormParts'
+import { AvatarEditorButton } from './AvatarPicker'
+import { defaultAvatar } from '../../../../shared/channels/avatar'
+import './memberPage.css'
 import { agentMeta, MemberAvatar } from './ChannelMessage'
 import { AgentDialog } from './ChannelDialogs'
 import { DayBars, UsageCells } from './ChannelMembers'
@@ -39,11 +49,13 @@ export function MemberPage({ id }: { id: string }) {
   const member = useChannels(s => s.members.find((m): m is AgentMember => m.kind === 'agent' && m.id === id))
   const channels = useChannels(s => s.channels)
   const selectedId = useChannels(s => s.selectedId)
-  const [tab, setTab] = useState<Tab>('settings')
+  const [selectedTab, setTab] = useState<Tab>('settings')
+  // 离开确认和保存条都在表单里，从动态离开时也要让确认按钮可见。
+  const tab = useChannels(s => s.memberLeave) ? 'settings' : selectedTab
   // 撤销修改、保存后换 key 重新挂载表单
   const [rev, setRev] = useState(0)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const [dialog, setDialog] = useState<'delete' | 'duplicate' | null>(null)
+  const [dialog, setDialog] = useState<'delete' | 'duplicate' | 'profile' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inChannels = useMemo(
@@ -99,84 +111,115 @@ export function MemberPage({ id }: { id: string }) {
   ]
     .filter(Boolean)
     .join(' · ')
-  const duty = config.instructions.trim().split(/\r?\n/)[0]
   // 设置变了（别处保存、快捷菜单）就重新挂载表单；「今天放开」只改 capLiftedOn，不打断正在改的表单
   const { capLiftedOn: _lifted, ...formConfig } = config
   const formKey = JSON.stringify(formConfig)
   return (
     <Shell label={tr('channels.memberPage.label', { name: member.name })} onClose={close}>
-      <header className="shrink-0 border-b border-line-subtle px-6 pt-1">
-        <div className="flex min-w-0 items-center gap-3">
-          <MemberAvatar member={member} size={44} />
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-baseline gap-2">
-              <h2 className="truncate text-[17px] font-semibold text-fg">{member.name}</h2>
-              <span className="shrink-0 truncate text-meta text-fg-faint">{agentMeta(member)}</span>
+      <AgentDialog
+        key={`${rev}:${formKey}`}
+        channel={null}
+        editing={config}
+        others={[]}
+        onClose={() => {}}
+        onRevert={() => setRev(n => n + 1)}
+        renderPage={({ profile, editProfile, settings }) => (
+          <>
+            <header className="member-heading shrink-0">
+              <div className="flex min-w-0 items-center gap-3">
+                <button
+                  type="button"
+                  className="shrink-0 rounded-md"
+                  aria-label={tr('channels.avatar.change')}
+                  onClick={() => setDialog('profile')}
+                >
+                  <MemberAvatar member={profile} size={48} />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-1">
+                    <h2
+                      className="max-w-[70%] shrink-0 truncate text-[20px] font-semibold text-fg"
+                      title={profile.name}
+                    >
+                      {profile.name}
+                    </h2>
+                    <IconButton
+                      icon={Pencil}
+                      label={tr('channels.memberPage.editProfile')}
+                      size={24}
+                      iconSize={14}
+                      onClick={() => setDialog('profile')}
+                    />
+                    <span className="ml-1 min-w-0 truncate text-meta text-fg-muted">{agentMeta(member)}</span>
+                  </div>
+                  <p className="mt-0.5 truncate text-meta text-fg-muted" title={sub}>
+                    {sub}
+                  </p>
+                  <MemberCapLine config={config} spent={member.usage?.today.costUsd} />
+                </div>
+                {target && (
+                  <button
+                    type="button"
+                    onClick={message}
+                    aria-label={tr('channels.memberPage.message')}
+                    className="press flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-subtle px-2 @[500px]:px-3 text-ui text-fg-secondary hover:bg-hover hover:text-fg"
+                  >
+                    <MessageSquare size={14} strokeWidth={1.5} />
+                    <span className="hidden @[500px]:inline">{tr('channels.memberPage.message')}</span>
+                  </button>
+                )}
+                <IconButton
+                  icon={Ellipsis}
+                  label={tr('channels.memberPage.more')}
+                  size={30}
+                  iconSize={15}
+                  onClick={e => {
+                    const r = e.currentTarget.getBoundingClientRect()
+                    setMenu({ x: r.right - 200, y: r.bottom + 4 })
+                  }}
+                />
+              </div>
+              <div role="tablist" className="mt-3 flex gap-6 border-b border-line-card">
+                {(['settings', 'activity'] as const).map(t => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === t}
+                    onClick={() => setTab(t)}
+                    className={cn(
+                      '-mb-px border-b-2 pt-1 pb-2.5 text-ui',
+                      tab === t
+                        ? 'border-accent font-medium text-fg'
+                        : 'border-transparent text-fg-muted hover:text-fg',
+                    )}
+                  >
+                    {tr(`channels.memberPage.tab.${t}`)}
+                  </button>
+                ))}
+              </div>
+            </header>
+
+            <div className="selectable min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+              <div className="member-content @container/form">
+                {/* 切到动态时表单留着（藏起来），没保存的改动不丢 */}
+                <div hidden={tab !== 'settings'}>{settings}</div>
+                {tab === 'activity' && <MemberActivity member={member} inChannels={inChannels} />}
+              </div>
             </div>
-            {duty && (
-              <p className="truncate text-meta text-fg-secondary" title={duty}>
-                {duty}
-              </p>
+            {dialog === 'profile' && (
+              <ProfileDialog
+                member={profile}
+                onApply={(name, avatar) => {
+                  editProfile(name, avatar)
+                  setTab('settings')
+                }}
+                onClose={() => setDialog(null)}
+              />
             )}
-            <p className="truncate text-label text-fg-faint">{sub}</p>
-            <MemberCapLine config={config} spent={member.usage?.today.costUsd} />
-          </div>
-          {target && (
-            <button
-              type="button"
-              onClick={message}
-              className="press flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-ui text-fg-secondary hover:bg-hover hover:text-fg"
-            >
-              <MessageSquare size={14} strokeWidth={1.5} />
-              {tr('channels.memberPage.message')}
-            </button>
-          )}
-          <IconButton
-            icon={Ellipsis}
-            label={tr('channels.memberPage.more')}
-            size={30}
-            iconSize={15}
-            onClick={e => {
-              const r = e.currentTarget.getBoundingClientRect()
-              setMenu({ x: r.right - 200, y: r.bottom + 4 })
-            }}
-          />
-        </div>
-        <div role="tablist" className="mt-2 flex gap-5">
-          {(['settings', 'activity'] as const).map(t => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={cn(
-                '-mb-px border-b-2 pt-1 pb-2 text-ui',
-                tab === t ? 'border-accent font-medium text-fg' : 'border-transparent text-fg-muted hover:text-fg',
-              )}
-            >
-              {tr(`channels.memberPage.tab.${t}`)}
-            </button>
-          ))}
-        </div>
-      </header>
-      <div className="@container selectable min-h-0 flex-1 overflow-y-auto px-6 pt-4 [scrollbar-width:thin]">
-        <div className="mx-auto max-w-[1040px]">
-          {/* 切到动态时表单留着（藏起来），没保存的改动不丢 */}
-          <div hidden={tab !== 'settings'}>
-            <AgentDialog
-              key={`${rev}:${formKey}`}
-              page
-              channel={null}
-              editing={config}
-              others={[]}
-              onClose={() => {}}
-              onRevert={() => setRev(n => n + 1)}
-            />
-          </div>
-          {tab === 'activity' && <MemberActivity member={member} inChannels={inChannels} />}
-        </div>
-      </div>
+          </>
+        )}
+      />
       {menu && (
         <ActionMenu
           x={menu.x}
@@ -232,13 +275,82 @@ export function MemberPage({ id }: { id: string }) {
   )
 }
 
+/** 名字和头像一起写回表单草稿，仍由整页的保存、撤销和离开确认处理。 */
+function ProfileDialog({
+  member,
+  onApply,
+  onClose,
+}: {
+  member: AgentMember
+  onApply: (name: string, avatar?: AgentAvatar) => void
+  onClose: () => void
+}) {
+  useI18n()
+  const [name, setName] = useState(member.name)
+  const [avatar, setAvatar] = useState<AgentAvatar>()
+  const label = tr('channels.memberPage.editProfile')
+  return (
+    <FormShell label={label} dirty={false} busy={false} onClose={onClose}>
+      <form
+        className="flex flex-col gap-5 p-5"
+        onSubmit={e => {
+          e.preventDefault()
+          if (!name.trim()) return
+          onApply(name.trim(), avatar)
+          onClose()
+        }}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-section font-semibold">{label}</h3>
+          <CloseButton onClick={onClose} />
+        </div>
+        <div className="flex items-center gap-4">
+          <AvatarEditorButton
+            member={{ ...member, name, avatar: avatar ?? member.avatar }}
+            value={avatar ?? member.avatar ?? defaultAvatar(name)}
+            size={44}
+            onChange={setAvatar}
+            layer="dialog"
+          />
+          <input
+            autoFocus
+            data-member-name=""
+            value={name}
+            maxLength={40}
+            aria-label={tr('channels.agent.name')}
+            placeholder={tr('channels.agent.namePlaceholder')}
+            onChange={e => setName(e.target.value)}
+            className="h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-3 text-ui outline-none focus:border-accent-line focus:ring-2 focus:ring-composer-ring"
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            className="press h-8 rounded-md px-3 text-ui text-fg-muted hover:bg-hover"
+            onClick={onClose}
+          >
+            {tr('channels.dialog.cancel')}
+          </button>
+          <button
+            type="submit"
+            disabled={!name.trim()}
+            className="press h-8 rounded-md bg-primary px-3 text-ui font-medium text-primary-fg disabled:opacity-50"
+          >
+            {tr('channels.detail.done')}
+          </button>
+        </div>
+      </form>
+    </FormShell>
+  )
+}
+
 function Shell({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <section
       aria-label={label}
       data-member-page=""
       data-channel-panel=""
-      className="conversation-view flex min-w-[360px] flex-1 flex-col"
+      className="conversation-view @container flex min-w-[360px] flex-1 flex-col"
     >
       <div className="flex h-11 shrink-0 items-center justify-end px-3">
         <IconButton icon={X} label={tr('channels.memberPage.close')} size={28} iconSize={15} onClick={onClose} />
