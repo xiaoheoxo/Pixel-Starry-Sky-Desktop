@@ -204,8 +204,8 @@ function ChatCodeBlock({ code, lang }: { code: string; lang: string | null }) {
   return <CodeBlock code={code} lang={lang} run={command && onRun ? { command, onRun } : undefined} />
 }
 
-/** 流式时不带公式和路径链接，插件固定不变 */
-const STREAM_REMARK_PLUGINS: PluggableList = [remarkAlerts, remarkGfm, remarkCjkStrong, remarkBreaks]
+const BASE_PLUGINS: PluggableList = [remarkAlerts, remarkGfm, remarkCjkStrong]
+const CHAT_PLUGINS: PluggableList = [...BASE_PLUGINS, remarkBreaks]
 
 /**
  * 流式时一块（空行之间的一段）超过这个长度就不解析 Markdown，按纯文字显示。
@@ -214,12 +214,35 @@ const STREAM_REMARK_PLUGINS: PluggableList = [remarkAlerts, remarkGfm, remarkCjk
  */
 const STREAM_MARKDOWN_LIMIT = 8000
 
-/** 流式时一个已写完的块：文字不变就不重新解析；超长的块按纯文字显示 */
-const StreamChunk = memo(function StreamChunk({ text }: { text: string }) {
-  if (text.length > STREAM_MARKDOWN_LIMIT) return <p className="whitespace-pre-wrap">{text}</p>
+/** 流式按块、完成后按全文共用同一套公式规则。已写完的块只在 KaTeX 首次加载完成时需要重画。 */
+const MarkdownChunk = memo(function MarkdownChunk({
+  text,
+  streaming = false,
+  document,
+  visualAnswers,
+}: {
+  text: string
+  streaming?: boolean
+  document?: boolean
+  visualAnswers?: boolean
+}) {
+  const plain = streaming && text.length > STREAM_MARKDOWN_LIMIT
+  const math = useMathPlugins(!plain && hasMath(text))
+  if (plain) return <p className="whitespace-pre-wrap">{text}</p>
+  const remark = math
+    ? [...BASE_PLUGINS, ...math.remark, ...(document ? [] : [remarkBreaks])]
+    : document
+      ? BASE_PLUGINS
+      : CHAT_PLUGINS
+  const rehype = document ? [...(math?.rehype ?? []), rehypeSourceLines, rehypeHeadingIds] : math?.rehype
   return (
-    <ReactMarkdown remarkPlugins={STREAM_REMARK_PLUGINS} components={components} urlTransform={keepLocalPaths}>
-      {text}
+    <ReactMarkdown
+      remarkPlugins={remark}
+      rehypePlugins={rehype}
+      components={visualAnswers && !document ? visualComponents : components}
+      urlTransform={keepLocalPaths}
+    >
+      {math ? normalizeMath(text, streaming) : text}
     </ReactMarkdown>
   )
 })
@@ -273,10 +296,10 @@ function StreamingBody({ text, box }: { text: string; box: RefObject<HTMLDivElem
     <PathLinksContext.Provider value={null}>
       <StreamingContext.Provider value={true}>
         {completed.map((block, i) => (
-          <StreamChunk key={i} text={block} />
+          <MarkdownChunk key={i} text={block} streaming />
         ))}
         {tail.trim() === '' ? null : tail.length <= STREAM_MARKDOWN_LIMIT ? (
-          <StreamChunk text={tail} />
+          <MarkdownChunk text={tail} streaming />
         ) : (
           <p className="whitespace-pre-wrap">…{tail.slice(-STREAM_MARKDOWN_LIMIT)}</p>
         )}
@@ -294,41 +317,21 @@ export const Markdown = memo(function Markdown({
 }: {
   text: string
   className?: string
-  /** 回复还在输出：先不加路径链接和公式，等这条完成，免得内容变化时闪动；按空行分块，已写完的块不重新解析 */
+  /** 回复还在输出：按空行分块，公式闭合后就排版；路径链接等这条完成再查 */
   streaming?: boolean
   /** 文档模式（预览 .md 文件）：按标准 Markdown 不把单个换行当换行；块级元素带 data-line，标题带 id */
   document?: boolean
   visualAnswers?: boolean
 }) {
   useI18n()
-  // Codex 的文件引用换成链接（预览 .md 文件时按原文）
   const text = useMemo(() => (document ? raw : replaceCodexDirectives(raw, citationLink)), [raw, document])
-  // 公式：有公式标记时才加载 KaTeX，加载好之前按原文显示（docs/ui/content-highlight.md §2 I）；流式时不扫全文
-  const math = useMathPlugins(streaming ? false : hasMath(text))
-  const source = useMemo(() => (math ? normalizeMath(text) : text), [math, text])
-  // 提示块要在 remark-breaks 之前认出标记；remark-breaks：单个换行也换行（一行一个的列表、数字不会挤成一段）
-  const remarkPlugins = useMemo<PluggableList>(
-    () => [remarkAlerts, remarkGfm, remarkCjkStrong, ...(math?.remark ?? []), ...(document ? [] : [remarkBreaks])],
-    [math, document],
-  )
-  const rehypePlugins = useMemo<PluggableList | undefined>(
-    () => (document ? [...(math?.rehype ?? []), rehypeSourceLines, rehypeHeadingIds] : math?.rehype),
-    [math, document],
-  )
   const box = useRef<HTMLDivElement>(null)
   return (
     <div ref={box} className={cn(PROSE, className)}>
       {streaming ? (
         <StreamingBody text={text} box={box} />
       ) : (
-        <ReactMarkdown
-          remarkPlugins={remarkPlugins}
-          rehypePlugins={rehypePlugins}
-          components={visualAnswers && !document ? visualComponents : components}
-          urlTransform={keepLocalPaths}
-        >
-          {source}
-        </ReactMarkdown>
+        <MarkdownChunk text={text} document={document} visualAnswers={visualAnswers} />
       )}
     </div>
   )

@@ -7,28 +7,21 @@ import { hasMath, loadMath, normalizeMath } from './math'
 import { FOLD_HIGHLIGHT, foldSplit, shouldFold } from '../code/CodeBlock'
 import { MarkdownImageContext } from './MarkdownImage'
 
-const html = (text: string): string =>
+const html = (text: string, streaming = false): string =>
   renderToStaticMarkup(
     <I18nProvider>
-      <Markdown text={text} />
+      <Markdown text={text} streaming={streaming} />
     </I18nProvider>,
   )
 
 describe('中文加粗', () => {
-  const render = (text: string, streaming: boolean): string =>
-    renderToStaticMarkup(
-      <I18nProvider>
-        <Markdown text={text} streaming={streaming} />
-      </I18nProvider>,
-    )
-
   it.each([false, true])('中文标点后面紧跟文字也算加粗（流式 %s）', streaming => {
     for (const [text, bold] of [
       ['**提前刷新：**到期前换新令牌', '提前刷新：'],
       ['这是**「重点」**内容', '「重点」'],
       ['结果**很好。**下一步', '很好。'],
     ]) {
-      const out = render(text, streaming)
+      const out = html(text, streaming)
       expect(out).toContain(`<strong>${bold}</strong>`)
       expect(out).not.toContain('**')
     }
@@ -130,6 +123,23 @@ describe('公式标记', () => {
     expect(out).toContain('class="katex"')
     expect(out).toContain('katex-display')
     expect(out).not.toContain('\\(a^2')
+  })
+
+  it('流式渲染已闭合的块和尾段公式，半截分数等到结束标记再排版', async () => {
+    await loadMath()
+    const prefix = '\\[\nR=B\\log_2(1+S)\n\\]\n\n系数 \\(\\alpha\\) 和 $x_i$，'
+    const tail = '$$\n\\frac{1}{'
+    for (const text of [prefix, prefix + '\n' + tail, prefix + '\n' + tail + '2}\n$']) {
+      const partial = html(text, true)
+      expect(partial.match(/class="katex"/g)).toHaveLength(3)
+      expect(partial).not.toContain('katex-error')
+    }
+    const complete = prefix + '\n' + tail + '2}\n$$'
+    const streamed = html(complete, true)
+    const formulas = (markup: string) => markup.match(/<math\b[^>]*>[\s\S]*?<\/math>/g)
+    expect(formulas(streamed)).toHaveLength(4)
+    expect(formulas(streamed)).toEqual(formulas(html(complete)))
+    expect(streamed.match(/class="katex-display"/g)).toHaveLength(2)
   })
 
   it('KaTeX 样式和 rehype-katex 渲染用的是同一版（0.19 改了类名，混用时字号、分数线、框线全乱）', () => {

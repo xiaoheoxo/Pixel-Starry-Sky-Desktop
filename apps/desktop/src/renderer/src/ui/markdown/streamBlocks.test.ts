@@ -31,6 +31,16 @@ describe('splitStreamBlocks', () => {
     expect(r.tail).toBe('后')
   })
 
+  it('跨空行的公式不拆开，闭合后继续切块，内容替换后不保留未闭合状态', () => {
+    const split = createStreamSplitter()
+    for (const block of ['\\[\na+\n\nb\n\\]', '$$\na+\n\nb\n$$']) {
+      expect(split(block.slice(0, -1)).completed).toEqual([])
+      expect(split(block + '\n\n后文')).toEqual({ completed: [block + '\n\n'], tail: '后文' })
+    }
+    split('$$\n\n')
+    expect(split('文字\n\n后文').completed).toEqual(['文字\n\n'])
+  })
+
   it('围栏没闭合，从围栏起都是尾巴', () => {
     const r = splitStreamBlocks('前\n\n```\na\n\nb\n\nc')
     expect(r.completed).toEqual(['前\n\n'])

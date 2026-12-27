@@ -19,6 +19,7 @@ export function createStreamSplitter(): (text: string) => StreamBlocks {
   let hasContent = false // 当前块里是否已经有非空行；全是空行的不单独成块
   let fenceChar = ''
   let fenceLen = 0
+  let mathEnd = ''
   let pos = 0
   return text => {
     if (!text.startsWith(prev)) {
@@ -27,6 +28,7 @@ export function createStreamSplitter(): (text: string) => StreamBlocks {
       hasContent = false
       fenceChar = ''
       fenceLen = 0
+      mathEnd = ''
       pos = 0
     }
     prev = text
@@ -37,13 +39,19 @@ export function createStreamSplitter(): (text: string) => StreamBlocks {
       const line = text.slice(pos, nl).replace(/\r$/, '')
       const next = nl + 1
       const m = FENCE.exec(line)
-      if (fenceChar) {
+      if (mathEnd) {
+        if (line.includes(mathEnd)) mathEnd = ''
+      } else if (fenceChar) {
         // 闭合围栏：同样的字符、不短于开头、后面只能是空白
         if (m && m[1][0] === fenceChar && m[1].length >= fenceLen && m[2].trim() === '') fenceChar = ''
       } else if (m && !(m[1][0] === '`' && m[2].includes('`'))) {
         // 反引号围栏的说明文字里不能再有反引号，否则是行内代码
         fenceChar = m[1][0]
         fenceLen = m[1].length
+        hasContent = true
+      } else if (/^\s*(?:\\\[|\$\$)(?!.*(?:\\\]|\$\$))/.test(line)) {
+        // 独立公式里的空行也要留在同一块，等结束标记到达后一起排版。
+        mathEnd = line.trimStart().startsWith('$$') ? '$$' : '\\]'
         hasContent = true
       } else if (line.trim() === '') {
         if (hasContent) {

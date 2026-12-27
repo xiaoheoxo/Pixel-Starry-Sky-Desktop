@@ -9,6 +9,8 @@ export type PluggableList = NonNullable<Options['remarkPlugins']>
 const SINGLE = /(?<![\\$\w])\$(?![\s$])((?:\\.|[^$\\\n])+)(?<!\s)\$(?![\w$])/
 // 先认 $$…$$，里面的单个 $ 不再单独认
 const DOLLARS = new RegExp(`\\$\\$([\\s\\S]+?)\\$\\$|${SINGLE.source}`, 'g')
+// remark-math 会把没有闭合的独立 $$ 一直解析到文末。流式时先让它作为文字保留。
+const STREAM_DOLLARS = new RegExp(DOLLARS.source + '|\\$\\$', 'g')
 
 /** 有公式标记（$$、\(、\[、$…$）才需要加载；代码里的也算进来，加载了也不会把代码当公式 */
 export const hasMath = (text: string): boolean => /\$\$|\\\(|\\\[/.test(text) || SINGLE.test(text)
@@ -24,7 +26,7 @@ const gluedBlock = (body: string): boolean =>
  * \[…\] 换成独占几行的 $$ 块，\(…\)、$…$ 换成行内的 $$…$$（remark-math 认的写法）。
  * Markdown 会把 \( 当成转义的括号，所以要在解析之前换。
  */
-export function normalizeMath(text: string): string {
+export function normalizeMath(text: string, streaming = false): string {
   return text
     .split(CODE)
     .map((part, i) =>
@@ -33,10 +35,14 @@ export function normalizeMath(text: string): string {
         : part
             .replace(/\\\[([\s\S]+?)\\\]/g, (_m, body: string) => `\n$$\n${body.trim()}\n$$\n`)
             .replace(/\\\(([\s\S]+?)\\\)/g, (_m, body: string) => `$$${body.trim()}$$`)
-            .replace(DOLLARS, (whole, double: string | undefined, single: string | undefined) => {
-              if (single !== undefined) return `$$${single}$$`
-              return double && gluedBlock(double) ? `\n$$\n${double.trim()}\n$$\n` : whole
-            }),
+            .replace(
+              streaming ? STREAM_DOLLARS : DOLLARS,
+              (whole, double: string | undefined, single: string | undefined) => {
+                if (whole === '$$') return '\\$\\$'
+                if (single !== undefined) return `$$${single}$$`
+                return double && gluedBlock(double) ? `\n$$\n${double.trim()}\n$$\n` : whole
+              },
+            ),
     )
     .join('')
 }
@@ -81,8 +87,8 @@ const subscribe = (listener: () => void): (() => void) => {
 export function useMathPlugins(needed: boolean): MathPlugins | null {
   const ready = useSyncExternalStore(
     subscribe,
-    () => plugins,
-    () => plugins,
+    () => (needed ? plugins : null),
+    () => (needed ? plugins : null),
   )
   useEffect(() => {
     if (needed) void loadMath()
