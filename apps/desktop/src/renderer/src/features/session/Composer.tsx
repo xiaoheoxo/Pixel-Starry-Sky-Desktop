@@ -1653,13 +1653,11 @@ export function Composer({
           )}
 
           {live && optimizer.enabled && (
-            <span data-composer-fold className="contents">
+            <span data-composer-optimize data-composer-fold className="contents">
               <PromptOptimizeButton po={optimizer} text={text} />
             </span>
           )}
           {lean && autoHeightButton}
-
-          <div data-composer-fold className="flex-1" />
 
           {live ? (
             <>

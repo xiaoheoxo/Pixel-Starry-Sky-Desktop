@@ -199,15 +199,37 @@ export function ModelSourceMenu({
   const [accountMenu, setAccountMenu] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
   const quickAnchor = useRef<HTMLButtonElement>(null)
-  const currentList = live.channel === 'chatgpt' || live.channel === 'claude' ? accountLists[live.channel] : null
+  const quickLabel = useRef<HTMLSpanElement>(null)
+  const accountChannel = live.channel === 'chatgpt' || live.channel === 'claude' ? live.channel : null
+  const currentList = accountChannel && accountLists[accountChannel]
   const activeAccount = currentList?.accounts.find(a => a.id === (boundId(engineId) ?? currentList.current))
   // 本机成员和对话一样可以固定订阅。模板和绑定已有会话的成员不单独选账号。
   const canSelectAccount = !embedded || live.subscription !== undefined
+  // 成员弹窗还要在「跟随全局」和固定账号之间选择，只有发送框按账号数量隐藏入口。
+  const showQuick = embedded
+    ? canSelectAccount && !!currentList && !!(activeAccount || boundId(engineId))
+    : (currentList?.accounts.length ?? 0) > 1
   const accountLabel =
     embedded && !boundId(engineId)
       ? tr('accounts.follow')
       : activeAccount?.label || (activeAccount?.email ? maskEmail(activeAccount.email) : tr('accounts.unavailable'))
   const accountAnchor = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    if (!showQuick) setQuickOpen(false)
+    const button = quickAnchor.current
+    const slot = button?.parentElement
+    const label = quickLabel.current
+    if (embedded || !button || !slot || !label) return
+    // 收成头像时文字仍保留自然宽度，改备注、换模型或发送按钮出现时都能重新判断。
+    const measure = () => button.toggleAttribute('data-avatar-only', button.scrollWidth > slot.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(slot)
+    observer.observe(label)
+    return () => observer.disconnect()
+  }, [embedded, showQuick])
+
   // 菜单向上弹出，最高只到裁剪它的容器（窗格）顶部，不能按窗口顶部算：
   // 窗格在顶栏下面（分屏时可能更低），按窗口算时长菜单的上半截会被窗格裁掉。
   // 两栏也按窗格算：窗格放不下 640px（两边各留 8px）时按标签页显示；菜单横向挪进窗格里（Popover within）。
@@ -1377,12 +1399,10 @@ export function ModelSourceMenu({
 
   return (
     // min-w-0 / max-w-full：输入框窄时工具行不换行，模型名截短让出位置，右边的强度、上下文才不会被挤出去
-    <div className={cn('relative flex min-w-0 items-center', embedded && 'w-full')}>
-      {canSelectAccount &&
-        currentList &&
-        (activeAccount || boundId(engineId)) &&
-        (live.channel === 'chatgpt' || live.channel === 'claude') && (
-          <>
+    <div className={cn('relative flex min-w-0 items-center', embedded ? 'w-full' : 'flex-1 justify-end')}>
+      {showQuick && accountChannel && (
+        <>
+          <div className={embedded ? 'contents' : 'composer-account-slot flex min-w-8 flex-1 justify-end'}>
             <button
               type="button"
               data-session-account={boundId(engineId) ?? 'follow'}
@@ -1390,44 +1410,50 @@ export function ModelSourceMenu({
               ref={quickAnchor}
               className={cn(
                 TRIGGER,
-                'min-w-0 max-w-[45%]',
+                embedded ? 'min-w-0 max-w-[45%]' : 'shrink-0 overflow-hidden whitespace-nowrap',
                 (!activeAccount || activeAccount.status === 'expired') && 'text-warn',
               )}
               aria-haspopup="menu"
               aria-expanded={quickOpen}
+              aria-label={`${tr('modelChannels.menu.switchAccount')} · ${accountLabel}`}
               title={activeAccount?.email ? accountLabel + ' · ' + activeAccount.email : accountLabel}
               onClick={() => {
                 onOpenChange(false)
                 setQuickOpen(!quickOpen)
               }}
             >
-              {activeAccount && <AccountAvatar account={activeAccount} small />}
-              <span data-private="account" className="max-w-28 truncate">
+              {activeAccount ? (
+                <AccountAvatar account={activeAccount} small />
+              ) : (
+                !embedded && <TriangleAlert size={20} />
+              )}
+              <span ref={quickLabel} data-private="account" className={embedded ? 'max-w-28 truncate' : 'shrink-0'}>
                 {accountLabel}
               </span>
               <ChevronDown size={13} className="shrink-0 text-fg-muted" />
             </button>
-            <span className="h-3.5 w-px shrink-0 bg-line-strong" />
-            <Popover
-              open={quickOpen}
-              onClose={() => setQuickOpen(false)}
-              anchor={quickAnchor}
-              layer={embedded ? 'dialog' : 'page'}
-              side="top"
-              align="end"
-              offset={8}
-              className="max-h-[60vh] w-[360px] max-w-[90vw] overflow-y-auto"
-              role="menu"
-            >
-              {accountPicker(live.channel, () => setQuickOpen(false))}
-            </Popover>
-          </>
-        )}
+          </div>
+          <span className="h-3.5 w-px shrink-0 bg-line-strong" />
+          <Popover
+            open={quickOpen}
+            onClose={() => setQuickOpen(false)}
+            anchor={quickAnchor}
+            layer={embedded ? 'dialog' : 'page'}
+            side="top"
+            align="end"
+            offset={8}
+            className="max-h-[60vh] w-[360px] max-w-[90vw] overflow-y-auto"
+            role="menu"
+          >
+            {accountPicker(accountChannel, () => setQuickOpen(false))}
+          </Popover>
+        </>
+      )}
       <button
         ref={trigger}
         type="button"
         onClick={() => onOpenChange(!open)}
-        className={cn(TRIGGER, 'max-w-full')}
+        className={cn(TRIGGER, 'max-w-full', !embedded && 'min-w-0')}
         title={`${modelText} · ${channelText} · ${executorName(engineId)}`}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -1463,6 +1489,7 @@ export function ModelSourceMenu({
       <Popover
         open={open}
         onClose={() => onOpenChange(false)}
+        anchor={embedded ? undefined : trigger}
         side={embedded ? 'bottom' : 'top'}
         align={embedded ? 'start' : 'end'}
         offset={8}

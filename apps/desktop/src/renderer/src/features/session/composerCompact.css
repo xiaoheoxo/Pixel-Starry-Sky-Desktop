@@ -2,6 +2,73 @@
 .composer-area {
   container: composer / inline-size;
 }
+/* 模型和右侧工具优先，账号只用剩余空间。隐藏的文字仍参与 scrollWidth 测量。 */
+.composer-account-slot [data-session-account] {
+  padding-inline: 6px;
+}
+.composer-account-slot [data-avatar-only] {
+  /* 保留百分比，让收起的 ChatGPT 工具行按内容计算自然宽度，拉宽时能恢复全名。 */
+  flex-basis: min(32px, 100%);
+  border-radius: 50%;
+}
+.composer-account-slot [data-avatar-only] > :not(:first-child) {
+  visibility: hidden;
+}
+@container composer (width < 740px) {
+  .composer-toolbar:has(.composer-account-slot) {
+    gap: 2px;
+
+    & [data-quota-label],
+    & [data-context-percent] {
+      display: none;
+    }
+  }
+}
+@container composer (width < 640px) {
+  .composer-toolbar:has(.composer-account-slot) [data-composer-permission] button > span {
+    display: none;
+  }
+}
+@container composer (width < 560px) {
+  .composer-account-slot {
+    max-width: 32px;
+  }
+}
+@container composer (width < 510px) {
+  .composer-toolbar:has(.composer-account-slot) {
+    gap: 1px;
+
+    & [data-continue-last] {
+      display: none;
+    }
+    & button:not([data-session-account]) {
+      padding-inline: 4px;
+      gap: 3px;
+    }
+  }
+  /* 麦克风、发送和停止在工具行外，按它们实际留出的宽度收起次要按钮。 */
+  .composer-shell[data-composer-style='chatgpt']:not([data-composer-collapsed])
+    > .composer-toolbar:has(.composer-account-slot) {
+    container: composer-tools / inline-size;
+    flex-basis: 232px;
+    padding-inline: 6px 0;
+  }
+}
+@container composer-tools (width < 315px) {
+  [data-composer-optimize] {
+    display: none;
+  }
+}
+@container composer-tools (width < 285px) {
+  [data-composer-quota] {
+    display: none;
+  }
+}
+@container composer-tools (width < 253px) {
+  [data-context-trigger] {
+    display: none;
+  }
+}
 /* 完全放行提示按窗格宽度换行，保留完整操作文字。 */
 @container composer (width < 640px) {
   [data-full-access-strip] {
