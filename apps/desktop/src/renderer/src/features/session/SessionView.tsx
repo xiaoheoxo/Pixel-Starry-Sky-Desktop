@@ -626,7 +626,13 @@ function LiveSessionView({
         <span data-composer-extra-label>{tr('checkpoint.button')}</span>
       </button>
     ),
-    viewMode: <ViewModeButton onPick={showModeToast} />,
+    viewMode: (
+      <ViewModeButton
+        onPick={showModeToast}
+        visualAnswers={composer?.visualAnswers}
+        onVisualAnswers={!sessionId || record ? composer?.setVisualAnswers : undefined}
+      />
+    ),
     side: branch.sideChat && (
       <button
         type="button"
@@ -1059,7 +1065,12 @@ function LiveSessionView({
                   )}
                 </>
               ) : (
-                <WelcomeView live={composer} status={status} draftKey={draftKey} />
+                <WelcomeView
+                  live={composer}
+                  status={status}
+                  draftKey={draftKey}
+                  statusExtra={composerTools.shown.includes('viewMode') && toolNodes.viewMode}
+                />
               )}
             </main>
           </TraceContext.Provider>

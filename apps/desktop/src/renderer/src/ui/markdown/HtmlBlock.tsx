@@ -52,7 +52,8 @@ function HtmlFrame({
   const measure = useCallback(() => {
     const el = frame.current
     const page = el?.contentDocument
-    if (!el || !page || page.URL !== 'about:srcdoc') return false
+    // 刚切到含预览的会话时，观察器可能在 srcdoc 创建根元素之前触发。等 onLoad 再量。
+    if (!el || !page?.documentElement || page.URL !== 'about:srcdoc') return false
     // 先把框压到 0 再量：页面里的 100vh 跟着框高变，直接量会「量多少给多少、给了又更高」一路涨到上限
     const shown = el.style.height
     el.style.height = '0px'

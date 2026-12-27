@@ -13,7 +13,7 @@ function walk(node: Root | Element, visit: (el: Element) => void): void {
   }
 }
 
-function textOf(node: ElementContent): string {
+export function textOf(node: ElementContent): string {
   if (node.type === 'text') return node.value
   if (node.type === 'element') return node.children.map(textOf).join('')
   return ''

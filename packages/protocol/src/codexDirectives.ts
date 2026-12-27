@@ -15,10 +15,16 @@ const CODE = /((?<=^|\n)[ \t]*```[\s\S]*?(?:\n[ \t]*```|$)|(?<=^|\n)[ \t]*~~~[\s
 const MARK = /(?<!:)(:{1,3})(codex-file-citation|codex-followup)(?=[[{])/g
 const KEY = /[A-Za-z0-9_-]+/y
 const BARE = /[^ \t}\r\n]+/y
+const VISUALIZE = /^\uE200visualize\uE202(\{[^\r\n\uE201]*\})\uE201$/gm
 
 /** 把文字里的 Codex 行内标记换掉：文件引用换成 cite 的结果，下一步建议只留文字；没有标记时原样返回 */
 export function replaceCodexDirectives(text: string, cite: (c: CodexCitation) => string): string {
-  if (!text.includes('codex-file-citation') && !text.includes(':codex-followup[')) return text
+  if (
+    !text.includes('codex-file-citation') &&
+    !text.includes(':codex-followup[') &&
+    !text.includes('\uE200visualize\uE202')
+  )
+    return text
   return text
     .split(CODE)
     .map((part, i) => (i % 2 === 1 ? part : replacePart(part, cite)))
@@ -48,7 +54,19 @@ function replacePart(text: string, cite: (c: CodexCitation) => string): string {
     out += text.slice(from, m.index) + replacement
     from = MARK.lastIndex = parsed.end
   }
-  return from ? out + text.slice(from) : text
+  const result = from ? out + text.slice(from) : text
+  // Visualize 产物沿用本地文件引用，聊天正文不加载、执行片段里的脚本。
+  if (!result.includes('\uE200visualize\uE202')) return result
+  return result.replace(VISUALIZE, (raw, json: string) => {
+    let path: unknown
+    try {
+      path = JSON.parse(json)?.path
+    } catch {
+      return raw
+    }
+    if (typeof path !== 'string' || !/^(?:[a-z]:[\\/]|\/(?![\\/]))[^\p{Cc}]+\.html$/iu.test(path)) return raw
+    return cite({ path, attributes: { path, purpose: 'output' } })
+  })
 }
 
 /** 从 [ 或 { 开始解析：[文字]（只有下一步建议有）+ {属性}；值不能跨行，属性不能重复 */

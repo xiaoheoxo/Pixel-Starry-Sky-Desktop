@@ -501,6 +501,7 @@ export class HostBranch {
       ...source,
       id: randomUUID(),
       ultrafast: false,
+      visualAnswers: false,
       engineSessionId,
       engineSessions: {
         [source.engine]: {

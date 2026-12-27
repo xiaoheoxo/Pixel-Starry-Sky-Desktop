@@ -18,15 +18,9 @@ import { SvgBlock } from './SvgBlock'
 import { MermaidBlock, StreamingContext } from './MermaidBlock'
 import { createStreamSplitter, type StreamBlocks } from './streamBlocks'
 import { createTailThrottle, type TailThrottle } from './tailThrottle'
-import { rehypeHeadingIds, rehypeSourceLines } from './document'
-import type { Element, ElementContent } from 'hast'
-
-/** 取出 hast 节点里的全部文字（代码块的原文） */
-function textOf(node: ElementContent): string {
-  if (node.type === 'text') return node.value
-  if (node.type === 'element') return node.children.map(textOf).join('')
-  return ''
-}
+import { rehypeHeadingIds, rehypeSourceLines, textOf } from './document'
+import { VisualTable } from './VisualTable'
+import type { Element } from 'hast'
 
 /** ```lang 围起来的代码块 → <pre><code class="language-lang">；取出语言和原文交给 CodeBlock 高亮 */
 function fencedCode(pre: Element | undefined): { code: string; lang: string | null } {
@@ -53,6 +47,12 @@ function onlyImages(node: Element | undefined): boolean {
   }
   return images >= 2
 }
+
+const MarkdownTable: NonNullable<Components['table']> = ({ node, ...props }) => (
+  <div data-line={lineOf(node)} className="my-3 max-w-full overflow-x-auto rounded-lg border border-line-card">
+    <table {...{ ...props, 'data-line': undefined }} />
+  </div>
+)
 
 const components: Components = {
   // 链接：项目里的文件在软件里打开，其余在新窗口打开（主进程交给系统浏览器，只放行 http / https）
@@ -85,11 +85,7 @@ const components: Components = {
     return <blockquote data-line={line}>{children}</blockquote>
   },
   // 表格（docs/ui/markdown-table.md）：圆角外框占满整行，列宽按内容分；内容更宽时在框里横向滚动
-  table: ({ node, ...props }) => (
-    <div data-line={lineOf(node)} className="my-3 max-w-full overflow-x-auto rounded-lg border border-line-card">
-      <table {...{ ...props, 'data-line': undefined }} />
-    </div>
-  ),
+  table: MarkdownTable,
   // 代码块：语言标题栏 + 复制按钮 + 语法高亮（docs/ui/code-highlight.md）
   pre: ({ node }) => {
     const { code, lang } = fencedCode(node)
@@ -108,6 +104,15 @@ const components: Components = {
       )
     return line === undefined ? block : <div data-line={line}>{block}</div>
   },
+}
+
+const visualComponents: Components = {
+  ...components,
+  table: props => (
+    <VisualTable node={props.node}>
+      <MarkdownTable {...props} />
+    </VisualTable>
+  ),
 }
 
 /** 正文 Markdown：14px / 1.7；行内代码偏暖色（参考 Mirasim / Claude）；代码块见 CodeBlock；表格圆角外框、只留横线。只用设计变量 */
@@ -285,6 +290,7 @@ export const Markdown = memo(function Markdown({
   className,
   streaming,
   document,
+  visualAnswers,
 }: {
   text: string
   className?: string
@@ -292,6 +298,7 @@ export const Markdown = memo(function Markdown({
   streaming?: boolean
   /** 文档模式（预览 .md 文件）：按标准 Markdown 不把单个换行当换行；块级元素带 data-line，标题带 id */
   document?: boolean
+  visualAnswers?: boolean
 }) {
   useI18n()
   // Codex 的文件引用换成链接（预览 .md 文件时按原文）
@@ -317,7 +324,7 @@ export const Markdown = memo(function Markdown({
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
           rehypePlugins={rehypePlugins}
-          components={components}
+          components={visualAnswers && !document ? visualComponents : components}
           urlTransform={keepLocalPaths}
         >
           {source}

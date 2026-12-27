@@ -58,6 +58,39 @@ describe('中文加粗', () => {
   })
 })
 
+describe('可视化回答', () => {
+  const data = '|月份|本期|上期|\n|---|---|---|\n|一月|12%|0%|\n|二月|**15%**|−3%|'
+  const render = (text: string, options = {}) =>
+    renderToStaticMarkup(
+      <I18nProvider>
+        <Markdown text={text} visualAnswers {...options} />
+      </I18nProvider>,
+    )
+
+  it('仅开启后的完整回答增强表格，保留百分号和负号，流式、文档和默认显示不变', () => {
+    const chart = render(data)
+    expect(chart).toContain('data-visual-table')
+    expect(chart).toContain('aria-valuetext="二月 · 本期 15%, 上期 −3%"')
+    for (const original of [html(data), render(data, { streaming: true }), render(data, { document: true })]) {
+      expect(original).not.toContain('data-visual-table')
+      expect(original).toContain('<table')
+    }
+  })
+
+  it('单位冲突、缺项、链接、超长表格不猜测或丢失内容', () => {
+    for (const text of [
+      data.replace('12%', '12'),
+      data.replace('本期|上期', '延时(ms)|占用(MB)'),
+      data.replaceAll('%', '').replace('本期|上期', '延时 [ms]|占用 [MB]'),
+      data.replace('本期|上期', '本期（秒）|上期（秒）'),
+      data.replace('12%', ''),
+      data.replace('一月', '[一月](https://example.org)'),
+      data + Array.from({ length: 47 }, (_, i) => '\n|' + i + '|0%|0%|').join(''),
+    ])
+      expect(render(text)).toBe(html(text))
+  })
+})
+
 describe('提示块', () => {
   it('五种标记画成提示块，标记本身不显示', () => {
     for (const kind of ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']) {
@@ -226,6 +259,16 @@ describe('正文图片', () => {
 })
 
 describe('Codex 文件引用', () => {
+  it('Visualize 的本地片段沿用文件引用，不执行脚本，不替换代码示例或远程地址', () => {
+    const path = 'E:\\图表示例\\wave-form.html'
+    const marker = (file: string) => '\uE200visualize\uE202' + JSON.stringify({ path: file, mode: 'wide' }) + '\uE201'
+    const out = html(marker(path))
+    expect(out).toContain(`<span title="${path}">wave-form.html</span>`)
+    expect(out).not.toContain('<iframe')
+    expect(html('```\n' + marker(path) + '\n```')).toContain('\uE200visualize')
+    expect(html(marker('https://example.org/test.html'))).toContain('\uE200visualize')
+  })
+
   it('换成链接，文字是文件名；路径里的 \\ _ % # 原样留在地址里', () => {
     const path = 'D:\\学习资料\\论文\\修改稿\\03_数值算例_修改稿06_润色 %1 #2.docx'
     const out = html(`原文件未修改。\n\n:codex-file-citation{path="${path}" purpose="output"}`)

@@ -1,9 +1,9 @@
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, getLocale } from '../../../i18n/core'
-import { useLayoutEffect, useState, type KeyboardEvent } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { ChartColumn, ChartLine } from 'lucide-react'
 import { cn } from '@/ui'
-import { scrollPaneOf } from '@/ui/scrollInPane'
+import { usePlotWidth } from '@/ui/usePlotWidth'
 import { averageFirstToken, cacheHitRate, outputSpeed } from '@/features/usage/aggregate'
 import {
   formatFirstToken,
@@ -95,31 +95,6 @@ function bucketLabel(start: number, bucket: 'hour' | 'day'): string {
   ).format(new Date(start))
 }
 
-function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
-  // 元素存在 state 里：分项 / 合计换着挂载时，换了元素要重新量
-  const [el, setEl] = useState<T | null>(null)
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    if (!el) return
-    setWidth(el.clientWidth)
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth))
-    // 查看调用明细时，屏幕外的图表不用跟着窗口逐帧重绘。滚回图表前恢复测量。
-    const visible = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) observer.observe(el)
-        else observer.unobserve(el)
-      },
-      { root: scrollPaneOf(el), rootMargin: '64px 0px' },
-    )
-    visible.observe(el)
-    return () => {
-      visible.disconnect()
-      observer.disconnect()
-    }
-  }, [el])
-  return [setEl, width]
-}
-
 /** ← → Home End 换格，Esc 收起明细 */
 function moveHover(
   e: KeyboardEvent,
@@ -185,7 +160,7 @@ export function UsageChart({
   useI18n()
   const { style, view, hidden } = useChartPrefs()
   const keys = SERIES_KEYS.filter(k => !hidden.includes(k))
-  const [plotRef, width] = useWidth<HTMLDivElement>()
+  const [plotRef, width] = usePlotWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
   const n = buckets.length
   const last = n - 1
@@ -465,7 +440,7 @@ function SplitPanel({
   hoverTitle: string | undefined
   tickText: (i: number) => string
 }) {
-  const [plotRef, width] = useWidth<HTMLDivElement>()
+  const [plotRef, width] = usePlotWidth<HTMLDivElement>()
   const n = buckets.length
   const series: PlotSeries[] = [{ key: kind, color, value: b => b[kind] }]
   const scale = niceMax(Math.max(0, ...buckets.map(b => b[kind])))

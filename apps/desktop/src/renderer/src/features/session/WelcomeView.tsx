@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { FolderOpen, GitBranch } from 'lucide-react'
 import { isChatProject } from '@pixelsky/protocol'
 import { cn, Wordmark } from '@/ui'
@@ -28,10 +28,12 @@ import { useI18n } from '@/i18n/I18nProvider'
 export function WelcomeView({
   live,
   status,
+  statusExtra,
   draftKey,
 }: {
   live?: ComposerController
   status?: StatusBarController
+  statusExtra?: ReactNode
   draftKey?: string
 }) {
   const { text } = useI18n()
@@ -78,7 +80,14 @@ export function WelcomeView({
         </div>
         <div className="mt-7">
           <ComposerArea>
-            <Composer live={live} status={status} draftKey={draftKey} autoFocus={!!live} newTask />
+            <Composer
+              live={live}
+              status={status}
+              statusExtra={statusExtra}
+              draftKey={draftKey}
+              autoFocus={!!live}
+              newTask
+            />
           </ComposerArea>
         </div>
         {/* 开关显示时就占住这一行（关着时看不见）：开关时输入框不跳 */}

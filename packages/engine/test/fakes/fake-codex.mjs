@@ -23,6 +23,7 @@ if (process.env.FAKE_CODEX_REJECT_ASK && process.argv.includes('features.default
 }
 /** 攒着一起写：FAKE_CODEX_GOAL_GAP=0 时「一轮结束」和「目标接着开的下一轮」在同一个数据块里到 */
 let batching = null
+let visualizeReady = false
 const out = value =>
   batching ? batching.push(JSON.stringify(value)) : process.stdout.write(JSON.stringify(value) + '\n')
 const emit = (method, params) => out({ method, params })
@@ -513,18 +514,35 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     case 'configRequirements/read':
       response(m, { requirements: null })
       break
-    case 'skills/list':
+    case 'skills/list': {
+      const visualize = process.env.FAKE_CODEX_VISUALIZE
+      const delayed = visualize === 'delayed' && !visualizeReady
       response(m, {
         data: [
           {
             cwd: process.cwd(),
             skills: [
               { name: 'probe-skill', description: 'Original skill', path: process.cwd() + '/SKILL.md', enabled: true },
+              ...(visualize && !delayed
+                ? [
+                    {
+                      name: 'visualize:visualize',
+                      path: process.cwd() + '/visualize/SKILL.md',
+                      enabled: visualize !== 'disabled',
+                    },
+                  ]
+                : []),
             ],
           },
         ],
       })
+      if (delayed)
+        setTimeout(() => {
+          visualizeReady = true
+          emit('skills/changed', {})
+        }, 60)
       break
+    }
     case 'thread/start':
     case 'thread/resume':
       // FAKE_CODEX_ROUTING_FAIL_FILE：文件里的数字是还要报几次路由超时，新进程也接着数

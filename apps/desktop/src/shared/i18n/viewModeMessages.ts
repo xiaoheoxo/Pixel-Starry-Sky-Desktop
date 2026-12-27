@@ -34,4 +34,14 @@ export const viewModeMessages = {
   'viewMode.foldFailures': { zh: '折叠失败项', en: 'Fold failed steps' },
   'viewMode.foldFailuresOn': { zh: '展开过程后可查看', en: 'Expand the process to see failed steps' },
   'viewMode.foldFailuresOff': { zh: '收起过程时仍会显示', en: 'Keep failed steps visible when collapsed' },
+  'viewMode.visualAnswers': { zh: '可视化回答', en: 'Visual answers' },
+  'viewMode.visualHint': {
+    zh: '仅此会话 · 按需配图，数值表格可交互',
+    en: 'This chat only · Diagrams and interactive charts',
+  },
+  'visual.display': { zh: '数据视图', en: 'Data view' },
+  'visual.bars': { zh: '柱状图', en: 'Bars' },
+  'visual.lines': { zh: '折线图', en: 'Lines' },
+  'visual.table': { zh: '表格', en: 'Table' },
+  'visual.series': { zh: '显示的数据系列', en: 'Visible series' },
 } as const

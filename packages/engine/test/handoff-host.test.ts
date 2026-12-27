@@ -229,6 +229,27 @@ function setup(options: Partial<EngineHostOptions> = {}, seeds = false) {
   return { host, claude, codex, record, say, snap, users }
 }
 
+it('可视化回答随会话切换引擎，只给普通消息附上本轮偏好，原话和斜杠命令不变', async () => {
+  const { host, record, claude, codex, say, users } = setup()
+  await say('默认')
+  expect(claude.sessions[0].inputs).toEqual(['默认'])
+  await host.update(record.id, { visualAnswers: true })
+  const question = await say('对比两组数据')
+  expect(claude.sessions[0].inputs.at(-1)).toContain('Markdown 表格')
+  expect(users().at(-1)?.text).toBe('对比两组数据')
+  expect(host.createSession({ projectId: record.projectId }).visualAnswers).toBeUndefined()
+  expect((await host.forkSession(record.id, question)).record.visualAnswers).toBeFalsy()
+  await host.update(record.id, { engine: 'codex' })
+  await say('换种解释')
+  expect(host.open(record.id).record.visualAnswers).toBe(true)
+  expect(codex.sessions[0].inputs.at(-1)).not.toContain('仅本轮的排版偏好')
+  await say('/compact')
+  expect(codex.sessions[0].inputs.at(-1)).toBe('/compact')
+  await host.update(record.id, { visualAnswers: false })
+  await say('继续提问')
+  expect(codex.sessions[0].inputs.at(-1)).toBe('继续提问')
+})
+
 describe('跨引擎接力：换引擎', () => {
   it('没开始过的会话换引擎照旧：只改引擎，没有 engineSessions', async () => {
     const { host, record, snap } = setup()

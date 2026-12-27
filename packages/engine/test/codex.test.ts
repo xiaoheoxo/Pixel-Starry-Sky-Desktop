@@ -724,6 +724,39 @@ describe('Codex app-server adapter', () => {
     await host!.engines(true, true)
     expect((await codex()).configWarnings).toBeUndefined()
   })
+  it('可视化回答等到迟到的技能，自动前缀只发给 Codex，手动技能优先，关闭后恢复原文', async () => {
+    const { session, messages } = setup(60_000, { env: { FAKE_CODEX_VISUALIZE: 'delayed' } })
+    const snap = () => host!.open(session.id)
+    const send = async (text: string) => {
+      const { queueId } = await host!.send(session.id, text)
+      await wait(() => snap().state === 'idle' && snap().items.some(i => i.id === queueId))
+      return messages().findLast(m => m.method === 'turn/start').params.input
+    }
+    await host!.update(session.id, { visualAnswers: true })
+    const input = await send('比较这两组数据')
+    expect(input).toEqual([
+      { type: 'text', text: '$visualize:visualize 比较这两组数据', text_elements: [] },
+      { type: 'skill', name: 'visualize:visualize', path: expect.stringContaining('/visualize/SKILL.md') },
+    ])
+    expect(snap().items.find(i => i.kind === 'user')).toMatchObject({ text: '比较这两组数据' })
+    expect(snap().record.title).toBe('比较这两组数据')
+    expect(snap().commands?.some(c => c.name === 'visualize:visualize')).toBe(true)
+    expect(await send('$visualize:visualize 比较这两组数据')).toEqual(input)
+    expect(await send('$probe-skill 继续')).toMatchObject([
+      { type: 'text', text: '$probe-skill 继续' },
+      { type: 'skill', name: 'probe-skill' },
+    ])
+    await host!.update(session.id, { visualAnswers: false })
+    expect(await send('照常回答')).toEqual([{ type: 'text', text: '照常回答', text_elements: [] }])
+  })
+  it('Visualize 被禁用时保留原有图表提示，不发送无效的技能调用', async () => {
+    const { session, messages } = setup(60_000, { env: { FAKE_CODEX_VISUALIZE: 'disabled' } })
+    await host!.update(session.id, { visualAnswers: true })
+    await host!.send(session.id, '比较两次测量')
+    await wait(() => host!.open(session.id).items.some(i => i.kind === 'turn_stats'))
+    const input = messages().find(m => m.method === 'turn/start').params.input
+    expect(input).toMatchObject([{ type: 'text', text: expect.stringMatching(/^比较两次测量[\s\S]*Markdown 表格/) }])
+  })
   it('原生压缩走方法而非 turn/start 的普通提示', async () => {
     const { session, messages } = setup()
     await host!.send(session.id, 'hello')

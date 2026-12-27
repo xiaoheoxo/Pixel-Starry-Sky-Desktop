@@ -29,7 +29,7 @@ import {
 import { ENGINES } from '../registry'
 import { GenTimer } from '../genTimer'
 import { codexContext } from '../codex/context'
-import { queueSettings } from '../queue'
+import { queueSettings, VISUAL_ANSWERS } from '../queue'
 import type { EngineAdapter, EngineSession } from '../adapter'
 import type { HostContext } from './context'
 import { mergeContext } from './branch'
@@ -141,8 +141,17 @@ export class HostTurn {
         await m.sessions.closeForSwitch(id, old, rt.sessionSource !== source ? 'source' : 'restart')
       }
       if (!stillCurrent()) return
+      // 只给普通提问启用。先看用户原文，避免交接材料、合并摘要盖住手动指定的命令或技能。
+      const visualAnswers =
+        rt.snapshot.record.visualAnswers === true &&
+        !resume &&
+        !item.origin &&
+        !item.channelPrompt &&
+        record.engine !== 'dot' &&
+        !/^\s*[/$]/.test(item.text)
       // 执行设置里的引擎就是正在用的这个，nextEngine（还没生效的选择）不带进来
       rt.execution = { ...rt.snapshot.record, ...settings, nextEngine: null }
+      if (rt.execution.visualAnswers && !visualAnswers) rt.execution.visualAnswers = false
       if (!rt.session) {
         rt.sessionSource = source
         rt.sessionMaxRetries = maxRetries
@@ -165,7 +174,9 @@ export class HostTurn {
       // 断线自动重连（queue.ts reconnect / reconnectPlan）：引擎收到过这条的，只发一句「继续」接着断开前的上下文做，
       // 对话里那条原消息不动（关掉时标它「未送达」）；没收到过的原样重发，沿用原来的条目和时间，不多出一条
       const text = resume ? (ctx.opts.continueText?.() ?? '继续') : item.text
-      const prompt = !resume && item.channelPrompt ? item.channelPrompt : text
+      let prompt = !resume && item.channelPrompt ? item.channelPrompt : text
+      // Codex 要等 app-server 列出技能后，才能决定用 Visualize 还是通用提示。
+      if (visualAnswers && record.engine !== 'codex') prompt += `\n\n${VISUAL_ANSWERS}`
       const files = resume ? undefined : item.files
       const attachments = resume ? undefined : item.attachments
       const userItemId = resume

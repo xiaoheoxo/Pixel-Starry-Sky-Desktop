@@ -1,6 +1,6 @@
 // 对话查看模式的按钮和菜单（docs/ui/view-mode.md §6）：放在输入框状态栏，三档都带文字，聊天、详细另加强调底色
 import { useRef, useState } from 'react'
-import { Check, FoldVertical, ListTree, MessageSquareText, type LucideIcon } from 'lucide-react'
+import { ChartNoAxesCombined, Check, FoldVertical, ListTree, MessageSquareText, type LucideIcon } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, type TranslationKey } from '../../i18n/core'
 import { Kbd, Popover, cn } from '@/ui'
@@ -30,7 +30,15 @@ const PROCESS_STYLE_LABELS: Record<ProcessStyle, TranslationKey> = {
   antigravity: 'viewMode.styleAntigravity',
 }
 
-export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void }) {
+export function ViewModeButton({
+  onPick,
+  visualAnswers,
+  onVisualAnswers,
+}: {
+  onPick: (mode: ViewMode) => void
+  visualAnswers?: boolean
+  onVisualAnswers?: (on: boolean) => void
+}) {
   useI18n()
   const { mode, foldFailures } = useViewPreferences()
   const style = useProcessStyle()
@@ -55,6 +63,9 @@ export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void })
       >
         <Icon size={13} strokeWidth={1.5} />
         <span data-composer-extra-label>{tr(label)}</span>
+        {visualAnswers && (
+          <ChartNoAxesCombined size={13} className="text-accent-fg" aria-label={tr('viewMode.visualAnswers')} />
+        )}
       </button>
       <Popover
         open={open}
@@ -145,6 +156,17 @@ export function ViewModeButton({ onPick }: { onPick: (mode: ViewMode) => void })
           <span>{tr('viewMode.footerCycle')}</span>
           <span className="ml-auto">{tr('viewMode.footerScope')}</span>
         </p>
+        {onVisualAnswers && (
+          <div className="mt-1 border-t border-line-subtle px-1.5">
+            <SwitchRow
+              icon={<ChartNoAxesCombined size={15} className={visualAnswers ? 'text-accent-fg' : 'text-fg-muted'} />}
+              label={tr('viewMode.visualAnswers')}
+              desc={tr('viewMode.visualHint')}
+              checked={visualAnswers === true}
+              onChange={onVisualAnswers}
+            />
+          </div>
+        )}
       </Popover>
     </>
   )

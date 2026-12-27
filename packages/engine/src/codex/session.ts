@@ -95,7 +95,7 @@ import {
 import { pixelAutoWindow } from '../pixel/context-window'
 import type { CatalogExtras } from './model-catalog'
 import { codexGoal, goalUnsupported, sameGoal } from './goal'
-import { queueSettings } from '../queue'
+import { queueSettings, VISUAL_ANSWERS } from '../queue'
 
 export interface CodexLaunchOptions {
   askQuestions: boolean
@@ -199,6 +199,9 @@ export const resumeRetry: { delaysMs: readonly number[] } = { delaysMs: [1_000, 
  */
 const closingThreads = new Map<string, Promise<void>>()
 const CLOSING_WAIT_MS = 10_000
+const VISUALIZE_SKILL = 'visualize:visualize'
+const VISUALIZE_STARTUP_MS = 2_000
+const explicitSkill = (text: string): string | undefined => /^\$(\S+)/.exec(text)?.[1]
 /** 「允许中途向我提问」时打开的 Codex 开发中功能：Default 模式（非计划）下模型也有 request_user_input */
 const DEFAULT_MODE_ASK = 'default_mode_request_user_input'
 /** Codex 启动时连 ChatGPT 超时的原文（只有英文，界面翻不了）；重试后还超时就换成词典里的 ROUTING_TIMEOUT_TEXT */
@@ -710,6 +713,9 @@ export class CodexSession implements EngineSession {
   >()
   private readonly earlyConsumed = new Set<string>()
   private skills: SkillCommand[] = []
+  private skillsRevision = 0
+  private visualDeadline = 0
+  private visualReady?: () => void
   private totals = tokenCounts({})
   private last = tokenCounts({})
   /** 子智能体线程已经算过的累计（按线程，docs/ui/usage.md §14）：它们的用量不在主线程里，单独报 */
@@ -903,6 +909,9 @@ export class CodexSession implements EngineSession {
       { purpose: 'session', sessionId: record.id },
     )
     this.proc = proc
+    this.skills = []
+    this.skillsRevision = 0
+    this.visualDeadline = Date.now() + VISUALIZE_STARTUP_MS
     try {
       // 额外技能根、turn/start 的 collaborationMode（计划模式）都是实验字段，一律声明实验接口（docs/codex-engine.md §3.5）
       await proc.initialize(true).catch(error => {
@@ -1054,58 +1063,85 @@ export class CodexSession implements EngineSession {
       if (record.pendingFork) this.ctx.clearPendingFork?.()
       this.emitFlags()
       await this.readGoal(proc)
-      const skills = await proc
-        .request('skills/list', {
-          cwds: [record.cwd],
-          forceReload: !!ext?.skillRoots?.length,
-          ...(ext?.skillRoots?.length ? { perCwdExtraUserRoots: { [record.cwd]: ext.skillRoots } } : {}),
-        })
-        .catch(() => ({}))
-      this.skills = array(object(skills).data)
-        .flatMap(raw => array(object(raw).skills))
-        .flatMap(raw => {
-          const skill = object(raw)
-          return skill.enabled === false || !string(skill.name) || !string(skill.path)
-            ? []
-            : [
-                {
-                  name: string(skill.name),
-                  description: string(skill.description),
-                  source: 'engine' as const,
-                  invocation: 'skill' as const,
-                  path: string(skill.path),
-                },
-              ]
-        })
-      this.ctx.emit({
-        type: 'commands',
-        commands: [
-          {
-            name: 'compact',
-            description: 'Summarize the conversation to free up context',
-            source: 'engine',
-            builtin: true,
-            invocation: 'slash',
-          },
-          ...(this.goalSupported
-            ? [
-                {
-                  name: 'goal',
-                  description: 'Set a goal Codex keeps working toward (/goal pause · resume · clear)',
-                  source: 'engine' as const,
-                  builtin: true,
-                  invocation: 'slash' as const,
-                },
-              ]
-            : []),
-          ...this.skills,
-        ],
-      })
+      await this.refreshSkills(proc)
     } catch (error) {
       this.proc = null
       await proc.close()
       throw error
     }
+  }
+
+  private async refreshSkills(proc: CodexProcess): Promise<void> {
+    const revision = ++this.skillsRevision
+    const { cwd } = this.ctx.record()
+    const roots = this.ctx.extensions?.skillRoots
+    const skills = await proc
+      .request('skills/list', {
+        cwds: [cwd],
+        forceReload: revision > 1 || !!roots?.length,
+        ...(roots?.length ? { perCwdExtraUserRoots: { [cwd]: roots } } : {}),
+      })
+      .catch(() => null)
+    if (this.closed || this.proc !== proc || !proc.alive || revision !== this.skillsRevision) return
+    if (!skills && revision > 1) return
+    const listed = array(object(skills).data).flatMap(raw => array(object(raw).skills).map(object))
+    this.skills = listed.flatMap(skill => {
+      return skill.enabled === false || !string(skill.name) || !string(skill.path)
+        ? []
+        : [
+            {
+              name: string(skill.name),
+              description: string(skill.description),
+              source: 'engine' as const,
+              invocation: 'skill' as const,
+              path: string(skill.path),
+            },
+          ]
+    })
+    // 已明确禁用的技能也不用等。
+    if (listed.some(skill => skill.name === VISUALIZE_SKILL)) {
+      this.visualDeadline = 0
+      this.visualReady?.()
+    }
+    this.ctx.emit({
+      type: 'commands',
+      commands: [
+        {
+          name: 'compact',
+          description: 'Summarize the conversation to free up context',
+          source: 'engine',
+          builtin: true,
+          invocation: 'slash',
+        },
+        ...(this.goalSupported
+          ? [
+              {
+                name: 'goal',
+                description: 'Set a goal Codex keeps working toward (/goal pause · resume · clear)',
+                source: 'engine' as const,
+                builtin: true,
+                invocation: 'slash' as const,
+              },
+            ]
+          : []),
+        ...this.skills,
+      ],
+    })
+  }
+
+  // 远程插件通常在首份清单之后才到。只在进程刚启动时等通知，缺少插件不拖慢后续消息。
+  private async waitForVisualize(): Promise<void> {
+    const remaining = this.visualDeadline - Date.now()
+    if (remaining <= 0) return
+    await new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timer)
+        this.visualReady = undefined
+        resolve()
+      }
+      const timer = setTimeout(done, remaining)
+      this.visualReady = done
+    })
   }
   /**
    * thread/resume；撞上 active writer 时后台查一次是谁占着（写日志），隔一会儿重试几次再把错误交出去
@@ -1236,7 +1272,12 @@ export class CodexSession implements EngineSession {
     const before = parseCodexInput(this.env[CODEX_INPUT_ENV]).audio === true
     return before !== (parseCodexInput(this.options.currentInput(record)).audio === true)
   }
-  private input(text: string, attachments: ImageAttachment[], audio: readonly FileAttachment[] = []): Message[] {
+  private input(
+    text: string,
+    attachments: ImageAttachment[],
+    audio: readonly FileAttachment[] = [],
+    visualAnswers = false,
+  ): Message[] {
     // 线路不支持音频或目录生成失败：按普通文件写进正文，模型至少知道有这个文件
     // 中途换了别的模型（不重启进程）：目录里它没有 audio，直接发会被换成「audio content omitted」
     const current = this.settings?.model
@@ -1244,13 +1285,16 @@ export class CodexSession implements EngineSession {
       text = messageWithFiles(text, [...audio])
       audio = []
     }
+    // 在合并摘要和文字交接拼好后才加技能前缀。只改发给 Codex 的这份，仍走手动技能的输入协议。
+    const manual = explicitSkill(text)
+    const name = manual ?? (visualAnswers ? VISUALIZE_SKILL : undefined)
+    const skill = this.skills.find(s => s.name === name)
+    if (visualAnswers && !manual) text = skill ? `$${skill.name} ${text}` : `${text}\n\n${VISUAL_ANSWERS}`
     const input: Message[] = text ? [{ type: 'text', text, text_elements: [] }] : []
     for (const image of attachments)
       input.push({ type: 'image', url: `data:${image.mediaType};base64,${image.dataBase64}` })
     // 音频：Codex 自己读文件编成 input_audio（docs/ui/codex-audio-input.md §1）
     for (const file of audio) input.push({ type: 'localAudio', path: file.path! })
-    const match = /^\$([^\s]+)(?:\s|$)/.exec(text)
-    const skill = this.skills.find(s => s.name === match?.[1])
     if (skill?.path) input.push({ type: 'skill', name: skill.name, path: skill.path })
     return input
   }
@@ -1333,7 +1377,10 @@ export class CodexSession implements EngineSession {
   ): Promise<void> {
     let replay = given
     const active = this.active
+    const visualAnswers = this.ctx.record().visualAnswers === true
     await this.open()
+    if ((visualAnswers || explicitSkill(text) === VISUALIZE_SKILL) && this.active === active && !this.closed)
+      await this.waitForVisualize()
     if (!this.active || this.active !== active || this.closed) return
     // 目标模式的命令：不发给模型（docs/ui/codex-goal.md §2）
     const goal = parseGoalCommand(text)
@@ -1346,7 +1393,7 @@ export class CodexSession implements EngineSession {
           threadId: this.threadId,
           expectedTurnId: native,
           clientUserMessageId: userItemId,
-          input: this.input(text, attachments, audio),
+          input: this.input(text, attachments, audio, visualAnswers),
         })
         joined = string(result.turnId) === native && this.nativeTurnId === native
       } catch (error) {
@@ -1694,7 +1741,7 @@ export class CodexSession implements EngineSession {
       const result = await this.proc!.request('turn/start', {
         threadId: this.threadId,
         clientUserMessageId: userItemId,
-        input: this.input(body, images, audio),
+        input: this.input(body, images, audio, visualAnswers),
         ...codexPermission(this.settings.permissionMode, this.ctx.record().cwd, this.ctx.record().extraDirs),
         ...this.reviewer(),
         ...(this.settings.model ? { model: this.settings.model } : {}),
@@ -2064,6 +2111,11 @@ export class CodexSession implements EngineSession {
   }
 
   private notification(method: string, params: Message): void {
+    // 插件清单的变化没有 threadId，空闲时也要刷新。第一次查询前的变化由启动查询一起拿到。
+    if (method === 'skills/changed') {
+      if (this.proc && !this.closed && this.skillsRevision > 0) void this.refreshSkills(this.proc)
+      return
+    }
     // 连接器的启动状态在 thread/start 前后、没有进行中的轮次时到，先于 active 判断
     if (method === 'mcpServer/startupStatus/updated' || method === 'mcpServer/oauthLogin/completed') {
       const thread = string(params.threadId)
@@ -2478,6 +2530,7 @@ export class CodexSession implements EngineSession {
   private finish(outcome: TurnOutcome, error: string | null, detail: string | null = null, info?: NoticeError): void {
     const active = this.active
     if (!active) return
+    this.visualReady?.()
     if (active.auto) this.announce(active)
     this.adopting = null
     if (this.nativeTurnId) this.markFinished(this.nativeTurnId)
@@ -2898,6 +2951,7 @@ export class CodexSession implements EngineSession {
 
   async close(opts: CloseOptions = {}): Promise<void> {
     this.closed = true
+    this.visualReady?.()
     this.dispatchBridge?.close()
     this.dispatchBridge = undefined
     // 还在启动（opening）时线程 id 还没拿到，但进程可能马上就接上记录里的线程：按记录里的登记
