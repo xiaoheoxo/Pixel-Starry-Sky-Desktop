@@ -1,20 +1,13 @@
 import { useState, type PointerEvent, type ReactNode } from 'react'
 import type { Element } from 'hast'
-import {
-  barGeometry,
-  columnCenter,
-  nearestColumn,
-  niceMax,
-  showAllNodes,
-  SERIES_COLOR,
-} from '@/features/usage/chartGeometry'
+import { barGeometry, columnCenter, nearestColumn, niceMax, showAllNodes } from '@/features/usage/chartGeometry'
+import '../../../../shared/visualize.css'
 import { tr } from '@/i18n/core'
 import { Segmented } from '@/ui/Segmented'
 import { useHasPrivate } from '@/ui/privacy/store'
 import { usePlotWidth } from '@/ui/usePlotWidth'
 import { textOf } from './document'
 
-const colors = [SERIES_COLOR.output, SERIES_COLOR.cache, SERIES_COLOR.input]
 const elements = (node: Element) => node.children.filter((c): c is Element => c.type === 'element')
 
 // 只接受简单的 GFM 表格。遇到链接、图片、缺项、混合单位等，保留原表，不猜测数值。
@@ -36,7 +29,7 @@ function chartData(node: Element) {
   const labels: string[] = []
   const series = names
     .slice(1)
-    .map((name, i) => ({ name, color: colors[i], values: [] as number[], raw: [] as string[] }))
+    .map((name, i) => ({ name, color: `var(--viz-series-${i + 1})`, values: [] as number[], raw: [] as string[] }))
   let percent: boolean | undefined
   for (const row of [header, ...rows]) {
     const columns = elements(row)
@@ -102,7 +95,7 @@ function Chart({ data, children }: { data: NonNullable<ReturnType<typeof chartDa
   }
 
   return (
-    <div data-visual-table="" className="my-3 min-w-0 rounded-lg border border-line-card bg-surface px-3 py-2.5">
+    <div data-visual-table="" className="my-3 min-w-0 max-w-[736px] rounded-2xl border border-line-card bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 text-meta text-fg-muted">
           {axis}

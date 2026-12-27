@@ -95,7 +95,8 @@ import {
 import { pixelAutoWindow } from '../pixel/context-window'
 import type { CatalogExtras } from './model-catalog'
 import { codexGoal, goalUnsupported, sameGoal } from './goal'
-import { queueSettings, VISUAL_ANSWERS } from '../queue'
+import { queueSettings } from '../queue'
+import { VISUAL_ANSWERS } from '../visualAnswers'
 
 export interface CodexLaunchOptions {
   askQuestions: boolean

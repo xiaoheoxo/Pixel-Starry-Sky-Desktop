@@ -1,15 +1,16 @@
-import { memo, useContext, useEffect, useRef, useState } from 'react'
-import { citationName, type CodexVisualization } from '@pixelsky/protocol'
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { citationName, type CodexVisualization, type InlineVisualization } from '@pixelsky/protocol'
 import { tr } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { usePrivacy } from '@/ui/privacy/store'
-import { VISUAL_FRAME } from '../../../../shared/visualize'
+import { CodeBlock } from '@/ui/code/CodeBlock'
+import { INLINE_VISUAL_FRAME, VISUAL_FRAME } from '../../../../shared/visualize'
 import { citationHref, MarkdownLink, PathLinksContext } from './pathLinks'
 
 const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
 
 /** 一条回复里每个图表都有自己的端口。只接收高度和失败通知，不为片段提供应用操作。 */
-function VisualFrame({ html, title, wide, path }: CodexVisualization & { html: string }) {
+function VisualFrame({ html, title, wide, path }: { html: string; title?: string; wide: boolean; path?: string }) {
   const port = useRef<MessagePort | null>(null)
   const [height, setHeight] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
@@ -42,7 +43,20 @@ function VisualFrame({ html, title, wide, path }: CodexVisualization & { html: s
     }
     frame.contentWindow?.postMessage({ html, theme: theme(), lang: document.documentElement.lang }, '*', [port2])
   }
-  if (unavailable) return <VisualLink path={path} />
+  const fallback: ReactNode = path ? (
+    <VisualLink path={path} />
+  ) : (
+    <details className="mt-2">
+      <summary className="cursor-pointer">{tr('visual.source')}</summary>
+      <CodeBlock code={html} lang="html" />
+    </details>
+  )
+  if (unavailable)
+    return (
+      <div className="my-3 text-meta text-fg-muted">
+        {tr('visual.incomplete')} {fallback}
+      </div>
+    )
   return (
     <div
       className="my-3 w-full overflow-hidden rounded-2xl border border-line-card bg-surface p-4"
@@ -50,7 +64,7 @@ function VisualFrame({ html, title, wide, path }: CodexVisualization & { html: s
     >
       <iframe
         title={title || tr('visual.interactive')}
-        src={VISUAL_FRAME}
+        src={path ? VISUAL_FRAME : INLINE_VISUAL_FRAME}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         className="block w-full border-0"
@@ -59,12 +73,25 @@ function VisualFrame({ html, title, wide, path }: CodexVisualization & { html: s
       />
       {failed && (
         <div className="mt-2 text-meta text-fg-muted">
-          {tr('visual.incomplete')} · <VisualLink path={path} />
+          {tr('visual.incomplete')} {fallback}
         </div>
       )}
     </div>
   )
 }
+
+/** 内联组件没有文件权限。围栏闭合后才挂载，不随其余文字的追加重置控件。 */
+export const InlineVisual = memo(function InlineVisual({ html, wide }: Pick<InlineVisualization, 'html' | 'wide'>) {
+  useI18n()
+  const hidden = usePrivacy().on
+  if (hidden || html === null)
+    return (
+      <div role="status" className="my-3 rounded-2xl border border-line-card bg-surface p-4 text-meta text-fg-muted">
+        {tr(hidden ? 'visual.hidden' : 'visual.preparing')}
+      </div>
+    )
+  return <VisualFrame key={html} html={html} wide={wide} />
+})
 
 function VisualLink({ path }: { path: string }) {
   return <MarkdownLink href={citationHref(path)}>{citationName(path)}</MarkdownLink>

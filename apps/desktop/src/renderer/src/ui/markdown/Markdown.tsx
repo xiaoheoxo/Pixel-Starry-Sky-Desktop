@@ -20,7 +20,7 @@ import { createStreamSplitter, type StreamBlocks } from './streamBlocks'
 import { createTailThrottle, type TailThrottle } from './tailThrottle'
 import { rehypeHeadingIds, rehypeSourceLines, textOf } from './document'
 import { VisualTable } from './VisualTable'
-import { VisualizeBlock } from './VisualizeBlock'
+import { InlineVisual, VisualizeBlock } from './VisualizeBlock'
 import type { Element } from 'hast'
 
 /** ```lang 围起来的代码块 → <pre><code class="language-lang">；取出语言和原文交给 CodeBlock 高亮 */
@@ -333,15 +333,17 @@ export const Markdown = memo(function Markdown({
   const box = useRef<HTMLDivElement>(null)
   return (
     <div ref={box} className={cn(PROSE, className)}>
-      {parts.map((part, i) =>
-        typeof part !== 'string' ? (
-          <VisualizeBlock key={i} {...part} />
-        ) : streaming ? (
+      {parts.map((part, i) => {
+        if (typeof part !== 'string') {
+          if ('html' in part) return <InlineVisual key={i} html={part.html} wide={part.wide} />
+          return <VisualizeBlock key={i} {...part} />
+        }
+        return streaming ? (
           <StreamingBody key={i} text={part} box={box} />
         ) : (
           <MarkdownChunk key={i} text={part} document={document} visualAnswers={visualAnswers} />
-        ),
-      )}
+        )
+      })}
     </div>
   )
 })

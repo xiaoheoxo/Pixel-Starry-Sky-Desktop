@@ -1,6 +1,10 @@
 import { net, protocol } from 'electron'
-import { VISUAL_FRAME, VISUAL_SCHEME } from '../../shared/visualize'
-import page from './visualize.html?raw'
+import { INLINE_VISUAL_FRAME, VISUAL_FRAME, VISUAL_SCHEME } from '../../shared/visualize'
+import tokens from '../../shared/visualize.css?raw'
+import template from './visualize.html?raw'
+import comparison from './visualCompare.js?raw'
+
+const page = template.replace('/* theme */', () => tokens).replace('/* components */', () => comparison)
 
 export const VISUAL_PRIVILEGES: Electron.CustomScheme = {
   scheme: VISUAL_SCHEME,
@@ -19,25 +23,28 @@ const modules = new Map(
   ].map(path => [runtime + path, cdn + path]),
 )
 
-const policy = [
-  "default-src 'none'",
-  'sandbox allow-scripts',
-  `script-src 'unsafe-inline' ${runtime}`,
-  "style-src 'unsafe-inline'",
-  'img-src data: blob:',
-  'font-src data:',
-  "worker-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ')
+const policy = (inline: boolean) =>
+  [
+    "default-src 'none'",
+    'sandbox allow-scripts',
+    inline ? "script-src 'unsafe-inline'" : `script-src 'unsafe-inline' ${runtime}`,
+    "style-src 'unsafe-inline'",
+    'img-src data: blob:',
+    'font-src data:',
+    "worker-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ')
 
 export function registerVisualize(): void {
   protocol.handle(VISUAL_SCHEME, async req => {
-    if (req.method === 'GET' && req.url === VISUAL_FRAME) {
+    // 新的内联格式只用打包的组件，不放行旧版 Visualize 模块代理。
+    const inline = req.url === INLINE_VISUAL_FRAME
+    if (req.method === 'GET' && (inline || req.url === VISUAL_FRAME)) {
       return new Response(page, {
         headers: {
           'content-type': 'text/html; charset=utf-8',
-          'content-security-policy': policy,
+          'content-security-policy': policy(inline),
           'referrer-policy': 'no-referrer',
           'x-dns-prefetch-control': 'off',
         },

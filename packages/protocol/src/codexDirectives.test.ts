@@ -5,6 +5,27 @@ import { replyPreview } from './replyPreview'
 const cite = (text: string): string => replaceCodexDirectives(text, c => `<${c.path}|${c.attributes.purpose ?? ''}>`)
 
 describe('Codex 行内标记', () => {
+  it('专用围栏闭合前不交付脚本，闭合后保留正文顺序，嵌套示例和普通 HTML 不提取', () => {
+    const code = '<script>viz.compare({rows:[["A",1]]})</script>'
+    const pending = '```visualize wide\r\n' + code + '\r\n``'
+    const complete = pending + '`'
+    const parts = (text: string, streaming = false) => codexMarkdownParts(text, c => c.path, streaming)
+    expect(parts(pending, true)[1]).toMatchObject({ html: null })
+    expect(parts('前\n' + complete + '\n后', true)).toEqual([
+      '前\n',
+      { html: code, source: complete, wide: true },
+      '\n后',
+    ])
+    for (const sample of [
+      pending,
+      complete.replace('visualize wide', 'html'),
+      '````md\n' + complete + '\n````',
+      '    ' + complete,
+    ])
+      expect(parts(sample)).toEqual([sample])
+    expect(cite(complete)).toBe(complete)
+  })
+
   it('Visualize 独占一行才分段，保留顺序、标题和宽度，纯文字端仍得到文件引用', () => {
     const a = { path: 'C:\\实验\\A B.html', title: '速率', mode: 'wide' }
     const marker = '\uE200visualize\uE202' + JSON.stringify(a) + '\uE201'

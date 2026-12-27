@@ -19,6 +19,31 @@ const BARE = /[^ \t}\r\n]+/y
 const VISUALIZE = /(?<=^|\n)\uE200visualize\uE202(?<json>\{[^\r\n\uE201]*\})\uE201[ \t]*(?=\r?\n|$)/
 const BLOCK = new RegExp(CODE.source + '|' + VISUALIZE.source, 'g')
 
+/** 所有引擎共用的回答格式。只有对话正文会把这个专用围栏送进沙盒。 */
+export const VISUAL_FENCE = 'visualize'
+export interface InlineVisualization {
+  /** null 表示正文还在输出，只有结束围栏到达后才交给宿主执行。 */
+  html: string | null
+  wide: boolean
+  source: string
+}
+
+function inlineVisualization(source: string, fence: string, streaming: boolean): InlineVisualization | null {
+  if (!source.startsWith(fence + VISUAL_FENCE)) return null
+  const start = source.indexOf('\n')
+  if (start < 0) return null
+  const info = source.slice(fence.length, start).trim()
+  if (info !== VISUAL_FENCE && info !== VISUAL_FENCE + ' wide') return null
+  const wide = info !== VISUAL_FENCE
+  const end = source.lastIndexOf('\n')
+  // BLOCK 已经按开头的符号和数量匹配；没有结束围栏时它也会返回余下全文。
+  const close = source.slice(end + 1).trim()
+  if (!close.startsWith(fence) || !/^(?:`+|~+)$/.test(close)) return streaming ? { html: null, wide, source } : null
+  const html = source.slice(start + 1, end).trim()
+  if (!html.startsWith('<') || html.length > 1024 * 1024) return null
+  return { html, wide, source }
+}
+
 export interface CodexVisualization {
   path: string
   wide: boolean
@@ -35,29 +60,37 @@ function visualization(json: string): CodexVisualization | null {
   }
 }
 
+const hasDirectives = (text: string) =>
+  text.includes('codex-file-citation') || text.includes(':codex-followup[') || text.includes('\uE200')
+
 /** 把文字里的 Codex 行内标记换掉：文件引用换成 cite 的结果，下一步建议只留文字；没有标记时原样返回 */
 export function replaceCodexDirectives(text: string, cite: (c: CodexCitation) => string): string {
+  if (!hasDirectives(text)) return text
   return codexMarkdownParts(text, cite)
-    .map(part =>
-      typeof part === 'string' ? part : cite({ path: part.path, attributes: { path: part.path, purpose: 'output' } }),
-    )
+    .map(part => {
+      if (typeof part === 'string') return part
+      if ('html' in part) return part.source
+      return cite({ path: part.path, attributes: { path: part.path, purpose: 'output' } })
+    })
     .join('')
 }
 
-/** 只在原文独占一行的 Visualize 标记处分段。普通文件引用、代码示例和其它 Markdown 都是文字。 */
+/** 官方文件标记和内置可视化围栏分段，普通 HTML、嵌套示例及其它 Markdown 仍为文字。 */
 export function codexMarkdownParts(
   text: string,
   cite: (c: CodexCitation) => string,
   streaming = false,
-): (string | CodexVisualization)[] {
-  if (!text.includes('codex-file-citation') && !text.includes(':codex-followup[') && !text.includes('\uE200'))
-    return [text]
-  const parts: (string | CodexVisualization)[] = []
+): (string | CodexVisualization | InlineVisualization)[] {
+  if (!hasDirectives(text) && !text.includes(VISUAL_FENCE)) return [text]
+  const parts: (string | CodexVisualization | InlineVisualization)[] = []
   let markdown = ''
   let from = 0
   for (const match of text.matchAll(BLOCK)) {
     markdown += replacePart(text.slice(from, match.index), cite)
-    const visual = match.groups?.json && visualization(match.groups.json)
+    const fence = match[1] ?? match[2]
+    const visual = match.groups?.json
+      ? visualization(match.groups.json)
+      : fence && inlineVisualization(match[0], fence, streaming)
     if (visual) {
       parts.push(markdown, visual)
       markdown = ''

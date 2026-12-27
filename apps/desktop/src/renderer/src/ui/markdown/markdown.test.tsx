@@ -70,6 +70,27 @@ describe('可视化回答', () => {
     }
   })
 
+  it('交互片段只在开启可视化的回答中进入独立沙盒，未闭合时不挂载', () => {
+    const partial = '```visualize\n<script>viz.compare({rows:[["A",3]]})</script>\n'
+    const text = partial + '```'
+    const pending = render(partial, { streaming: true })
+    expect(pending).not.toContain('viz.compare')
+    expect(pending).not.toContain('<iframe')
+    for (const streaming of [true, false]) {
+      const out = render(text, { streaming })
+      expect(out).toContain('src="pixelsky-visual://sandbox/inline.html"')
+      expect(out).toContain('sandbox="allow-scripts"')
+      expect(out).not.toContain('viz.compare')
+    }
+    for (const out of [
+      html(text),
+      render(text, { document: true }),
+      render(partial),
+      render(text.replace('visualize', 'html')),
+    ])
+      expect(out).not.toContain('allow-scripts')
+  })
+
   it('单位冲突、缺项、链接、超长表格不猜测或丢失内容', () => {
     for (const text of [
       data.replace('12%', '12'),

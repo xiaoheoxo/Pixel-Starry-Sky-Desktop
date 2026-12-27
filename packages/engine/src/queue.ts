@@ -18,13 +18,6 @@ export const queueSettings = (r: SessionRecord): QueueSettings => ({
 })
 export { sameQueueSettings } from '@pixelsky/protocol'
 
-/** 没有可用的可视化技能时，按桌面端支持的格式回答。仅用于派发，不写进队列和用户消息。 */
-export const VISUAL_ANSWERS = [
-  '仅本轮的排版偏好，语言和格式以用户要求为准，简单回答无需配图。解释流程或结构时按需用 mermaid 或 svg 代码块。',
-  '展示对比或趋势时优先用 Markdown 表格，客户端可生成交互图表。首列是唯一类别或等间隔横轴，后面 1–3 列是同单位的纯数值，单位写在表头括号内，2–48 行。不同单位分表，不编造数据。',
-  '需要分步演示或切换状态时可用自包含的 html 代码块，用 details、单选框和 CSS :checked 实现交互。预览不执行脚本、不加载外部资源。',
-].join('')
-
 /** 引擎重发所需的上下文只留在宿主和本机队列文件，不随快照或队列更新广播。 */
 export function visibleQueue(items: QueuedMessage[]): QueuedMessage[] {
   if (!items.some(item => item.channelPrompt !== undefined)) return items

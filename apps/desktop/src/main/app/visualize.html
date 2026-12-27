@@ -1,10 +1,11 @@
 <!doctype html>
-<html>
+<html data-visual-sandbox>
   <head>
     <meta charset="utf-8" />
     <style>
+      /* theme */
       :root {
-        --font-size-base: 14px;
+        --font-size-base: var(--font-text-sm-size);
         --background: light-dark(#fff, #202020);
         --foreground: light-dark(#212225, #f3f3f3);
         --muted-foreground: light-dark(#62656b, #b3b3b3);
@@ -17,28 +18,21 @@
         --card-foreground: var(--foreground);
         --popover-foreground: var(--foreground);
         --secondary-foreground: var(--foreground);
-        --blue: light-dark(#246cce, #78b6ff);
-        --orange: light-dark(#c36819, #ffad69);
+        --blue: var(--viz-series-1);
+        --orange: var(--viz-series-2);
         --green: light-dark(#108059, #63d6ad);
         --red: light-dark(#c53d47, #ff8189);
         --purple: light-dark(#8455c0, #c3a2ff);
         --yellow: light-dark(#a47b00, #eec65b);
-        --primary: var(--blue);
+        --primary: light-dark(#0169cc, var(--blue));
         --primary-foreground: var(--background);
         --accent: color-mix(in srgb, var(--primary) 14%, transparent);
         --accent-foreground: var(--blue);
         --ring: var(--blue);
         --destructive: var(--red);
-        --viz-series-1: var(--blue);
-        --viz-series-2: var(--orange);
-        --viz-series-3: var(--green);
-        --viz-series-4: var(--purple);
-        --viz-series-5: var(--red);
-        --viz-series-6: var(--yellow);
         color: var(--foreground);
-        font:
-          400 var(--font-size-base) / 1.5 system-ui,
-          sans-serif;
+        font-family: var(--font-sans);
+        font-weight: var(--font-weight-normal);
         accent-color: var(--primary);
       }
       * {
@@ -48,6 +42,9 @@
         display: flow-root;
         margin: 0;
         overflow-wrap: anywhere;
+        font-size: var(--font-size-base);
+        line-height: var(--font-text-sm-line-height);
+        container-type: inline-size;
       }
       h1,
       h2,
@@ -58,7 +55,7 @@
       h1,
       h2,
       h3 {
-        font-weight: 600;
+        font-weight: var(--font-weight-semibold);
         line-height: 1.4;
       }
       h1 {
@@ -74,7 +71,8 @@
         color: var(--muted-foreground);
       }
       .text-small {
-        font-size: 12px;
+        font-size: var(--font-text-xs-size);
+        line-height: var(--font-text-xs-line-height);
       }
       .text-destructive {
         color: var(--red);
@@ -100,7 +98,7 @@
       }
       .card {
         padding: 12px;
-        border-radius: 12px;
+        border-radius: var(--radius-xl);
         background: var(--card);
       }
       .viz-stat-value {
@@ -118,7 +116,7 @@
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 8px;
       }
       .nav-justified > * {
         flex: 1;
@@ -147,13 +145,41 @@
         max-width: 100%;
       }
       .form-control,
-      .form-select,
+      .form-select {
+        background: var(--background);
+        border: 1px solid var(--input);
+        border-radius: var(--radius-lg);
+        padding: 5px var(--control-gutter-md);
+        min-height: var(--control-size-lg);
+      }
       .btn,
       .nav-link {
-        background: transparent;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        background: var(--secondary);
         border: 1px solid var(--border);
-        border-radius: 9px;
-        padding: 5px 11px;
+        border-radius: var(--radius-full);
+        min-height: var(--control-size-lg);
+        padding: 4px var(--control-gutter-lg);
+        font-weight: var(--font-weight-medium);
+      }
+      .btn-sm {
+        min-height: var(--control-size-md);
+        padding-inline: var(--control-gutter-md);
+      }
+      .nav-link {
+        background: transparent;
+        border-color: transparent;
+      }
+      .btn.viz-tile {
+        border-radius: var(--radius-2xl);
+        width: 100%;
+      }
+      :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
       }
       .btn,
       .nav-link,
@@ -181,6 +207,27 @@
         display: grid;
         gap: 4px;
       }
+      .viz-controls > .form-label {
+        flex: 1 1 240px;
+        min-width: min(220px, 100%);
+      }
+      .form-check {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .form-range {
+        margin: 0;
+        min-height: 24px;
+      }
+      @media (pointer: coarse) {
+        .btn,
+        .nav-link,
+        .form-select,
+        .form-control {
+          min-height: 44px;
+        }
+      }
       .form-range,
       .table {
         width: 100%;
@@ -200,6 +247,114 @@
         border: 0;
         border-top: 1px solid var(--border);
       }
+      .comparison {
+        display: grid;
+        gap: 14px;
+        min-width: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .comparison > * {
+        min-width: 0;
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 32px;
+      }
+      .picker {
+        display: grid;
+        gap: 5px;
+        align-content: start;
+      }
+      .metric {
+        display: grid;
+        align-content: start;
+        gap: 3px;
+      }
+      .metric strong,
+      .outcome {
+        font-weight: var(--font-weight-medium);
+      }
+      .metric .viz-row,
+      .comparison .summary {
+        gap: 4px 12px;
+        align-items: baseline;
+      }
+      .outcome[data-tone='good'] {
+        color: var(--green);
+      }
+      .outcome[data-tone='bad'] {
+        color: var(--red);
+      }
+      .comparison .plot {
+        --label: min(25%, 76px);
+        display: grid;
+        grid-template-columns: var(--label) minmax(0, 1fr) minmax(52px, auto);
+        column-gap: 10px;
+        position: relative;
+        align-items: center;
+        margin: 6px 0 8px;
+        padding-block-start: 28px;
+      }
+      .plot .series-name {
+        text-align: end;
+        padding-block: 6px;
+      }
+      .plot .series-value {
+        text-align: end;
+        font-size: 13px;
+        max-width: 10ch;
+      }
+      .plot .track {
+        position: relative;
+        margin-block: 7px;
+        height: 26px;
+      }
+      .track > span {
+        position: absolute;
+        height: 100%;
+        border-radius: 7px;
+      }
+      .plot .axis {
+        position: absolute;
+        grid-column: 2 / 3;
+        inset: 28px 0 0;
+        pointer-events: none;
+        z-index: 1;
+      }
+      .axis .tick {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        border-left: 1px dashed var(--border);
+      }
+      .tick > span {
+        position: absolute;
+        bottom: calc(100% + 4px);
+        transform: translateX(-50%);
+        white-space: nowrap;
+        max-width: min(32vw, 180px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .axis .target {
+        border-color: var(--foreground);
+      }
+      @container (max-width: 460px) {
+        .comparison .viz-grid {
+          grid-template-columns: 1fr;
+        }
+        .comparison .plot {
+          column-gap: 7px;
+        }
+        .plot .track {
+          height: 21px;
+        }
+        .plot .series-value {
+          font-size: 12px;
+          max-width: 8ch;
+        }
+      }
     </style>
   </head>
   <body>
@@ -212,10 +367,12 @@
         const { html, theme, lang } = event.data
         const root = document.documentElement
         root.lang = lang
-        root.style.colorScheme = theme
-        port.onmessage = e => {
-          root.style.colorScheme = e.data
+        const setTheme = value => {
+          root.dataset.theme = value
+          root.style.colorScheme = value
         }
+        setTheme(theme)
+        port.onmessage = e => setTheme(e.data)
         const failure = () => port.postMessage('error')
         window.addEventListener('error', failure, true)
         window.addEventListener('unhandledrejection', failure)
@@ -228,6 +385,7 @@
             this.widgetState = state
           },
         }
+        /* components */
         document.addEventListener('click', e => {
           if (e.target.closest('a[href]')) e.preventDefault()
           const tab = e.target.closest('.nav-link[role=tab]')

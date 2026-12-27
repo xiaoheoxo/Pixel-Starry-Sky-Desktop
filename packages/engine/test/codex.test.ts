@@ -749,13 +749,14 @@ describe('Codex app-server adapter', () => {
     await host!.update(session.id, { visualAnswers: false })
     expect(await send('照常回答')).toEqual([{ type: 'text', text: '照常回答', text_elements: [] }])
   })
-  it('Visualize 被禁用时保留原有图表提示，不发送无效的技能调用', async () => {
-    const { session, messages } = setup(60_000, { env: { FAKE_CODEX_VISUALIZE: 'disabled' } })
+  it.each(['disabled', ''])('Visualize 被禁用或未安装时使用内置交互图表，不发送无效的技能调用（%s）', async mode => {
+    const { session, messages } = setup(60_000, { env: { FAKE_CODEX_VISUALIZE: mode } })
     await host!.update(session.id, { visualAnswers: true })
     await host!.send(session.id, '比较两次测量')
     await wait(() => host!.open(session.id).items.some(i => i.kind === 'turn_stats'))
     const input = messages().find(m => m.method === 'turn/start').params.input
     expect(input).toMatchObject([{ type: 'text', text: expect.stringMatching(/^比较两次测量[\s\S]*Markdown 表格/) }])
+    expect(input[0].text).toContain('```visualize\n<script>\nviz.compare(')
   })
   it('原生压缩走方法而非 turn/start 的普通提示', async () => {
     const { session, messages } = setup()
