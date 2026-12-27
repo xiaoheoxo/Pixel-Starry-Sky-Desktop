@@ -205,15 +205,21 @@ export function CostCell({ text }: { text: string }) {
 export const COST_CELL_CLASS = 'font-semibold text-fg'
 
 /** 详情卡片：字段网格（窄时两列）+ 底部一行（ID、按钮） */
-export function UsageDetailCard({ fields, footer }: { fields: Array<[string, string]>; footer: ReactNode }) {
+export function UsageDetailCard({
+  fields,
+  footer,
+}: {
+  fields: Array<[label: string, value: string, layout?: 'wrap']>
+  footer: ReactNode
+}) {
   useI18n()
   return (
     <div className="@container rounded-lg bg-subtle/75 p-3.5">
       <dl className="grid grid-cols-3 gap-x-6 gap-y-2 text-meta @max-[520px]:grid-cols-2">
-        {fields.map(([k, v]) => (
+        {fields.map(([k, v, layout]) => (
           <div key={k} className="min-w-0">
             <dt className="truncate text-fg-muted">{k}</dt>
-            <dd className="truncate text-fg tabular-nums" title={v}>
+            <dd className={cn('text-fg tabular-nums', layout === 'wrap' ? 'whitespace-normal' : 'truncate')} title={v}>
               {v}
             </dd>
           </div>

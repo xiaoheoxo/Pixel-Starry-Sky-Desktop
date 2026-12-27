@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isUsageRecordView } from '@pixelsky/protocol'
+import { isUsageRecordView, type RemoteCall } from '@pixelsky/protocol'
 import { COLUMNS } from './CallsTable'
 import { groupCells, type UsageColumn } from './UsageTable'
 
@@ -42,6 +42,16 @@ describe('组名那一行', () => {
 })
 
 describe('调用明细', () => {
+  it('速度列用数字排序，缺少首字时解释原因', () => {
+    const col = COLUMNS.find(c => c.key === 'speed')!
+    const row = { status: 'success', stream: true, output: 200, firstTokenMs: null, durationMs: 2500 } as RemoteCall
+    expect(col.value(row)).toBeNull()
+    expect(col.title?.(row)).toBe('未记录首字时间')
+    const valid = { ...row, firstTokenMs: 500 }
+    expect(col.value(valid)).toBe(100)
+    expect(col.title?.(valid)).toBe('100.00 tok/s')
+  })
+
   it('共享的排序列均能作为本机记录查询参数', () => {
     for (const { key } of COLUMNS) expect(isUsageRecordView({ sort: key, dir: -1, status: 'all' }), key).toBe(true)
   })

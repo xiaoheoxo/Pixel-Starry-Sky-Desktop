@@ -28,7 +28,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { tr, getLocale, type TranslationKey } from '@/i18n/core'
 import { prettyModelName } from '@/features/settings/models/menuModelRules'
 import { cacheHitRate, costState, outputSpeed } from '../aggregate'
-import { callSpeed } from '../remoteSummary'
+import { callSpeed, callSpeedResult } from '../remoteSummary'
 import {
   costHint,
   formatRecordCost,
@@ -70,6 +70,12 @@ type CallRow = RemoteCall | UsageRecord
 const local = (c: CallRow): c is UsageRecord => 'outcome' in c
 const time = (c: CallRow) => (local(c) ? c.endedAt : c.createdAt)
 const speed = (c: CallRow) => (local(c) ? outputSpeed(c) : callSpeed(c))
+function speedDetail(c: CallRow, precise = false): string {
+  const result = local(c) ? outputSpeed(c) : callSpeedResult(c)
+  if (result === null) return '—'
+  if (typeof result === 'string') return tr(`usageColumns.speedReason.${result}`)
+  return (precise ? result.toFixed(2) : Math.round(result)) + ' tok/s'
+}
 const fast = (c: CallRow) => (local(c) ? c.tier?.endsWith('+fast') : c.fast)
 const engines = Object.values(ENGINES)
 const engineInfo = (c: CallRow) => engines.find(e => e.id === c.engine)
@@ -329,10 +335,7 @@ export const COLUMNS: CallColumn[] = [
         <SpeedCell speed={speed(c)} />
       </span>
     ),
-    c => {
-      const v = speed(c)
-      return v === null ? '—' : v.toFixed(2) + ' tok/s'
-    },
+    c => speedDetail(c, true),
     'usageColumns.speedHelp',
   ),
   column(
@@ -929,7 +932,7 @@ function CallDetail({ c }: { c: RemoteCall }) {
           tr('settings.usage.RemoteCallsTable.timeToFirstToken'),
           c.firstTokenMs === null ? '—' : `${c.firstTokenMs} ms`,
         ],
-        [tr('usageColumns.tokenSpeed'), callSpeed(c) === null ? '—' : `${Math.round(callSpeed(c) ?? 0)} tok/s`],
+        [tr('usageColumns.tokenSpeed'), speedDetail(c), 'wrap'],
         [tr('settings.usage.RemoteCallsTable.relatedTurn'), c.turnId ?? '—'],
         [tr('settings.usage.RemoteCallsTable.requestedAt'), new Date(c.createdAt).toLocaleString('zh-CN')],
       ]}

@@ -52,17 +52,28 @@ export function remoteDays(remote: RemoteUsageSummary, now: number): UsageBucket
 /** 首字晚于耗时的这个比例：输出大多在首字前就生成了（思考不可见、上游整段返回），首字后的时间不代表生成时间 */
 const LATE_FIRST_TOKEN = 0.8
 
-/** 一次调用的输出时间：从首字到结束；非流式、没有首字、失败的，以及首字后太短的量不了（docs/ui/usage-learn.md §7） */
-function callGenMs(c: RemoteCall): number | null {
-  if (!c.stream || c.status !== 'success' || c.firstTokenMs === null) return null
+/** 单条明细和合计共用计时判断。量不了时保留原因，供明细解释（docs/ui/usage-learn.md §7）。 */
+function callGenMs(c: RemoteCall) {
+  if (c.status !== 'success') return 'unsuccessful'
+  if (!c.stream) return 'nonStreaming'
+  if (typeof c.firstTokenMs !== 'number') return 'noFirstToken'
+  if (!c.durationMs || c.durationMs < 0) return 'noDuration'
   const ms = c.durationMs - c.firstTokenMs
-  return ms >= SPEED_MIN_GEN_MS && c.firstTokenMs <= c.durationMs * LATE_FIRST_TOKEN ? ms : null
+  if (ms < SPEED_MIN_GEN_MS) return 'tooShort'
+  if (c.firstTokenMs > c.durationMs * LATE_FIRST_TOKEN) return 'lateFirstToken'
+  return ms
 }
 
-/** 一次调用的速度；输出太少时没有 */
-export function callSpeed(c: RemoteCall): number | null {
+/** 输出量门槛只用于单条展示，短回复的有效生成时间仍参与合计。 */
+export function callSpeedResult(c: RemoteCall) {
   const genMs = callGenMs(c)
-  return genMs === null ? null : outputSpeed({ genMs, genOutput: c.output })
+  if (typeof genMs !== 'number') return genMs
+  return outputSpeed({ genMs, genOutput: c.output }) ?? 'lowOutput'
+}
+
+export function callSpeed(c: RemoteCall): number | null {
+  const result = callSpeedResult(c)
+  return typeof result === 'number' ? result : null
 }
 
 export type CallTiming = Pick<UsageTotals, 'genMs' | 'genOutput' | 'firstTokenMs' | 'firstTokens'>
@@ -71,12 +82,12 @@ export type CallTiming = Pick<UsageTotals, 'genMs' | 'genOutput' | 'firstTokenMs
 export function callTiming(calls: RemoteCall[]): { total: CallTiming; models: Map<string, CallTiming> } {
   const total: CallTiming = {}
   const models = new Map<string, CallTiming>()
-  const add = (t: CallTiming, c: RemoteCall, genMs: number | null) => {
-    if (genMs !== null) {
+  const add = (t: CallTiming, c: RemoteCall, genMs: ReturnType<typeof callGenMs>) => {
+    if (typeof genMs === 'number') {
       t.genMs = (t.genMs ?? 0) + genMs
       t.genOutput = (t.genOutput ?? 0) + c.output
     }
-    if (c.stream && c.status === 'success' && c.firstTokenMs !== null) {
+    if (c.stream && c.status === 'success' && typeof c.firstTokenMs === 'number') {
       t.firstTokenMs = (t.firstTokenMs ?? 0) + c.firstTokenMs
       t.firstTokens = (t.firstTokens ?? 0) + 1
     }
