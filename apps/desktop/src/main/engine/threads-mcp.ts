@@ -81,6 +81,7 @@ const TOOLS = [
         id: { type: 'string', minLength: 1, description: '会话 id（list_threads 给出的）' },
         turn: { type: 'integer', minimum: 0, description: '起始轮次编号，不填时读最后几轮' },
         count: { type: 'integer', minimum: 1, maximum: READ_MAX, description: `读几轮，默认 ${READ_DEFAULT}` },
+        offset: { type: 'integer', minimum: 0, description: '长回复续读，沿用上次返回的 turn、count 和 offset' },
       },
       required: ['id'],
     },
@@ -225,7 +226,12 @@ async function readThread(engine: Engine, caller: Caller, args: ToolArgs, now: n
   const last = turns.at(-1)!.number
   const start = turn ?? Math.max(first, last - count + 1)
   // historyRead 的提示是给 pixelsky_history 写的，换成这里的调用方式
-  const body = historyRead(items, { turn: start, count, fallbackEngine: r.engine })
+  const body = historyRead(items, {
+    turn: start,
+    count,
+    fallbackEngine: r.engine,
+    offset: integer(args, 'offset') ?? 0,
+  })
     .replaceAll('read(turn=', `read_thread(id="${id}", turn=`)
     .replace('先用 outline 看目录', '不给 turn 时读最后几轮')
   const before = start - 1 === first ? `第 ${first} 轮` : `第 ${first}–${start - 1} 轮`

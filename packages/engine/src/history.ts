@@ -104,6 +104,8 @@ export interface ReadOptions {
   turn: number
   count?: number
   fallbackEngine?: EngineId
+  /** 支持续读的调用方从 0 开始传。旧调用方仍用原有的截断提示。 */
+  offset?: number
 }
 
 /** 读从第 turn 轮起最多 count 轮的原文 */
@@ -129,6 +131,18 @@ export function historyRead(items: readonly Item[], options: ReadOptions): strin
     .join('\n\n')
   const end = picked.at(-1)!.number
   const more = end < last ? `\n\n（后面还有第 ${end + 1}–${last} 轮，read(turn=${end + 1}) 继续读。）` : ''
+  if (options.offset !== undefined) {
+    const offset = options.offset
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= text.length) return '续读位置无效，请从头读取这一轮。'
+    const part = cut(text, offset, offset + READ_MAX_CHARS)
+    const next = offset + part.length
+    return wellFormed(
+      part +
+        (next < text.length
+          ? `\n\n（本段还有内容，read(turn=${turn}, count=${count}, offset=${next}) 继续读。）`
+          : more),
+    )
+  }
   if (text.length <= READ_MAX_CHARS) return wellFormed(text + more)
   return wellFormed(
     `${cut(text, 0, READ_MAX_CHARS)}\n…（超过 ${READ_MAX_CHARS} 字已截断，原文共 ${text.length} 字；请减小 count 或逐轮读取）${more}`,
