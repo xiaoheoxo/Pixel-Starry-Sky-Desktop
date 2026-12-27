@@ -5,11 +5,36 @@ import { useInbox } from './inbox/useInbox'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { useI18n } from '@/i18n/I18nProvider'
 import { dirtyFile, useFiles } from '@/features/files/store'
+import { PANEL_BUTTON_SIZE as BUTTON_SIZE, PANEL_TAB_GAP as TAB_GAP } from '@/features/layout/panelWidth'
 import { parseFileTab } from '@/features/panes/tree'
 import { panelCloseTargets, TOOL_IDS, type PanelLayout, type ToolId } from './workspaceState'
 import { GROUP_KEY, TOOLS, toolIcon } from './tools'
 import { displayPath } from '@/features/files/extraFolders'
 import { useOverviewAlert } from './overview/overviewAlert'
+
+type TabDisplay = 'full' | 'compact' | 'picker' | { start: number; end: number }
+
+// 先给当前标签留位，再向两侧补完整的图标。计数和未保存标记会改变图标宽度。
+function fitCompactTabs(widths: number[], active: number, available: number): TabDisplay {
+  if (widths.reduce((sum, width) => sum + width, 0) <= available) return 'compact'
+  let remaining = available - BUTTON_SIZE - widths[active]
+  if (remaining < 0) return 'picker'
+  let start = active
+  let end = active + 1
+  while (start > 0 || end < widths.length) {
+    const before = widths[start - 1] ?? Infinity
+    const after = widths[end] ?? Infinity
+    if (before <= remaining && (active - start < end - active || after > remaining)) {
+      start--
+      remaining -= before
+    } else if (after <= remaining) {
+      end++
+      remaining -= after
+    } else break
+  }
+  return { start, end }
+}
+
 export function WorkspaceTabs({
   layout,
   maximized,
@@ -25,7 +50,7 @@ export function WorkspaceTabs({
   onClose(ids: string[]): void
   onMoveFile(id: string): void
 }) {
-  const { t, text } = useI18n(),
+  const { t, text, locale } = useI18n(),
     files = useFiles(),
     strip = useRef<HTMLDivElement>(null)
   // 任务标签上显示待处理数量（docs/ui/tasks-inbox.md §2）
@@ -40,49 +65,63 @@ export function WorkspaceTabs({
     y: number
     trigger: HTMLElement
   } | null>(null)
-  /** 标签栏放不下时先把不是当前的标签缩成图标（compact），还放不下才显示「全部标签」按钮
-   *  （docs/ui/conversation-track-tabs-mockup.html 选 C + B） */
-  const [overflowing, setOverflowing] = useState(false)
-  const [compact, setCompact] = useState(false)
-  /** 缩成图标前、全写名字时标签条要的宽：腾出这么多地方就展开回去 */
+  // 先收起非当前标签的名字，再加「全部标签」。当前标签和箭头也放不下时，合成一个带名称的下拉按钮。
+  const [mode, setMode] = useState<TabDisplay>('full')
+  const picker = mode === 'picker'
+  const visible = typeof mode === 'object' ? layout.tabs.slice(mode.start, mode.end) : layout.tabs
   const fullWidth = useRef(0)
-  // 标签加了、关了：先按全写名字量一次
-  useLayoutEffect(() => setCompact(false), [layout.tabs.length])
+  const compactWidths = useRef<number[]>([])
+  const activeIndex = layout.active ? layout.tabs.indexOf(layout.active) : -1
+  useLayoutEffect(() => {
+    // 切换或关闭标签时，原来只显示图标的标签可能带上名称，旧宽度不再适用。
+    fullWidth.current = 0
+    setMode('full')
+  }, [layout, locale, inboxCount, overviewAlert])
   const label = (id: string): string =>
     files.tabs.find(f => f.id === id)?.name ??
     parseFileTab(id)?.path.split('/').pop() ??
     (TOOL_IDS.includes(id as ToolId) ? t(`workspace.${id as ToolId}`) : id)
   useLayoutEffect(() => {
     const list = strip.current
-    const gap = list?.parentElement?.querySelector<HTMLElement>('[data-panel-tabs-gap]')
+    const row = list?.parentElement
+    if (!list || !row) return
     const reveal = () => {
-      if (list) {
-        const over = list.scrollWidth > list.clientWidth + 1
-        if (!compact && over) {
+      // 只量整行能给标签的空间，不把临时出现的下拉按钮算进固定开销，避免临界宽度来回切换。
+      const style = getComputedStyle(row)
+      const available =
+        row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2 * BUTTON_SIZE - TAB_GAP
+      if (available <= 0 || activeIndex < 0) return
+      if (mode === 'full') {
+        if (list.scrollWidth > available) {
           fullWidth.current = list.scrollWidth
-          setCompact(true)
-          return
+          setMode('compact')
         }
-        // 标签条后面的空白（至少留 16）也是标签条能用的地方
-        if (compact && list.clientWidth + Math.max(0, (gap?.offsetWidth ?? 0) - 16) >= fullWidth.current) {
-          setCompact(false)
-          return
-        }
-        setOverflowing(compact && over)
+        return
       }
-      const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]')?.parentElement
-      if (!list || !tab) return
-      if (tab.offsetLeft < list.scrollLeft) list.scrollLeft = tab.offsetLeft
-      else if (tab.offsetLeft + tab.offsetWidth > list.scrollLeft + list.clientWidth)
-        list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth
+      if (available >= fullWidth.current) {
+        setMode('full')
+        return
+      }
+      // 紧凑模式仍挂着全部标签，量一次后拖动时只需重算可见范围。
+      if (mode === 'compact') {
+        compactWidths.current = Array.from(list.children, el => el.getBoundingClientRect().width + TAB_GAP)
+      }
+      if (activeIndex >= compactWidths.current.length) return
+      const next = fitCompactTabs(compactWidths.current, activeIndex, available)
+      if (typeof next === 'object' && typeof mode === 'object' && next.start === mode.start && next.end === mode.end)
+        return
+      setMode(next)
     }
     reveal()
     const observer = new ResizeObserver(reveal)
-    if (list) observer.observe(list)
-    // 缩成图标后标签条自己不会变宽，面板变宽要看整行
-    if (list?.parentElement) observer.observe(list.parentElement)
+    observer.observe(list)
+    observer.observe(row)
     return () => observer.disconnect()
-  }, [layout.active, layout.tabs.length, compact])
+  }, [activeIndex, layout, locale, inboxCount, overviewAlert, mode])
+  const openMenu = (trigger: HTMLButtonElement, all: boolean) => {
+    const r = trigger.getBoundingClientRect()
+    setMenu(menu ? null : { id: null, all, x: r.left, y: r.bottom, trigger })
+  }
   /** 「+」只列还没打开的工具（打开着的在标签上、放不下时在「全部标签」里） */
   const unopened = TOOLS.filter(tool => !layout.tabs.includes(tool.id))
   const actions: MenuAction[] = menu?.id
@@ -96,12 +135,24 @@ export function WorkspaceTabs({
       ]
     : menu?.all
       ? // 溢出菜单：列出全部标签，当前标签打勾
-        layout.tabs.map(id => ({
-          label: label(id),
-          icon: toolIcon(id) ?? FileText,
-          checked: id === layout.active,
-          run: () => onSelect(id),
-        }))
+        [
+          ...layout.tabs.map(id => ({
+            label: label(id),
+            icon: toolIcon(id) ?? FileText,
+            checked: id === layout.active,
+            run: () => onSelect(id),
+          })),
+          ...(picker && layout.active
+            ? [
+                {
+                  label: t('workspace.close'),
+                  separator: true,
+                  disabled: busy,
+                  run: () => onClose([layout.active!]),
+                },
+              ]
+            : []),
+        ]
       : unopened.length
         ? // 「+」菜单：按分组列出还没打开的工具
           unopened.map((tool, i) => ({
@@ -118,22 +169,24 @@ export function WorkspaceTabs({
         role="tablist"
         aria-label={t('workspace.title')}
         // 右边留 8 给当前标签的右脚：标签条只有内容那么宽，脚伸出去会被当成放不下，缩成图标又展开，来回死循环
-        className="relative flex min-w-0 items-end gap-2 overflow-x-auto pt-1 pr-2 [scrollbar-width:none]"
+        className="relative flex min-w-0 items-end gap-2 overflow-hidden pt-1 pr-2"
       >
-        {layout.tabs.map(id => {
+        {visible.map(id => {
+          if (picker && id !== layout.active) return null
           const Icon = toolIcon(id) ?? FileText,
             file = files.tabs.find(f => f.id === id),
             // 挤了：不是当前的只留图标，名字在悬停提示里
-            iconOnly = compact && id !== layout.active
+            iconOnly = mode !== 'full' && id !== layout.active
           return (
             <div
               key={id}
               data-panel-tab={id}
               data-active={id === layout.active || undefined}
               className={cn(
-                // 轨道里的标签（样式在 panes.css）：当前标签 28 高连到内容上，别的 24 高、离底 4
-                'group mb-1 flex h-6 max-w-[min(32rem,80vw)] shrink-0 items-center gap-1 rounded-md',
-                !iconOnly && 'pr-1',
+                // 下拉时也沿用选中标签的圆角和接到面板的弧线，只让长标题收缩。
+                'group mb-1 flex h-6 max-w-[min(32rem,80vw)] items-center gap-1 rounded-md',
+                picker ? 'min-w-0' : 'shrink-0',
+                !iconOnly && !picker && 'pr-1',
                 id === layout.active ? 'text-fg' : 'text-fg-muted hover:bg-hover',
               )}
               onContextMenu={e => {
@@ -145,6 +198,8 @@ export function WorkspaceTabs({
                 type="button"
                 data-workspace-tab={id}
                 role="tab"
+                aria-haspopup={picker ? 'menu' : undefined}
+                aria-expanded={picker ? menu?.all === true : undefined}
                 tabIndex={id === layout.active ? 0 : -1}
                 aria-selected={id === layout.active}
                 aria-label={iconOnly ? label(id) : undefined}
@@ -152,7 +207,7 @@ export function WorkspaceTabs({
                   file ? `${file.project} / ${displayPath(file.ref, file.path)}` : (parseFileTab(id)?.path ?? label(id))
                 }
                 className="flex h-full min-w-0 items-center gap-1.5 rounded-md px-2 text-meta"
-                onClick={() => onSelect(id)}
+                onClick={e => (picker ? openMenu(e.currentTarget, true) : onSelect(id))}
                 onKeyDown={e => {
                   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                     e.preventDefault()
@@ -186,8 +241,9 @@ export function WorkspaceTabs({
                 {file && dirtyFile(file) && (
                   <span aria-label={text('未保存')} className="size-1.5 shrink-0 rounded-full bg-fg-muted" />
                 )}
+                {picker && <ChevronDown size={12} strokeWidth={1.5} className="shrink-0" />}
               </button>
-              {!iconOnly && (
+              {!picker && !iconOnly && (
                 <button
                   type="button"
                   disabled={busy}
@@ -202,18 +258,15 @@ export function WorkspaceTabs({
           )
         })}
       </div>
-      {overflowing && (
+      {typeof mode === 'object' && (
         <IconButton
           icon={ChevronDown}
           label={t('workspace.allTabs')}
-          size={32}
+          size={BUTTON_SIZE}
           iconSize={15}
           aria-haspopup="menu"
           aria-expanded={menu?.all === true}
-          onClick={e => {
-            const r = e.currentTarget.getBoundingClientRect()
-            setMenu(menu ? null : { id: null, all: true, x: r.left, y: r.bottom, trigger: e.currentTarget })
-          }}
+          onClick={e => openMenu(e.currentTarget, true)}
         />
       )}
       <IconButton
@@ -221,21 +274,18 @@ export function WorkspaceTabs({
         label={t('workspace.add')}
         // 工具都开着了：灰一点，点开只有一行说明
         className={unopened.length ? undefined : 'opacity-50'}
-        size={32}
+        size={BUTTON_SIZE}
         iconSize={15}
         aria-haspopup="menu"
         aria-expanded={menu?.id === null && !menu.all}
-        onClick={e => {
-          const r = e.currentTarget.getBoundingClientRect()
-          setMenu(menu ? null : { id: null, x: r.left, y: r.bottom, trigger: e.currentTarget })
-        }}
+        onClick={e => openMenu(e.currentTarget, false)}
       />
       {/* 「+」跟在标签后面，中间空白拖窗口；概况的「全部折叠 / 自定义」在概况页自己的第一行（docs/ui/top-rows-relayout-mockup.html） */}
-      <span aria-hidden data-panel-tabs-gap className="min-w-4 flex-1" />
+      <span aria-hidden data-panel-tabs-gap className="flex-1" style={{ minWidth: TAB_GAP }} />
       <IconButton
         icon={maximized ? Minimize2 : Maximize2}
         label={t(maximized ? 'workspace.restore' : 'workspace.maximize')}
-        size={32}
+        size={BUTTON_SIZE}
         iconSize={15}
         onClick={() => window.dispatchEvent(new Event('pixelsky:panel-maximize'))}
       />

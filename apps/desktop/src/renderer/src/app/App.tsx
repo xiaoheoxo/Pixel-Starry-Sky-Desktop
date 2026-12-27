@@ -1,7 +1,7 @@
 import { PrivacyHost } from '../features/privacy/PrivacyHost'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../i18n/core'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Sidebar } from '../features/sidebar/Sidebar'
 import { SidebarHeader } from '../features/sidebar/SidebarHeader'
 import { SidebarFollow } from './SidebarFollow'
@@ -22,7 +22,8 @@ import { paneActions, startPanes, usePaneState } from '../features/panes/store'
 import { focusedTab, isNewTab, isFileTab, leaves } from '../features/panes/tree'
 import { ResizeHandle } from '../ui/ResizeHandle'
 import { DEFAULT_SIDEBAR_WIDTH, setLayoutSize, useLayoutSize } from '../features/layout/sizes'
-import { autoPanelWidth } from '../features/layout/panelWidth'
+import { panelMinWidth, preferredPanelWidth } from '../features/layout/panelWidth'
+import { TOGGLE_RIGHT, useHeaderToolsInset } from '../features/panes/headerTabs'
 import { sidebarOnResize } from '../features/layout/sidebarAuto'
 import { CacheMissAlerts } from '../features/session/CacheMissAlerts'
 import { NotificationDispatcher } from '../features/notifications/NotificationDispatcher'
@@ -98,10 +99,14 @@ export function App() {
   const [panelMaximized, setPanelMaximized] = useState(false)
   // 没拖过时按窗口宽度自动算（docs/ui/workbench-ux-3.md §2.3）
   const savedPanelWidth = useLayoutSize('rightWorkspace')
-  const preferredPanelWidth = savedPanelWidth ?? autoPanelWidth(windowWidth, preferredSidebarWidth)
+  const toolsInset = useHeaderToolsInset()
+  const panelMin = panelMinWidth(workbenchFrame, toolsInset)
   const gap = workbenchFrame === 'block' ? BLOCK_GAP : 0
-  const panelMax = Math.max(360, windowWidth - (sidebarOpen ? preferredSidebarWidth : 0) - SESSION_MIN_WIDTH - gap)
-  const panelWidth = Math.min(preferredPanelWidth, panelMax)
+  const panelMax = Math.max(panelMin, windowWidth - (sidebarOpen ? preferredSidebarWidth : 0) - SESSION_MIN_WIDTH - gap)
+  const panelWidth = Math.min(
+    preferredPanelWidth(savedPanelWidth, windowWidth, preferredSidebarWidth, panelMin),
+    panelMax,
+  )
   // 多对话窗格：第一次渲染前读出保存的布局（没有记录时打开默认会话），docs/ui/multi-pane.md
   useState(() => startPanes(defaultSessionId))
   // 侧栏高亮当前窗格正在显示的会话；新会话（欢迎页）时为 null
@@ -112,7 +117,7 @@ export function App() {
   const [lastOpen, setLastOpen] = useState(
     () =>
       (localStorage.getItem(LAST_OPEN_KEY) === 'true' || defaultPanelOpen) &&
-      fits(true, true, preferredSidebarWidth, 360),
+      fits(true, true, preferredSidebarWidth, panelMin),
   )
   const panelKey = useRef('')
   panelKey.current = current ?? ''
@@ -141,7 +146,7 @@ export function App() {
     Math.min(
       480,
       onWorkbench
-        ? windowWidth - SESSION_MIN_WIDTH - (panelOpen ? panelWidth : 0)
+        ? windowWidth - SESSION_MIN_WIDTH - gap - (panelOpen ? panelWidth : 0)
         : page === 'board'
           ? windowWidth - BOARD_MIN_WIDTH
           : windowWidth - 220 - CHANNEL_CENTER_MIN,
@@ -184,7 +189,7 @@ export function App() {
       if (getAppMode() === 'code') return
       showWorkbench()
       setPanelOpen(true)
-      if (sidebarOpen && !fits(true, true, preferredSidebarWidth, 360)) autoCloseSidebar()
+      if (sidebarOpen && !fits(true, true, preferredSidebarWidth, panelMin)) autoCloseSidebar()
     }
     const close = () => {
       if (getAppMode() === 'code') return
@@ -206,7 +211,7 @@ export function App() {
       window.removeEventListener('pixelsky:panel-maximize', maximize)
       window.removeEventListener('pixelsky:close-right-workspace', close)
     }
-  }, [sidebarOpen, preferredSidebarWidth])
+  }, [sidebarOpen, preferredSidebarWidth, panelMin])
 
   useEffect(() => {
     const toggleSidebarEvent = () => {
@@ -232,7 +237,7 @@ export function App() {
         open: sidebarOpen,
         autoClosed: sidebarAutoClosed.current,
         panelOpen,
-        fits: fits(true, panelOpen, preferredSidebarWidth, 360),
+        fits: fits(true, panelOpen, preferredSidebarWidth, panelMin),
       })
       // 只在工作台可见时按右侧面板收侧栏；频道页的成员面板放不下时自己隐藏
       if (move === 'close' && mode === 'chat' && onWorkbench) autoCloseSidebar()
@@ -246,7 +251,7 @@ export function App() {
     const onResize = () => apply(true)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [mode, sidebarOpen, panelOpen, preferredSidebarWidth, panelWidth, panelMaximized, onWorkbench])
+  }, [mode, sidebarOpen, panelOpen, preferredSidebarWidth, panelMin, panelMaximized, onWorkbench])
 
   // 窄窗口下侧边栏和右侧面板不同时打开：打开一个时如果放不下，就收起另一个
   const togglePanel = () => {
@@ -260,7 +265,7 @@ export function App() {
       return
     }
     const next = !panelOpen
-    if (next && sidebarOpen && !fits(true, true, preferredSidebarWidth, 360)) autoCloseSidebar()
+    if (next && sidebarOpen && !fits(true, true, preferredSidebarWidth, panelMin)) autoCloseSidebar()
     setPanelOpen(next)
     if (!next) setPanelMaximized(false)
   }
@@ -392,7 +397,16 @@ export function App() {
                     onTogglePanel={togglePanel}
                   />
                 </div>
-                <div data-vt-chat-right className="relative flex min-h-0 shrink-0">
+                <div
+                  data-vt-chat-right
+                  className="relative flex min-h-0 shrink-0"
+                  style={
+                    {
+                      '--header-tools-inset': `${toolsInset}px`,
+                      '--panel-tabs-left': panelMaximized && !sidebarOpen ? `${TOGGLE_RIGHT}px` : undefined,
+                    } as CSSProperties
+                  }
+                >
                   <CollapsibleSlot
                     open={panelOpen}
                     width={panelMaximized ? windowWidth - (sidebarOpen ? sidebarWidth : 0) - gap : panelWidth}
@@ -407,7 +421,7 @@ export function App() {
                       scale={-1}
                       className="right-workspace-resize"
                       value={panelWidth}
-                      min={360}
+                      min={panelMin}
                       max={panelMax}
                       onChange={v => setLayoutSize('rightWorkspace', v)}
                       onCommit={v => setLayoutSize('rightWorkspace', v, true)}

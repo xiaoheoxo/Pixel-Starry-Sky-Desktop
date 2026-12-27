@@ -1,16 +1,13 @@
 // 顶栏里给每个最上面一排的窗格留的插槽（docs/ui/titlebar-tabs.md 第 1 项）：位置和宽度跟着窗格走，
 // PaneView 把自己的标签条用 portal 放进来（headerTabs.ts）
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
-import { isMac } from '@/features/layout/keybindings'
 import { cn } from '@/ui'
-import { clearHeaderSlot, inTopRow, setHeaderSlot, setToolsPane, type HeaderBox } from './headerTabs'
+import { clearHeaderSlot, inTopRow, setHeaderSlot, setToolsPane, TOGGLE_RIGHT, type HeaderBox } from './headerTabs'
 import { usePaneState } from './store'
 import { computeRects, leaves, type Rect } from './tree'
 
 const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 }
 const pct = (v: number): string => `${v * 100}%`
-/** 侧栏收起时顶栏最左边的展开按钮（Mac 还有红绿灯）右边：最左那组标签从这里往后排 */
-const TOGGLE_RIGHT = isMac ? 116 : 44
 
 export function HeaderPaneSlots({ box, sidebarOpen }: { box: HeaderBox; sidebarOpen: boolean }) {
   const root = usePaneState(s => s.layout.root)
@@ -29,12 +26,16 @@ export function HeaderPaneSlots({ box, sidebarOpen }: { box: HeaderBox; sidebarO
   }, [toolsPane])
   useEffect(() => () => setToolsPane(null), [])
   const width = box.areaRight - box.areaLeft
-  if (width < 1) return null
   // 最左那组让开展开按钮，最右那组让开右边的工具
   const padLeft = sidebarOpen ? 0 : Math.max(0, TOGGLE_RIGHT - box.areaLeft)
   const padRight = Math.max(0, box.areaRight - box.toolsLeft + 8)
   return (
-    <div data-header-slots className="pointer-events-none absolute inset-y-0" style={{ left: box.areaLeft, width }}>
+    <div
+      data-header-slots
+      hidden={width < 1}
+      className="pointer-events-none absolute inset-y-0"
+      style={{ left: box.areaLeft, width }}
+    >
       {slots.map(({ id, r }) => (
         <Slot
           key={id}

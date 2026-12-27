@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { PANEL_MIN_WIDTH } from './panelWidth'
 
 export const DEFAULT_SIDEBAR_WIDTH = 290
 export const DEFAULT_COMPOSER_WIDTH = 960
@@ -21,7 +22,7 @@ function read(): LayoutSizes {
       // 以前没拖过也会在保存其它尺寸时一起存下默认的 720，当作没拖过（docs/ui/workbench-ux-3.md §2.3）
       rightWorkspace:
         typeof p.rightWorkspace === 'number' && p.rightWorkspace !== 720
-          ? validSize(p.rightWorkspace, 360, 2000, 720)
+          ? validSize(p.rightWorkspace, PANEL_MIN_WIDTH, 2000, 720)
           : null,
       sidebar: validSize(p.sidebar, 240, 480, DEFAULT_SIDEBAR_WIDTH),
       composer: validSize(p.composer, 320, 2400, DEFAULT_COMPOSER_WIDTH),

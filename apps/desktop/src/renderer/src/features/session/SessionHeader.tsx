@@ -13,7 +13,7 @@ import {
   MINIMAL_HEADER,
   useSidebarPrefs,
 } from '@/features/appearance/sidebar'
-import { useTheme } from '@/features/appearance/ThemeProvider'
+import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { useAppMode } from '@/features/coding/mode'
 import { useChannelUnreadTotal } from '@/features/channels/store'
 import { tr } from '@/i18n/core'
@@ -66,11 +66,11 @@ export function SessionHeader({
   const { layout } = useSidebarPrefs()
   const channelUnread = useChannelUnreadTotal()
   // 极简模式的会话页（对话模式）：顶栏默认摆上概况和常用工具（docs/ui/minimal-mode.md §12 C）；看板、频道页不变
-  const { minimal, workbenchFrame } = useTheme()
+  const minimalOn = useMinimal()
   const appMode = useAppMode()
-  const headerItems = headerActions(layout, minimal === 'on' && appMode !== 'code' && panelToggle === undefined)
+  const headerItems = headerActions(layout, minimalOn && appMode !== 'code' && panelToggle === undefined)
   // 顶栏放对话标签（docs/ui/titlebar-tabs.md）：每个最上面一排的窗格在顶栏有一组标签，「⋯」跟着窗格走；
-  // 量不到窗格区（右侧面板放大了）时照旧
+  // 独立布局下放大面板只隐藏对话标签，保留右侧的「⋯」
   const headerRef = useRef<HTMLElement>(null)
   const box = useHeaderBox(headerRef, !!paneTabs)
   const paneMode = !!paneTabs && !!box
@@ -80,11 +80,6 @@ export function SessionHeader({
   // 「打开方式」在对话的「⋯」里
   // （docs/ui/top-rows-relayout-mockup.html「重复的入口」）
   const items = paneTabs ? headerItems.filter(action => !hiddenOnConversationHeader(action)) : headerItems
-  // 两块独立时，工具贴着对话卡片的右边，面板收起时仍要让开窗口按钮。
-  const toolsRight =
-    paneMode && workbenchFrame === 'block'
-      ? `max(var(--titlebar-reserve) + 12px, 100% - ${box.areaRight}px + 8px)`
-      : undefined
   const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   const moreLabel = text('更多')
   const menu = useSessionMenu(paneMode ? null : sessionId, paneMode ? null : (tui ?? null), menuOpenIn)
@@ -143,7 +138,7 @@ export function SessionHeader({
   return (
     <header
       ref={headerRef}
-      // 两块独立时叠在卡片第一行上（globals.css「三张卡片顶边齐」）；右侧面板放大、量不到窗格区时照旧
+      // 两块独立时叠在卡片第一行上（globals.css「三张卡片顶边齐」）
       data-pane-tabs={paneMode || undefined}
       className={cn(
         'session-header drag @container relative flex h-10 shrink-0 items-center gap-2',
@@ -206,14 +201,7 @@ export function SessionHeader({
           </span>
         )}
       </div>
-      <div
-        data-header-right
-        className={cn(
-          'header-tools no-drag z-10 ml-auto flex shrink-0 items-center gap-0.5',
-          toolsRight ? 'absolute' : 'relative',
-        )}
-        style={{ right: toolsRight }}
-      >
+      <div data-header-right className="header-tools no-drag relative z-10 ml-auto flex shrink-0 items-center gap-0.5">
         {tools}
       </div>
       {more && (

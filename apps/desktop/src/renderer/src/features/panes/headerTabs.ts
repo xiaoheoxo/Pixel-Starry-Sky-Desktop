@@ -3,6 +3,7 @@
 // 标签的拖动、焦点、右键菜单还在窗格自己的组件树里，换不换位置都不用改
 import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
+import { isMac } from '@/features/layout/keybindings'
 import type { Rect } from './tree'
 
 const slots = new Map<string, HTMLElement>()
@@ -81,28 +82,45 @@ export interface HeaderBox {
   areaRight: number
   /** 顶栏右边那排工具（本机 / 云端、面板开关）的左边：最右的那组标签不能伸到它下面 */
   toolsLeft: number
+  /** 从顶栏右边到第一颗工具按钮，面板标签需要让出这段宽度。 */
+  toolsInset: number
 }
 
 const AREA = '.pane-area'
 const TOOLS = '[data-header-right]'
+/** 侧栏收起时要让开的展开按钮（Mac 还有红绿灯），对话标签和放大的右栏标签共用。 */
+export const TOGGLE_RIGHT = isMac ? 116 : 44
 
 function measure(header: HTMLElement): HeaderBox | null {
   const h = header.getBoundingClientRect()
   const area = document.querySelector<HTMLElement>(AREA)?.getBoundingClientRect()
-  if (!area || area.width < 1) return null
+  // 独立布局放大面板时保留宽度为零的对话插槽，让「更多」继续挂在右侧，避免还原按钮另起一行。
+  if (!area || (area.width < 1 && document.documentElement.dataset.workbenchFrame !== 'block')) return null
   const tools = header.querySelector<HTMLElement>(TOOLS)?.getBoundingClientRect()
   return {
     areaLeft: Math.round(area.left - h.left),
     areaRight: Math.round(area.right - h.left),
     toolsLeft: tools ? Math.round(tools.left - h.left) : Math.round(h.width),
+    toolsInset: tools ? Math.ceil(h.right - tools.left) : 0,
   }
 }
 
 const same = (a: HeaderBox | null, b: HeaderBox | null): boolean =>
-  a === b || (!!a && !!b && a.areaLeft === b.areaLeft && a.areaRight === b.areaRight && a.toolsLeft === b.toolsLeft)
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.areaLeft === b.areaLeft &&
+    a.areaRight === b.areaRight &&
+    a.toolsLeft === b.toolsLeft &&
+    a.toolsInset === b.toolsInset)
 
 /** 上次量到的位置：切模式重挂顶栏时先用它，第一帧就是标签在顶栏的样子（docs/ui/mode-switch-perf.md） */
 let lastBox: HeaderBox | null = null
+
+// 面板只关心工具占了多宽，拖动分隔条不改变这个值。
+export function useHeaderToolsInset(): number {
+  return useSyncExternalStore(subscribe, () => lastBox?.toolsInset ?? 0)
+}
 
 /**
  * 量窗格区、右侧面板相对顶栏的位置。窗格区和面板在顶栏外面（App 里排在顶栏下面，和顶栏同时挂上），
@@ -121,7 +139,9 @@ export function useHeaderBox(header: RefObject<HTMLElement | null>, enabled: boo
       first = true
     const update = (): void => {
       const next = measure(el)
+      const previousInset = lastBox?.toolsInset
       lastBox = next
+      if (next?.toolsInset !== previousInset) emit()
       setBox(prev => (same(prev, next) ? prev : next))
     }
     const loop = (): void => {

@@ -779,7 +779,7 @@
 }
 /* 三张卡片顶边齐（docs/ui/titlebar-tabs.md，frame-gap-mockup.html 选 D）：对话页上，对话卡片、面板卡片往上长到 4，
    和侧栏卡片一样；顶栏那一行（对话标签、本机 / 云端、面板开关）叠在对话卡片第一行上，面板标签行就是面板卡片的第一行
-   （top-rows-relayout-mockup.html）。中间夹着机器断线提示条、右侧面板放大（量不到窗格区）时不挪 */
+   （top-rows-relayout-mockup.html）。中间夹着机器断线提示条时不挪 */
 :root[data-workbench-frame='block'] .session-header[data-pane-tabs] {
   z-index: 40;
   /* 顶栏盖着面板卡片的第一行：自己不接点击，只有插槽、按钮接（拖窗口照旧按 drag / no-drag 区域算） */
@@ -922,12 +922,28 @@
   :is([role='tab'] > :not(button), [data-tab-new]) {
   opacity: 0.55;
 }
-/* 顶栏工具跟随对话卡片，面板标签只给窗口按钮让位。两张卡片的标签行保持等高。
+/* 顶栏工具固定在窗口按钮左边。面板的放大按钮和工具之间留 8，扣掉卡片右侧的缝。
    空白处拖窗口靠底下的顶栏（.session-header 整行 drag）：这一行自己不能设 drag，它排在顶栏后面，
    会盖掉叠在上面的顶栏工具的 no-drag，面板开关点了没反应（Electron 按文档顺序叠拖动区，不看 z-index） */
 :root[data-workbench-frame='block'] .session-header[data-pane-tabs] + [data-workbench-body] [data-panel-tabs] {
+  --tabs-right: calc(var(--header-tools-inset) + 8px - var(--frame-gap));
+  --tabs-left: max(0px, var(--panel-tabs-left, 0px) - var(--frame-gap));
   height: calc(40px - var(--frame-gap));
-  padding-right: var(--titlebar-reserve);
+  padding-right: var(--tabs-right);
+  padding-left: var(--tabs-left);
+}
+/* 透明卡片按段画轨道（panes.css），给工具和侧栏开关留出的两段也需要底色。 */
+:root[data-workbench-frame='block']:is([data-glass], [data-wallpaper])
+  .session-header[data-pane-tabs]
+  + [data-workbench-body]
+  [data-panel-tabs] {
+  background:
+    linear-gradient(var(--track-ink), var(--track-ink)) right / var(--tabs-right) 100% no-repeat,
+    linear-gradient(var(--track-ink), var(--track-ink)) left / var(--tabs-left) 100% no-repeat;
+}
+/* 隐私模式开关用图标和选中底色表示状态，避免文字随可用宽度显隐时挤动相邻按钮。 */
+:root[data-workbench-frame='block'] .session-header[data-pane-tabs] [data-privacy-menu] > span {
+  display: none;
 }
 :root[data-workbench-frame='block']
   .session-header[data-pane-tabs]
