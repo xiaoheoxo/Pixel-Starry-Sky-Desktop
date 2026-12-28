@@ -95,7 +95,7 @@ function Chart({ data, children }: { data: NonNullable<ReturnType<typeof chartDa
   }
 
   return (
-    <div data-visual-table="" className="my-3 min-w-0 max-w-[736px] rounded-2xl border border-line-card bg-surface p-4">
+    <div data-visual-table="" className="my-3 w-full min-w-0 rounded-2xl border border-line-card bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 text-meta text-fg-muted">
           {axis}

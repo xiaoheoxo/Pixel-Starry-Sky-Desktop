@@ -19,6 +19,6 @@ export const VISUAL_ANSWERS = [
   '</script>',
   '```',
   '不需要控件时直接 viz.compare({title,unit,rows})。rows 是 [名称,数值,可选颜色] 的数组，颜色可用 1–6、"muted"、"ink"。其余字段可省略。多组控件用 ([i,j])=>...。只在有依据时给目标、范围和结论。',
-  '仿真、计算器等可在同一类围栏中直接写 HTML、SVG、Canvas 和原生 JS。使用 .viz-grid、.viz-row、.viz-controls、.btn、.form-label、.form-range、.form-select、.card、.text-small、.text-muted 和 --viz-series-1 至 --viz-series-6，选中按钮设 aria-pressed。自适应深浅色和 320–736px 宽度，复杂布局可在围栏语言后加 wide。',
+  '仿真、计算器等可在同一类围栏中直接写 HTML、SVG、Canvas 和原生 JS。使用 .viz-grid、.viz-row、.viz-controls、.btn、.form-label、.form-range、.form-select、.card、.text-small、.text-muted 和 --viz-series-1 至 --viz-series-6，选中按钮设 aria-pressed。自适应深浅色，图表铺满容器宽度，随对话区缩放，在窄屏上也能操作。',
   '沙盒内不能联网、访问文件或父窗口，无外部库。控件应可操作，首次打开即展示有效结果。正文简述结论，避免重复图中数据。简单趋势可用 Markdown 表格，首列是唯一类别或等间隔横轴，后面 1–3 列同单位纯数值，2–48 行，客户端支持折线图和柱状图。',
 ].join('\n')

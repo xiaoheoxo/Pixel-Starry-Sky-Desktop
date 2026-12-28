@@ -335,7 +335,7 @@ export const Markdown = memo(function Markdown({
     <div ref={box} className={cn(PROSE, className)}>
       {parts.map((part, i) => {
         if (typeof part !== 'string') {
-          if ('html' in part) return <InlineVisual key={i} html={part.html} wide={part.wide} />
+          if ('html' in part) return <InlineVisual key={i} html={part.html} />
           return <VisualizeBlock key={i} {...part} />
         }
         return streaming ? (

@@ -10,7 +10,7 @@ import { citationHref, MarkdownLink, PathLinksContext } from './pathLinks'
 const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
 
 /** 一条回复里每个图表都有自己的端口。只接收高度和失败通知，不为片段提供应用操作。 */
-function VisualFrame({ html, title, wide, path }: { html: string; title?: string; wide: boolean; path?: string }) {
+function VisualFrame({ html, title, path }: { html: string; title?: string; path?: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const connection = useRef<{ target: Window; port: MessagePort } | null>(null)
   const [height, setHeight] = useState<number | null>(null)
@@ -87,10 +87,7 @@ function VisualFrame({ html, title, wide, path }: { html: string; title?: string
       </div>
     )
   return (
-    <div
-      className="my-3 w-full overflow-hidden rounded-2xl border border-line-card bg-surface p-4"
-      style={{ maxWidth: wide ? 1024 : 736 }}
-    >
+    <div className="my-3 w-full overflow-hidden rounded-2xl border border-line-card bg-surface p-4">
       <iframe
         ref={frame}
         title={title || tr('visual.interactive')}
@@ -111,7 +108,7 @@ function VisualFrame({ html, title, wide, path }: { html: string; title?: string
 }
 
 /** 内联组件没有文件权限。围栏闭合后才挂载，不随其余文字的追加重置控件。 */
-export const InlineVisual = memo(function InlineVisual({ html, wide }: Pick<InlineVisualization, 'html' | 'wide'>) {
+export const InlineVisual = memo(function InlineVisual({ html }: Pick<InlineVisualization, 'html'>) {
   useI18n()
   const hidden = usePrivacy().on
   if (hidden || html === null)
@@ -120,16 +117,15 @@ export const InlineVisual = memo(function InlineVisual({ html, wide }: Pick<Inli
         {tr(hidden ? 'visual.hidden' : 'visual.preparing')}
       </div>
     )
-  return <VisualFrame key={html} html={html} wide={wide} />
+  return <VisualFrame key={html} html={html} />
 })
 
 function VisualLink({ path }: { path: string }) {
   return <MarkdownLink href={citationHref(path)}>{citationName(path)}</MarkdownLink>
 }
 
-export const VisualizeBlock = memo(function VisualizeBlock(props: CodexVisualization) {
+export const VisualizeBlock = memo(function VisualizeBlock({ path, title }: CodexVisualization) {
   useI18n()
-  const { path } = props
   const read = useContext(PathLinksContext)?.readVisualization
   // 直播遮挡器无法处理跨来源、动态生成的内容。
   const hidden = usePrivacy().on
@@ -150,5 +146,5 @@ export const VisualizeBlock = memo(function VisualizeBlock(props: CodexVisualiza
   if (!result || result.path !== path || result.read !== read)
     return <div role="status" aria-label={tr('visual.interactive')} className="my-3 h-40 rounded-2xl bg-subtle" />
   if (!result.html) return <VisualLink path={path} />
-  return <VisualFrame key={path} {...props} html={result.html} />
+  return <VisualFrame key={path} path={path} title={title} html={result.html} />
 })
