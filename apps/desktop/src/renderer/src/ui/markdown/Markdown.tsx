@@ -220,12 +220,12 @@ const MarkdownChunk = memo(function MarkdownChunk({
   text,
   streaming = false,
   document,
-  visualAnswers,
+  visualTables,
 }: {
   text: string
   streaming?: boolean
   document?: boolean
-  visualAnswers?: boolean
+  visualTables?: boolean
 }) {
   const plain = streaming && text.length > STREAM_MARKDOWN_LIMIT
   const math = useMathPlugins(!plain && hasMath(text))
@@ -240,7 +240,7 @@ const MarkdownChunk = memo(function MarkdownChunk({
     <ReactMarkdown
       remarkPlugins={remark}
       rehypePlugins={rehype}
-      components={visualAnswers && !document ? visualComponents : components}
+      components={visualTables && !document ? visualComponents : components}
       urlTransform={keepLocalPaths}
     >
       {math ? normalizeMath(text, streaming) : text}
@@ -314,7 +314,8 @@ export const Markdown = memo(function Markdown({
   className,
   streaming,
   document,
-  visualAnswers,
+  assistantReply,
+  visualTables,
 }: {
   text: string
   className?: string
@@ -322,14 +323,16 @@ export const Markdown = memo(function Markdown({
   streaming?: boolean
   /** 文档模式（预览 .md 文件）：按标准 Markdown 不把单个换行当换行；块级元素带 data-line，标题带 id */
   document?: boolean
-  visualAnswers?: boolean
+  /** 仅助手正文可解析专用可视化围栏，和自动生成偏好无关。 */
+  assistantReply?: boolean
+  visualTables?: boolean
 }) {
   useI18n()
   const parts = useMemo(() => {
     if (document) return [raw]
-    if (visualAnswers) return codexMarkdownParts(raw, citationLink, streaming)
+    if (assistantReply) return codexMarkdownParts(raw, citationLink, streaming)
     return [replaceCodexDirectives(raw, citationLink)]
-  }, [raw, document, visualAnswers, streaming])
+  }, [raw, document, assistantReply, streaming])
   const box = useRef<HTMLDivElement>(null)
   return (
     <div ref={box} className={cn(PROSE, className)}>
@@ -341,7 +344,7 @@ export const Markdown = memo(function Markdown({
         return streaming ? (
           <StreamingBody key={i} text={part} box={box} />
         ) : (
-          <MarkdownChunk key={i} text={part} document={document} visualAnswers={visualAnswers} />
+          <MarkdownChunk key={i} text={part} document={document} visualTables={assistantReply && visualTables} />
         )
       })}
     </div>

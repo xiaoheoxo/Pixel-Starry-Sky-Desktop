@@ -56,7 +56,7 @@ describe('可视化回答', () => {
   const render = (text: string, options = {}) =>
     renderToStaticMarkup(
       <I18nProvider>
-        <Markdown text={text} visualAnswers {...options} />
+        <Markdown text={text} assistantReply visualTables {...options} />
       </I18nProvider>,
     )
 
@@ -64,20 +64,25 @@ describe('可视化回答', () => {
     const chart = render(data)
     expect(chart).toContain('data-visual-table')
     expect(chart).toContain('aria-valuetext="二月 · 本期 15%, 上期 −3%"')
-    for (const original of [html(data), render(data, { streaming: true }), render(data, { document: true })]) {
+    for (const original of [
+      html(data),
+      render(data, { visualTables: false }),
+      render(data, { streaming: true }),
+      render(data, { document: true }),
+    ]) {
       expect(original).not.toContain('data-visual-table')
       expect(original).toContain('<table')
     }
   })
 
-  it('交互片段只在开启可视化的回答中进入独立沙盒，未闭合时不挂载', () => {
+  it('关闭自动配图仍能显示手动和历史图表，普通代码、文档和未闭合片段不进入沙盒', () => {
     const partial = '```visualize\n<script>viz.compare({rows:[["A",3]]})</script>\n'
     const text = partial + '```'
     const pending = render(partial, { streaming: true })
     expect(pending).not.toContain('viz.compare')
     expect(pending).not.toContain('<iframe')
     for (const streaming of [true, false]) {
-      const out = render(text, { streaming })
+      const out = render(text, { streaming, visualTables: false })
       expect(out).toContain('src="pixelsky-visual://sandbox/inline.html"')
       expect(out).toContain('sandbox="allow-scripts"')
       expect(out).not.toContain('viz.compare')

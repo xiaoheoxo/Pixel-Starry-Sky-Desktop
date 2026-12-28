@@ -266,7 +266,7 @@ const SideReply = memo(function SideReply({ entry: e }: { entry: SideEntry }) {
         </div>
       ) : (
         <div className="group/side flex flex-col gap-1">
-          <Markdown text={e.answer ?? ''} />
+          <Markdown text={e.answer ?? ''} assistantReply />
           <span className="opacity-0 transition-opacity group-hover/side:opacity-100">
             <CopyButton text={e.answer ?? ''} label={tr('side.copy')} iconOnly />
           </span>

@@ -814,7 +814,12 @@ export function DotConversation({
                           : 'conversation-message text-prose text-fg-body'
                       }
                     >
-                      {row.text && (row.role === 'user' ? row.text : <Markdown text={row.text} />)}
+                      {row.text &&
+                        (row.role === 'user' ? (
+                          row.text
+                        ) : (
+                          <Markdown text={row.text} assistantReply={row.role === 'assistant'} />
+                        ))}
                       {!!attachments.length && (
                         <div className="dot-attachments">
                           {/* 图片排前面，文件卡片另起一行 */}

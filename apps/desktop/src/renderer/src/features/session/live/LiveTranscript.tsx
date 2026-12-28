@@ -136,7 +136,7 @@ const HOVER_ACTIONS =
 // 流式输出时只有最后一条在动（docs/ui/conversation-ux.md §2.7）
 const ItemView = memo(function ItemView({
   item,
-  visualAnswers,
+  visualTables,
   reply,
   endedAt,
   hideModel,
@@ -144,7 +144,7 @@ const ItemView = memo(function ItemView({
   reconnectFailed,
 }: {
   item: Item
-  visualAnswers?: boolean
+  visualTables?: boolean
   reply?: string
   /** 统计行：模型和上一轮一样，不写（docs/ui/chat-transcript-polish.md A） */
   hideModel?: boolean
@@ -178,7 +178,8 @@ const ItemView = memo(function ItemView({
           <Markdown
             text={item.text}
             streaming={item.status === 'running'}
-            visualAnswers={visualAnswers && item.status !== 'interrupted'}
+            assistantReply={item.status !== 'interrupted'}
+            visualTables={visualTables}
           />
           {item.status === 'interrupted' && (
             <div className="mt-1.5 text-meta text-fg-faint">{tr('session.live.ItemRows.interrupted')}</div>
@@ -1078,7 +1079,7 @@ export function LiveTranscript({
         <ItemView
           item={item}
           sessionId={sessionId}
-          visualAnswers={item.kind === 'assistant' && snapshot?.record.visualAnswers === true}
+          visualTables={item.kind === 'assistant' && (item.visualTables ?? snapshot?.record.visualAnswers === true)}
           reconnectFailed={reconnects.failed.has(item.id)}
         />
       </div>
