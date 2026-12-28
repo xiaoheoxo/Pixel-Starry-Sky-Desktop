@@ -10,6 +10,7 @@ import {
   type DotIdentity,
 } from './client'
 import { DotSession } from './session'
+export type { DotSpecialCard } from './cards'
 
 export {
   DotClient,
