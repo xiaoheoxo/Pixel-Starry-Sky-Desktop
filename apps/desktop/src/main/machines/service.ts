@@ -234,6 +234,16 @@ export class Machines {
     )
   }
   hostEvent(event: HostEvent): void {
+    if (event.kind === 'auto_visuals') {
+      for (const state of this.states.values()) {
+        if (state.info.status !== 'connected') continue
+        try {
+          state.connection?.peer?.event('engine:event', event)
+        } catch {
+          // 连接刚断开，下次握手会重新发送。其它机器和本机窗口仍需收到变更。
+        }
+      }
+    }
     if (event.kind === 'projects') this.broadcast('engine:event', { kind: 'projects', projects: this.projects() })
     else if (event.kind === 'sessions') this.broadcast('engine:event', { kind: 'sessions', sessions: this.sessions() })
     else if (!['engines', 'engine_config'].includes(event.kind) || this.currentId === 'local')
@@ -376,6 +386,10 @@ export class Machines {
   }
   // 握手成功之后：接事件、拉项目和会话、落盘
   private async attach(id: string, state: RemoteState, connection: RemoteLink, save: () => Promise<void>) {
+    connection.peer!.event('engine:event', {
+      kind: 'auto_visuals',
+      enabled: this.host.autoVisuals(),
+    } satisfies HostEvent)
     connection.peer!.onEvent = (channel, raw) => {
       const event = remoteIds(raw, id, true)
       if (channel === 'engine:event') {

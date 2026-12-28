@@ -9,6 +9,7 @@ import { createRemoteRuntime, remotePixelReason, withRemotePixelReason } from '.
 // 远端辅助进程的方法表：用假的 RPC 对端直接调用，确认远端行为（docs/restructure.md §8.3 P6）
 let root: string, project: string
 let runtime: Awaited<ReturnType<typeof createRemoteRuntime>>
+const handlers = new Map<string, (data: unknown) => void>()
 const events: [string, unknown][] = []
 
 beforeEach(async () => {
@@ -18,13 +19,16 @@ beforeEach(async () => {
   project = join(root, 'project')
   await mkdir(project)
   events.length = 0
+  handlers.clear()
   runtime = await createRemoteRuntime(
     {
       call: async () => {
         throw new Error('no desktop in tests')
       },
       event: (channel: string, value: unknown) => events.push([channel, value]),
-      handle: () => {},
+      handle: (channel, receive) => {
+        handlers.set(channel, receive)
+      },
     },
     join(root, 'data'),
   )
@@ -38,6 +42,18 @@ afterEach(async () => {
 const call = <T = any>(method: string, ...args: unknown[]): Promise<T> => runtime.call(method, args) as Promise<T>
 
 describe('remote runtime', () => {
+  it('自动可视化跟随桌面，忽略其它事件，不把偏好写入远端设置', () => {
+    const receive = handlers.get('engine:event')!
+    const settings = join(root, 'data', 'engine', 'engine-settings.json')
+    expect(runtime.host.autoVisuals()).toBe(true)
+    receive({ kind: 'auto_visuals', enabled: false })
+    receive({ kind: 'unrelated', enabled: true })
+    expect(runtime.host.autoVisuals()).toBe(false)
+    expect(existsSync(settings)).toBe(false)
+    receive({ kind: 'auto_visuals', enabled: true })
+    expect(runtime.host.autoVisuals()).toBe(true)
+  })
+
   it('answers the handshake and rejects unknown methods', async () => {
     const hello = await call('hello')
     expect(hello).toMatchObject({ protocol: REMOTE_PROTOCOL, node: process.versions.node })

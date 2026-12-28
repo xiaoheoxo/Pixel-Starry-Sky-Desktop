@@ -96,8 +96,15 @@ export async function createRemoteRuntime(
     }
     environments.set(record.id, env)
   }
+  // 当前连接的桌面偏好，重连时重新接收，不改远程机器上的设置文件。
+  let autoVisuals = true
+  peer.handle('engine:event', raw => {
+    const event = raw as HostEvent | null
+    if (event?.kind === 'auto_visuals' && typeof event.enabled === 'boolean') autoVisuals = event.enabled
+  })
   const host = new EngineHost({
     ...extra,
+    autoVisuals: () => autoVisuals,
     dataDir: join(dataDir, 'engine'),
     // 删对话时它的文件夹里有文件：远端没有回收站，和文件树一样移到数据目录的 trash/
     trash: async path => {
