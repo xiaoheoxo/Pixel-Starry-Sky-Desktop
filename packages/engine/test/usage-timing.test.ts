@@ -111,17 +111,21 @@ describe('各引擎量到的时间', () => {
       estimatedTurnSpeed: null,
     })
     live.tool('cmd', true)
-    expect(live.progress).toMatchObject({ phase: 'tool', output: 180, speed: null, turnSpeed: 30, samples: [] })
+    expect(live.progress).toMatchObject({ phase: 'tool', output: 180, speed: null, turnSpeed: 30, samples: [60, 30] })
     // 纯工具请求没有正文，按本轮实际用量补上。重复通知不能重复记账。
     t.flush({ turnOutput: 210 })
     t.flush({ turnOutput: 210 })
     expect(live.progress).toMatchObject({ phase: 'tool', output: 210, speed: null, turnSpeed: 30 })
     vi.advanceTimersByTime(60_000)
     live.tool('cmd', false)
+    expect(live.progress).toMatchObject({ phase: 'waiting', speed: null, samples: [60, 30] })
     t.begin('m')
     t.first('abcd')
     t.first('efgh')
     expect(live.progress).toMatchObject({ output: 211, estimated: true, speed: null, turnSpeed: 30 })
+    vi.advanceTimersByTime(2000)
+    t.first('字'.repeat(98))
+    expect(live.progress.samples).toEqual([60, 30, 50])
     t.discard()
     live.retry()
     vi.advanceTimersByTime(500)
@@ -131,13 +135,22 @@ describe('各引擎量到的时间', () => {
       estimated: false,
       speed: null,
       turnSpeed: 30,
+      samples: [60, 30],
     })
     t.begin('m')
     vi.advanceTimersByTime(2000)
     t.update('m', 300)
     t.flush()
     // 180 / 6s 和 300 / 2s 合计 480 / 8s，纯工具请求的 30 token 没有对应计时。
-    expect(live.progress).toMatchObject({ output: 510, speed: 150, turnSpeed: 60 })
+    expect(live.progress).toMatchObject({ output: 510, speed: 150, turnSpeed: 60, samples: [60, 30, 150] })
+    // 工具先启动、用量后上报时，曲线仍要收到刚结束的请求样本。
+    t.begin('m')
+    vi.advanceTimersByTime(2000)
+    live.tool('next', true)
+    t.update('m', 200)
+    t.flush()
+    expect(live.progress).toMatchObject({ phase: 'tool', speed: null, samples: [60, 30, 150, 100] })
+    live.tool('next', false)
     t.begin('m')
     t.first('word')
     t.first('word')
@@ -167,6 +180,21 @@ describe('各引擎量到的时间', () => {
     stream(500, 4000)
     live.tool('next', true)
     expect(live.progress).toMatchObject({ output: 600, speed: null, estimatedTurnSpeed: 100 })
+  })
+
+  it('连续短请求只有累计用量足够测速时才记录均速，工具状态切换不重复采样', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const live = new LiveOutput('turn', 'codex:self:', new Map(), () => {})
+    const t = new GenTimer(Date.now, () => live)
+    for (const tokens of [50, 50, 80]) {
+      t.begin('m')
+      vi.advanceTimersByTime(1000)
+      t.update('m', tokens)
+      t.flush()
+      live.tool('cmd', true)
+      live.tool('cmd', false)
+    }
+    expect(live.progress).toMatchObject({ speed: null, turnSpeed: 60, samples: [50, 60] })
   })
 
   it('按来源和模型隔离样本，三个有用量的请求后按累计字节估算，不学习无用量请求', () => {

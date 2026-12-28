@@ -17,7 +17,7 @@ export interface QuotaChange {
   to: number
 }
 
-/** 路由页的内存快照。输出量按轮累计，速度曲线只属于当前主请求。 */
+/** 路由页的内存快照。输出量和速度曲线按轮次隔离。 */
 export interface RouteProgress {
   turnId: string
   phase: 'waiting' | 'generating' | 'tool' | 'retrying' | 'reported'
@@ -27,7 +27,9 @@ export interface RouteProgress {
   turnSpeed?: number | null
   /** 还没有可用的实测均速时，按本轮各段文字流的首末增量估算。 */
   estimatedTurnSpeed?: number | null
+  /** 当前请求的速度，等待或执行工具时为空。 */
   speed: number | null
+  /** 本轮最近的主请求输出速度样本，等待和工具执行期间保留，不补零。 */
   samples: number[]
   quotaChanges?: QuotaChange[]
   /** 并发使用同一账号时，只能展示账号整体变化。 */

@@ -239,6 +239,9 @@ export const costMessages = {
   'route.turnOutput': { zh: '本轮输出 Token', en: 'Output tokens this turn' },
   'route.requestSpeed': { zh: '当前请求速度', en: 'Current request speed' },
   'route.turnSpeed': { zh: '本轮均速', en: 'Turn average' },
+  'route.averageShort': { zh: '均速', en: 'Avg' },
+  'route.lastShort': { zh: '最近', en: 'Last' },
+  'route.lastSpeed': { zh: '本轮最近一次输出的估算速度', en: 'Last estimated output speed this turn' },
   'route.turnSpeedHelp': {
     zh: '本轮均速，只计已完成请求的生成时间，不含等待和执行工具的时间',
     en: 'Average for timed requests this turn, excluding waiting and tool execution',
@@ -275,5 +278,5 @@ export const costMessages = {
   'route.tool': { zh: '执行工具中', en: 'Running tools' },
   'route.generating': { zh: '正在生成', en: 'Generating' },
   'route.reported': { zh: '已收到回复', en: 'Response received' },
-  'route.pending': { zh: '等待响应', en: 'Waiting for a response' },
+  'route.pending': { zh: '等待响应', en: 'Awaiting reply' },
 }

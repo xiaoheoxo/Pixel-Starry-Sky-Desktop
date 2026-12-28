@@ -10,6 +10,7 @@ export type OutputRates = Map<string, { bytes: number; tokens: number; count: nu
 export class LiveOutput {
   private request: {
     rate: number | null
+    previousSamples: number[]
     bytes: number
     estimate: TokenEstimate
     tokens: number
@@ -41,7 +42,15 @@ export class LiveOutput {
     // 同一请求的换算比例固定，并行请求刚好积累够样本时，也不让正在显示的计数跳变。
     const sample = this.rates.get(this.source + model)
     const rate = sample && sample.count >= 3 ? sample.tokens / sample.bytes : null
-    this.request = { rate, bytes: 0, tokens: 0, first: null, last: 0, estimate: new TokenEstimate() }
+    this.request = {
+      rate,
+      previousSamples: this.progress.samples,
+      bytes: 0,
+      tokens: 0,
+      first: null,
+      last: 0,
+      estimate: new TokenEstimate(),
+    }
     if (this.progress.phase !== 'waiting') this.publish('waiting')
   }
 
@@ -106,6 +115,8 @@ export class LiveOutput {
   }
 
   retry(): void {
+    // 撤回失败请求的估速，保留这轮之前已完成的请求。
+    if (this.request) this.progress = { ...this.progress, samples: this.request.previousSamples }
     this.request = null
     this.publish('retrying')
   }
@@ -140,8 +151,10 @@ export class LiveOutput {
     const r = this.request
     const ms = this.streamMs()
     if (phase === 'generating' && r && ms) speed = (r.tokens * 1000) / ms
-    if (phase === 'tool' || (speed !== null && speed > MAX_SPEED)) speed = null
-    const samples = speed === null ? [] : [...this.progress.samples.slice(-21), speed]
+    if (speed !== null && speed > MAX_SPEED) speed = null
+    // 短请求不够单独测速时，仍可记录它带来的本轮均速变化。等待和工具事件不追加样本。
+    const sample = speed ?? (this.measuredSpeed !== this.progress.turnSpeed ? this.measuredSpeed : null)
+    const samples = sample === null ? this.progress.samples : [...this.progress.samples.slice(-21), sample]
     this.progress = {
       ...this.progress,
       phase,
@@ -149,7 +162,8 @@ export class LiveOutput {
       estimated: this.approximate || !!r?.tokens,
       turnSpeed: this.measuredSpeed,
       estimatedTurnSpeed: this.measuredSpeed === null ? outputSpeed(this.streamTotal(ms)) : null,
-      speed,
+      // 用量可能在工具启动后才上报，计入曲线，但不当作工具执行时的实时速度。
+      speed: phase === 'tool' ? null : speed,
       samples,
     }
     this.send(this.progress)

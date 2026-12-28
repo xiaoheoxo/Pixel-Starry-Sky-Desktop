@@ -33,27 +33,30 @@ function outputText(progress?: RouteProgress) {
   return (progress.estimated ? '≈ ' : '') + progress.output.toLocaleString('en-US')
 }
 
-function speedText(value: number, estimated: boolean) {
-  return (estimated ? '≈ ' : '') + Math.round(value) + ' tok/s'
+function speedText({ value, estimated }: { value: number | null; estimated: boolean }) {
+  return value == null ? '—' : (estimated ? '≈ ' : '') + Math.round(value) + ' tok/s'
 }
 
 function routeSpeed(path: RoutePath, progress?: RouteProgress) {
-  const current = path.waiting ? null : progress?.speed
+  const current = path.waiting ? null : (progress?.speed ?? null)
   const average = progress?.turnSpeed ?? progress?.estimatedTurnSpeed
   const generating = progress?.phase === 'generating'
   if (average != null && (!generating || current == null)) {
     const estimated = progress?.turnSpeed == null
     return {
+      value: average,
+      estimated,
+      average: true,
       label: tr('route.turnSpeed'),
-      text: speedText(average, estimated),
       help: estimated ? tr('route.estimatedTurnSpeed') : tr('route.turnSpeedHelp'),
     }
   }
-  if (current == null) return { label: tr('route.requestSpeed'), text: '—', help: '' }
   return {
+    value: current,
+    estimated: generating && current != null,
+    average: false,
     label: tr('route.requestSpeed'),
-    text: speedText(current, generating),
-    help: generating ? tr('route.estimatedSpeed') : tr('route.measuredSpeed'),
+    help: current == null ? '' : generating ? tr('route.estimatedSpeed') : tr('route.measuredSpeed'),
   }
 }
 
@@ -66,7 +69,7 @@ export function LiveOutputCells({ path }: { path: RoutePath }) {
         {outputText(progress)}
       </span>
       <span className="rt-rate" title={[routePhase(path, progress), speed.help].filter(Boolean).join(' · ')}>
-        {speed.text}
+        {speedText(speed)}
       </span>
     </>
   )
@@ -83,8 +86,15 @@ function Equalizer() {
   )
 }
 
-function Sparkline({ values }: { values: number[] }) {
+function Sparkline({ values = [] }: { values?: number[] }) {
   const id = useId()
+  if (values.length < 2)
+    return (
+      <svg aria-hidden="true" className="rt-spark" width="66" height="26" viewBox="0 0 66 26">
+        <path d="M0 13H63" stroke="currentColor" strokeDasharray="3 3" opacity=".5" />
+        {values.length === 1 && <circle r="2.2" cx="63" cy="13" fill="currentColor" />}
+      </svg>
+    )
   const min = Math.min(...values)
   const max = Math.max(...values)
   const heights = values.map(value => (max === min ? 13 : 21 - (16 * (value - min)) / (max - min)))
@@ -269,7 +279,7 @@ export function RouteDetails({ path, onOpenSession }: { path: RoutePath; onOpenS
           path.startedAt ? formatDuration(Math.max(0, now - path.startedAt)) : '—',
         ],
         [tr('route.turnOutput'), outputText(progress)],
-        [speed.label, speed.text],
+        [speed.label, speedText(speed)],
       ]}
       footer={
         <div className="rt-foot">
@@ -410,21 +420,29 @@ function Pins({ items, which }: { items: RoutePath[]; which: 'source' | 'account
   )
 }
 
-function AccountStatus({ paths }: { paths: RoutePath[] }) {
-  const first = paths[0]
-  const progress = useProgress(first)
-  if (!first.live) return <span className="rt-idle">{tr('overview.stateIdle')}</span>
-  if (paths.length > 1) return <span className="rt-idle">{tr('route.callCount', { count: paths.length })}</span>
-  if (first.waiting || progress?.speed == null) return <span className="rt-idle">{routePhase(first, progress)}</span>
-  const estimating = progress.phase === 'generating'
+function AccountSpeed({ path }: { path: RoutePath }) {
+  const progress = useProgress(path)
+  const speed = routeSpeed(path, progress)
+  const phase = routePhase(path, progress)
+  // 文字流已有估速，但累计输出可能还不够计算本轮均速。
+  const last = speed.value == null ? progress?.samples.at(-1) : undefined
+  const value = last ?? speed.value
   return (
-    <span className="rt-speed" title={estimating ? tr('route.estimatedSpeed') : tr('route.measuredSpeed')}>
-      {progress.samples.length > 1 && <Sparkline values={progress.samples} />}
-      <b>
-        {estimating && '≈ '}
-        <SpeedCell speed={progress.speed} />
-      </b>
-    </span>
+    <>
+      <span className="rt-idle" title={phase}>
+        {phase}
+      </span>
+      <span className="rt-speed" title={last != null ? tr('route.lastSpeed') : speed.help || phase}>
+        <Sparkline values={progress?.samples} />
+        <b>
+          {speed.average && <span>{tr('route.averageShort')} </span>}
+          {last != null && <span>{tr('route.lastShort')} </span>}
+          {(speed.estimated || last != null) && '≈ '}
+          <SpeedCell speed={value} />
+          {value == null && <span> tok/s</span>}
+        </b>
+      </span>
+    </>
   )
 }
 
@@ -545,8 +563,21 @@ export function RouteBoard({ paths, onOpenSession }: { paths: RoutePath[]; onOpe
                                 {account.plan}
                               </span>
                             )}
-                            <AccountStatus paths={attached} />
+                            {!first.live ? (
+                              <span className="rt-idle">{tr('overview.stateIdle')}</span>
+                            ) : attached.length === 1 ? (
+                              <AccountSpeed path={first} />
+                            ) : (
+                              <span className="rt-idle">{tr('route.callCount', { count: attached.length })}</span>
+                            )}
                           </span>
+                          {attached.length > 1 &&
+                            attached.map(path => (
+                              <span className="rt-account-line" key={path.id}>
+                                <b title={path.task}>{path.task}</b>
+                                <AccountSpeed path={path} />
+                              </span>
+                            ))}
                           <Quotas account={account} path={attached[attached.length - 1]} />
                         </Info>
                       </div>
