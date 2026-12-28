@@ -21,6 +21,7 @@ import { logger } from '../log'
 import { ACP_AUTH_REQUIRED, AcpConnection, AcpError } from '../acp/connection'
 import { forgetKeyAuth, keyAuthCameBack } from './auth-state'
 import { ModeEchoes } from '../mode-echo'
+import { IMAGES_PROMPT } from '../visualAnswers'
 import { AgyBackgroundTracker, defaultAgyProcessOps, type AgyProcessOps } from './background'
 import { AGY_ERROR_PREFIX, AgyTranslator, agyTurnUsage, type AgyQuestion } from './translate'
 
@@ -83,7 +84,7 @@ export interface AgyLaunch {
  * 列任务照 agy 自己的 task.md 清单（翻译成进度卡）；不让提问时禁掉 ask_question
  */
 export function agySystemPrompt(launch: AgyLaunch): string {
-  const parts: string[] = []
+  const parts = [IMAGES_PROMPT.trimEnd()]
   if (launch.autoPlan)
     parts.push(`# Progress list (required by this app)
 The app shows your task.md task list to the user as a live progress card; it is the only way they can see where you are.
@@ -235,7 +236,7 @@ export class AntigravitySession implements EngineSession {
       const params = {
         cwd: record.cwd,
         mcpServers: acpMcpServers(this.ctx.extensions?.acpMcp ?? []),
-        ...(append ? { _meta: { antigravity: { systemPrompt: { append } } } } : {}),
+        _meta: { antigravity: { systemPrompt: { append } } },
       }
       let result: Msg | null = null
       // 对方不支持 resume：当会话没接上处理，新开并把之前的聊天带过去

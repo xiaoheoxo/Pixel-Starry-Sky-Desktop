@@ -29,6 +29,11 @@ const out = value =>
 const emit = (method, params) => out({ method, params })
 const lockedThread = id => {
   const value = process.env.FAKE_CODEX_LOCKED
+  // 第一次恢复才报占用，避免用定时器猜测 app-server 的启动耗时。
+  if (value === 'once') {
+    delete process.env.FAKE_CODEX_LOCKED
+    return true
+  }
   return !!value && (value === '1' || value === '*' || value.split(',').includes(id))
 }
 /**
@@ -63,8 +68,6 @@ process.on('exit', () => {
       // 别的进程刚删掉
     }
 })
-/** FAKE_CODEX_LOCKED_FILE：这个文件在时 thread/resume 一律报 active writer（测试删掉文件模拟占用的进程退出了） */
-const lockedByFile = () => !!process.env.FAKE_CODEX_LOCKED_FILE && existsSync(process.env.FAKE_CODEX_LOCKED_FILE)
 /** 测试通过创建这个文件打开「恢复线程失败」开关：thread/resume 报错，thread/start 给新线程 id */
 const resumeFails = () =>
   !!process.env.FAKE_CODEX_RESUME_FAIL_FILE && existsSync(process.env.FAKE_CODEX_RESUME_FAIL_FILE)
@@ -470,6 +473,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         config: {
           ...(process.env.FAKE_CODEX_NO_MODEL ? {} : { model: 'fake-codex' }),
           model_provider: process.env.FAKE_CODEX_PROVIDER ?? 'fake',
+          developer_instructions: p.cwd ? process.env.FAKE_CODEX_PROJECT_INSTRUCTIONS : undefined,
           windows: { sandbox: 'elevated' },
           ...(process.env.FAKE_CODEX_ADVISOR
             ? {
@@ -555,7 +559,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         break
       }
       // FAKE_CODEX_LOCKED：另一个进程正写着这个线程（终端里的 codex）。逗号分隔的线程 id；'1' 或 '*' 是所有线程
-      if (m.method === 'thread/resume' && (lockedThread(p.threadId) || lockedByFile() || !holdThread(p.threadId))) {
+      if (m.method === 'thread/resume' && (lockedThread(p.threadId) || !holdThread(p.threadId))) {
         out({ id: m.id, error: { code: -32000, message: 'thread ' + p.threadId + ' already has an active writer' } })
         break
       }

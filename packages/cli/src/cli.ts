@@ -49,8 +49,19 @@ if (intercepted.action === 'run') {
   // 子智能体（task 工具起的子进程）不再派子智能体，计划由主智能体交
   const subagent = process.env[SUBAGENT_ENV] === '1'
   const approval = createApprovalExtension({ subagent })
+  const imagesPrompt = process.env.PIXELSKY_IMAGES_PROMPT
+  delete process.env.PIXELSKY_IMAGES_PROMPT
   await main(intercepted.args, {
     extensionFactories: [
+      // 桌面端主会话在 Pi 已加载的用户指令后追加图片格式，不改用户消息或子智能体的提示。
+      pi => {
+        if (!imagesPrompt || subagent) return
+        pi.on('before_agent_start', async ({ systemPromptOptions }) => {
+          systemPromptOptions.appendSystemPrompt = [systemPromptOptions.appendSystemPrompt, imagesPrompt]
+            .filter(Boolean)
+            .join('\n\n')
+        })
+      },
       gatewayExtension,
       speedExtension,
       packagesExtension,

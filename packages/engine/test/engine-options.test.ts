@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HostEvent } from '@pixelsky/protocol'
 import { ClaudeAdapter, EngineHost } from '../src'
-import { AUTO_PLAN_PROMPT, IMAGES_PROMPT } from '../src/claude/auto-plan'
+import { AUTO_PLAN_PROMPT } from '../src/claude/auto-plan'
+import { IMAGES_PROMPT } from '../src/visualAnswers'
 
 const FAKE = fileURLToPath(new URL('./fakes/fake-claude.mjs', import.meta.url))
 

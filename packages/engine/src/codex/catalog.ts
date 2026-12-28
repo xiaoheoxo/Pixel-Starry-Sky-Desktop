@@ -14,7 +14,8 @@ const log = logger('engine.codex')
 export async function codexCatalog(
   proc: CodexProcess,
   subscription = false,
-): Promise<{ catalog: EngineCatalog; auth: Message | null }> {
+  cwd?: string,
+): Promise<{ catalog: EngineCatalog; auth: Message | null; config: Message }> {
   const models: EngineModel[] = []
   let cursor: string | null = null
   const seen = new Set<string>()
@@ -57,14 +58,15 @@ export async function codexCatalog(
     if (cursor && seen.has(cursor)) throw new Error('Codex model pagination repeated')
     if (cursor) seen.add(cursor)
   } while (cursor && seen.size < 20)
-  const [auth, config] = await Promise.all([
+  const [auth, settings] = await Promise.all([
     // 读账号要连 ChatGPT，网络慢时会超时（workspace routing discovery）；发消息不靠它，不能拖垮启动
     proc.request('account/read', { refreshToken: false }).catch(error => {
       log.warn('读不到 Codex 账号，账号类型暂时未知', { error: describeError(error) })
       return null
     }),
-    proc.request('config/read', { includeLayers: false }),
+    proc.request('config/read', { includeLayers: false, cwd }),
   ])
+  const config = object(settings.config)
   // undefined 是没读到，null 是读到了但没登录
   const authType = auth ? string(object(auth.account).type) || null : undefined
   // 额度由 HostQuota 按需取。检测和每次启动会话都等一次额度，会在网络慢时拖住发消息。
@@ -72,11 +74,11 @@ export async function codexCatalog(
     outputStyles: [],
     currentOutputStyle: null,
     models,
-    currentModel: string(object(config.config).model) || null,
-    currentProvider: string(object(config.config).model_provider) || 'openai',
+    currentModel: string(config.model) || null,
+    currentProvider: string(config.model_provider) || 'openai',
     authType,
   }
-  return { catalog, auth }
+  return { catalog, auth, config }
 }
 
 /**

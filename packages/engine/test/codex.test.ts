@@ -37,6 +37,7 @@ import { loadCodexRuns, loadCodexSubagentUsage } from '../src/codex/runs'
 import { Store } from '../src/store'
 import { makeTmp, removeTmp } from './helpers/tmp'
 import { NATIVE_TEXT } from '../src/native/text'
+import { IMAGES_PROMPT } from '../src/visualAnswers'
 let root: string, host: EngineHost | undefined
 const RESUME_RETRY = resumeRetry.delaysMs
 beforeEach(() => {
@@ -734,6 +735,23 @@ describe('Codex app-server adapter', () => {
     await host!.engines(true, true)
     expect((await codex()).configWarnings).toBeUndefined()
   })
+  it('普通会话的图片展示规则保留项目指令和附加目录，不改用户消息', async () => {
+    const { session, messages } = setup(60_000, {
+      env: { FAKE_CODEX_PROJECT_INSTRUCTIONS: 'Use project conventions.' },
+    })
+    const extra = join(root, 'extra folder')
+    mkdirSync(extra)
+    host!.setProjectFolders(session.projectId!, [extra])
+    const { id } = host!.createSession({ projectId: session.projectId!, engine: 'codex' })
+    await host!.send(id, '展示截图')
+    await wait(() => host!.open(id).items.some(i => i.kind === 'turn_stats'))
+    const { params } = messages().find(m => m.method === 'thread/start')
+    expect(params.developerInstructions).toContain('Use project conventions.')
+    expect(params.developerInstructions).toContain(extra)
+    expect(params.developerInstructions).toContain(IMAGES_PROMPT)
+    expect(params).not.toHaveProperty('baseInstructions')
+    expect(messages().find(m => m.method === 'turn/start').params.input[0].text).toBe('展示截图')
+  })
   it('可视化回答等到迟到的技能，自动前缀只发给 Codex，手动技能优先，关闭后恢复原文', async () => {
     const { session, messages } = setup(60_000, { env: { FAKE_CODEX_VISUALIZE: 'delayed' } })
     const snap = () => host!.open(session.id)
@@ -744,6 +762,7 @@ describe('Codex app-server adapter', () => {
     }
     await host!.update(session.id, { visualAnswers: true })
     const input = await send('比较这两组数据')
+    expect(messages().find(m => m.method === 'thread/start').params.developerInstructions).toBe(IMAGES_PROMPT)
     expect(input).toEqual([
       { type: 'text', text: '$visualize:visualize 比较这两组数据', text_elements: [] },
       { type: 'skill', name: 'visualize:visualize', path: expect.stringContaining('/visualize/SKILL.md') },
@@ -956,19 +975,18 @@ describe('Codex app-server adapter', () => {
   })
 
   it('线程刚才被占着、一会儿就放了（占用的进程退了）：重试后接上原线程，不报 resume.live、不开新线程', async () => {
-    const lockedFile = join(root, 'locked')
-    const { session, messages } = setup(50, { env: { FAKE_CODEX_LOCKED_FILE: lockedFile } })
+    const { session, messages } = setup(60_000, { env: { FAKE_CODEX_LOCKED: 'once' } })
     await host!.send(session.id, 'first')
-    await wait(() => host!.open(session.id).items.some(i => i.kind === 'turn_stats'))
+    await wait(
+      () => host!.open(session.id).state === 'idle' && host!.open(session.id).items.some(i => i.kind === 'turn_stats'),
+    )
     const oldId = host!.open(session.id).record.engineSessionId
-    await new Promise(r => setTimeout(r, 150))
-    resumeRetry.delaysMs = [200, 200]
-    writeFileSync(lockedFile, '')
-    setTimeout(() => rmSync(lockedFile, { force: true }), 150)
+    expect(host!.releaseSessions([session.id])).toBe(1)
     await host!.send(session.id, 'second')
     await wait(() => host!.open(session.id).items.filter(i => i.kind === 'turn_stats').length === 2)
     expect(host!.open(session.id).queue.some(q => q.error)).toBe(false)
-    expect(messages().filter(m => m.method === 'thread/resume').length).toBeGreaterThanOrEqual(2)
+    const resumes = messages().filter(m => m.method === 'thread/resume')
+    expect(resumes.map(m => m.params.developerInstructions)).toEqual([IMAGES_PROMPT, IMAGES_PROMPT])
     expect(messages().filter(m => m.method === 'thread/start')).toHaveLength(1)
     expect(host!.open(session.id).record.engineSessionId).toBe(oldId)
   })

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { EngineEvent, Item } from '@pixelsky/protocol'
+import { IMAGES_PROMPT } from '../src/visualAnswers'
 import {
   collectDescendants,
   logProgressMessage,
@@ -153,10 +154,11 @@ describe('agy 任务清单和系统提示', () => {
     })
   })
 
-  it('系统提示：按开关拼', async () => {
+  it('图片展示始终启用，计划和提问说明按开关追加', async () => {
     const { agySystemPrompt } = await import('../src/antigravity/session')
-    expect(agySystemPrompt({ askQuestions: true, autoPlan: false, autoCompactPct: null })).toBe('')
+    expect(agySystemPrompt({ askQuestions: true, autoPlan: false, autoCompactPct: null })).toBe(IMAGES_PROMPT.trimEnd())
     const both = agySystemPrompt({ askQuestions: false, autoPlan: true, autoCompactPct: null })
+    expect(both).toContain(IMAGES_PROMPT.trimEnd())
     expect(both).toContain('task.md')
     expect(both).toContain('ask_question')
   })

@@ -1,5 +1,13 @@
 import { VISUAL_FENCE } from '@pixelsky/protocol'
 
+/** 桌面会话的 Markdown 图片和图廊始终可用，独立于「可视化回答」开关。 */
+export const IMAGES_PROMPT = `# Showing images (this app renders your replies)
+This app displays local images inline. Unless the user requests another format, follow these Markdown rules.
+- To show an image file (screenshot, generated image, UI preview, chart or icon), embed it as ![short name](path/to/file.png). Use normal links for other files.
+- For a gallery, put related images on one line separated by spaces, in a paragraph containing only images. Give each a short name.
+- Use workspace-relative or absolute paths. Enclose paths containing spaces in angle brackets, as in ![Preview](<my folder/preview.png>).
+`
+
 /**
  * 内置的可视化技能，随本轮消息直接交给引擎，不需要安装插件或写项目文件。
  * 下面的示例也用作内置组件的离线验收输入。组件实现见桌面端 main/app/visualize.html。

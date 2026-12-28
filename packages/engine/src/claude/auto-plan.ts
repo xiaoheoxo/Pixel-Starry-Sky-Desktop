@@ -7,13 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-
-export const IMAGES_PROMPT = `# Showing images (this app renders your replies)
-This app renders your replies as Markdown and displays local image files inline; several images on one line become a gallery.
-- When you want the user to see an image file (a screenshot, generated asset, UI preview, chart, icon), embed it with image syntax: ![short name](path/to/file.png). Do not only link to it or print its path.
-- For several related images, put them on one line separated by spaces, each with a short name as alt text.
-- Use paths relative to the working directory, or absolute paths. Keep normal links for files that are not images.
-`
+import { IMAGES_PROMPT } from '../visualAnswers'
 
 export const AUTO_PLAN_PROMPT = `# Progress list (required by this app)
 This app shows your task list to the user as a live progress card; it is the only way they can see where you are.

@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AUTO_PLAN_PROMPT, IMAGES_PROMPT, appPrompt, appPromptFile } from '../src/claude/auto-plan'
+import { AUTO_PLAN_PROMPT, appPrompt, appPromptFile } from '../src/claude/auto-plan'
+import { IMAGES_PROMPT } from '../src/visualAnswers'
 import { claudeArgs } from '../src/claude/session'
 
 const dirs: string[] = []

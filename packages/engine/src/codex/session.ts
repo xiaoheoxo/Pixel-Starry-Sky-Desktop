@@ -98,7 +98,7 @@ import { pixelAutoWindow } from '../pixel/context-window'
 import type { CatalogExtras } from './model-catalog'
 import { codexGoal, goalUnsupported, sameGoal } from './goal'
 import { queueSettings } from '../queue'
-import { VISUAL_ANSWERS } from '../visualAnswers'
+import { IMAGES_PROMPT, VISUAL_ANSWERS } from '../visualAnswers'
 
 export interface CodexLaunchOptions {
   askQuestions: boolean
@@ -925,7 +925,8 @@ export class CodexSession implements EngineSession {
       this.startup = 'done'
       if (ext?.skillRoots?.length) await proc.request('skills/extraRoots/set', { extraRoots: ext.skillRoots })
       const bound = record.subscription?.engine === 'codex' && !viaGateway(record)
-      this.catalog = (await codexCatalog(proc, bound)).catalog
+      const { catalog, config } = await codexCatalog(proc, bound, record.cwd)
+      this.catalog = catalog
       if (bound && (this.catalog.authType !== 'chatgpt' || this.catalog.currentProvider !== 'openai'))
         throw new Error('此对话绑定的 ChatGPT 账号不可用，请重新登录或切换账号')
       // 用户自己的 config.toml 也开了同一个功能：警告是他们的，不替他们去掉
@@ -936,9 +937,7 @@ export class CodexSession implements EngineSession {
       if (allowed.length && !allowed.includes(policy.approvalPolicy))
         throw new Error('Codex managed requirements prohibit this permission mode')
       // 用户自己在 config.toml 配的审查人：不是自动审核模式时用它，不替用户改掉
-      const own = string(
-        object(object(await proc.request('config/read', {}).catch(() => ({}))).config).approvals_reviewer,
-      )
+      const own = string(config.approvals_reviewer)
       this.ownReviewer = own === 'auto_review' || own === 'guardian_subagent' ? own : 'user'
       const modelProvider = gatewayProvider ?? (string(environment.PIXELSKY_CODEX_PROVIDER) || undefined)
       const threadParams = {
@@ -946,8 +945,14 @@ export class CodexSession implements EngineSession {
         cwd: record.cwd,
         // 显式带上来源：resume / fork 不带时 Codex 沿用线程自己存的来源，平台会话接以前用别的来源开的线程会绕过网关
         ...(modelProvider ? { modelProvider } : {}),
-        // 附加文件夹：Codex 只靠可写目录不知道它们在哪，开线程时说一声
-        ...(record.extraDirs?.length ? { developerInstructions: extraDirsNote(record.extraDirs) } : {}),
+        // 线程参数会覆盖配置里的开发者指令。保留当前项目生效的原文，再追加目录和图片展示规则。
+        developerInstructions: [
+          string(config.developer_instructions),
+          record.extraDirs?.length ? extraDirsNote(record.extraDirs) : '',
+          IMAGES_PROMPT,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         ...(record.model ? { model: record.model } : {}),
         // 线程记着上次的档位：接上旧线程就要盖掉，不然压缩、目标模式的自动轮次还按旧的走
         ...this.serviceTier(),

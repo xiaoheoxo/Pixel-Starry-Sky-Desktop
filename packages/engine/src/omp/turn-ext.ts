@@ -3,6 +3,7 @@
 // 截断点就是这条（branch.ts）。终端模式不加载：命令会出现在用户的菜单里
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { IMAGES_PROMPT } from '../visualAnswers'
 
 export const OMP_TURN_COMMAND = 'pixelsky-turn'
 /** 记在会话文件里的 customType */
@@ -10,6 +11,11 @@ export const TURN_ENTRY = 'pixelsky.turn'
 
 export const OMP_TURN_SOURCE = `// 像素星空写的文件，每次启动会覆盖。记下每一轮在会话里的位置，回退和分叉用
 export default function pixelskyTurn(pi) {
+  // omp 的 --append-system-prompt 会覆盖用户的追加说明。在主会话原有的提示段落后添加图片规则。
+  pi.on('before_agent_start', async (event, ctx) => {
+    if (ctx.mode !== 'rpc' || ctx.agent?.kind === 'sub') return
+    return { systemPrompt: [...event.systemPrompt, ${JSON.stringify(IMAGES_PROMPT)}] }
+  })
   pi.registerCommand(${JSON.stringify(OMP_TURN_COMMAND)}, {
     description: 'PixelSky internal',
     handler: async args => {
