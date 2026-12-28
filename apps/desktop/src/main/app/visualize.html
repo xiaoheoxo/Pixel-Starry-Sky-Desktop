@@ -374,9 +374,16 @@
         setTheme(theme)
         port.onmessage = e => setTheme(e.data)
         const failure = () => port.postMessage('error')
-        window.addEventListener('error', failure, true)
+        window.addEventListener(
+          'error',
+          e => {
+            // 响应式图表在尺寸回调里改变高度时，浏览器会把剩余通知推迟到下一帧。
+            if (!e.error && e.message === 'ResizeObserver loop completed with undelivered notifications.') return
+            failure()
+          },
+          true,
+        )
         window.addEventListener('unhandledrejection', failure)
-        new ResizeObserver(() => port.postMessage(document.body.getBoundingClientRect().height)).observe(document.body)
 
         // 选择只保留在当前图表内，既不写磁盘也不触发提问。
         window.openai = {
@@ -402,9 +409,20 @@
           'https://persistent.oaistatic.com/plugins/visualize/',
           'pixelsky-visual://runtime/',
         )
-        const range = document.createRange()
-        range.selectNodeContents(document.body)
-        document.body.append(range.createContextualFragment(source))
+        // 屏外的对话行可能还没有宽度。等能排版后再执行片段，兼容只在初始化时量一次的图表。
+        let mounted = false
+        const mount = () => {
+          if (mounted || !document.body.clientWidth) return
+          mounted = true
+          const range = document.createRange()
+          range.selectNodeContents(document.body)
+          document.body.append(range.createContextualFragment(source))
+        }
+        new ResizeObserver(() => {
+          if (!mounted) requestAnimationFrame(mount)
+          else port.postMessage(document.body.getBoundingClientRect().height)
+        }).observe(document.body)
+        mount()
       })
     </script>
   </body>

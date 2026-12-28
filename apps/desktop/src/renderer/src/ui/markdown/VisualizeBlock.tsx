@@ -11,37 +11,62 @@ const theme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' 
 
 /** 一条回复里每个图表都有自己的端口。只接收高度和失败通知，不为片段提供应用操作。 */
 function VisualFrame({ html, title, wide, path }: { html: string; title?: string; wide: boolean; path?: string }) {
-  const port = useRef<MessagePort | null>(null)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const connection = useRef<{ target: Window; port: MessagePort } | null>(null)
   const [height, setHeight] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   useEffect(() => {
-    const observer = new MutationObserver(() => port.current?.postMessage(theme()))
+    if (unavailable) return
+    const observer = new MutationObserver(() => connection.current?.port.postMessage(theme()))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
       observer.disconnect()
-      port.current?.close()
+      connection.current?.port.close()
+      connection.current = null
     }
-  }, [])
+  }, [unavailable])
   useEffect(() => {
-    if (height) return
-    const timeout = setTimeout(() => setUnavailable(true), 15_000)
-    return () => clearTimeout(timeout)
-  }, [height])
-  const connect = (frame: HTMLIFrameElement) => {
-    // 只给第一次加载的宿主页发送内容。框内导航即使被 CSP 拒绝也可能再次触发 load。
-    if (port.current) {
-      port.current.close()
+    const el = frame.current
+    if (!el || height !== null || unavailable) return
+    // 长对话的屏外行会跳过排版，沙盒此时只能量到 0。只在图表可见时等首个有效高度。
+    let visible = false
+    let timeout: number | undefined
+    const update = () => {
+      window.clearTimeout(timeout)
+      if (visible && !document.hidden) timeout = window.setTimeout(() => setUnavailable(true), 15_000)
+    }
+    const observer = new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1].isIntersecting
+      update()
+    })
+    observer.observe(el)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', update)
+      window.clearTimeout(timeout)
+    }
+  }, [height, unavailable])
+  const connect = (el: HTMLIFrameElement) => {
+    const target = el.contentWindow
+    const previous = connection.current
+    previous?.port.close()
+    setHeight(null)
+    setFailed(false)
+    // 搬动标签页会重建子窗口。每个窗口只发一次，框内导航触发的再次 load 不得收到片段。
+    if (!target || previous?.target === target) {
       setUnavailable(true)
       return
     }
     const { port1, port2 } = new MessageChannel()
-    port.current = port1
+    connection.current = { target, port: port1 }
     port1.onmessage = ({ data }) => {
+      if (connection.current?.port !== port1) return
       if (data === 'error') setFailed(true)
-      if (typeof data === 'number' && Number.isFinite(data) && data >= 0) setHeight(Math.min(1600, Math.ceil(data)))
+      if (typeof data === 'number' && Number.isFinite(data) && data > 0) setHeight(Math.min(1600, Math.ceil(data)))
     }
-    frame.contentWindow?.postMessage({ html, theme: theme(), lang: document.documentElement.lang }, '*', [port2])
+    target.postMessage({ html, theme: theme(), lang: document.documentElement.lang }, '*', [port2])
   }
   const fallback: ReactNode = path ? (
     <VisualLink path={path} />
@@ -54,7 +79,11 @@ function VisualFrame({ html, title, wide, path }: { html: string; title?: string
   if (unavailable)
     return (
       <div className="my-3 text-meta text-fg-muted">
-        {tr('visual.incomplete')} {fallback}
+        {tr('visual.incomplete')}{' '}
+        <button type="button" className="text-accent-fg hover:underline" onClick={() => setUnavailable(false)}>
+          {tr('visual.retry')}
+        </button>{' '}
+        {fallback}
       </div>
     )
   return (
@@ -63,6 +92,7 @@ function VisualFrame({ html, title, wide, path }: { html: string; title?: string
       style={{ maxWidth: wide ? 1024 : 736 }}
     >
       <iframe
+        ref={frame}
         title={title || tr('visual.interactive')}
         src={path ? VISUAL_FRAME : INLINE_VISUAL_FRAME}
         sandbox="allow-scripts"

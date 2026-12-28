@@ -45,6 +45,7 @@ export const viewModeMessages = {
   'visual.hidden': { zh: '隐私模式下已隐藏交互图表', en: 'Visualization hidden in privacy mode' },
   'visual.source': { zh: '查看源码', en: 'View source' },
   'visual.incomplete': { zh: '图表未能完整加载', en: 'Could not load the full visualization' },
+  'visual.retry': { zh: '重新加载图表', en: 'Reload visualization' },
   'visual.bars': { zh: '柱状图', en: 'Bars' },
   'visual.lines': { zh: '折线图', en: 'Lines' },
   'visual.table': { zh: '表格', en: 'Table' },
