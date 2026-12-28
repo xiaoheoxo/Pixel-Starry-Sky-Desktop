@@ -177,9 +177,9 @@ export async function createRemoteRuntime(
       // Windows 没有 SHELL：终端开 PowerShell（ssh.ts 的 windowsShellCommand 按它拼命令）
       shell: process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : '/bin/sh'),
     }),
-    'platform:request': (id, requestId, model, chargeId) => {
+    'platform:request': (id, requestId, model, chargeId, httpStatus) => {
       const record = host.executionRecord(id)
-      if (record) host.platformRequestContext(record)?.(requestId, model, chargeId)
+      if (record) host.platformRequestContext(record)?.(requestId, model, chargeId, httpStatus)
     },
     'platform:record': id => host.executionRecord(id),
     'platform:compaction': (id, report) => host.compactionRequest(id, report),

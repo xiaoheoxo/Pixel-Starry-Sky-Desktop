@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isUsageRecordView, type RemoteCall } from '@pixelsky/protocol'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { isUsageRecordView, type RemoteCall, type UsageRecord } from '@pixelsky/protocol'
 import { COLUMNS } from './CallsTable'
 import { groupCells, type UsageColumn } from './UsageTable'
 
@@ -42,6 +43,18 @@ describe('组名那一行', () => {
 })
 
 describe('调用明细', () => {
+  it('优先显示 HTTP 原码，缺码时显示结果，WebSocket 握手和用户中断均不推算响应码', () => {
+    const col = COLUMNS.find(c => c.key === 'status')!
+    const render = (outcome: UsageRecord['outcome'], httpStatus?: number) =>
+      renderToStaticMarkup(col.render({ requestIndex: 1, outcome, httpStatus } as UsageRecord))
+    expect(render('interrupted', 200)).toContain('200')
+    expect(render('failed', 401)).toContain('401')
+    expect(render('interrupted', 499)).toContain('499')
+    expect(render('completed', 101)).toContain('完成')
+    expect(render('interrupted')).toContain('中断')
+    expect(render('failed')).toContain('失败')
+  })
+
   it('速度列用数字排序，缺少首字时解释原因', () => {
     const col = COLUMNS.find(c => c.key === 'speed')!
     const row = { status: 'success', stream: true, output: 200, firstTokenMs: null, durationMs: 2500 } as RemoteCall

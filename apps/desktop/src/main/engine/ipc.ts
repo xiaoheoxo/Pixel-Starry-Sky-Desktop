@@ -79,9 +79,9 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     record => {
       const machine = machineOf(record.id)
       if (machine === 'local') return ctx.engine?.platformRequestContext(record)
-      return async (requestId, model, chargeId) => {
+      return async (requestId, model, chargeId, httpStatus) => {
         if (!ctx.machines) throw new Error('SSH_NOT_CONNECTED')
-        await ctx.machines.call(machine, 'platform:request', [record.id, requestId, model, chargeId])
+        await ctx.machines.call(machine, 'platform:request', [record.id, requestId, model, chargeId, httpStatus])
       }
     },
     ctx.providers,

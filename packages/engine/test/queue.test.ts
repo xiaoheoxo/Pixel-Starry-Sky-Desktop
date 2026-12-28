@@ -629,6 +629,27 @@ describe('消息队列：调度与恢复', () => {
 })
 
 describe('platform settlement lifecycle', () => {
+  it('自定义接口的 401 即使没有 Token 通知也能查到，不触发平台结算', async () => {
+    const { host, adapter, record, send } = setup()
+    await host.update(record.id, { provider: { id: 'custom' } })
+    await send('custom-http')
+    await until(() => !!adapter.sessions[0]?.active)
+    const track = host.platformRequestContext(host.executionRecord(record.id)!)!
+    track('req', 'alpha')
+    track('req', 'alpha', undefined, 401)
+    adapter.sessions[0].finish('failed')
+    const page = await host.usageDetails({
+      detail: 'requests',
+      range: 'today',
+      filter: {},
+      now: Date.now(),
+      offset: 0,
+      limit: 10,
+    })
+    expect(page.records).toMatchObject([{ httpStatus: 401, route: 'api-key', outcome: 'failed', output: 0 }])
+    expect(host.open(record.id).items.find(i => i.kind === 'turn_stats')?.usage.settlement).toBeUndefined()
+  })
+
   it('updates one persisted row, binds to the original account and turn, and restores settled history', async () => {
     let queried = ''
     const { host, adapter, record, send } = setup({
@@ -713,7 +734,7 @@ describe('platform settlement lifecycle', () => {
     track('pixelsky-local', 'alpha')
     // 格式不对的 chargeId 不收
     track('pixelsky-local', 'alpha', 'not-a-uuid')
-    track('pixelsky-local', 'alpha', upstream)
+    track('pixelsky-local', 'alpha', upstream, 200)
     session.ctx.emit({
       type: 'turn_completed',
       turnId,
@@ -723,6 +744,15 @@ describe('platform settlement lifecycle', () => {
     })
     await until(() => host.open(record.id).items.some(i => i.kind === 'turn_stats' && i.usage.settlement?.complete))
     expect(asked).toEqual([upstream])
+    const page = await host.usageDetails({
+      detail: 'requests',
+      range: 'today',
+      now: Date.now() + 10,
+      filter: {},
+      offset: 0,
+      limit: 10,
+    })
+    expect(page.records).toMatchObject([{ httpStatus: 200, costUsd: 0.0021 }])
     const stats = host.open(record.id).items.find(i => i.kind === 'turn_stats')
     expect(stats).toMatchObject({
       usage: {

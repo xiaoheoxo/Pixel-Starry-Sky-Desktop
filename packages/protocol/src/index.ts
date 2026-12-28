@@ -309,6 +309,7 @@ export {
   costState,
   customDays,
   dimValue,
+  displayedUsageOutcome,
   emptyTotals,
   groupByDay,
   heatmapDays,
@@ -324,6 +325,7 @@ export {
   summarize,
   toCsv,
   totalTokens,
+  usageHttpStatus,
   usageTier,
 } from './usage'
 export type { CostState, TimeWindow } from './usage'

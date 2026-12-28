@@ -51,6 +51,7 @@ import {
   EMPTY_FLAGS,
   GOAL_NO_PROCESS,
   codedError,
+  httpStatusOf,
   isQuietWarning,
   messageWithFiles,
   noticeErrorOf,
@@ -63,6 +64,7 @@ import {
   codexUltrafastAllowed,
   effectiveSubagent,
   platformUltrafastModel,
+  usageHttpStatus,
   viaGateway,
 } from '@pixelsky/protocol'
 import type { GoalAction, SessionGoal } from '@pixelsky/protocol'
@@ -83,7 +85,7 @@ import { NATIVE_TEXT } from '../native/text'
 import { codexCommandParts } from './command'
 import { codexQuotaPatch, parseCodexRateLimits } from './quota'
 import { codexChanges, CodexTranslator, tokenCounts, codexReview } from './translate'
-import { addModelUsage, mergeModelUsage, sameTokens, verifiedCalls } from '../turn-usage'
+import { addModelUsage, mergeModelUsage, rejectedCall, sameTokens, verifiedCalls } from '../turn-usage'
 import {
   CODEX_INPUT_ENV,
   CODEX_ROUTE_MODELS_ENV,
@@ -686,6 +688,7 @@ export class CodexSession implements EngineSession {
     model: string
     baseline: ReturnType<typeof tokenCounts>
     calls: UsageCall[]
+    errorStatus?: number
     usageSeen: boolean
     activity: boolean
     advisorAbort?: AbortController
@@ -2312,9 +2315,12 @@ export class CodexSession implements EngineSession {
       return
     } else if (method === 'error' && params.willRetry === true) {
       this.gen.discard()
+      const retry = codexRetryState(params.error, this.active.id)
+      const status = httpStatusOf(retry.reason)
+      if (status && !this.procViaGateway) this.active.calls.push(rejectedCall(Date.now(), status))
       // Codex 自己在重连：显示成「正在重试 n/m」状态条，不再每次一条红色报错；最后还是失败时 turn/completed 会报
       this.retryShown = true
-      this.ctx.emit({ type: 'request_retry', retry: codexRetryState(params.error, this.active.id) })
+      this.ctx.emit({ type: 'request_retry', retry })
     } else if (method === 'model/rerouted') {
       const notice = codexRerouteNotice(params)
       if (!notice) return
@@ -2334,6 +2340,7 @@ export class CodexSession implements EngineSession {
       const text = string(object(params.error).message || params.message)
       if (method === 'error') this.reportedError = text
       const noticeError = method === 'error' ? turnNoticeError(params.error, text) : undefined
+      if (method === 'error') this.active.errorStatus = noticeError?.status ?? httpStatusOf(text)
       // 用户 config.toml 引起、不影响使用的警告（每轮都发）：和这一轮无关，不进对话，报给宿主显示在设置里
       if (method === 'warning' && isQuietWarning(text)) {
         const own = withoutOwnFeatures(text, this.ownAskFlag)
@@ -2596,6 +2603,10 @@ export class CodexSession implements EngineSession {
     this.earlyConsumed.clear()
     const difference = (key: 'input' | 'cacheRead' | 'cacheWrite' | 'output'): number =>
       Math.max(0, this.totals[key] - active.baseline[key])
+    if (!this.procViaGateway && outcome === 'failed') {
+      const status = usageHttpStatus(info?.status ?? active.errorStatus ?? httpStatusOf(error ?? ''))
+      if (status && status >= 400) active.calls.push(rejectedCall(Date.now(), status))
+    }
     const models: Record<string, ModelTurnUsage> = {
       [active.model || 'Codex']: {
         input: difference('input'),

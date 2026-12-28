@@ -101,7 +101,8 @@ export function matchCalls(
       billing,
       durationMs,
       firstTokenMs: firstTokenMs ?? undefined,
-      outcome: c.status === 'success' ? 'completed' : 'failed',
+      httpStatus: c.httpStatus,
+      outcome: c.status === 'success' ? 'completed' : c.status === 'rate_limited' ? 'rate_limited' : 'failed',
     })
     m.requests++
     m.input += c.input

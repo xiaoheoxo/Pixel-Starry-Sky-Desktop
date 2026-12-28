@@ -2,7 +2,12 @@
 // 引擎层（UsageStore）和界面（演示模式）共用，同一份规则。
 
 export type UsageRoute = 'cli' | 'pixelsky' | 'api-key' | 'unknown'
-export type UsageOutcome = 'completed' | 'interrupted' | 'failed' | 'unknown'
+export type UsageOutcome = 'completed' | 'interrupted' | 'failed' | 'rate_limited' | 'unknown'
+
+/** 只接受最终 HTTP 响应。WebSocket 建连的 101 不是每次模型请求的结果。 */
+export function usageHttpStatus(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 200 && value <= 599 ? value : undefined
+}
 
 /** 同一订阅账号、同一周期的两次已用百分比。只记录有变化的主窗口。 */
 export interface QuotaChange {
@@ -42,6 +47,8 @@ export interface UsageCall {
   durationMs?: number
   firstTokenMs?: number
   outcome?: UsageOutcome
+  /** 只保存实际的响应码。 */
+  httpStatus?: number
 }
 
 /** 落盘按轮次和模型汇总。请求明细由 calls 展开，不再计入汇总。 */
@@ -67,6 +74,10 @@ export interface UsageRecord {
   calls?: UsageCall[]
   /** 仅明细查询返回，按该轮该模型从 1 编号。 */
   requestIndex?: number
+  /** 仅按请求展开时返回，和所属轮次的结果独立。 */
+  httpStatus?: number
+  /** 仅请求明细返回，所属轮次可能在本次响应结束后才中断或失败。 */
+  turnOutcome?: UsageOutcome
   input: number
   cacheRead: number
   cacheWrite: number
@@ -339,7 +350,7 @@ function add(t: UsageTotals, r: UsageRecord, turns: Set<string>): void {
   t.requests += r.requests ?? 0
   t.records += 1
   if (r.outcome === 'unknown') t.failed = undefined
-  else if (r.outcome === 'failed' && t.failed !== undefined) t.failed++
+  else if ((r.outcome === 'failed' || r.outcome === 'rate_limited') && t.failed !== undefined) t.failed++
   if (r.genMs && r.genOutput) {
     t.genMs = (t.genMs ?? 0) + r.genMs
     t.genOutput = (t.genOutput ?? 0) + r.genOutput
@@ -532,6 +543,11 @@ export function heatmapDays(parts: UsageBucket[], now: number): UsageBucket[] {
   return out
 }
 
+/** 明细缺少独立结果时，仅展示和筛选借用所属轮次的文字，不改写请求统计或生成 HTTP 码。 */
+export function displayedUsageOutcome(r: UsageRecord): UsageOutcome {
+  return r.requestIndex && r.outcome === 'unknown' && r.turnOutcome ? r.turnOutcome : r.outcome
+}
+
 const recordValues = {
   time: r => r.endedAt,
   agent: r => r.engine,
@@ -545,7 +561,7 @@ const recordValues = {
   firstTokenMs: r => r.firstTokenMs,
   durationMs: r => (r.requestIndex && !r.durationMs ? null : r.durationMs),
   speed: outputSpeed,
-  status: r => r.outcome,
+  status: r => (r.requestIndex ? usageHttpStatus(r.httpStatus) : r.outcome),
 } satisfies Record<string, (r: UsageRecord) => number | string | null | undefined>
 
 export function isUsageRecordView(value: unknown): value is UsageRecordView {
@@ -555,11 +571,7 @@ export function isUsageRecordView(value: unknown): value is UsageRecordView {
     typeof sort === 'string' &&
     Object.hasOwn(recordValues, sort) &&
     (dir === 1 || dir === -1) &&
-    (status === 'all' ||
-      status === 'completed' ||
-      status === 'interrupted' ||
-      status === 'failed' ||
-      status === 'unknown')
+    (status === 'all' || (typeof status === 'string' && Object.hasOwn(OUTCOME_TEXT, status)))
   )
 }
 
@@ -596,7 +608,7 @@ export function listRecords(
       r.endedAt >= w.from &&
       r.endedAt <= w.to &&
       matches(r) &&
-      (!view || view.status === 'all' || r.outcome === view.status),
+      (!view || view.status === 'all' || displayedUsageOutcome(r) === view.status),
   )
   const all =
     !view || view.sort === 'time'
@@ -609,11 +621,13 @@ const OUTCOME_TEXT: Record<UsageRecord['outcome'], string> = {
   completed: '完成',
   interrupted: '已中断',
   failed: '失败',
+  rate_limited: '限流',
   unknown: '未知',
 }
 
 /** CSV（UTF-8 带 BOM，Excel 直接打开不乱码） */
 export function toCsv(records: UsageRecord[]): string {
+  const requests = records.some(r => r.requestIndex)
   const head = [
     '时间',
     '会话',
@@ -633,6 +647,7 @@ export function toCsv(records: UsageRecord[]): string {
     '实际模型',
     '账号',
     '档位',
+    ...(requests ? ['HTTP 状态码'] : []),
   ]
   const esc = (v: string | number) => {
     const s = String(v)
@@ -658,10 +673,11 @@ export function toCsv(records: UsageRecord[]): string {
       r.output,
       r.costUsd === null ? '' : r.costUsd.toFixed(r.costSource === 'platform' ? 6 : 4),
       r.requestIndex && !r.durationMs ? '' : (r.durationMs / 1000).toFixed(1),
-      OUTCOME_TEXT[r.outcome],
+      OUTCOME_TEXT[displayedUsageOutcome(r)],
       r.actualModel ?? '',
       r.account === USAGE_ACCOUNT_PIXELSKY ? '像素星空' : (r.account ?? ''),
       r.tier ?? '',
+      ...(requests ? [usageHttpStatus(r.httpStatus) ?? ''] : []),
     ]
       .map(esc)
       .join(','),

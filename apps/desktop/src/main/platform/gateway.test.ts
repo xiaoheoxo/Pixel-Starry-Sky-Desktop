@@ -163,14 +163,14 @@ describe('平台代理按引擎隔离 Responses 与 Messages', () => {
     } as SessionRecord
     let account: string | null = 'user'
     const tracked: string[] = []
-    const charged: Array<[string, string | undefined]> = []
+    const charged: Array<[string, string, number | undefined]> = []
     const calls: Array<{ path: string; group: string | null; body: unknown }> = []
     server = platformGateway({
       sessions: new Map([['session', { recordId: 'session', secret: 'local-secret' }]]),
       record: () => record,
       account: () => account,
-      requestContext: () => (id, _model, chargeId) => {
-        if (chargeId) charged.push([id, chargeId])
+      requestContext: () => (id, _model, chargeId, status) => {
+        if (chargeId) charged.push([id, chargeId, status])
         else tracked.push(id)
       },
       fetch: async (path, init) => {
@@ -218,7 +218,7 @@ describe('平台代理按引擎隔离 Responses 与 Messages', () => {
     expect(tracked).toHaveLength(1)
     expect(tracked[0]).toMatch(/^pixelsky-[a-f0-9-]{36}$/)
     // 收到响应后把 Sub2api 的 ID 补到同一条上
-    expect(charged).toEqual([[tracked[0], '0b8f6d1e-4c3a-4e7b-9d2f-5a6b7c8d9e0f']])
+    expect(charged).toEqual([[tracked[0], '0b8f6d1e-4c3a-4e7b-9d2f-5a6b7c8d9e0f', 200]])
   })
 
   it('Messages 把 Claude Code 的身份头带给云端（Sub2api「仅限 Claude Code」分组靠它认终端）', async () => {
@@ -1254,6 +1254,7 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
     } as SessionRecord
     const sent: string[] = []
     const tracked: Array<[string, string]> = []
+    const statuses: Array<[string, number]> = []
     const reply = async (init: RequestInit) => {
       const body = JSON.parse(String(init.body)) as { model: string }
       sent.push(body.model)
@@ -1266,8 +1267,9 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
       reviewModel: () => opts.review,
       subagentModels: () => opts.subagents ?? [],
       routeModels: async () => opts.models,
-      requestContext: () => (id, model, chargeId) => {
-        if (!chargeId) tracked.push([id, model])
+      requestContext: () => (id, model, _chargeId, status) => {
+        if (status) statuses.push([id, status])
+        else tracked.push([id, model])
       },
       provider: () => opts.provider ?? null,
       fetch: (_path, init) => reply(init),
@@ -1282,7 +1284,7 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
         headers: { Authorization: 'Bearer s' },
         body: JSON.stringify({ model, stream: true }),
       })
-    return { send, sent, tracked }
+    return { send, sent, tracked, statuses }
   }
   const ok = () =>
     new Response('event: response.completed\ndata: {}\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
@@ -1335,6 +1337,10 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
     expect(t.sent).toEqual(['codex-auto-review', 'gpt-6.2-astra'])
     expect(t.tracked.map(([, m]) => m)).toEqual(['codex-auto-review', 'gpt-6.2-astra'])
     expect(t.tracked[0][0]).not.toBe(t.tracked[1][0])
+    expect(t.statuses).toEqual([
+      [t.tracked[0][0], 503],
+      [t.tracked[1][0], 200],
+    ])
   })
 
   it('对话模型自己的请求被拒绝：不重发，原样交给引擎', async () => {
@@ -1364,6 +1370,10 @@ describe('Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）
     })
     expect((await t.send('review-model')).status).toBe(200)
     expect(t.sent).toEqual(['review-model', 'my-model'])
+    expect(t.statuses).toEqual([
+      [t.tracked[0][0], 404],
+      [t.tracked[1][0], 200],
+    ])
   })
 
   it('自定义接口：审核模型已按接口的模型列表换成对话模型，那次失败不再重发（不重复扣费）', async () => {

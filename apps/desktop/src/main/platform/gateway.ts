@@ -189,6 +189,25 @@ export function subagentRecord(record: SessionRecord, target: SubagentTarget): S
   }
 }
 
+type TrackRequest = (requestId: string, model: string, chargeId?: string, httpStatus?: number) => void | Promise<void>
+
+/** 在网关改写错误响应之前，用发出时的 ID 记录上游原码。SSH 补报失败不能阻断响应。 */
+async function reportResponse(
+  track: TrackRequest | undefined,
+  id: string,
+  model: string,
+  upstream: Response,
+): Promise<string | null> {
+  const raw = upstream.headers.get('x-client-request-id')
+  const chargeId = raw && raw !== id && /^[a-f0-9-]{36}$/.test(raw) ? raw : undefined
+  try {
+    await track?.(id, model, chargeId, upstream.status)
+  } catch (error) {
+    log.warn('记不上请求状态和计费 ID', { requestId: id, chargeId, error: describeError(error) })
+  }
+  return chargeId ?? null
+}
+
 /**
  * 本机网关：平台和自定义 API 的会话都经过它（docs/ui/custom-api.md §4.1）。引擎只拿到本机地址和会话密钥，
  * 每个请求按会话的当前记录选上游：平台发往云端服务，自定义 API 换上真实 Key 发往用户填的地址。
@@ -210,11 +229,9 @@ export function platformGateway(options: {
   provider?: (id: string) => ResolvedProvider | null
   /** 直接发往自定义接口的 fetch（测试时替换） */
   upstream?: Fetch
-  /** 发请求前用本机 ID 记一次；收到响应后带上 Sub2api 回传的 chargeId 再记一次（docs/cloud-service.md §4.9） */
   rememberCall?: typeof rememberCall
-  requestContext?: (
-    record: SessionRecord,
-  ) => ((requestId: string, model: string, chargeId?: string) => void | Promise<void>) | undefined
+  /** 先登记请求 ID，响应到达后按同一 ID 补报计费 ID 和 HTTP 状态码。 */
+  requestContext?: (record: SessionRecord) => TrackRequest | undefined
   /** Claude Code 压缩请求的实时进度（接通、首字、已输出多少、上游报错），按会话报给宿主 */
   compaction?: (record: SessionRecord, report: CompactionRequestReport) => void
   /** 在途预留冲突的等待（测试时缩短）：最近断开过的时间窗口、重发前等多久 */
@@ -526,6 +543,21 @@ export function platformGateway(options: {
       if (requested === record.model) return null
       return requested === options.reviewModel?.() ? record.model : null
     }
+    /** 自定义接口不经平台结算。关联状态失败也不能影响原请求。 */
+    const customRequest = async (record: SessionRecord, model: string, send: () => Promise<Response>) => {
+      const track = countTokens || gemini?.[2] === 'countTokens' ? undefined : options.requestContext?.(record)
+      if (!track) return send()
+      const id = randomUUID()
+      try {
+        await track(id, model)
+      } catch (error) {
+        log.warn('记不上自定义请求', trace(error))
+        return send()
+      }
+      const response = await send()
+      await reportResponse(track, id, model, response)
+      return response
+    }
     const forwardCustom = async (
       p: ResolvedProvider,
       record: SessionRecord,
@@ -565,14 +597,16 @@ export function platformGateway(options: {
           return
         }
       }
-      const post = (): Promise<Response> =>
-        (options.upstream ?? fetch)(url, { method: 'POST', headers, body, redirect: 'error', signal: abort.signal })
+      const post = (model: unknown): Promise<Response> =>
+        customRequest(record, String(model ?? record.model ?? ''), () =>
+          (options.upstream ?? fetch)(url, { method: 'POST', headers, body, redirect: 'error', signal: abort.signal }),
+        )
       let upstream: Response
       try {
-        upstream = await post()
+        const sentModel = (JSON.parse(body) as { model?: unknown }).model
+        upstream = await post(sentModel)
         // Codex 自动审核用了设置的审核模型、接口不认：换成对话模型重发一次（docs/ui/codex-auto-review-model.md）。
         // 上面已经按接口的模型列表换成了别的模型：这次发的就不是审核模型，失败了不再重发
-        const sentModel = (JSON.parse(body) as { model?: unknown }).model
         const retryWith = sentModel === requested ? reviewRetryModel(record, requested) : null
         if (retryWith && !upstream.ok) {
           const detail = (await upstream.text().catch(() => '')).slice(0, 200)
@@ -583,7 +617,7 @@ export function platformGateway(options: {
             detail,
           })
           body = JSON.stringify({ ...(JSON.parse(body) as object), model: retryWith })
-          upstream = await post()
+          upstream = await post(retryWith)
         }
       } catch (error) {
         if (abort.signal.aborted) throw error
@@ -635,17 +669,19 @@ export function platformGateway(options: {
       const url = upstreamUrl(p, geminiPath(model, method)) + (stream ? '?alt=sse' : '')
       let upstream: Response
       try {
-        upstream = await (options.upstream ?? fetch)(url, {
-          method: 'POST',
-          headers: providerHeaders(p, {
-            'content-type': 'application/json',
-            accept: stream ? 'text/event-stream' : 'application/json',
-            ...(typeof req.headers['user-agent'] === 'string' ? { 'user-agent': req.headers['user-agent'] } : {}),
+        upstream = await customRequest(record, model, () =>
+          (options.upstream ?? fetch)(url, {
+            method: 'POST',
+            headers: providerHeaders(p, {
+              'content-type': 'application/json',
+              accept: stream ? 'text/event-stream' : 'application/json',
+              ...(typeof req.headers['user-agent'] === 'string' ? { 'user-agent': req.headers['user-agent'] } : {}),
+            }),
+            body,
+            redirect: 'error',
+            signal: abort.signal,
           }),
-          body,
-          redirect: 'error',
-          signal: abort.signal,
-        })
+        )
       } catch (error) {
         if (abort.signal.aborted) throw error
         log.warn('连不上自定义接口', trace(error))
@@ -751,11 +787,7 @@ export function platformGateway(options: {
             signal: abort.signal,
           },
         )
-        const chargeId = upstream.headers.get('x-client-request-id')
-        if (chargeId && chargeId !== requestId && /^[a-f0-9-]{36}$/.test(chargeId))
-          await Promise.resolve(trackRequest?.(requestId, model, chargeId)).catch(error =>
-            log.warn('记不上平台请求的计费 ID', { ...trace(error), chargeId }),
-          )
+        const chargeId = await reportResponse(trackRequest, requestId, model, upstream)
         options.rememberCall?.(platform.account, requestId, chargeId, {
           engine: record.engine,
           protocol: 'Gemini',
@@ -966,6 +998,7 @@ export function platformGateway(options: {
       }
       // 自动审核模型被上游拒绝（渠道没配价格、限流、账号不支持）：换成对话模型、换个请求 ID 重发一次
       if (reviewFallback && !upstream.ok) {
+        await reportResponse(trackRequest, requestId, model, upstream)
         const detail = (await upstream.text().catch(() => '')).slice(0, 200)
         log.warn('自动审核模型调不通，改用对话模型重发', {
           ...trace(),
@@ -981,11 +1014,7 @@ export function platformGateway(options: {
         upstream = await send()
       }
       // Sub2api 不认我们的 ID，调用记录按它自己生成、回在响应头里的 ID 记（docs/cloud-service.md §4.9）
-      const chargeId = upstream.headers.get('x-client-request-id')
-      if (chargeId && chargeId !== requestId && /^[a-f0-9-]{36}$/.test(chargeId))
-        await Promise.resolve(trackRequest?.(requestId, model, chargeId)).catch(error =>
-          log.warn('记不上平台请求的计费 ID', { ...trace(error), chargeId }),
-        )
+      const chargeId = await reportResponse(trackRequest, requestId, model, upstream)
       if (!countTokens && options.rememberCall) {
         callContext = {
           engine: record.engine,

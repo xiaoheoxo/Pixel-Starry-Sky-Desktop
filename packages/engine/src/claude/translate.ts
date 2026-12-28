@@ -7,7 +7,7 @@
 // - 子 agent（Task 工具）的消息带 parent_tool_use_id，v1 不展开，只显示那一行工具调用；
 // - result 每轮正好一条，是一轮结束的标志；里面的花费和 modelUsage 是进程内累计值。
 import { GenTimer } from '../genTimer'
-import { verifiedCalls } from '../turn-usage'
+import { failedRequestOutcome, verifiedCalls } from '../turn-usage'
 import type {
   TodoStep,
   BackgroundAgentRef,
@@ -26,7 +26,7 @@ import type {
   UsageCall,
   RequestRetryState,
 } from '@pixelsky/protocol'
-import { backgroundAgents, estimateCost, officialPrice } from '@pixelsky/protocol'
+import { backgroundAgents, estimateCost, httpStatusOf, officialPrice, usageHttpStatus } from '@pixelsky/protocol'
 import { Runs } from './runs'
 import { completeToolItem, resultText, toolItem } from './tools'
 import { TaskBoard } from './tasks'
@@ -183,7 +183,8 @@ export class ClaudeTranslator {
   private usageRestored = false
   /** 这一轮逐条请求的用量（按消息 ID 去重，取各字段见到的最大值），包括子智能体的请求 */
   private turnTokens = new Map<string, UsageCall & { model: string }>()
-  private lastMessageId = ''
+  /** 主线和各个子智能体的流可能交错，按 parent_tool_use_id 关联结束事件。 */
+  private streamMessages = new Map<string, string>()
   /** 这一轮每个模型的请求次数（数 message_start，包括子智能体的请求） */
   private turnRequests = new Map<string, number>()
   /** 主线请求的输出时间：子智能体的请求可能同时跑，分不清哪段是谁的，不算（docs/ui/usage-learn.md §1.1） */
@@ -265,6 +266,7 @@ export class ClaudeTranslator {
     this.retrySignature = ''
     this.turnRequests.clear()
     this.turnTokens.clear()
+    this.streamMessages.clear()
     this.gen.reset()
     this.turnStartedAt = Date.now()
     // 新的一轮：子智能体条只留还在跑的
@@ -422,17 +424,37 @@ export class ClaudeTranslator {
       this.timeOutput(obj(msg.event))
     if (msg.type === 'stream_event') {
       const ev = obj(msg.event)
+      const parent = str(msg.parent_tool_use_id)
       if (ev.type === 'message_start') {
         const message = obj(ev.message)
         const model = str(message.model)
-        this.lastMessageId = str(message.id)
-        if (model && !this.turnTokens.has(this.lastMessageId))
-          this.turnRequests.set(model, (this.turnRequests.get(model) ?? 0) + 1)
-        this.requestTokens(this.lastMessageId, model, message.usage)
-      } else if (ev.type === 'message_delta') this.requestTokens(this.lastMessageId, '', ev.usage)
+        const id = str(message.id)
+        this.streamMessages.set(parent, id)
+        if (model && !this.turnTokens.has(id)) this.turnRequests.set(model, (this.turnRequests.get(model) ?? 0) + 1)
+        this.requestTokens(id, model, message.usage)
+      } else {
+        const id = this.streamMessages.get(parent)
+        if (id && ev.type === 'message_delta') this.requestTokens(id, '', ev.usage)
+        if (id && (ev.type === 'message_stop' || ev.type === 'error')) {
+          const call = this.turnTokens.get(id)
+          if (call && ev.type === 'error') {
+            const error = obj(ev.error)
+            call.outcome = failedRequestOutcome(str(error.type))
+            call.httpStatus = usageHttpStatus(error.status) ?? httpStatusOf(str(error.message))
+          } else if (call) call.outcome ??= 'completed'
+          this.streamMessages.delete(parent)
+        }
+      }
     } else if (msg.type === 'assistant') {
       const message = obj(msg.message)
-      this.requestTokens(str(message.id), str(message.model), message.usage)
+      const id = str(message.id)
+      this.requestTokens(id, str(message.model), message.usage)
+      const call = this.turnTokens.get(id)
+      if (call) {
+        if (msg.aborted === true) call.outcome = 'interrupted'
+        else if (msg.error) call.outcome = failedRequestOutcome(str(msg.error))
+        else if (message.stop_reason) call.outcome ??= 'completed'
+      }
     }
     if (msg.parent_tool_use_id && msg.type !== 'system' && msg.type !== 'result') {
       this.onSubagentFrame(msg, str(msg.parent_tool_use_id))
@@ -1108,12 +1130,14 @@ export class ClaudeTranslator {
         [...this.turnTokens.values()].filter(t => t.model === name),
       )
       if (calls && calls.length >= (m.requests ?? 0)) {
-        m.calls = calls.map(({ at, input, cacheRead, cacheWrite, output }) => ({
+        m.calls = calls.map(({ at, input, cacheRead, cacheWrite, output, outcome, httpStatus }) => ({
           at,
           input,
           cacheRead,
           cacheWrite,
           output,
+          outcome,
+          httpStatus,
         }))
         m.requests = calls.length
       }

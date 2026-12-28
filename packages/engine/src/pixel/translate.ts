@@ -1,5 +1,6 @@
 // Pi（像素星空命令行）的 RPC 事件 → 统一条目和事件（docs/own-cli.md §4.1）。事件形状见 Pi 文档的 JSON Event Stream。
 import { GenTimer } from '../genTimer'
+import { failedRequestOutcome } from '../turn-usage'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { isAbsolute, resolve } from 'node:path'
@@ -616,8 +617,13 @@ export class PixelTranslator {
     this.gen.update(this.lastModel, counts.output)
     const genMs = this.gen.flush({ learn: message.stopReason !== 'error' && message.stopReason !== 'aborted' })
     const outcome =
-      message.stopReason === 'error' ? 'failed' : message.stopReason === 'aborted' ? 'interrupted' : 'completed'
-    this.addUsage(this.lastModel, counts, cost, 1, { genMs, outcome })
+      message.stopReason === 'error'
+        ? failedRequestOutcome(string(message.errorMessage))
+        : message.stopReason === 'aborted'
+          ? 'interrupted'
+          : 'completed'
+    const httpStatus = message.stopReason === 'error' ? httpStatusOf(string(message.errorMessage)) : undefined
+    this.addUsage(this.lastModel, counts, cost, 1, { genMs, outcome, httpStatus })
     this.lastContext = number(usage.totalTokens) || counts.input + counts.output + counts.cacheRead + counts.cacheWrite
     this.lastRequest = counts
     this.diagnosticStale = true
@@ -630,7 +636,7 @@ export class PixelTranslator {
     counts: { input: number; output: number; cacheRead: number; cacheWrite: number },
     cost: number,
     requests = 1,
-    detail?: Pick<UsageCall, 'genMs' | 'outcome'>,
+    detail?: Pick<UsageCall, 'genMs' | 'outcome' | 'httpStatus'>,
   ): ModelTurnUsage {
     const t = this.totals
     t.input += counts.input

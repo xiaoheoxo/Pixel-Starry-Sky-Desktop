@@ -45,11 +45,15 @@ const BLOCK = 1024 * 1024
 const ACTIVITY = Buffer.from('SubAgentActivity')
 const REQUEST = Buffer.from('"token_usage_record"')
 const COUNT = Buffer.from('"token_count"')
+const RESPONSE_ITEM = Buffer.from('"response_item"')
+const ITEM_COMPLETED = Buffer.from('"item_completed"')
+const STATUS = Buffer.from('"status"')
 function* rolloutBlocks(file: string, mode: 'all' | 'activity' | 'tokens'): Generator<string[]> {
   const fd = openSync(file, 'r')
   try {
     const buf = Buffer.allocUnsafe(BLOCK)
     let pending: Buffer | null = Buffer.alloc(0)
+    let previousItem: string | undefined
     for (;;) {
       const n = readSync(fd, buf, 0, buf.length, null)
       const block = buf.subarray(0, n)
@@ -65,12 +69,15 @@ function* rolloutBlocks(file: string, mode: 'all' | 'activity' | 'tokens'): Gene
         }
         if (pending) {
           const row = pending.length ? Buffer.concat([pending, slice]) : slice
-          if (
-            mode === 'all' ||
-            (mode === 'activity' ? row.includes(ACTIVITY) : row.includes(REQUEST) || row.includes(COUNT))
-          )
-            lines.push(row.toString('utf8'))
-        }
+          if (mode === 'tokens') {
+            // 响应项与用量之间可能插入工具完成通知。遇到新输入、其他事件或超大行就断开关联。
+            const request = row.includes(REQUEST)
+            if (request && previousItem) lines.push(previousItem)
+            if (request || row.includes(COUNT)) lines.push(row.toString('utf8'))
+            if (!row.includes(ITEM_COMPLETED))
+              previousItem = row.includes(RESPONSE_ITEM) && row.includes(STATUS) ? row.toString('utf8') : undefined
+          } else if (mode === 'all' || row.includes(ACTIVITY)) lines.push(row.toString('utf8'))
+        } else previousItem = undefined
         pending = Buffer.alloc(0)
         start = end + 1
       }
@@ -227,13 +234,42 @@ interface RecordedCall extends UsageCall {
   model: string
 }
 
+/** 只看模型回复或模型发出的调用，不把工具执行结果当作请求结果。 */
+function responseOutcome(line: string | undefined, turnId: unknown): UsageCall['outcome'] {
+  if (!line || !line.includes('"response_item"')) return
+  try {
+    const item = object(JSON.parse(line))
+    const p = object(item.payload)
+    if (item.type !== 'response_item') return
+    // 平台透传的 internal_chat_message_metadata_passthrough.turn_id 是上游的 ID，不能和本地轮次 ID 比较。
+    if (p.turn_id && turnId && p.turn_id !== turnId) return
+    const reply = p.type === 'message' && p.role === 'assistant'
+    if (!reply && p.type !== 'function_call' && p.type !== 'custom_tool_call') return
+    switch (p.status) {
+      case 'completed':
+      case 'failed':
+      case 'interrupted':
+      case 'rate_limited':
+        return p.status
+      case 'aborted':
+      case 'cancelled':
+        return 'interrupted'
+      case 'error':
+        return 'failed'
+    }
+  } catch {
+    // 损坏的响应项不能覆盖仍然有效的用量记录。
+  }
+}
+
 /** 只取每次响应的 usage。旧版本只有 token_count，用累计值去掉工具返回后重发的通知。 */
 async function readCalls(file: string, threadId: string): Promise<RecordedCall[]> {
   const responses: RecordedCall[] = []
   const fallback: RecordedCall[] = []
   try {
     for (const lines of rolloutBlocks(file, 'tokens')) {
-      for (const line of lines) {
+      for (const [index, line] of lines.entries()) {
+        if (!line.includes('"token_usage_record"') && !line.includes('"token_count"')) continue
         try {
           const row = object(JSON.parse(line))
           const p = object(row.payload)
@@ -242,7 +278,10 @@ async function readCalls(file: string, threadId: string): Promise<RecordedCall[]
           if (row.type === 'token_usage_record') {
             if (p.thread_id && p.thread_id !== threadId) continue
             const key = string(p.response_id)
-            if (key && p.usage) responses.push({ key, model: string(p.model), at, ...rolloutCounts(p.usage) })
+            if (key && p.usage) {
+              const outcome = responseOutcome(lines[index - 1], p.turn_id)
+              responses.push({ key, model: string(p.model), at, ...rolloutCounts(p.usage), outcome })
+            }
           } else if (row.type === 'event_msg' && p.type === 'token_count') {
             const info = object(p.info)
             if (!info.last_token_usage || !info.total_token_usage) continue

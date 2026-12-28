@@ -17,6 +17,19 @@ export const costMessages = {
   'usageCalls.input': { zh: '输入（含缓存）', en: 'Input incl. cache' },
   'usageCalls.first': { zh: '首字耗时', en: 'TTFT' },
   'usageCalls.status': { zh: '状态', en: 'Status' },
+  'usageCalls.turnStatusFallback': {
+    zh: '未单独记录请求状态，显示所属轮次的结果（{turn}）',
+    en: 'No separate request status was recorded. Showing the turn outcome ({turn}).',
+  },
+  'usageCalls.requestAndTurnStatus': {
+    zh: '请求{request}，所属轮次{turn}',
+    en: 'Request {request}, turn {turn}',
+  },
+  'usageCalls.noHttpStatus': { zh: '未记录 HTTP 状态码', en: 'HTTP status code not recorded' },
+  'usageCalls.localStatusHint': {
+    zh: '请求优先显示 HTTP 状态码，缺失时显示结果。轮次汇总显示整轮结果。',
+    en: 'Request rows show the HTTP status code when available, otherwise the outcome. Turn totals show the turn outcome.',
+  },
   'usageCalls.columns': { zh: '显示列', en: 'Columns' },
   'usageCalls.showSession': { zh: '查看所属', en: 'Show chat' },
   'usageCalls.showQuota': { zh: '显示额度扣减', en: 'Show quota use' },

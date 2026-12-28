@@ -15,9 +15,17 @@ import type {
 import { randomUUID } from 'node:crypto'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CHAT_PROJECT_ID, USAGE_ACCOUNT_PIXELSKY, estimateCost, officialPrice, usageTier } from '@pixelsky/protocol'
+import {
+  CHAT_PROJECT_ID,
+  USAGE_ACCOUNT_PIXELSKY,
+  estimateCost,
+  officialPrice,
+  usageHttpStatus,
+  usageTier,
+} from '@pixelsky/protocol'
 import { settleUsage } from '../billing'
-import { fastFactor } from '../turn-usage'
+import { fastFactor, gatewayCalls } from '../turn-usage'
+import { usageOfModel } from '../genTimer'
 import { codexUsageCalls } from '../codex/runs'
 import { backfillRows, clockOffset, matchCalls, type BackfillTurn } from '../backfill'
 import type { UsageQuery } from '../usage'
@@ -86,26 +94,40 @@ export class HostUsage {
   /**
    * Capture the execution before the gateway awaits I/O: a request sent during a turn stays with that turn;
    * one sent between turns (a background subagent) is settled with the next turn.
-   * 网关发请求前用自己的 ID 调一次；收到响应后带上 Sub2api 回传的 chargeId 再调一次，补到同一条上。
+   * 网关发请求前先登记 ID，收到响应后按原 ID 补上状态码和云端计费 ID。
    */
   platformRequestContext(
     record: SessionRecord,
-  ): ((requestId: string, model: string, chargeId?: string) => void) | undefined {
+  ): ((requestId: string, model: string, chargeId?: string, httpStatus?: number) => void) | undefined {
     const rt = this.ctx.runtimes.get(record.id),
       turnId = rt?.snapshot.turnId
-    if (!rt || !record.platform) return
+    if (!rt) return
+    if (!record.platform) {
+      const turn = rt.turn
+      if (!record.provider || !turn || turn.turnId !== turnId) return
+      return (requestId, model, _chargeId, httpStatus) => {
+        if (this.ctx.closing || turn !== rt.turn) return
+        const requests = (turn.providerRequests ??= new Map())
+        const known = requests.get(requestId)
+        if (known) known.httpStatus = usageHttpStatus(httpStatus) ?? known.httpStatus
+        else if (httpStatus == null) requests.set(requestId, { model, at: Date.now() })
+      }
+    }
     // 一轮之外发的（这一轮结束后还在跑的子智能体）：先记着，并进下一轮结算（docs/ui/usage.md §14）
     const key = turnId ? `${record.id}:${turnId}` : lateKey(record.id, record.platform.account),
       groupId = record.platform.groupId
-    return (requestId, model, chargeId) => {
+    return (requestId, model, chargeId, httpStatus) => {
       if (this.ctx.closing) return
+      const status = usageHttpStatus(httpStatus)
       const charge = typeof chargeId === 'string' && /^[a-f0-9-]{36}$/.test(chargeId) ? chargeId : undefined
       // 远端每次回调都重新取上下文：补报时可能已经在下一轮或一轮之外，按 id 在这个会话待结算的请求里找
       const known = this.pendingRequest(record.id, requestId)
       if (known) {
         if (charge) known.chargeId = charge
+        if (status) known.httpStatus = status
         return
       }
+      if (status) return
       if (this.seenRequests.has(requestId) || (turnId && rt.snapshot.turnId !== turnId)) return
       this.seenRequests.add(requestId)
       if (this.seenRequests.size > 5000) this.seenRequests.delete(this.seenRequests.values().next().value!)
@@ -171,6 +193,25 @@ export class HostUsage {
       if (!record.platform || late !== lateKey(id, record.platform.account)) continue
       this.platformRequests.set(key, [...requests, ...(this.platformRequests.get(key) ?? [])])
       startedAt = Math.min(startedAt, since)
+    }
+    const reported = usage.models
+    const providerRequests = rt.turn?.turnId === turnId ? rt.turn.providerRequests : undefined
+    if (record.provider && !record.platform && providerRequests?.size) {
+      const requests = [...providerRequests.values()]
+      for (const model of new Set(requests.map(r => r.model))) {
+        const matching = requests.filter(r => r.model === model)
+        let m = usageOfModel(reported, model)
+        if (!m && matching.every(r => r.httpStatus && r.httpStatus >= 400)) {
+          m = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: null }
+          reported[model] = m
+        }
+        if (!m) continue
+        const calls = gatewayCalls(m, matching)
+        if (calls) {
+          m.calls = calls
+          m.requests = calls.length
+        }
+      }
     }
     if (record.platform) {
       usage = settleUsage(
@@ -252,7 +293,8 @@ export class HostUsage {
       item: { kind: 'turn_stats', id: `stats-${turnId}`, turnId, outcome, usage },
     })
     ctx.opts.emit({ kind: 'usage_recorded' })
-    if (usage.settlement) this.startSettlement(id, turnId, outcome, usage)
+    // 待结算行尚无账单明细，后续按引擎原始用量核对每次请求的结果。
+    if (usage.settlement) this.startSettlement(id, turnId, outcome, { ...usage, models: reported })
   }
 
   /** 用量记录的账号（docs/ui/feature-gaps-batch3.md §2）：平台、自定义接口名、这个进程启动时的订阅账号；不知道为 null */

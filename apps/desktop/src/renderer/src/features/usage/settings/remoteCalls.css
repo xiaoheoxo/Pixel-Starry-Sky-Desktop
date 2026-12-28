@@ -272,9 +272,13 @@
   /* 表格统一取半像素档位，避免宽度每变化一像素就重新排版所有文字。 */
   .calls {
     --call-layout: table;
+    --status-min: 44px;
     --gap: 1.1%;
     --record-padding: var(--padIn);
     font-size: clamp(12.3px, round(nearest, 1.08cqw, 0.5px), 15.3px);
+  }
+  .calls:lang(en) {
+    --status-min: clamp(86px, 7cqw, 102px);
   }
   .record-grid {
     display: grid;
@@ -1041,6 +1045,26 @@
       font-size: 9.4px;
     }
   }
+  @container style(--call-layout: cards) {
+    [data-call-table='local'] .calls:lang(en):not(.customized) .record-grid.record {
+      > .col-agent {
+        grid-column: 1 / 4;
+      }
+      > .col-costUsd {
+        grid-column: 4 / 7;
+      }
+      > .col-time {
+        grid-column: 7 / 10;
+      }
+      > .col-status {
+        grid-column: 10 / 13;
+      }
+      .time-value {
+        display: flex;
+        align-items: center;
+      }
+    }
+  }
   .choose-cols[aria-expanded='true'] > svg:last-child {
     transform: rotate(180deg);
   }
@@ -1332,6 +1356,8 @@
   .status-control {
     border-top: 1px solid var(--border);
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
     padding: 11px 15px 12px;
     font-size: 12.5px;
     color: var(--c-muted);

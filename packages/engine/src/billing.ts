@@ -1,5 +1,6 @@
-import type { ModelTurnUsage, PlatformCharge, TurnUsage } from '@pixelsky/protocol'
+import { usageHttpStatus, type ModelTurnUsage, type PlatformCharge, type TurnUsage } from '@pixelsky/protocol'
 import { usageOfModel } from './genTimer'
+import { fillCallOutcomes, gatewayCalls, verifiedCalls } from './turn-usage'
 
 /** Exact request matching, group checks, and idempotent aggregation across polls. */
 export function settleUsage(original: TurnUsage, charges: PlatformCharge[], final: boolean): TurnUsage {
@@ -36,17 +37,18 @@ export function settleUsage(original: TurnUsage, charges: PlatformCharge[], fina
       m.billing = c.billing
       if (request.at) {
         const { input, output, cacheRead, cacheWrite, costUsd, billing } = c
-        ;(m.calls ??= []).push({ at: request.at, input, output, cacheRead, cacheWrite, costUsd, billing })
+        const httpStatus = usageHttpStatus(c.httpStatus) ?? usageHttpStatus(request.httpStatus)
+        ;(m.calls ??= []).push({ at: request.at, input, output, cacheRead, cacheWrite, costUsd, billing, httpStatus })
       }
     } else {
       missing++
       m.costSource = final ? 'unavailable' : 'pending'
     }
   }
-  for (const [name, m] of Object.entries(models))
+  for (const [name, m] of Object.entries(models)) {
+    const reported = usageOfModel(original.models, name)
     if (m.costSource !== 'platform') {
       delete m.calls
-      const reported = usageOfModel(original.models, name)
       if (reported) {
         m.input = reported.input
         m.output = reported.output
@@ -54,10 +56,14 @@ export function settleUsage(original: TurnUsage, charges: PlatformCharge[], fina
         m.cacheWrite = reported.cacheWrite
       }
       m.costUsd = null
+      const requests = settlement.requests.filter(r => r.model === name)
+      const calls = gatewayCalls(reported ?? m, requests)
+      // 只补请求码和用量，平台未结算时不能沿用引擎的估价。
+      if (calls) m.calls = calls.map(({ costUsd: _, billing: __, ...c }) => c)
     }
-  for (const [name, m] of Object.entries(models)) {
     if (m.calls?.length !== m.requests) delete m.calls
-    const { genMs, genOutput, firstTokenMs } = usageOfModel(original.models, name) ?? {}
+    if (m.calls && reported) fillCallOutcomes(m.calls, verifiedCalls(reported, reported.calls))
+    const { genMs, genOutput, firstTokenMs } = reported ?? {}
     Object.assign(m, genMs !== undefined && { genMs, genOutput }, firstTokenMs !== undefined && { firstTokenMs })
   }
   if (!settlement.requests.length) {

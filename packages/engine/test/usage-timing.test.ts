@@ -3,7 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { emptyTotals, heatmapStart, outputSpeed, type ModelTurnUsage, type UsageRecord } from '@pixelsky/protocol'
+import {
+  displayedUsageOutcome,
+  emptyTotals,
+  heatmapStart,
+  outputSpeed,
+  toCsv,
+  type ModelTurnUsage,
+  type UsageRecord,
+} from '@pixelsky/protocol'
 import { settleUsage } from '../src/billing'
 import { codexUsageCalls } from '../src/codex/runs'
 import { ClaudeTranslator } from '../src/claude/translate'
@@ -220,13 +228,16 @@ describe('各引擎量到的时间', () => {
     expect(live.progress).toMatchObject({ output: 401, speed: null, estimated: true })
     vi.advanceTimersByTime(1000)
     stream({ type: 'message_delta', usage: { output_tokens: 100 } })
+    stream({ type: 'error', error: { type: 'rate_limit_error', status: 429 } })
     t.handle({
       type: 'result',
       subtype: 'success',
-      modelUsage: { m: { inputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, outputTokens: 9500 } },
+      modelUsage: { m: { inputTokens: 3, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, outputTokens: 9500 } },
     })
     const done = events.filter(e => e.type === 'turn_completed').at(-1)
     expect(done?.usage?.models.m).toMatchObject({ genMs: 5000, genOutput: 500, firstTokenMs: 5000, output: 9500 })
+    expect(done?.usage?.models.m.calls?.map(c => c.outcome)).toEqual(['completed', 'completed', 'rate_limited'])
+    expect(done?.usage?.models.m.calls?.[2].httpStatus).toBe(429)
   })
 
   it('像素星空：每条助手消息一段，首字从这一轮开始算；中间没消息的时间不算', () => {
@@ -406,6 +417,168 @@ describe('UsageStore 按天合计', () => {
       { cacheRead: 700, requests: 2 },
       { cacheRead: 701 },
     ])
+  })
+
+  it('单次请求沿用轮次结果，完成轮次中的平台请求优先保留各自的状态，筛选在分页前生效', async () => {
+    const s = store()
+    const counts = { input: 5, output: 100, cacheRead: 0, cacheWrite: 0 }
+    s.append([
+      record({ requests: 1, outcome: 'interrupted' }),
+      record({
+        id: 'platform',
+        turnId: 'platform',
+        route: 'pixelsky',
+        costSource: 'platform',
+        requests: 2,
+        calls: [
+          { ...counts, at: now - 950, outcome: 'rate_limited' },
+          { ...counts, at: now - 800, costUsd: 0.02, outcome: 'completed' },
+        ],
+      }),
+    ])
+    const q = { detail: 'requests' as const, range: 'today' as const, filter: {}, now, offset: 0, limit: 3 }
+    const recover = async () => undefined
+    expect((await s.details(q, recover)).records).toMatchObject([
+      { outcome: 'unknown', turnOutcome: 'interrupted' },
+      { outcome: 'completed', turnOutcome: 'completed' },
+      { outcome: 'rate_limited', turnOutcome: 'completed' },
+    ])
+    const page = await s.details({ ...q, limit: 1, view: { sort: 'time', dir: -1, status: 'rate_limited' } }, recover)
+    expect(page).toMatchObject({ total: 1, records: [{ id: 'platform#1' }] })
+  })
+
+  it('Codex 中断前已返回的请求按响应状态显示，不把整轮中断复制给其他请求', async () => {
+    const s = store()
+    const id = '01900000-0000-7000-8000-000000000000'
+    const dir = join(s.dir, 'sessions', '2026', '11', '06')
+    mkdirSync(dir, { recursive: true })
+    const counts = { input: 5, output: 100, cacheRead: 0, cacheWrite: 0 }
+    const calls = [
+      { ...counts, at: now - 900, genMs: 700 },
+      { ...counts, at: now - 700 },
+    ]
+    const response = (index: number) => ({
+      timestamp: new Date(calls[index].at - 20).toISOString(),
+      type: 'token_usage_record',
+      payload: {
+        thread_id: id,
+        turn_id: 'local',
+        response_id: 'r' + index,
+        usage: { input_tokens: 5, output_tokens: 100 },
+      },
+    })
+    const tool = {
+      type: 'response_item',
+      payload: {
+        type: 'custom_tool_call',
+        status: 'completed',
+        internal_chat_message_metadata_passthrough: { turn_id: 'upstream' },
+      },
+    }
+    const notice = { type: 'event_msg', payload: { type: 'item_completed', item: { type: 'FileChange' } } }
+    const result = { type: 'response_item', payload: { type: 'custom_tool_call_output' } }
+    const lines = [tool, notice, response(0), tool, result, response(1)].map(r => JSON.stringify(r))
+    writeFileSync(join(dir, 'rollout-' + id + '.jsonl'), lines.join('\n'))
+    s.append([record({ engine: 'codex', outcome: 'interrupted', calls })])
+    const q = { detail: 'requests' as const, range: 'today' as const, filter: {}, now, offset: 0, limit: 2 }
+    const page = await s.details(q, () => codexUsageCalls(s.dir, id))
+    expect(page.records).toMatchObject([
+      { outcome: 'unknown', turnOutcome: 'interrupted' },
+      { outcome: 'completed', turnOutcome: 'interrupted', endedAt: calls[0].at, genMs: 700 },
+    ])
+    const mismatch = await s.details(q, async () => [
+      { ...calls[0], input: 6, outcome: 'completed' },
+      { ...calls[1], input: 4 },
+    ])
+    expect(mismatch.records.map(r => r.outcome)).toEqual(['unknown', 'unknown'])
+  })
+
+  it('Codex 整轮完成也要核对逐次状态，保留重试前的失败、中断和已经落盘的限流', async () => {
+    const s = store()
+    const id = '01900000-0000-7000-8000-000000000000'
+    const dir = join(s.dir, 'sessions', '2026', '11', '06')
+    mkdirSync(dir, { recursive: true })
+    const calls = ['failed', 'cancelled', 'completed', 'completed'].map((status, i) => ({
+      at: now - 900 + i * 100,
+      input: 5,
+      output: 100,
+      cacheRead: 0,
+      cacheWrite: 0,
+      status,
+    }))
+    const lines = calls.flatMap(({ status, at }, i) => [
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', status } },
+      {
+        timestamp: new Date(at).toISOString(),
+        type: 'token_usage_record',
+        payload: { thread_id: id, response_id: 'r' + i, usage: { input_tokens: 5, output_tokens: 100 } },
+      },
+    ])
+    writeFileSync(join(dir, 'rollout-' + id + '.jsonl'), lines.map(r => JSON.stringify(r)).join('\n'))
+    s.append([
+      record({
+        engine: 'codex',
+        input: 20,
+        output: 400,
+        calls: calls.map(({ status: _, ...c }, i) => (i === 2 ? { ...c, outcome: 'rate_limited' } : c)),
+      }),
+    ])
+    const page = await s.details({ detail: 'requests', range: 'today', filter: {}, now, offset: 0, limit: 4 }, () =>
+      codexUsageCalls(s.dir, id),
+    )
+    expect(page.records.map(r => r.outcome)).toEqual(['completed', 'rate_limited', 'interrupted', 'failed'])
+    expect(page.records.every(r => r.turnOutcome === 'completed')).toBe(true)
+  })
+
+  it('筛选到单个模型也不能把同轮多个模型的请求当作唯一一次失败', async () => {
+    const s = store()
+    const row = record({ requests: 1, outcome: 'failed' })
+    s.append([row, { ...row, id: 's:t:n', model: 'n' }])
+    const page = await s.details(
+      { detail: 'requests', range: 'today', filter: { model: 'm' }, now, offset: 0, limit: 10 },
+      async () => undefined,
+    )
+    expect(page.records).toMatchObject([{ outcome: 'unknown', turnOutcome: 'failed' }])
+  })
+
+  it('未结算的 401 和 499 按原码保留，重试成功不覆盖它们，缺码时不虚构 200', async () => {
+    const s = store()
+    const model = settleUsage(
+      {
+        durationMs: 1000,
+        settlement: {
+          startedAt: now - 1000,
+          complete: false,
+          account: 'a',
+          requests: [401, 499, 200].map((httpStatus, i) => ({
+            id: 'r' + i,
+            groupId: '7',
+            at: now - 900 + i * 100,
+            model: 'm',
+            httpStatus,
+          })),
+        },
+        models: { m: { input: 10, output: 200, cacheRead: 0, cacheWrite: 0, requests: 1, costUsd: 123 } },
+      },
+      [],
+      true,
+    ).models.m
+    s.append([record({ ...model, route: 'pixelsky' }), record({ id: 'other', turnId: 'other', requests: 1 })])
+    const query = { detail: 'requests' as const, range: 'today' as const, filter: {}, now, offset: 0, limit: 4 }
+    const page = await s.details({ ...query, view: { sort: 'status', dir: 1, status: 'all' } }, async () => undefined)
+    expect(page.records.map(r => [r.httpStatus, displayedUsageOutcome(r), r.output])).toEqual([
+      [200, 'completed', 200],
+      [401, 'failed', 0],
+      [499, 'interrupted', 0],
+      [undefined, 'completed', 200],
+    ])
+    expect(page.records.every(r => r.costUsd === null)).toBe(true)
+    expect(
+      toCsv(page.records)
+        .trimEnd()
+        .split('\r\n')
+        .map(line => line.split(',').at(-1)),
+    ).toEqual(['HTTP 状态码', '200', '401', '499', ''])
   })
 
   it('保留期够一年热力图', () => {

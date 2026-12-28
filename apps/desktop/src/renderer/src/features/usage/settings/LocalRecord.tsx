@@ -1,5 +1,11 @@
 import { ExternalLink, Plug } from 'lucide-react'
-import { USAGE_ACCOUNT_PIXELSKY, type EngineId, type UsageOutcome } from '@pixelsky/protocol'
+import {
+  USAGE_ACCOUNT_PIXELSKY,
+  displayedUsageOutcome,
+  usageHttpStatus,
+  type EngineId,
+  type UsageOutcome,
+} from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, type TranslationKey } from '@/i18n/core'
 import { Button, EngineIcon } from '@/ui'
@@ -14,6 +20,7 @@ export const outcomes: Record<UsageOutcome, TranslationKey> = {
   unknown: 'settings.usage.RemoteCallsTable.unknown',
   completed: 'settings.usage.RecordsTable.completed',
   interrupted: 'settings.usage.RecordsTable.interrupted',
+  rate_limited: 'settings.usage.RemoteCallsTable.rateLimited',
   failed: 'session.live.agentTrace.failed',
 }
 
@@ -74,6 +81,12 @@ export function RecordDetail({ r, onOpenSession }: { r: UsageRecord; onOpenSessi
         [tr('usage.dim.tier'), dimLabel('tier', r.tier ?? '')],
         ...(r.actualModel ? [[tr('usage.actualModel'), r.actualModel] as [string, string]] : []),
         [tr('settings.usage.RecordsTable.requestCount'), String(r.requests ?? '—')],
+        ...(r.requestIndex
+          ? [
+              [tr('usageCalls.statusHint'), String(usageHttpStatus(r.httpStatus) ?? '—')] as [string, string],
+              [tr('settings.usage.RecordsTable.outcome'), tr(outcomes[displayedUsageOutcome(r)])] as [string, string],
+            ]
+          : []),
         [tr('settings.usage.RecordsTable.inputCacheMisses'), r.input.toLocaleString('en-US')],
         [tr('session.turnStatsData.cacheWrite'), r.cacheWrite.toLocaleString('en-US')],
         [tr('session.turnStatsData.cacheRead'), r.cacheRead.toLocaleString('en-US')],

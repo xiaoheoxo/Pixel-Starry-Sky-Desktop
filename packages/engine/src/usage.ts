@@ -4,7 +4,7 @@
 // 汇总、分页、CSV 都用 @pixelsky/protocol 里的纯函数，和界面演示模式的规则一致。
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { fastFactor, verifiedCalls } from './turn-usage'
+import { fastFactor, fillCallOutcomes, verifiedCalls } from './turn-usage'
 import {
   estimateCost,
   officialPrice,
@@ -15,6 +15,7 @@ import {
   rangeWindow,
   summarize,
   toCsv,
+  usageHttpStatus,
   type UsageBucket,
   type UsageCall,
   type UsageFilter,
@@ -46,13 +47,25 @@ function monthKey(t: number): string {
 /** 按天合计的缓存最多留多少份（文件 × 筛选条件） */
 const DAILY_CACHE_MAX = 128
 
-/** 不把整轮的费用、计时、额度变化和结果复制到每个请求。旧估算必须能按原价复算。 */
+const missingOutcome = (call: UsageCall) => !call.outcome || call.outcome === 'unknown'
+
+function requestOutcome(call: UsageCall, status: number | undefined): UsageCall['outcome'] {
+  if (status === 499) return 'interrupted'
+  if (status === 429) return 'rate_limited'
+  if (status && status >= 400) return 'failed'
+  // HTTP 200 之后仍可能收到流式错误或中断。
+  if (!missingOutcome(call)) return call.outcome
+  if (status && status < 300) return 'completed'
+}
+
+/** 不把整轮的费用、计时和额度变化复制到每个请求。旧估算必须能按原价复算。 */
 function requestRows(row: UsageRecord, calls: UsageCall[]): UsageRecord[] {
   const price = row.costSource === 'estimate' ? officialPrice(row.model) : null
   const factor = fastFactor({ engine: row.engine, fast: row.tier?.endsWith('+fast') })
   const estimate = estimateCost(row, price)
   const canPrice = estimate !== null && row.costUsd !== null && Math.abs(estimate * factor - row.costUsd) < 1e-8
   return calls.map((call, i) => {
+    const httpStatus = usageHttpStatus(call.httpStatus)
     const cost = canPrice ? estimateCost(call, price) : null
     const costUsd =
       calls.length === 1 || row.costUsd === null
@@ -76,7 +89,9 @@ function requestRows(row: UsageRecord, calls: UsageCall[]): UsageRecord[] {
       firstTokenMs: call.firstTokenMs,
       genMs: call.genMs,
       genOutput: call.genMs ? call.output : undefined,
-      outcome: call.outcome ?? 'unknown',
+      httpStatus,
+      outcome: requestOutcome(call, httpStatus) ?? 'unknown',
+      turnOutcome: row.outcome,
     }
   })
 }
@@ -214,16 +229,19 @@ export class UsageStore {
     const missing: UsageRecord[] = []
     for (const row of candidates.records) {
       if (row.endedAt > w.to && (!requests || (!row.calls && row.startedAt > w.to))) continue
-      const single = row.requests === 1 && !row.calls
       let calls = verifiedCalls(row, row.calls)
-      delete row.calls
-      if (!calls && row.engine === 'codex' && row.requests !== 1) calls = verifiedCalls(row, await recover(row))
-      if (calls && row.requests !== undefined && calls.length !== row.requests) calls = undefined
-      if (calls) row.requests = calls.length
-      if (!calls && single) {
+      if (row.requests === 1 && !row.calls) {
         const { input, output, cacheRead, cacheWrite, endedAt, genMs } = row
         calls = [{ at: endedAt, input, output, cacheRead, cacheWrite, genMs }]
       }
+      delete row.calls
+      if (row.engine === 'codex') {
+        if (!calls && row.requests !== 1) calls = verifiedCalls(row, await recover(row))
+        else if (requests && calls && calls.some(c => !c.httpStatus && missingOutcome(c)))
+          fillCallOutcomes(calls, verifiedCalls(row, await recover(row)))
+      }
+      if (calls && row.requests !== undefined && calls.length !== row.requests) calls = undefined
+      if (calls) row.requests = calls.length
       if (!calls) missing.push(row)
       if (requests && calls) {
         const expanded = requestRows(row, calls)

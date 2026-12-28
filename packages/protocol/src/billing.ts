@@ -11,11 +11,14 @@ export interface PlatformRequest {
    * 没有时（旧云端、旧记录）按 id 查（docs/cloud-service.md §4.9）
    */
   chargeId?: string
+  /** 网关实际收到的上游 HTTP 状态码。 */
+  httpStatus?: number
   model: string
   groupId: string
 }
 export interface PlatformCharge {
   requestId: string
+  httpStatus?: number
   model: string
   groupId: string
   costUsd: number

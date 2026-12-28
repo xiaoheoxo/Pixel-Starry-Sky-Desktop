@@ -17,7 +17,14 @@ import {
   CodeXml,
   CircleHelp,
 } from 'lucide-react'
-import { ENGINES, inputTokens, sortUsageRows, type UsageRecordView } from '@pixelsky/protocol'
+import {
+  ENGINES,
+  displayedUsageOutcome,
+  inputTokens,
+  sortUsageRows,
+  usageHttpStatus,
+  type UsageRecordView,
+} from '@pixelsky/protocol'
 import { readStoredFlag, readStoredJson } from '@/features/settings/storedValue'
 import { RecordDetail, outcomes, RecordProvider, sessionTitle } from './LocalRecord'
 import { CopyButton, EngineIcon, IconButton, Popover, Segmented, Select, Switch } from '@/ui'
@@ -68,6 +75,30 @@ const count = (n: number) => n.toLocaleString('en-US')
 const short = (n: number) => formatTokens(n).replace('k', 'K')
 type CallRow = RemoteCall | UsageRecord
 const local = (c: CallRow): c is UsageRecord => 'outcome' in c
+
+function statusText(c: CallRow): string | number {
+  const code = usageHttpStatus(c.httpStatus)
+  if (code && (!local(c) || c.requestIndex)) return code
+  const result = local(c) ? displayedUsageOutcome(c) : c.status === 'success' ? 'completed' : 'failed'
+  return tr(outcomes[result === 'rate_limited' ? 'failed' : result])
+}
+
+function statusDetail(c: CallRow): string {
+  const code = usageHttpStatus(c.httpStatus)
+  const prefix = code ? `HTTP ${code}` : tr('usageCalls.noHttpStatus')
+  if (!local(c)) return [prefix, tr(statuses[c.status] ?? statuses.error)].join(' · ')
+  const request = tr(outcomes[c.outcome])
+  if (!c.requestIndex) return request
+  const turn = c.turnOutcome && tr(outcomes[c.turnOutcome])
+  const result =
+    c.outcome === 'unknown' && turn && c.turnOutcome !== 'unknown'
+      ? tr('usageCalls.turnStatusFallback', { turn })
+      : turn && c.outcome !== c.turnOutcome
+        ? tr('usageCalls.requestAndTurnStatus', { request, turn })
+        : request
+  return [prefix, result].join(' · ')
+}
+
 const time = (c: CallRow) => (local(c) ? c.endedAt : c.createdAt)
 const speed = (c: CallRow) => (local(c) ? outputSpeed(c) : callSpeed(c))
 function speedDetail(c: CallRow, precise = false): string {
@@ -343,14 +374,14 @@ export const COLUMNS: CallColumn[] = [
     'usageCalls.status',
     0.61,
     3,
-    c => c.httpStatus,
+    c => usageHttpStatus(c.httpStatus) ?? null,
     c => (
-      <span className={'result ' + (local(c) ? c.outcome : c.status)}>
+      <span className={'result ' + (local(c) ? displayedUsageOutcome(c) : c.status)}>
         <i />
-        {local(c) ? tr(outcomes[c.outcome]) : c.httpStatus || '—'}
+        {statusText(c)}
       </span>
     ),
-    c => tr(local(c) ? outcomes[c.outcome] : (statuses[c.status] ?? statuses.error)),
+    statusDetail,
     'usageCalls.statusHint',
   ),
 ]
@@ -381,7 +412,7 @@ const localHelp: Partial<Record<CallColumn['key'], TranslationKey>> = {
   speed: 'usageColumns.speedHelpLocal',
   firstTokenMs: 'usageColumns.firstTokenHelpLocal',
   durationMs: 'usageColumns.durationHelpLocal',
-  status: 'settings.usage.RecordsTable.outcome',
+  status: 'usageCalls.localStatusHint',
 }
 function columnHelp(col: CallColumn, records: boolean) {
   const key = records && localHelp[col.key]
@@ -409,13 +440,15 @@ const sessionWidths = { ...localWidths, requested: 2.06, provider: 2.04, actual:
 function layout(cols: string[], records: boolean, withSession: boolean) {
   const present = (i: number) => cols.includes(COLUMNS[i].key)
   const widths = withSession ? sessionWidths : localWidths
+  const track = (col: CallColumn, width: number) =>
+    records && col.key === 'status' ? `minmax(var(--status-min), ${width}fr)` : width + 'fr'
   const tracks = (key: 'weight' | 'compact') =>
     COLUMNS.filter((_, i) => present(i))
       .map(c => {
         const width = records ? (widths[c.key] ?? c.weight) : c[key]
         if (records && c.key === 'agent') return `minmax(97px, ${width}fr)`
         if (records && c.key === 'total') return `minmax(80px, ${width}fr)`
-        return width + 'fr'
+        return track(c, width)
       })
       .join(' ')
   const folded: Record<number, { label: string | null; extra: boolean; style: CSSProperties }> = {}
@@ -423,7 +456,7 @@ function layout(cols: string[], records: boolean, withSession: boolean) {
   for (const [n, group] of pairs.entries()) {
     const visible = group.filter(present)
     if (!visible.length) continue
-    paired.push(pairWeights[n] + 'fr')
+    paired.push(track(COLUMNS[visible[0]], pairWeights[n]))
     const label = visible.length === 2 ? pairLabel(COLUMNS[visible[0]], COLUMNS[visible[1]]) : null
     visible.forEach((i, k) => {
       folded[i] = {
@@ -525,6 +558,7 @@ function ColumnChooser<S extends string>({
           <span>{tr('usageCalls.statusFilter')}</span>
           <Segmented
             label={tr('usageCalls.statusFilter')}
+            className="max-w-full flex-wrap"
             options={displayOptions}
             value={status}
             size="sm"
@@ -636,8 +670,8 @@ export function RecordsTable({
       requests={page.detail === 'requests'}
       start={page.offset}
       total={page.total}
-      options={(['completed', 'interrupted', 'failed', 'unknown'] as const)
-        .filter(value => value !== 'unknown' || page.detail === 'requests')
+      options={(['completed', 'interrupted', 'failed', 'rate_limited', 'unknown'] as const)
+        .filter(value => page.detail === 'requests' || (value !== 'unknown' && value !== 'rate_limited'))
         .map(value => ({ value, label: tr(outcomes[value]) }))}
       detail={r => <RecordDetail r={r} onOpenSession={onOpenSession} />}
       conversation={sessionTitle}
@@ -922,7 +956,7 @@ function CallDetail({ c }: { c: RemoteCall }) {
             ? tr('settings.usage.RemoteCallsTable.streaming')
             : tr('settings.usage.RemoteCallsTable.nonStreaming'),
         ],
-        ['HTTP', `${c.httpStatus}`],
+        ['HTTP', String(usageHttpStatus(c.httpStatus) ?? '—')],
         [tr('settings.usage.RecordsTable.inputCacheMisses'), count(c.input)],
         [tr('session.turnStatsData.cacheWrite'), count(c.cacheWrite)],
         [tr('session.turnStatsData.cacheRead'), count(c.cacheRead)],

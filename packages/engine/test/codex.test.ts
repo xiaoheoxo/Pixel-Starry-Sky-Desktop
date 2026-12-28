@@ -173,6 +173,16 @@ describe('Codex app-server adapter', () => {
       text: 'exceeded retry limit, last status: 502 Bad Gateway',
       detail: ['upstream connect error', 'type: responseTooManyFailedAttempts', 'HTTP status: 502'].join('\n'),
     })
+    const page = await host!.usageDetails({
+      detail: 'requests',
+      range: 'today',
+      filter: { session: session.id },
+      now: Date.now(),
+      offset: 0,
+      limit: 10,
+    })
+    expect(page.records.map(r => r.httpStatus)).toEqual([502, 502, 502])
+    expect(page.summary?.totals.output).toBe(0)
   })
   it('被 Cloudflare 拦截：第一次重连就让 Codex 停手，报一句能看懂的（HTML 不进对话），宿主隔一会儿自动重发', async () => {
     const { session, events } = setup()

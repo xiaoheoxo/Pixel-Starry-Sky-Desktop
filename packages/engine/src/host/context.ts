@@ -130,6 +130,8 @@ export interface TurnTrack {
   usageLimited?: boolean
   /** 这一轮里服务方换过的模型：请求的 → 实际返回的（modelSwap.ts，用量记录写 actualModel） */
   swaps?: Map<string, string>
+  /** 自定义接口的响应仅在当前轮次内按请求 ID 关联，不进入平台结算。 */
+  providerRequests?: Map<string, { model: string; at: number; httpStatus?: number }>
 }
 
 export interface Runtime {
