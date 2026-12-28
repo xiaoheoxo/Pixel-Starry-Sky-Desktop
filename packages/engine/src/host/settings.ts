@@ -885,6 +885,18 @@ export class HostSettings {
     }
   }
 
+  autoVisuals(): boolean {
+    return this.ctx.opts.autoVisuals?.() ?? this.file.autoVisuals !== false
+  }
+
+  setAutoVisuals(enabled: unknown): void {
+    if (typeof enabled !== 'boolean') throw new Error('自动可视化设置无效')
+    const next = { ...this.file, autoVisuals: enabled }
+    this.ctx.store.saveSettings(next)
+    this.file = next
+    this.ctx.opts.emit({ kind: 'auto_visuals', enabled })
+  }
+
   retrySettings(): { maxRetries: number | null } {
     return { maxRetries: this.file.maxRetries }
   }

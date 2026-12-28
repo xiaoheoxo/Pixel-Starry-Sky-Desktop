@@ -1,4 +1,4 @@
-// 以 ?raw 嵌入图表沙盒。面向模型的最小调用示例在 packages/engine/src/visualAnswers.ts。
+// 以 ?raw 嵌入图表沙盒。保留已有回答使用的 viz.compare 接口。
 // 用原生控件保留键盘焦点，回调只替换结果区。名称、单位和说明都按纯文本处理。
 function element(tag, classes, text) {
   const node = document.createElement(tag)

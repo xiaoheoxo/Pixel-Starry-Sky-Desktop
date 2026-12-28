@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AUTO_PLAN_PROMPT, appPrompt, appPromptFile } from '../src/claude/auto-plan'
-import { IMAGES_PROMPT } from '../src/visualAnswers'
+import { desktopResponsePrompt, IMAGES_PROMPT } from '../src/visualAnswers'
 import { claudeArgs } from '../src/claude/session'
 
 const dirs: string[] = []
@@ -19,26 +19,28 @@ afterEach(() => {
 })
 
 describe('appPromptFile', () => {
-  it('图片那段总在；列计划开着时两段都写；内容过时就重写', () => {
+  it('桌面回复格式与列计划开关独立，不同偏好的进程不会覆盖彼此的说明文件', () => {
     const d = dir()
     const file = appPromptFile(true, { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' }, d)
     expect(file).toBe(join(d, 'claude-app-prompt-plan.md'))
-    expect(readFileSync(file!, 'utf8')).toBe(`${IMAGES_PROMPT}
-${AUTO_PLAN_PROMPT}`)
+    const planned = `${desktopResponsePrompt()}\n${AUTO_PLAN_PROMPT}`
+    expect(readFileSync(file!, 'utf8')).toBe(planned)
     writeFileSync(file!, '旧的')
     appPromptFile(true, {}, d)
-    expect(readFileSync(file!, 'utf8')).toBe(`${IMAGES_PROMPT}
-${AUTO_PLAN_PROMPT}`)
+    const manual = appPromptFile(true, {}, d, false)
+    expect(readFileSync(manual!, 'utf8')).toBe(`${desktopResponsePrompt(false)}\n${AUTO_PLAN_PROMPT}`)
+    expect(readFileSync(file!, 'utf8')).toBe(planned)
     const images = appPromptFile(false, {}, d)
     expect(images).toBe(join(d, 'claude-app-prompt.md'))
-    expect(readFileSync(images!, 'utf8')).toBe(IMAGES_PROMPT)
+    expect(readFileSync(images!, 'utf8')).toBe(desktopResponsePrompt())
   })
 
-  it('关掉了、或用户把任务工具关了：只有图片那段', () => {
-    expect(appPrompt(false, {})).toBe(IMAGES_PROMPT)
+  it('关闭列计划或任务工具后保留桌面回复格式', () => {
+    const prompt = desktopResponsePrompt()
+    expect(appPrompt(false, {})).toBe(prompt)
     for (const v of ['0', 'false', 'off', ''])
-      expect(appPrompt(true, { CLAUDE_CODE_ENABLE_TODO_TOOLS: v })).toBe(IMAGES_PROMPT)
-    expect(appPrompt(true, { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', CLAUDE_CODE_ENABLE_TASKS: '0' })).toBe(IMAGES_PROMPT)
+      expect(appPrompt(true, { CLAUDE_CODE_ENABLE_TODO_TOOLS: v })).toBe(prompt)
+    expect(appPrompt(true, { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', CLAUDE_CODE_ENABLE_TASKS: '0' })).toBe(prompt)
     expect(appPrompt(true, { CLAUDE_CODE_ENABLE_TODO_TOOLS: 'yes', CLAUDE_CODE_ENABLE_TASKS: '1' })).toContain(
       AUTO_PLAN_PROMPT,
     )

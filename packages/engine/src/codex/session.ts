@@ -98,7 +98,7 @@ import { pixelAutoWindow } from '../pixel/context-window'
 import type { CatalogExtras } from './model-catalog'
 import { codexGoal, goalUnsupported, sameGoal } from './goal'
 import { queueSettings } from '../queue'
-import { IMAGES_PROMPT, VISUAL_ANSWERS } from '../visualAnswers'
+import { desktopResponsePrompt } from '../visualAnswers'
 
 export interface CodexLaunchOptions {
   askQuestions: boolean
@@ -949,7 +949,7 @@ export class CodexSession implements EngineSession {
         developerInstructions: [
           string(config.developer_instructions),
           record.extraDirs?.length ? extraDirsNote(record.extraDirs) : '',
-          IMAGES_PROMPT,
+          desktopResponsePrompt(this.ctx.autoVisuals),
         ]
           .filter(Boolean)
           .join('\n\n'),
@@ -1281,12 +1281,7 @@ export class CodexSession implements EngineSession {
     const before = parseCodexInput(this.env[CODEX_INPUT_ENV]).audio === true
     return before !== (parseCodexInput(this.options.currentInput(record)).audio === true)
   }
-  private input(
-    text: string,
-    attachments: ImageAttachment[],
-    audio: readonly FileAttachment[] = [],
-    visualAnswers = false,
-  ): Message[] {
+  private input(text: string, attachments: ImageAttachment[], audio: readonly FileAttachment[] = []): Message[] {
     // 线路不支持音频或目录生成失败：按普通文件写进正文，模型至少知道有这个文件
     // 中途换了别的模型（不重启进程）：目录里它没有 audio，直接发会被换成「audio content omitted」
     const current = this.settings?.model
@@ -1294,11 +1289,8 @@ export class CodexSession implements EngineSession {
       text = messageWithFiles(text, [...audio])
       audio = []
     }
-    // 在合并摘要和文字交接拼好后才加技能前缀。只改发给 Codex 的这份，仍走手动技能的输入协议。
-    const manual = explicitSkill(text)
-    const name = manual ?? (visualAnswers ? VISUALIZE_SKILL : undefined)
+    const name = explicitSkill(text)
     const skill = this.skills.find(s => s.name === name)
-    if (visualAnswers && !manual) text = skill ? `$${skill.name} ${text}` : `${text}\n\n${VISUAL_ANSWERS}`
     const input: Message[] = text ? [{ type: 'text', text, text_elements: [] }] : []
     for (const image of attachments)
       input.push({ type: 'image', url: `data:${image.mediaType};base64,${image.dataBase64}` })
@@ -1386,10 +1378,8 @@ export class CodexSession implements EngineSession {
   ): Promise<void> {
     let replay = given
     const active = this.active
-    const visualAnswers = this.ctx.record().visualAnswers === true
     await this.open()
-    if ((visualAnswers || explicitSkill(text) === VISUALIZE_SKILL) && this.active === active && !this.closed)
-      await this.waitForVisualize()
+    if (explicitSkill(text) === VISUALIZE_SKILL && this.active === active && !this.closed) await this.waitForVisualize()
     if (!this.active || this.active !== active || this.closed) return
     // 目标模式的命令：不发给模型（docs/ui/codex-goal.md §2）
     const goal = parseGoalCommand(text)
@@ -1402,7 +1392,7 @@ export class CodexSession implements EngineSession {
           threadId: this.threadId,
           expectedTurnId: native,
           clientUserMessageId: userItemId,
-          input: this.input(text, attachments, audio, visualAnswers),
+          input: this.input(text, attachments, audio),
         })
         joined = string(result.turnId) === native && this.nativeTurnId === native
       } catch (error) {
@@ -1750,7 +1740,7 @@ export class CodexSession implements EngineSession {
       const result = await this.proc!.request('turn/start', {
         threadId: this.threadId,
         clientUserMessageId: userItemId,
-        input: this.input(body, images, audio, visualAnswers),
+        input: this.input(body, images, audio),
         ...codexPermission(this.settings.permissionMode, this.ctx.record().cwd, this.ctx.record().extraDirs),
         ...this.reviewer(),
         ...(this.settings.model ? { model: this.settings.model } : {}),

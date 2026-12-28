@@ -36,7 +36,7 @@ import {
 } from './session'
 import { pixelSideModel, pixelSideQuestion, SIDE_WEB_TOOLS } from './side'
 import { transcriptItems } from './transcript'
-import { IMAGES_PROMPT } from '../visualAnswers'
+import { desktopResponsePrompt } from '../visualAnswers'
 import { findNode, markOfFile, needsRealNode, pixelTuiArgs, privateNode, readSinceMark } from './tui'
 
 const log = logger('engine.pixel')
@@ -207,7 +207,7 @@ export class PixelAdapter implements EngineAdapter {
     const launch = this.opts.launchOptions?.() ?? {}
     const env = this.sessionEnvironment(result.launcher, ctx.record())
     // 只给桌面会话。直接传 --append-system-prompt 会让 Pi 跳过用户的 APPEND_SYSTEM.md。
-    env.PIXELSKY_IMAGES_PROMPT = IMAGES_PROMPT
+    env.PIXELSKY_IMAGES_PROMPT = desktopResponsePrompt(ctx.autoVisuals)
     // 只给会话进程：旁聊是复制出来的会话文件，问一次就丢，不该花钱压缩
     if (launch.autoCompactPct) env[AUTO_COMPACT_ENV] = String(launch.autoCompactPct)
     if (launch.autoCompactTokens) env[AUTO_COMPACT_TOKENS_ENV] = String(launch.autoCompactTokens)

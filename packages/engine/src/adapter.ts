@@ -51,6 +51,8 @@ export interface LoginProcess {
 
 /** 适配器向 EngineHost 汇报的通道 */
 export interface SessionContext {
+  /** 对话进程启动时固定的全局偏好，改变后下一轮接回原对话。 */
+  autoVisuals?: boolean
   /** 由宿主接收主请求的生成进度，独立运行的适配器只计时。 */
   genTimer?: GenTimer
   extensions?: import('@pixelsky/protocol').ExtensionLaunch

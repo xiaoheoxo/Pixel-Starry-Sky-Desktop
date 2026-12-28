@@ -293,7 +293,7 @@ export class OmpAdapter implements EngineAdapter {
     return env
   }
 
-  private launchOptions(record: SessionRecord): PixelLaunchOptions {
+  private launchOptions(record: SessionRecord, autoVisuals = true): PixelLaunchOptions {
     return {
       ...(this.opts.launchOptions?.() ?? {}),
       flavor: 'omp',
@@ -305,7 +305,7 @@ export class OmpAdapter implements EngineAdapter {
         return writeOmpOverlay(this.ompDir(), ompOverlayText(settings, isolated, pick, compact))
       },
       planFile: writeOmpPlan(this.ompDir()),
-      turnFile: () => writeOmpTurn(this.ompDir()),
+      turnFile: () => writeOmpTurn(this.ompDir(), autoVisuals),
       toolsFile: () => writeOmpTools(this.ompDir()),
       subagentFile: () => writeOmpSubagents(this.ompDir()),
       pluginDir: ext => writeOmpPlugin(this.pluginRoot(), ext),
@@ -371,7 +371,12 @@ export class OmpAdapter implements EngineAdapter {
   createSession(ctx: SessionContext): EngineSession {
     const launcher = this.launcher()
     const record = ctx.record()
-    const session = new PixelSession(launcher, this.sessionEnvironment(record), ctx, this.launchOptions(record))
+    const session = new PixelSession(
+      launcher,
+      this.sessionEnvironment(record),
+      ctx,
+      this.launchOptions(record, ctx.autoVisuals),
+    )
     for (const [id, s] of this.live) if (s.isClosed) this.live.delete(id)
     this.live.set(record.id, session)
     return session

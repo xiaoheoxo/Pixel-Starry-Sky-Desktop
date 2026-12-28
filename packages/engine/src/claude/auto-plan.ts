@@ -1,4 +1,4 @@
-// 界面模式启动时用 --append-system-prompt-file 追加给 Claude Code 的说明（一个文件，两段）：
+// 界面模式启动时用 --append-system-prompt-file 追加给 Claude Code 的说明：
 // - 图片直接显示（docs/ui/chat-images.md §5）：对话把本地图片按 Markdown 图片画出来、几张排成图廊，链接要点开才看得到，
 //   让模型给用户看图时默认写成 ![名字](路径)。
 // - 多步任务自动列计划（docs/ui/progress-card.md §10）：-p 模式下任务工具要先 ToolSearch，模型几乎不主动用，
@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { IMAGES_PROMPT } from '../visualAnswers'
+import { desktopResponsePrompt } from '../visualAnswers'
 
 export const AUTO_PLAN_PROMPT = `# Progress list (required by this app)
 This app shows your task list to the user as a live progress card; it is the only way they can see where you are.
@@ -16,8 +16,8 @@ This app shows your task list to the user as a live progress card; it is the onl
 - Do not create a list for questions, explanations, or one- or two-action requests.
 `
 
-/** 说明文件的内容：图片那段总在；列计划那段在开着、任务工具没被关时才加 */
-export function appPrompt(autoPlan: boolean, env: Record<string, string | undefined>): string {
+/** 说明文件的内容：桌面回复格式总在；列计划那段在开着、任务工具没被关时才加 */
+export function appPrompt(autoPlan: boolean, env: Record<string, string | undefined>, autoVisuals = true): string {
   const flag = (name: string) => env[name]?.trim().toLowerCase()
   const tools = flag('CLAUDE_CODE_ENABLE_TODO_TOOLS')
   const tasks = flag('CLAUDE_CODE_ENABLE_TASKS')
@@ -25,10 +25,8 @@ export function appPrompt(autoPlan: boolean, env: Record<string, string | undefi
     autoPlan &&
     (tools === undefined || ['1', 'true', 'yes', 'on'].includes(tools)) &&
     !(tasks !== undefined && ['0', 'false', 'no', 'off'].includes(tasks))
-  return plan
-    ? `${IMAGES_PROMPT}
-${AUTO_PLAN_PROMPT}`
-    : IMAGES_PROMPT
+  const prompt = desktopResponsePrompt(autoVisuals)
+  return plan ? `${prompt}\n${AUTO_PLAN_PROMPT}` : prompt
 }
 
 /**
@@ -38,11 +36,17 @@ ${AUTO_PLAN_PROMPT}`
  * CLAUDE_CODE_ENABLE_TASKS 是 0/false/no/off 时任务工具也关
  * shortcut: settings.json 里的 env 不看，只看启动环境；有人在那里关了再补
  */
-export function appPromptFile(autoPlan: boolean, env: Record<string, string | undefined>, dir?: string): string | null {
-  const text = appPrompt(autoPlan, env)
+export function appPromptFile(
+  autoPlan: boolean,
+  env: Record<string, string | undefined>,
+  dir?: string,
+  autoVisuals = true,
+): string | null {
+  const text = appPrompt(autoPlan, env, autoVisuals)
   const base = dir ?? tmpdir()
-  // 列不列计划内容不同：分两个文件，同时开着的会话互不覆盖
-  const file = join(base, text === IMAGES_PROMPT ? 'claude-app-prompt.md' : 'claude-app-prompt-plan.md')
+  // 不同偏好的进程可能同时启动，分开写，避免互相覆盖。
+  const plan = text.endsWith(AUTO_PLAN_PROMPT) ? '-plan' : ''
+  const file = join(base, `claude-app-prompt${plan}${autoVisuals ? '' : '-manual'}.md`)
   try {
     let current: string | null = null
     try {

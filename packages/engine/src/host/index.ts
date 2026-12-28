@@ -467,6 +467,14 @@ export class EngineHost {
     return this.m.settings.checkEngineUpdates()
   }
 
+  autoVisuals(): boolean {
+    return this.m.settings.autoVisuals()
+  }
+
+  setAutoVisuals(enabled: unknown): void {
+    this.m.settings.setAutoVisuals(enabled)
+  }
+
   retrySettings(): { maxRetries: number | null } {
     return this.m.settings.retrySettings()
   }

@@ -30,7 +30,7 @@ import { ENGINES } from '../registry'
 import { GenTimer } from '../genTimer'
 import { codexContext } from '../codex/context'
 import { queueSettings } from '../queue'
-import { VISUAL_ANSWERS } from '../visualAnswers'
+import { visualPreference } from '../visualAnswers'
 import type { EngineAdapter, EngineSession } from '../adapter'
 import type { HostContext } from './context'
 import { mergeContext } from './branch'
@@ -119,6 +119,10 @@ export class HostTurn {
       const maxRetries = m.settings.file.maxRetries
       // 在换引擎之后准备：新引擎的第一条消息就带上按新记录（engineSessions 等）决定的扩展
       const extensions = (preparedExtensions = await ctx.opts.extensions?.(record))
+      // 可视化说明和图片规则共用系统提示。Dot 直接转发聊天消息，没有系统提示入口。
+      const autoVisuals = record.engine !== 'dot' && m.settings.autoVisuals()
+      const refreshVisuals =
+        rt.sessionAutoVisuals !== autoVisuals && !rt.snapshot.background && !rt.snapshot.tasks.length
       const launch =
         m.settings.launchKey(record.engine, record.engine === 'dot' ? record.dot?.account : binding?.id) +
         (binding ? '|bound' : '') +
@@ -134,6 +138,7 @@ export class HostTurn {
         (rt.sessionSource !== source ||
           rt.sessionMaxRetries !== maxRetries ||
           rt.sessionLaunch !== launch ||
+          refreshVisuals ||
           rt.session.restartsForModel?.(record.model ?? null) === true ||
           (audio.length > 0 && rt.session.restartsForAudio?.(record)))
       ) {
@@ -142,28 +147,20 @@ export class HostTurn {
         await m.sessions.closeForSwitch(id, old, rt.sessionSource !== source ? 'source' : 'restart')
       }
       if (!stillCurrent()) return
-      // 只给普通提问启用。先看用户原文，避免交接材料、合并摘要盖住手动指定的命令或技能。
-      const visualAnswers =
-        rt.snapshot.record.visualAnswers === true &&
-        !resume &&
-        !item.origin &&
-        !item.channelPrompt &&
-        record.engine !== 'dot' &&
-        !/^\s*[/$]/.test(item.text)
       // 执行设置里的引擎就是正在用的这个，nextEngine（还没生效的选择）不带进来
       rt.execution = { ...rt.snapshot.record, ...settings, nextEngine: null }
-      if (rt.execution.visualAnswers && !visualAnswers) rt.execution.visualAnswers = false
       if (!rt.session) {
         rt.sessionSource = source
         rt.sessionMaxRetries = maxRetries
         rt.sessionLaunch = launch
+        rt.sessionAutoVisuals = autoVisuals
         rt.sessionModelKey = m.settings.modelLaunchKey(record)
         // launchKey 里带着当前账号，和这里取的是同一个：这个进程就用它
         rt.sessionSubscription = binding?.id
         rt.sessionAccount = source === null ? (binding?.id ?? m.accounts.currentId(record.engine)) : null
         // 用量记录要写账号名：原来的账号还没检测过邮箱时先在后台读（docs/ui/feature-gaps-batch3.md §2）
         if (rt.sessionAccount !== null) m.accounts.usageName(record.engine, rt.sessionAccount)
-        rt.session = this.createEngineSession(id, adapter, { extensions, maxRetries, engineId: info.id })
+        rt.session = this.createEngineSession(id, adapter, { extensions, maxRetries, autoVisuals, engineId: info.id })
         preparedExtensions = undefined
       } else {
         extensions?.dispose?.()
@@ -176,8 +173,15 @@ export class HostTurn {
       // 对话里那条原消息不动（关掉时标它「未送达」）；没收到过的原样重发，沿用原来的条目和时间，不多出一条
       const text = resume ? (ctx.opts.continueText?.() ?? '继续') : item.text
       let prompt = !resume && item.channelPrompt ? item.channelPrompt : text
-      // Codex 要等 app-server 列出技能后，才能决定用 Visualize 还是通用提示。
-      if (visualAnswers && record.engine !== 'codex') prompt += `\n\n${VISUAL_ANSWERS}`
+      // 不能为切换排版结束后台命令。旧进程暂时只给普通问题补一句本轮偏好，后台结束后再更新系统说明。
+      if (
+        rt.sessionAutoVisuals !== autoVisuals &&
+        !resume &&
+        !item.origin &&
+        !item.channelPrompt &&
+        !/^\s*[/$]/.test(text)
+      )
+        prompt += `\n\n[This reply only] ${visualPreference(autoVisuals)}`
       const files = resume ? undefined : item.files
       const attachments = resume ? undefined : item.attachments
       const userItemId = resume
@@ -209,6 +213,7 @@ export class HostTurn {
       rt.activeId = item.id
       rt.turn = {
         turnId,
+        autoVisuals,
         startedAt: Date.now(),
         queueId: item.id,
         userItemId,
@@ -326,8 +331,9 @@ export class HostTurn {
     {
       extensions,
       maxRetries,
+      autoVisuals = this.ctx.m.settings.autoVisuals(),
       engineId,
-    }: { extensions?: ExtensionLaunch; maxRetries?: number | null; engineId: EngineId },
+    }: { extensions?: ExtensionLaunch; maxRetries?: number | null; autoVisuals?: boolean; engineId: EngineId },
   ): EngineSession {
     const m = this.ctx.m
     const rt = m.sessions.runtime(id)
@@ -335,8 +341,14 @@ export class HostTurn {
       genTimer: new GenTimer(Date.now, () => rt.liveOutput),
       extensions,
       maxRetries,
+      autoVisuals,
       record: () => ({ ...m.sessions.runtime(id).snapshot.record, ...(m.sessions.runtime(id).execution ?? {}) }),
-      emit: e => m.events.onEngineEvent(id, e),
+      emit: e => {
+        // 表格只在回答完成后增强，沿用这一轮启动时的选择。独立的可视化围栏始终可显示。
+        if (e.type === 'item_completed' && e.item.kind === 'assistant' && e.item.text.includes('|'))
+          e = { ...e, item: { ...e.item, visualTables: rt.turn?.autoVisuals ?? autoVisuals } }
+        m.events.onEngineEvent(id, e)
+      },
       runs: () => rt.snapshot.runs,
       setEngineSessionId: engineSessionId => {
         if (rt.execution) rt.execution.engineSessionId = engineSessionId

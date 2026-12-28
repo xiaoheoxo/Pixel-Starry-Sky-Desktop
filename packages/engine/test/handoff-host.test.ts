@@ -229,36 +229,58 @@ function setup(options: Partial<EngineHostOptions> = {}, seeds = false) {
   return { host, claude, codex, record, say, snap, users }
 }
 
-it('可视化回答随会话切换引擎，只给普通消息附上本轮偏好，原话和斜杠命令不变', async () => {
+it('自动可视化跨会话和引擎生效，保留用户原文和旧回复的表格偏好', async () => {
   const claude = new FakeAdapter('claude')
   const pixel = new FakeAdapter('pixel')
-  const codex = new FakeAdapter('codex', true)
-  const { host, record, say, users } = setup({ adapters: { claude, pixel, codex } })
-  await say('默认')
-  expect(claude.sessions[0].inputs).toEqual(['默认'])
-  await host.update(record.id, { visualAnswers: true })
-  const question = await say('对比两组数据')
-  const instructions = claude.sessions[0].inputs.at(-1)!.slice('对比两组数据'.length)
-  expect(instructions).toContain('Markdown 表格')
-  expect(instructions).toContain('```visualize\n<script>\nviz.compare(')
-  expect(users().at(-1)?.text).toBe('对比两组数据')
-  expect(host.createSession({ projectId: record.projectId }).visualAnswers).toBeUndefined()
-  expect((await host.forkSession(record.id, question)).record.visualAnswers).toBeFalsy()
+  const { host, record, say, snap, users } = setup({ adapters: { claude, pixel } })
+  expect(host.autoVisuals()).toBe(true)
+  const question = await say('对比 A|B')
+  expect(claude.sessions[0].inputs).toEqual(['对比 A|B'])
+  expect(claude.sessions[0].ctx.autoVisuals).toBe(true)
+  expect(users().at(-1)?.text).toBe('对比 A|B')
+  const fork = (await host.forkSession(record.id, question)).record
+  host.setAutoVisuals(false)
+  await say('对比 C|D')
+  expect(claude.sessions[1].ctx.autoVisuals).toBe(false)
+  expect(snap().items.flatMap(i => (i.kind === 'assistant' ? [i.visualTables] : []))).toEqual([true, false])
+  await host.send(fork.id, '另一条对话')
+  await until(() => claude.sessions.length === 3 && host.open(fork.id).state === 'idle')
+  expect(claude.sessions[2].ctx.autoVisuals).toBe(false)
   await host.update(record.id, { engine: 'pixel' })
-  await say('切换选项')
-  expect(pixel.sessions[0].inputs.at(-1)?.endsWith('切换选项' + instructions)).toBe(true)
-  expect(users().at(-1)?.text).toBe('切换选项')
+  await say('换种解释')
+  expect(pixel.sessions[0].ctx.autoVisuals).toBe(false)
+  expect(pixel.sessions[0].inputs.at(-1)).toMatch(/换种解释$/)
   await say('/compact')
   expect(pixel.sessions[0].inputs.at(-1)).toBe('/compact')
-  await host.update(record.id, { engine: 'codex' })
-  await say('换种解释')
-  expect(host.open(record.id).record.visualAnswers).toBe(true)
-  expect(codex.sessions[0].inputs.at(-1)).not.toContain('仅本轮的排版偏好')
+  await host.shutdown()
+  const restored = setup().host
+  expect(restored.autoVisuals()).toBe(false)
+  expect(
+    restored
+      .open(record.id)
+      .items.flatMap(i => (i.kind === 'assistant' && i.visualTables !== undefined ? [i.visualTables] : [])),
+  ).toEqual([true, false])
+})
+
+it('切换自动可视化不会中断后台任务，任务结束后再更新系统说明', async () => {
+  const { host, claude, say, users } = setup()
+  await say('启动服务')
+  const current = claude.sessions[0]
+  current.ctx.emit({
+    type: 'tasks',
+    tasks: [{ id: 'dev', kind: 'local_bash', description: 'pnpm dev', message: null }],
+  })
+  host.setAutoVisuals(false)
+  await say('解释端口')
+  expect(current.closed).toBe(false)
+  expect(current.inputs.at(-1)).toContain('explicitly asks')
+  expect(users().at(-1)?.text).toBe('解释端口')
   await say('/compact')
-  expect(codex.sessions[0].inputs.at(-1)).toBe('/compact')
-  await host.update(record.id, { visualAnswers: false })
-  await say('继续提问')
-  expect(codex.sessions[0].inputs.at(-1)).toBe('继续提问')
+  expect(current.inputs.at(-1)).toBe('/compact')
+  current.ctx.emit({ type: 'tasks', tasks: [] })
+  await say('再试一次')
+  expect(claude.sessions[1].ctx.autoVisuals).toBe(false)
+  expect(claude.sessions[1].inputs).toEqual(['再试一次'])
 })
 
 describe('跨引擎接力：换引擎', () => {

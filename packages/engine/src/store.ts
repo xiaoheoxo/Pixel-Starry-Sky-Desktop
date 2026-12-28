@@ -68,6 +68,8 @@ export function idleReleaseMinutes(value: unknown): IdleReleaseMinutes {
 }
 
 export interface EngineSettingsFile {
+  /** 所有桌面对话共用，旧设置默认开启。 */
+  autoVisuals?: boolean
   maxRetries: number | null
   /** 闲置多久关掉引擎进程；只管这台机器，不进云同步 */
   idleReleaseMinutes: IdleReleaseMinutes
@@ -298,6 +300,7 @@ export class Store {
       /* 损坏值按默认 */
     }
     return {
+      ...(data?.autoVisuals === false ? { autoVisuals: false } : {}),
       maxRetries,
       idleReleaseMinutes: idleRelease,
       defaults: { ...DEFAULT_SETTINGS.defaults, ...(data?.defaults ?? {}) },

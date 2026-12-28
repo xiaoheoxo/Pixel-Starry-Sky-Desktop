@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HostEvent } from '@pixelsky/protocol'
 import { ClaudeAdapter, EngineHost } from '../src'
 import { AUTO_PLAN_PROMPT } from '../src/claude/auto-plan'
-import { IMAGES_PROMPT } from '../src/visualAnswers'
+import { desktopResponsePrompt } from '../src/visualAnswers'
 
 const FAKE = fileURLToPath(new URL('./fakes/fake-claude.mjs', import.meta.url))
 
@@ -186,9 +186,9 @@ describe('本机引擎详情设置', () => {
     await waitFor(() => turnsDone(s.id) === 1)
     const args = spawnArgs().at(-1)!
     expect(args.join(' ')).toContain('--disallowedTools AskUserQuestion')
-    // 关掉了自动列计划：说明文件里只有图片那段（docs/ui/chat-images.md §5）
+    // 关掉自动列计划后仍保留桌面回复格式
     const promptFile = args[args.indexOf('--append-system-prompt-file') + 1]!
-    expect(readFileSync(promptFile, 'utf8')).toBe(IMAGES_PROMPT)
+    expect(readFileSync(promptFile, 'utf8')).toBe(desktopResponsePrompt())
     const settings = args[args.indexOf('--settings') + 1]
     expect(JSON.parse(settings)).toMatchObject({ outputStyle: 'Explanatory' })
     expect(envLog().autoCompact).toBe('70')

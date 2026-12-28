@@ -39,6 +39,8 @@ import type { HostUsage } from './usage'
 import type { NodeRuntime } from '../npm'
 
 export interface EngineHostOptions {
+  /** 远程宿主跟随当前桌面的可视化偏好，不写入远端机器。 */
+  autoVisuals?: () => boolean
   claudeGuard?: (env: NodeJS.ProcessEnv) => Promise<void>
   /** 本机的系统代理（http://主机:端口）：补给引擎进程（env.ts systemProxyEnv）；远程机器上不传 */
   systemProxy?: (engine: EngineId) => string | null
@@ -111,6 +113,8 @@ export type PlatformRouteResult = { groupId: string; group: string; account: str
 
 /** 正在跑的这一轮（turn.ts 调 send 前设置，turn_completed 读完清掉）：断线重连判断「引擎收到这条没有 / 有没有进展」用 */
 export interface TurnTrack {
+  /** 派发时的对话偏好，生成过程中切换不影响这一轮。 */
+  autoVisuals: boolean
   quota?: import('../quota').TurnQuota
   turnId: string
   startedAt: number
@@ -172,6 +176,8 @@ export interface Runtime {
   sourceSwitching?: boolean
   /** 启动这个进程时的引擎级设置（launchKey）；设置变了，下一条消息前重启进程 */
   sessionLaunch?: string
+  /** 进程系统提示里的偏好；有后台任务时不因这一项变化而重启。 */
+  sessionAutoVisuals?: boolean
   /** 启动这个进程时按模型定下的部分（settings.modelLaunchKey）：Codex 一轮结束时据此判断要不要关掉旧进程（D343） */
   sessionModelKey?: string
   /**

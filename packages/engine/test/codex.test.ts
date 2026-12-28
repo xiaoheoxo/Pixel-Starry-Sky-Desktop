@@ -37,7 +37,7 @@ import { loadCodexRuns, loadCodexSubagentUsage } from '../src/codex/runs'
 import { Store } from '../src/store'
 import { makeTmp, removeTmp } from './helpers/tmp'
 import { NATIVE_TEXT } from '../src/native/text'
-import { IMAGES_PROMPT } from '../src/visualAnswers'
+import { desktopResponsePrompt, IMAGES_PROMPT } from '../src/visualAnswers'
 let root: string, host: EngineHost | undefined
 const RESUME_RETRY = resumeRetry.delaysMs
 beforeEach(() => {
@@ -752,7 +752,7 @@ describe('Codex app-server adapter', () => {
     expect(params).not.toHaveProperty('baseInstructions')
     expect(messages().find(m => m.method === 'turn/start').params.input[0].text).toBe('展示截图')
   })
-  it('可视化回答等到迟到的技能，自动前缀只发给 Codex，手动技能优先，关闭后恢复原文', async () => {
+  it('默认通过系统说明支持可视化，关闭后续接同一线程，仍可手动调用迟到的技能', async () => {
     const { session, messages } = setup(60_000, { env: { FAKE_CODEX_VISUALIZE: 'delayed' } })
     const snap = () => host!.open(session.id)
     const send = async (text: string) => {
@@ -760,32 +760,40 @@ describe('Codex app-server adapter', () => {
       await wait(() => snap().state === 'idle' && snap().items.some(i => i.id === queueId))
       return messages().findLast(m => m.method === 'turn/start').params.input
     }
-    await host!.update(session.id, { visualAnswers: true })
-    const input = await send('比较这两组数据')
-    expect(messages().find(m => m.method === 'thread/start').params.developerInstructions).toBe(IMAGES_PROMPT)
-    expect(input).toEqual([
+    expect(await send('比较这两组数据')).toEqual([{ type: 'text', text: '比较这两组数据', text_elements: [] }])
+    const thread = snap().record.engineSessionId
+    const prompt = messages().find(m => m.method === 'thread/start').params.developerInstructions
+    expect(prompt).toContain('visualize fenced code block')
+    expect(prompt).toContain('without asking')
+    expect(prompt).not.toMatch(/mermaid|viz\.compare/i)
+    expect(snap().items.find(i => i.kind === 'user')).toMatchObject({ text: '比较这两组数据' })
+    expect(snap().record.title).toBe('比较这两组数据')
+    host!.setAutoVisuals(false)
+    expect(await send('$visualize:visualize 比较这两组数据')).toEqual([
       { type: 'text', text: '$visualize:visualize 比较这两组数据', text_elements: [] },
       { type: 'skill', name: 'visualize:visualize', path: expect.stringContaining('/visualize/SKILL.md') },
     ])
-    expect(snap().items.find(i => i.kind === 'user')).toMatchObject({ text: '比较这两组数据' })
-    expect(snap().record.title).toBe('比较这两组数据')
-    expect(snap().commands?.some(c => c.name === 'visualize:visualize')).toBe(true)
-    expect(await send('$visualize:visualize 比较这两组数据')).toEqual(input)
+    expect(snap().record.engineSessionId).toBe(thread)
+    const manual = messages().findLast(m => m.method === 'thread/resume').params.developerInstructions
+    expect(manual).toContain('explicitly asks')
+    expect(manual).toContain(IMAGES_PROMPT)
+    expect(manual).not.toContain('without asking')
     expect(await send('$probe-skill 继续')).toMatchObject([
       { type: 'text', text: '$probe-skill 继续' },
       { type: 'skill', name: 'probe-skill' },
     ])
-    await host!.update(session.id, { visualAnswers: false })
-    expect(await send('照常回答')).toEqual([{ type: 'text', text: '照常回答', text_elements: [] }])
+    host!.setAutoVisuals(true)
+    expect(await send('继续')).toEqual([{ type: 'text', text: '继续', text_elements: [] }])
+    expect(messages().findLast(m => m.method === 'thread/resume').params.developerInstructions).toBe(prompt)
+    expect(messages().filter(m => m.method === 'thread/start')).toHaveLength(1)
   })
-  it.each(['disabled', ''])('Visualize 被禁用或未安装时使用内置交互图表，不发送无效的技能调用（%s）', async mode => {
+  it.each(['disabled', ''])('Visualize 禁用或未安装也不改写普通输入（%s）', async mode => {
     const { session, messages } = setup(60_000, { env: { FAKE_CODEX_VISUALIZE: mode } })
-    await host!.update(session.id, { visualAnswers: true })
     await host!.send(session.id, '比较两次测量')
     await wait(() => host!.open(session.id).items.some(i => i.kind === 'turn_stats'))
     const input = messages().find(m => m.method === 'turn/start').params.input
-    expect(input).toMatchObject([{ type: 'text', text: expect.stringMatching(/^比较两次测量[\s\S]*Markdown 表格/) }])
-    expect(input[0].text).toContain('```visualize\n<script>\nviz.compare(')
+    expect(input).toEqual([{ type: 'text', text: '比较两次测量', text_elements: [] }])
+    expect(messages().find(m => m.method === 'thread/start').params.developerInstructions).toBe(desktopResponsePrompt())
   })
   it('原生压缩走方法而非 turn/start 的普通提示', async () => {
     const { session, messages } = setup()
@@ -986,7 +994,7 @@ describe('Codex app-server adapter', () => {
     await wait(() => host!.open(session.id).items.filter(i => i.kind === 'turn_stats').length === 2)
     expect(host!.open(session.id).queue.some(q => q.error)).toBe(false)
     const resumes = messages().filter(m => m.method === 'thread/resume')
-    expect(resumes.map(m => m.params.developerInstructions)).toEqual([IMAGES_PROMPT, IMAGES_PROMPT])
+    expect(resumes.map(m => m.params.developerInstructions)).toEqual([desktopResponsePrompt(), desktopResponsePrompt()])
     expect(messages().filter(m => m.method === 'thread/start')).toHaveLength(1)
     expect(host!.open(session.id).record.engineSessionId).toBe(oldId)
   })
