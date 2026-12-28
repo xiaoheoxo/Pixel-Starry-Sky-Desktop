@@ -141,7 +141,6 @@ export class HostSessions {
       fast: opts.fast ?? d.fast,
       ...(opts.ultrafast ? { ultrafast: true } : {}),
       thinkingSummaries: opts.thinkingSummaries ?? d.thinkingSummaries,
-      ...(opts.visualAnswers === true ? { visualAnswers: true } : {}),
       ...((opts.longCache ?? d.longCache) !== undefined ? { longCache: opts.longCache ?? d.longCache } : {}),
       createdAt: now,
       updatedAt: now,
@@ -452,7 +451,6 @@ export class HostSessions {
     if (patch.fast === false && current.ultrafast) next.ultrafast = false
     if (patch.thinkingSummaries !== undefined) next.thinkingSummaries = patch.thinkingSummaries
     // 只存会话记录。派发时读取，不下发引擎设置，也不写进新任务默认值。
-    if (typeof patch.visualAnswers === 'boolean') next.visualAnswers = patch.visualAnswers
     // 只改记录：环境变量在起进程时才读，下一条消息派发时 pump 比对 launch 换进程（turn.ts）
     if (patch.longCache !== undefined) next.longCache = patch.longCache
     // 运行中且新来源（或新引擎）和正在用的不同（这次换的，或之前换了还没生效）：model / effort 属于新来源，

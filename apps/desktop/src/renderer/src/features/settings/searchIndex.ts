@@ -608,13 +608,18 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   {
     section: 'chat',
+    title: allMessages['settingsChat.autoVisuals'].zh,
+    keywords: allMessages['settingsChat.autoVisualsKeywords'].zh,
+  },
+  {
+    section: 'chat',
     title: allMessages['settings.ReplyStatsSettings.statisticsBelowReplies'].zh,
     keywords: allMessages['settings.searchIndex.statisticsDurationTokensCost'].zh,
   },
   {
     section: 'chat',
     title: allMessages['messageActions.setting'].zh,
-    keywords: '复制 分叉 分支 回退 撤回 按钮 位置 左侧 下方 message actions copy fork rewind position below left',
+    keywords: allMessages['settingsChat.messageActionsKeywords'].zh,
   },
   {
     section: 'chat',
@@ -742,8 +747,16 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   { section: 'general', title: allMessages['whatsNew.setting'].zh, keywords: allMessages['settingsSearch.k2'].zh },
   { section: 'general', title: allMessages['update.beta'].zh, keywords: allMessages['settingsSearch.k3'].zh },
   { section: 'chat', title: allMessages['settingsNav.chat'].zh, keywords: allMessages['settingsSearch.k4'].zh },
-  { section: 'chat', title: allMessages['messageTime.setting'].zh, keywords: '日期 时间戳 time timestamp' },
-  { section: 'chat', title: allMessages['path.openSetting'].zh, keywords: '文件 打开 程序 侧栏 file open' },
+  {
+    section: 'chat',
+    title: allMessages['messageTime.setting'].zh,
+    keywords: allMessages['settingsChat.messageTimeKeywords'].zh,
+  },
+  {
+    section: 'chat',
+    title: allMessages['path.openSetting'].zh,
+    keywords: allMessages['settingsChat.openFileKeywords'].zh,
+  },
   { section: 'chat', title: allMessages['turnRail.setting'].zh, keywords: allMessages['settingsSearch.k5'].zh },
   { section: 'assist', title: allMessages['settingsNav.assist'].zh, keywords: allMessages['settingsSearch.k6'].zh },
   {

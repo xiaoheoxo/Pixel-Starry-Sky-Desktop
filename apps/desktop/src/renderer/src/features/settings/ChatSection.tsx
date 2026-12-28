@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { History, Keyboard, MessagesSquare, Bell } from 'lucide-react'
 import { SettingsPanels } from './SettingsTabs'
-import { tr } from '@/i18n/core'
+import { tr, translateMessage } from '@/i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
+import { Switch } from '@/ui'
+import { setAutoVisuals, useEngineState } from '@/features/engine/store'
 import { CacheMissSettings } from './CacheMissSettings'
 import { ChatFileOpenSettings } from './ChatFileOpenSettings'
 import { ComposerAutoHeightSettings } from './ComposerAutoHeightSettings'
@@ -16,10 +19,34 @@ import { OnboardingGuideSettings } from './OnboardingGuideSettings'
 import { PortTipSettings } from './PortTipSettings'
 import { QuotaDisplaySettings } from './QuotaDisplaySettings'
 import { ReplyStatsSettings } from './ReplyStatsSettings'
-import { SectionTitle, SettingGroup } from './SettingRow'
+import { SectionTitle, SettingGroup, SettingRow } from './SettingRow'
 import { StopBackgroundAgentsSettings } from './StopBackgroundAgentsSettings'
 import { SubagentViewSettings } from './SubagentViewSettings'
 import { TurnRailSettings } from './TurnRailSettings'
+
+function AutoVisualsSetting() {
+  useI18n()
+  const enabled = useEngineState(s => s.autoVisuals)
+  const [error, setError] = useState<string | null>(null)
+  const title = tr('settingsChat.autoVisuals')
+  return (
+    <SettingRow
+      title={title}
+      description={error ? translateMessage(error) : tr('settingsChat.autoVisualsHint')}
+      control={
+        <Switch
+          label={title}
+          checked={enabled ?? true}
+          disabled={enabled === null}
+          onChange={value => {
+            setError(null)
+            void setAutoVisuals(value).catch(e => setError((e as Error).message))
+          }}
+        />
+      }
+    />
+  )
+}
 
 export function ChatSection() {
   useI18n()
@@ -51,6 +78,7 @@ export function ChatSection() {
             icon: MessagesSquare,
             content: (
               <SettingGroup>
+                <AutoVisualsSetting />
                 <ReplyStatsSettings />
                 <MessageTimeSettings />
                 <MessageActionsSettings />

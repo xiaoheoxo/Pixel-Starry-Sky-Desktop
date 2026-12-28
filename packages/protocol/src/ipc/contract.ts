@@ -387,6 +387,9 @@ export const IPC_CONTRACT = {
   'engine:setClaudeGuard': { kind: 'invoke', route: 'local', trust: 'sender' },
   'engine:systemProxy': { kind: 'invoke', route: 'local', trust: 'sender' },
   'engine:setSystemProxy': { kind: 'invoke', route: 'local', trust: 'sender' },
+  // 对话偏好由桌面统一保存，随连接同步给 SSH / WSL 宿主。
+  'engine:autoVisuals': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'engine:setAutoVisuals': { kind: 'invoke', route: 'local', trust: 'sender' },
   // 闲置多久关引擎进程（docs/engine-idle-release.md）：只管本机，SSH / WSL 机器上按默认 10 分钟
   'engine:idleRelease': { kind: 'invoke', route: 'local', trust: 'sender' },
   'engine:setIdleRelease': { kind: 'invoke', route: 'local', trust: 'sender' },

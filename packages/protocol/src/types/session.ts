@@ -67,8 +67,6 @@ export interface SessionSettings {
   ultrafast?: boolean
   /** 显示思考摘要 */
   thinkingSummaries: boolean
-  /** 仅当前会话。普通提问按需配图，桌面端可把回复中的数值表格转为交互图表。 */
-  visualAnswers?: boolean
   /**
    * 缓存保留 1 小时（docs/ui/cache-1h.md）：只对 Claude 引擎走平台线路 / 自定义接口的会话有用。
    * 没选过（缺省）按线路的默认（util.ts longCacheOn）
@@ -274,6 +272,8 @@ export interface SendReceipt {
 }
 
 export interface SessionRecord extends SessionSettings {
+  /** 仅兼容旧版回复的数值表格显示方式，不参与新回复的生成。 */
+  readonly visualAnswers?: boolean
   /** 自动换号后，原账号额度恢复时只切回这段对话。 */
   subscriptionReturn?: { engine: 'codex' | 'claude'; id: string; resetsAt: number | null } | null
   /** 持久化的列表置底偏好，旧记录为 null。 */

@@ -235,6 +235,8 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     await h.exportCodexAccounts(ids, pick.filePath)
     return true
   })
+  ipc.handle('engine:autoVisuals', () => h.autoVisuals())
+  ipc.handle('engine:setAutoVisuals', (_event, enabled: unknown) => h.setAutoVisuals(enabled))
   // 闲置多久关引擎进程（docs/engine-idle-release.md）：只管本机，值的校验在宿主里
   ipc.handle('engine:idleRelease', () => h.idleRelease())
   ipc.handle('engine:setIdleRelease', (_event, minutes: unknown) => h.setIdleRelease(minutes))

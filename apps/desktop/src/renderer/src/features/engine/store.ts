@@ -46,6 +46,8 @@ export interface EngineState {
   defaults: EngineDefaults | null
   /** 各引擎的本机配置（设置 › 本机引擎）；输入框的引擎菜单按 hidden 过滤 */
   config: EngineConfig | null
+  /** 桌面全局设置。null 表示尚未收到主进程的值。 */
+  autoVisuals: boolean | null
   /** 按通道保存的模型说明与自填参考价（顶层跨引擎独立存储） */
   modelDetails: Record<string, ModelDetail>
   /** 是否允许联网拉取 Models.dev / OpenRouter 公开模型说明与参考价 */
@@ -70,6 +72,7 @@ let state: EngineState = {
   detectGen: 0,
   defaults: null,
   config: null,
+  autoVisuals: isDemo ? true : null,
   modelDetails: {},
   cloudModelCatalog: true,
   modelSwap: 'notice',
@@ -259,6 +262,9 @@ function onHostEvent(e: HostEvent): void {
       set({ config: e.config })
       void refreshDefaults()
       return
+    case 'auto_visuals':
+      set({ autoVisuals: e.enabled })
+      return
     case 'model_metadata':
       set({
         modelDetails: e.metadata.details,
@@ -285,11 +291,22 @@ export function startEngineStore(): void {
   void bridge.engines().then(engines => set({ engines }))
   void bridge.config().then(config => set({ config }))
   void bridge
+    .autoVisuals?.()
+    .then(autoVisuals => {
+      if (state.autoVisuals === null) set({ autoVisuals })
+    })
+    .catch(() => {})
+  void bridge
     .modelMetadata?.()
     .then(meta =>
       set({ modelDetails: meta.details, cloudModelCatalog: meta.cloudCatalog, modelSwap: meta.modelSwap ?? 'notice' }),
     )
     .catch(() => {})
+}
+
+export async function setAutoVisuals(enabled: boolean): Promise<void> {
+  if (isDemo) set({ autoVisuals: enabled })
+  else await bridge?.setAutoVisuals(enabled)
 }
 
 /** 确保会话快照已加载 */

@@ -134,7 +134,6 @@ function nativeImportOptions(raw: unknown): {
   if (typeof s.ultracode === 'boolean') settings.ultracode = s.ultracode
   if (typeof s.fast === 'boolean') settings.fast = s.fast
   if (typeof s.thinkingSummaries === 'boolean') settings.thinkingSummaries = s.thinkingSummaries
-  if (s.visualAnswers === true) settings.visualAnswers = true
   if (s.subscription) settings.subscription = s.subscription as SessionSettings['subscription']
   if (typeof s.longCache === 'boolean') settings.longCache = s.longCache
   return {

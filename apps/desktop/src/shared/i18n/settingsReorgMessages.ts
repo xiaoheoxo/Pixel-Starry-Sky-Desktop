@@ -26,6 +26,21 @@ export const settingsReorgMessages = {
   'settingsChat.inputTools': { zh: '输入框工具', en: 'Composer tools' },
   'settingsChat.composer': { zh: '输入框', en: 'Composer' },
   'settingsChat.messages': { zh: '消息和回复', en: 'Messages and replies' },
+  'settingsChat.autoVisuals': { zh: '自动可视化', en: 'Automatic visuals' },
+  'settingsChat.autoVisualsKeywords': {
+    zh: '可视化回答 图表 交互 演示 visualize charts interactive',
+    en: 'visual answers charts interactive demos visualize',
+  },
+  'settingsChat.messageActionsKeywords': {
+    zh: '复制 分叉 分支 回退 撤回 按钮 位置 左侧 下方 message actions copy fork rewind position below left',
+    en: 'message actions copy fork branch rewind undo buttons position left below',
+  },
+  'settingsChat.messageTimeKeywords': { zh: '日期 时间戳 time timestamp', en: 'date time timestamp' },
+  'settingsChat.openFileKeywords': { zh: '文件 打开 程序 侧栏 file open', en: 'file open app sidebar' },
+  'settingsChat.autoVisualsHint': {
+    zh: '当图表或交互演示能更清楚地说明问题时，AI 会直接在回复中展示。适用于所有对话，可能增加 Token 消耗。',
+    en: 'AI can include charts or interactive demos when they make an answer clearer. Applies to all chats and may use more tokens.',
+  },
   'settingsChat.long': { zh: '长对话', en: 'Long conversations' },
   'settingsChat.running': { zh: '运行', en: 'While running' },
   'settingsChat.tips': { zh: '提示', en: 'Tips' },

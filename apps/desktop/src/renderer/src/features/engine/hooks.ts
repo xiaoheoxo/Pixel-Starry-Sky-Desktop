@@ -427,8 +427,6 @@ export interface ComposerController {
   thinkingSupported: boolean
   thinkingSummaries: boolean
   setThinkingSummaries(on: boolean): void
-  visualAnswers: boolean
-  setVisualAnswers(on: boolean): void
   /** 缓存保留 1 小时（docs/ui/cache-1h.md）：只有 Claude 走平台线路 / 自定义接口时有这个开关 */
   longCacheSupported: boolean
   longCache: boolean
@@ -509,7 +507,6 @@ interface Draft {
   fast: boolean
   ultrafast?: boolean
   thinkingSummaries: boolean
-  visualAnswers?: boolean
   longCache?: boolean
 }
 
@@ -1053,8 +1050,6 @@ export function useComposerController(
     thinkingSupported: engine?.caps.thinkingSummaries ?? false,
     thinkingSummaries: record ? record.thinkingSummaries : base.thinkingSummaries,
     setThinkingSummaries: thinkingSummaries => patch({ thinkingSummaries }),
-    visualAnswers: (record ?? base).visualAnswers === true,
-    setVisualAnswers: visualAnswers => patch({ visualAnswers }),
     longCacheSupported,
     longCache,
     longCacheDefault,
@@ -1160,7 +1155,6 @@ export function useComposerController(
         ultracode: record ? record.ultracode : base.ultracode,
         fast: record ? record.fast : base.fast,
         thinkingSummaries: record ? record.thinkingSummaries : base.thinkingSummaries,
-        ...(!record && base.visualAnswers ? { visualAnswers: true } : {}),
         ...(base.longCache !== undefined ? { longCache: base.longCache } : {}),
       }
       if (source === 'platform') {

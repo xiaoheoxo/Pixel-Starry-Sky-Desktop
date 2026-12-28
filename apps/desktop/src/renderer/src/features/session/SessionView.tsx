@@ -626,13 +626,7 @@ function LiveSessionView({
         <span data-composer-extra-label>{tr('checkpoint.button')}</span>
       </button>
     ),
-    viewMode: (
-      <ViewModeButton
-        onPick={showModeToast}
-        visualAnswers={composer?.visualAnswers}
-        onVisualAnswers={!sessionId || record ? composer?.setVisualAnswers : undefined}
-      />
-    ),
+    viewMode: <ViewModeButton onPick={showModeToast} />,
     side: branch.sideChat && (
       <button
         type="button"
