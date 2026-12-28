@@ -22,7 +22,7 @@ import { paneActions, startPanes, usePaneState } from '../features/panes/store'
 import { focusedTab, isNewTab, isFileTab, leaves } from '../features/panes/tree'
 import { ResizeHandle } from '../ui/ResizeHandle'
 import { DEFAULT_SIDEBAR_WIDTH, setLayoutSize, useLayoutSize } from '../features/layout/sizes'
-import { panelMinWidth, preferredPanelWidth } from '../features/layout/panelWidth'
+import { panelWidthLimits, preferredPanelWidth } from '../features/layout/panelWidth'
 import { TOGGLE_RIGHT, useHeaderToolsInset } from '../features/panes/headerTabs'
 import { sidebarOnResize } from '../features/layout/sidebarAuto'
 import { CacheMissAlerts } from '../features/session/CacheMissAlerts'
@@ -100,13 +100,17 @@ export function App() {
   // 没拖过时按窗口宽度自动算（docs/ui/workbench-ux-3.md §2.3）
   const savedPanelWidth = useLayoutSize('rightWorkspace')
   const toolsInset = useHeaderToolsInset()
-  const panelMin = panelMinWidth(workbenchFrame, toolsInset)
+  const panelLimits = panelWidthLimits(workbenchFrame, toolsInset)
+  const panelMin = panelLimits.min
+  // 三栏刚好塞满时分隔条的上下限会重合，侧栏展开时给右栏留一档方向键的余量。
+  const panelFitMin = panelMin + 8
   const gap = workbenchFrame === 'block' ? BLOCK_GAP : 0
   const panelMax = Math.max(panelMin, windowWidth - (sidebarOpen ? preferredSidebarWidth : 0) - SESSION_MIN_WIDTH - gap)
   const panelWidth = Math.min(
-    preferredPanelWidth(savedPanelWidth, windowWidth, preferredSidebarWidth, panelMin),
+    preferredPanelWidth(savedPanelWidth, windowWidth, preferredSidebarWidth, panelLimits),
     panelMax,
   )
+  const panelFitWidth = Math.max(panelWidth, panelFitMin)
   // 多对话窗格：第一次渲染前读出保存的布局（没有记录时打开默认会话），docs/ui/multi-pane.md
   useState(() => startPanes(defaultSessionId))
   // 侧栏高亮当前窗格正在显示的会话；新会话（欢迎页）时为 null
@@ -117,7 +121,7 @@ export function App() {
   const [lastOpen, setLastOpen] = useState(
     () =>
       (localStorage.getItem(LAST_OPEN_KEY) === 'true' || defaultPanelOpen) &&
-      fits(true, true, preferredSidebarWidth, panelMin),
+      fits(true, true, preferredSidebarWidth, panelFitMin),
   )
   const panelKey = useRef('')
   panelKey.current = current ?? ''
@@ -146,7 +150,7 @@ export function App() {
     Math.min(
       480,
       onWorkbench
-        ? windowWidth - SESSION_MIN_WIDTH - gap - (panelOpen ? panelWidth : 0)
+        ? windowWidth - SESSION_MIN_WIDTH - gap - (panelOpen ? panelFitWidth : 0)
         : page === 'board'
           ? windowWidth - BOARD_MIN_WIDTH
           : windowWidth - 220 - CHANNEL_CENTER_MIN,
@@ -189,7 +193,7 @@ export function App() {
       if (getAppMode() === 'code') return
       showWorkbench()
       setPanelOpen(true)
-      if (sidebarOpen && !fits(true, true, preferredSidebarWidth, panelMin)) autoCloseSidebar()
+      if (sidebarOpen && !fits(true, true, preferredSidebarWidth, panelFitMin)) autoCloseSidebar()
     }
     const close = () => {
       if (getAppMode() === 'code') return
@@ -211,7 +215,7 @@ export function App() {
       window.removeEventListener('pixelsky:panel-maximize', maximize)
       window.removeEventListener('pixelsky:close-right-workspace', close)
     }
-  }, [sidebarOpen, preferredSidebarWidth, panelMin])
+  }, [sidebarOpen, preferredSidebarWidth, panelFitMin])
 
   useEffect(() => {
     const toggleSidebarEvent = () => {
@@ -237,7 +241,7 @@ export function App() {
         open: sidebarOpen,
         autoClosed: sidebarAutoClosed.current,
         panelOpen,
-        fits: fits(true, panelOpen, preferredSidebarWidth, panelMin),
+        fits: fits(true, panelOpen, preferredSidebarWidth, panelFitMin),
       })
       // 只在工作台可见时按右侧面板收侧栏；频道页的成员面板放不下时自己隐藏
       if (move === 'close' && mode === 'chat' && onWorkbench) autoCloseSidebar()
@@ -251,7 +255,7 @@ export function App() {
     const onResize = () => apply(true)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [mode, sidebarOpen, panelOpen, preferredSidebarWidth, panelMin, panelMaximized, onWorkbench])
+  }, [mode, sidebarOpen, panelOpen, preferredSidebarWidth, panelFitMin, panelMaximized, onWorkbench])
 
   // 窄窗口下侧边栏和右侧面板不同时打开：打开一个时如果放不下，就收起另一个
   const togglePanel = () => {
@@ -265,14 +269,14 @@ export function App() {
       return
     }
     const next = !panelOpen
-    if (next && sidebarOpen && !fits(true, true, preferredSidebarWidth, panelMin)) autoCloseSidebar()
+    if (next && sidebarOpen && !fits(true, true, preferredSidebarWidth, panelFitMin)) autoCloseSidebar()
     setPanelOpen(next)
     if (!next) setPanelMaximized(false)
   }
 
   const toggleSidebar = () => {
     const next = !sidebarOpen
-    if (onWorkbench && next && panelOpen && !fits(true, true, preferredSidebarWidth, panelWidth)) setPanelOpen(false)
+    if (onWorkbench && next && panelOpen && !fits(true, true, preferredSidebarWidth, panelFitWidth)) setPanelOpen(false)
     sidebarAutoClosed.current = false
     setSidebarOpen(next)
   }
