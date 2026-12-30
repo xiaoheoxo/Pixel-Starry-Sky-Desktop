@@ -29,6 +29,8 @@ import { array, object, string, type Message } from './process'
 import type { CodexRpc } from './reader'
 import { findCodexRollouts, threadTime } from './runs'
 import { CodexTranslator } from './translate'
+import { stripAgnesTag } from './agnes-attribution'
+import type { CodexDispatch } from './runs'
 
 /** 列表里最多给这么多个（按最后活动时间从新到旧） */
 export const LIST_LIMIT = 200
@@ -115,6 +117,38 @@ function userInput(item: Message): { text: string; images: number } {
   }
   const joined = text.join('\n')
   return { text: text.length > 1 ? stripLegacyAdvisor(joined) : joined, images }
+}
+
+/** 子线程旧版把任务放在 userMessage，新版只在主线程留下派发正文。按发送时间穿插，不重复展示。 */
+export function codexSubagentItems(thread: Message, cwd: string, sent: CodexDispatch[]): Item[] {
+  const translator = new CodexTranslator(() => {}, undefined, undefined, string(thread.cwd) || cwd)
+  let cursor = 0
+  const insert = (through: number): void => {
+    while (cursor < sent.length && sent[cursor].createdAt <= through) {
+      const { id, text, createdAt } = sent[cursor++]
+      const key = 'cx-dispatch-' + id
+      translator.items.set(key, { kind: 'user', id: key, text, createdAt, engine: 'codex' })
+    }
+  }
+  // 部分版本只有秒级轮次时间，舍入后会早于派发时间。初始任务始终在第一条。
+  if (sent.length) insert(sent[0].createdAt)
+  for (const turn of array(thread.turns).map(object)) {
+    const start = (secondsOf(turn.startedAt) ?? 0) * 1000
+    for (const raw of array(turn.items).map(object)) {
+      const at = typeof raw.startedAtMs === 'number' ? raw.startedAtMs : start
+      if (raw.type === 'userMessage') {
+        if (sent.length) continue
+        const text = stripAgnesTag(userInput(raw).text)
+        const id = 'cx-' + (string(raw.id) || 'input-' + translator.items.size)
+        if (text) translator.items.set(id, { kind: 'user', id, text, createdAt: at, engine: 'codex' })
+      } else {
+        insert(at)
+        translator.item(raw, raw.status !== 'inProgress', false)
+      }
+    }
+  }
+  insert(Infinity)
+  return [...translator.items.values()]
 }
 
 /** 用户话去掉像素星空的交接前缀和 VS Code 扩展的编辑器上下文；交接材料被截断（列表的 preview）时整段当没有 */

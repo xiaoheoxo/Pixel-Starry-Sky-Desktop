@@ -294,6 +294,7 @@ const models = [
   },
 ]
 let children = 0
+let dispatchTurn = null
 /** 子智能体线程的累计用量（和真 Codex 0.169 一样单独报，不在主线程里） */
 function childUsage(threadId, input, output) {
   emit('thread/tokenUsage/updated', {
@@ -835,6 +836,25 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       // 缓停：收到 turn/interrupt 后约 1 秒才回 interrupted，且不会自己结束
       turn = { id, item: 'msg-' + next, text: '收到：' + text, timer: null, slow: text.includes('缓停') }
       emit('turn/started', { threadId: thread, turn: { id, status: 'inProgress' } })
+      if (process.env.FAKE_CODEX_ACROSS_TURNS) {
+        const item = { type: 'subAgentActivity', agentThreadId: 'child-a', agentPath: '/root/a' }
+        if (!dispatchTurn) {
+          dispatchTurn = id
+          emit('item/completed', { threadId: thread, turnId: id, item: { ...item, kind: 'started', id: 'spawn-a' } })
+        } else {
+          emit('item/completed', {
+            threadId: 'child-a',
+            turnId: 'child-turn',
+            item: { type: 'commandExecution', id: 'cmd' },
+          })
+          // 完成事件带派发那轮的 id，主线程已经在跑下一轮
+          emit('item/completed', {
+            threadId: thread,
+            turnId: dispatchTurn,
+            item: { ...item, kind: 'completed', id: 'done-a' },
+          })
+        }
+      }
       if (process.env.FAKE_CODEX_IMAGE_PATH) {
         const item = { type: 'imageView', id: 'view-image-' + next, path: process.env.FAKE_CODEX_IMAGE_PATH }
         emit('item/started', { threadId: thread, turnId: id, item })

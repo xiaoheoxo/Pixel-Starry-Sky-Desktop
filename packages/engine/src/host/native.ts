@@ -346,6 +346,8 @@ export class HostNative {
       })
       return added > 0
     } finally {
+      // 批量同步没打开过的会话时，newer 临时读出的行位置只用到重写完成。
+      if (!ctx.runtimes.has(record.id) && !ctx.m.sessions.transitioning(record.id)) ctx.store.releaseIndex(record.id)
       ctx.changingSessions.delete(record.id)
     }
   }

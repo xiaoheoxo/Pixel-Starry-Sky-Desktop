@@ -249,6 +249,21 @@ export class Store {
   /** 回退时留下的 items.undo.jsonl 里的位置（replaceItems keepOld），撤销回退时补全用 */
   private readonly undoLines = new Map<string, Map<string, Line>>()
 
+  historyIndex(id: string): { lines: number; undoLines: number; indexed: boolean } {
+    return {
+      lines: this.lines.get(id)?.size ?? 0,
+      undoLines: this.undoLines.get(id)?.size ?? 0,
+      indexed: this.lines.has(id),
+    }
+  }
+
+  /** 只丢弃内存里的行位置。可撤销的会话不能释放，也不能清理磁盘上的撤销文件。 */
+  releaseIndex(id: string): boolean {
+    if (this.undoLines.has(id)) return false
+    this.appendChecked.delete(id)
+    return this.lines.delete(id)
+  }
+
   constructor(readonly dir: string) {
     mkdirSync(join(dir, 'sessions'), { recursive: true })
   }
@@ -563,7 +578,7 @@ export class Store {
 
   /**
    * 截过的条目（cut）按 id 从磁盘读回完整内容：先找 items.jsonl 里这个 id 最后一行，再找回退前的 items.undo.jsonl。
-   * 没截过的原样返回。没记位置、读出的 id 对不上、解析失败返回 null；位置失效时丢掉这个会话的索引（下次 loadItems 重建）。
+   * 没截过的原样返回。释放后读者手里的旧快照仍可取正文。位置失效时重建对应的索引，补不回来返回 null。
    * 只补截掉的字段（图片、长输出），其它字段取 item（磁盘上那行可能还是 running）
    */
   body(sessionId: string, item: Item): Item | null {
@@ -608,11 +623,34 @@ export class Store {
   }
 
   private indexedBody(sessionId: string, item: Item, fds: Map<string, number>): Item | null {
-    const full = this.indexedLine(sessionId, item.id, fds)
-    return full ? withBodies(item, full) : null
+    const full =
+      this.lines.has(sessionId) || this.undoLines.has(sessionId)
+        ? this.indexedLine(sessionId, item.id, fds)
+        : this.readItem(sessionId, item.id)
+    if (!full || full.kind !== item.kind || full.cut) return null
+    if (item.cutChars !== undefined && (!('output' in full) || full.output?.length !== item.cutChars)) return null
+    const result = withBodies(item, full)
+    if (
+      item.kind === 'user' &&
+      result.kind === 'user' &&
+      item.attachments?.some(
+        (image, i) =>
+          !image.dataBase64 && (!result.attachments?.[i]?.dataBase64 || result.attachments[i].id !== image.id),
+      )
+    )
+      return null
+    if (
+      item.kind === 'tool' &&
+      result.kind === 'tool' &&
+      item.images?.some(
+        (image, i) => !image.dataBase64 && (!result.images?.[i]?.dataBase64 || result.images[i].id !== image.id),
+      )
+    )
+      return null
+    return result
   }
 
-  /** 按索引读这个 id 最后一行（先 items.jsonl 再 items.undo.jsonl）；没记位置返回 undefined，位置失效返回 null 并丢掉这个会话的索引 */
+  /** 按索引读这个 id 最后一行（先 items.jsonl 再 items.undo.jsonl）；位置无效只重扫该文件一次，不碰另一个索引。 */
   private indexedLine(sessionId: string, itemId: string, fds: Map<string, number>): Item | null | undefined {
     for (const [index, name] of [
       [this.lines, ITEMS],
@@ -620,12 +658,27 @@ export class Store {
     ] as const) {
       const at = index.get(sessionId)?.get(itemId)
       if (!at) continue
-      const full = readLine(join(this.sessionDir(sessionId), name), at, fds)
+      const file = join(this.sessionDir(sessionId), name)
+      const full = readLine(file, at, fds)
       if (full?.id === itemId) return full
-      // 文件被外面改了（或写坏了一半）：位置都不可信了
-      this.lines.delete(sessionId)
-      this.undoLines.delete(sessionId)
-      return null
+      const next = new Map<string, Line>()
+      let last: Item | null = null
+      try {
+        eachLine(file, (line, offset, length) => {
+          try {
+            const item = JSON.parse(line) as Item
+            if (typeof item?.id !== 'string') return
+            next.set(item.id, [offset, length])
+            if (item.id === itemId) last = item
+          } catch {
+            // 与常规读取一样跳过写坏的行。
+          }
+        })
+      } catch {
+        return null
+      }
+      if (last) index.set(sessionId, next)
+      return last
     }
     return undefined
   }
@@ -689,6 +742,12 @@ export class Store {
     return statSync(join(this.sessionDir(sessionId), ITEMS), { throwIfNoEntry: false })?.size ?? 0
   }
 
+  /** 分块读的间隙可能原地改写或整份替换，同尺寸也要重新加载。 */
+  itemsVersion(id: string): string {
+    const s = statSync(join(this.sessionDir(id), ITEMS), { bigint: true, throwIfNoEntry: false })
+    return s ? [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':') : ''
+  }
+
   /** items.jsonl 有内容（不读条目，只看大小） */
   hasItems(sessionId: string): boolean {
     return this.itemsSize(sessionId) > 0
@@ -711,7 +770,11 @@ export class Store {
    * 读的间隙里没载入时的追加（appendItem 不记位置）读得到就读进来；bytes 是读到的字节数，调用方和读完时的文件大小比，不等就重读。
    * 读完才登记位置，而且只在期间没有别人 loadItems 过时登记（不然会盖掉那份已经跟着追加、重写更新的）
    */
-  async loadItemsAsync(sessionId: string, chunk = 1 << 20): Promise<{ items: Item[]; bytes: number }> {
+  async loadItemsAsync(
+    sessionId: string,
+    chunk = 1 << 20,
+    acceptIndex?: () => boolean,
+  ): Promise<{ items: Item[]; bytes: number }> {
     const load = this.beginLoad(sessionId)
     let bytes = 0
     if (existsSync(load.file)) {
@@ -733,14 +796,14 @@ export class Store {
       }
       split.end()
     }
-    if (!this.lines.has(sessionId)) this.lines.set(sessionId, load.index)
+    if (acceptIndex ? acceptIndex() : !this.lines.has(sessionId)) this.lines.set(sessionId, load.index)
     return { items: load.items(), bytes }
   }
 
   /** loadItems / loadItemsAsync 共用：删掉残留的撤销文件，给出逐行解析的回调（边读边截、记位置）和读完后的变换 */
   private beginLoad(sessionId: string) {
     const file = join(this.sessionDir(sessionId), ITEMS)
-    this.dropUndo(sessionId)
+    if (!this.undoLines.has(sessionId)) this.dropUndo(sessionId)
     // 回退到一半崩溃留下的（replaceItems keepOld 的临时名）；被占着删不掉不能因此打不开会话
     try {
       rmSync(`${join(this.sessionDir(sessionId), UNDO)}.next`, { force: true })
@@ -778,6 +841,7 @@ export class Store {
 
   deleteSession(id: string): void {
     removeTree(this.sessionDir(id))
+    this.appendChecked.delete(id)
     this.lines.delete(id)
     this.undoLines.delete(id)
   }

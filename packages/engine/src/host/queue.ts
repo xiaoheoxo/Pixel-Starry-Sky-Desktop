@@ -177,7 +177,9 @@ export class HostQueue {
   publishQueue(id: string): void {
     const { ctx } = this
     const rt = ctx.m.sessions.runtime(id)
+    rt.unsavedQueue = true
     ctx.store.saveQueue(id, { items: rt.snapshot.queue, paused: rt.snapshot.queuePaused, receipts: rt.receipts })
+    rt.unsavedQueue = false
     ctx.m.events.apply(id, { type: 'queue', items: rt.snapshot.queue, paused: rt.snapshot.queuePaused })
     const limitAt = limitAtOf(rt.snapshot.queue, rt.snapshot.queuePaused)
     const key =

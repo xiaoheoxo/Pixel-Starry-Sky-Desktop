@@ -40,7 +40,7 @@ describe('Codex 子智能体：这一轮结束时的收尾', () => {
   const subagents = (events: EngineEvent[]) =>
     events.findLast(e => e.type === 'subagents')?.subagents.map(s => [s.id, s.status])
 
-  it('进程退出 / 中断 / 失败：还在跑的标成已中断并推给界面，已跑完的不动', () => {
+  it('主轮中断或失败并不代表子线程停止。只有进程退出才统一收尾', () => {
     for (const outcome of ['failed', 'interrupted'] as const) {
       const events: EngineEvent[] = [],
         agents = new Map<string, AgentRun>(),
@@ -49,6 +49,13 @@ describe('Codex 子智能体：这一轮结束时的收尾', () => {
       translator.item(spawn('s2', 'child-b'), true)
       translator.item({ type: 'subAgentActivity', id: 'done-b', kind: 'completed', agentThreadId: 'child-b' }, true)
       translator.finish(outcome)
+      expect(subagents(events)).toEqual([
+        ['child-a', 'running'],
+        ['child-b', 'completed'],
+      ])
+      translator.child('child-a', 'item/completed', { item: { type: 'commandExecution' } })
+      expect(agents.get('child-a')).toMatchObject({ state: 'running', toolCalls: 1 })
+      translator.processExited()
       expect(agents.get('child-a')).toMatchObject({ state: 'interrupted', toolUseId: 'cx-s1' })
       expect(agents.get('child-b')).toMatchObject({ state: 'completed' })
       expect(subagents(events)).toEqual([
@@ -73,14 +80,24 @@ describe('Codex 子智能体：这一轮结束时的收尾', () => {
     expect(events.slice(before).some(e => e.type === 'runs' || e.type === 'subagents')).toBe(false)
   })
 
-  it('已被标成已中断的子智能体后来又跑完：状态改回已完成', () => {
+  it('单独中断、发消息、追加任务和失败按子线程状态更新，旧的完成通知不影响新任务', () => {
     const agents = new Map<string, AgentRun>(),
       translator = new CodexTranslator(() => {}, undefined, agents)
     translator.item(spawn('s1', 'child-a'), true)
-    translator.finish('interrupted')
+    translator.child('child-a', 'turn/started', { turn: { id: 't1' } })
+    translator.item({ ...spawn('stop', 'child-a'), kind: 'interrupted' }, true)
+    translator.item({ ...spawn('msg', 'child-a'), kind: 'interacted' }, true)
     expect(agents.get('child-a')).toMatchObject({ state: 'interrupted' })
-    translator.item({ type: 'subAgentActivity', id: 'done-a', kind: 'completed', agentThreadId: 'child-a' }, true)
-    expect(agents.get('child-a')).toMatchObject({ state: 'completed' })
+    translator.child('child-a', 'turn/started', { turn: { id: 't2' } })
+    translator.child('child-a', 'turn/completed', { turn: { id: 't1', status: 'interrupted' } })
+    translator.item({ ...spawn('subagent-completed-t1', 'child-a'), kind: 'completed' }, true)
+    expect(agents.get('child-a')).toMatchObject({ state: 'running', toolUseId: 'cx-s1' })
+    translator.child('child-a', 'turn/completed', { turn: { id: 't2', status: 'failed' } })
+    translator.item({ ...spawn('subagent-completed-t2', 'child-a'), kind: 'completed' }, true)
+    expect(agents.get('child-a')?.state).toBe('failed')
+    translator.child('child-a', 'turn/started', { turn: { id: 't3' } })
+    translator.child('child-a', 'turn/completed', { turn: { id: 't3', status: 'completed' } })
+    expect(agents.get('child-a')?.state).toBe('completed')
   })
 
   it('没有子智能体或都已跑完时不发多余的更新', () => {

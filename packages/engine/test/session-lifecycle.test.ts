@@ -282,6 +282,35 @@ describe('归档与删除生命周期', () => {
     await until(() => !!adapter.sessions[0]?.active)
     expect(adapter.sessions[0].inputs).toEqual(['继续聊'])
   })
+  it('删除在等引擎关闭时不能重新打开，关闭后不残留运行时', async () => {
+    const {
+      host,
+      adapter,
+      record: { id },
+    } = setup()
+    await host.send(id, '要删除的记录')
+    await until(() => !!adapter.sessions[0]?.active)
+    let release!: () => void
+    adapter.sessions[0].close = () =>
+      new Promise<void>(resolve => {
+        release = resolve
+      })
+    const deletion = host.deleteSession(id)
+    await until(() => !!release)
+    try {
+      await expect(host.prepare(id)).rejects.toThrow('正在处理')
+      expect(() => host.openSession(id)).toThrow('正在处理')
+      expect(() => host.open(id)).toThrow('正在处理')
+    } finally {
+      release()
+      await deletion
+    }
+    expect(host.memoryStats().runtimes).toBe(0)
+    expect(host.record(id)).toBeNull()
+    await expect(host.prepare(id)).rejects.toThrow('会话不存在')
+    expect(() => host.openSession(id)).toThrow('会话不存在')
+    await expect(host.send(id, '不能复活')).rejects.toThrow('会话不存在')
+  })
   it('删除停止并移除本机记录和队列，保留项目与 Claude 原生记录', async () => {
     const { host, adapter, record, dataDir } = setup(),
       native = join(root, 'native-session.jsonl')

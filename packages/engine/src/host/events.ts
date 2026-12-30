@@ -118,10 +118,8 @@ export class HostEvents {
       event = { ...event, item: { ...event.item, usage: turnTotals(event.item.usage) } }
     if (event.type === 'context') event = this.keepContext(id, rt, event)
     const before = rt.snapshot.items
-    // 开始时也写一次：重开会话时条目按开始的先后排（和实时一致），没等到完成的也不会丢（读出时标成已中断）
-    if (event.type === 'item_completed' || event.type === 'item_started') ctx.store.appendItem(id, event.item)
     // 磁盘上写完整的，快照里留截过的（图片数据、长输出）（docs/session-memory.md）；还在跑的不截。广播的仍是完整事件
-    rt.snapshot = reduce(
+    const next = reduce(
       rt.snapshot,
       event.type === 'item_completed' || event.type === 'item_started'
         ? { ...event, item: cutItem(event.item) }
@@ -129,24 +127,31 @@ export class HostEvents {
           ? { ...event, items: event.items.map(cutItem) }
           : event,
     )
-    // 清单写 reduce 记下每一步起点之后的那一份（stepMarks，docs/ui/auto-fold.md §3），不然重开就没了
-    if ((event.type === 'item_completed' || event.type === 'item_started') && event.item.kind === 'todo') {
-      const stored = rt.snapshot.items.findLast(item => item.id === event.item.id)
-      if (stored) ctx.store.appendItem(id, stored)
+    // 开始和完成各记一次。清单只写 reduce 补过 stepMarks 的版本，成功后再发布快照和序号。
+    if (event.type === 'item_completed' || event.type === 'item_started') {
+      const item = event.item.kind === 'todo' ? next.items.findLast(i => i.id === event.item.id)! : event.item
+      ctx.store.appendItem(id, item)
+      rt.unsavedItems?.delete(item.id)
+    } else if (event.type === 'item_delta' && next.items !== before) {
+      ;(rt.unsavedItems ??= new Set()).add(event.itemId)
+    } else if (event.type === 'items_reset' || event.type === 'items_truncated') {
+      rt.unsavedItems?.clear()
     }
-    rt.seq++
-    // 空闲下来时把最后一次作数的上下文占用存盘：关掉应用再打开还看得到
-    if (event.type === 'status' && rt.snapshot.state === 'idle') this.saveContext(id, rt)
     // 一轮结束时收尾的条目（还在跑的标成完成 / 中断 / 失败）也要落盘，不然重开后状态不一致；落盘后再截
-    if (event.type === 'turn_completed' && rt.snapshot.items !== before) {
+    if (event.type === 'turn_completed' && next.items !== before) {
       const old = new Map(before.map(item => [item.id, item]))
-      const items = rt.snapshot.items.map(item => {
+      next.items = next.items.map(item => {
         if (old.get(item.id) === item) return item
         ctx.store.appendItem(id, item)
+        rt.unsavedItems?.delete(item.id)
         return cutItem(item)
       })
-      rt.snapshot = { ...rt.snapshot, items }
     }
+    rt.snapshot = next
+    rt.seq++
+    if (event.type !== 'item_delta') rt.historyUsedAt = Date.now()
+    // 空闲下来时把最后一次作数的上下文占用存盘：关掉应用再打开还看得到
+    if (event.type === 'status' && rt.snapshot.state === 'idle') this.saveContext(id, rt)
     // 新的一轮开始：回退不能再撤销了，放掉撤销记录和回退前的条目文件
     if (event.type === 'turn_started') ctx.m.branch.forget(id)
     if (event.type === 'record') {
@@ -538,7 +543,7 @@ export class HostEvents {
             rt.idleTimer = null
           }
           // 还在这个会话自己的回调里：等它返回再关
-          queueMicrotask(() => void stale.close().catch(() => undefined))
+          queueMicrotask(() => void m.history.hold(id, () => stale.close()).catch(() => undefined))
         }
         if (event.outcome !== 'completed' && !reconnecting) rt.snapshot = { ...rt.snapshot, queuePaused: true }
         m.queue.publishQueue(id)
@@ -702,10 +707,14 @@ export class HostEvents {
    * 也没有别的流程（换引擎、归档、切终端、目录维护、退出）正在管它
    */
   canRelease(id: string, rt: Runtime): boolean {
+    return rt.session !== null && this.idle(id, rt)
+  }
+
+  /** 释放历史不能顺带关闭进程；两种释放共用运行中保护。 */
+  idle(id: string, rt: Runtime): boolean {
     const { ctx } = this
     const s = rt.snapshot
     return (
-      rt.session !== null &&
       !ctx.closing &&
       !ctx.changingSessions.has(id) &&
       !s.record.tui &&
@@ -727,6 +736,10 @@ export class HostEvents {
     )
   }
 
+  writing(id: string): boolean {
+    return this.pendingDelta.has(id)
+  }
+
   /** 关掉一个闲置会话的引擎进程；下一条消息再起进程接上原对话。返回放没放 */
   release(id: string, reason: 'idle' | 'cap' | 'memory' | 'manual'): boolean {
     const rt = this.ctx.runtimes.get(id)
@@ -741,7 +754,12 @@ export class HostEvents {
     rt.session = null
     const idleMs = rt.idleSince === undefined ? null : Date.now() - rt.idleSince
     log.info('释放闲置引擎进程', { reason, engine: (rt.execution ?? rt.snapshot.record).engine, idleMs })
-    void s.close().catch(() => undefined)
+    void this.ctx.m.history
+      .hold(id, () => s.close())
+      .then(() => {
+        if (reason === 'memory') this.ctx.m.history.trim(true, id)
+      })
+      .catch(() => undefined)
     return true
   }
 

@@ -43,6 +43,7 @@ import type {
   ProjectRemoval,
   RemoveProjectsResult,
   QueueMove,
+  QueueStatus,
   QuotaRefreshOptions,
   ResetCreditOutcome,
   AddProjectsResult,
@@ -88,6 +89,7 @@ import { HostCompaction } from './compaction'
 import { reportModelSwap } from './modelSwap'
 import type { EngineHostOptions, HostContext, HostModules, Runtime } from './context'
 import { HostEvents } from './events'
+import { HostHistory } from './history'
 import { HostGuard } from './guard'
 import { HostHandoff, lastItemId } from './handoff'
 import { HostLogin } from './login'
@@ -249,6 +251,7 @@ export class EngineHost {
     }
     const projects = new HostProjects(ctx)
     ctx.m = {
+      history: new HostHistory(ctx),
       guard: new HostGuard(ctx),
       settings,
       projects,
@@ -494,7 +497,19 @@ export class EngineHost {
 
   /** 内存紧张时放掉所有闲置会话的引擎进程，最久没用的先放；返回放了几个（桌面主进程按整机内存调） */
   releaseIdleProcesses(reason: 'memory'): number {
-    return this.m.events.releaseIdle(reason)
+    const released = this.m.events.releaseIdle(reason)
+    this.trimHistory(true)
+    return released
+  }
+
+  /** 历史占用只估算条目和行索引，不含引擎进程。 */
+  historyStats(): ReturnType<HostHistory['stats']> {
+    return this.m.history.stats()
+  }
+
+  /** 内存压力下跳过水位和最短驻留时间，仍核对读者和各项保护。 */
+  trimHistory(pressure = false): number {
+    return this.m.history.trim(pressure)
   }
 
   /** Yield the existing local Codex thread to the official remote-control host without stopping active work. */
@@ -727,6 +742,16 @@ export class EngineHost {
     return this.runtimes.has(id) ? this.open(id) : null
   }
 
+  /** 只核对已载入会话的实时队列和最近的去重回执。accepted 不代表模型执行成功。 */
+  sendStatus(id: string, queueId: string): { queueId: string; status: QueueStatus | SendReceipt['status'] } | null {
+    const rt = this.runtimes.get(id)
+    if (!rt) return null
+    const item = rt.snapshot.queue.find(q => q.id === queueId)
+    if (item) return { queueId, status: item.status }
+    const status = rt.receipts.find(r => r?.queueId === queueId)?.status
+    return status === 'accepted' || status === 'cancelled' ? { queueId, status } : null
+  }
+
   /** 会话的全部条目（只读，不复制；已有运行时用内存里的，否则异步流式读存储，都不创建运行时）；给对话历史工具用 */
   historyItems(id: string): Promise<readonly Item[]> {
     return this.m.query.historyItems(id)
@@ -808,7 +833,7 @@ export class EngineHost {
   }
 
   approveReview(id: string, itemId: string): Promise<void> {
-    return this.m.turn.approveReview(id, itemId)
+    return this.m.history.hold(id, () => this.m.turn.approveReview(id, itemId))
   }
 
   /** 会话记录（不创建运行时）；不存在时为 null。平台代理按请求读当前分组用 */
@@ -853,7 +878,7 @@ export class EngineHost {
   }
 
   /** 智能体追踪：每个子智能体花掉的量 */
-  subagentUsage(id: string): Record<string, SubagentUsage> {
+  subagentUsage(id: string): Record<string, SubagentUsage> | Promise<Record<string, SubagentUsage>> {
     return this.m.turn.subagentUsage(id)
   }
 
@@ -905,7 +930,7 @@ export class EngineHost {
 
   /** 回退前检查代码：要还原哪些文件（docs/ui/rewind-fork-sidechat.md §1） */
   rewindPreview(id: string, userItemId: string): Promise<RewindPreview> {
-    return this.m.branch.rewindPreview(id, userItemId)
+    return this.m.history.hold(id, () => this.m.branch.rewindPreview(id, userItemId))
   }
 
   /**
@@ -972,7 +997,7 @@ export class EngineHost {
     title?: string,
     opts?: import('@pixelsky/protocol').ForkOptions,
   ): Promise<ForkResult> {
-    return this.m.branch.fork(id, userItemId, title, opts)
+    return this.m.history.hold(id, () => this.m.branch.fork(id, userItemId, title, opts))
   }
 
   /** 分支会话自己的条目（带过来的部分之后，docs/ui/branch-merge.md §5.2） */
@@ -1248,7 +1273,7 @@ export class EngineHost {
 
   /** 旧的云端记录按时间补录实扣（docs/ui/usage.md §11.2）；返回补上的轮次数 */
   backfillPlatformCosts(account: string, signal: AbortSignal): Promise<number> {
-    return this.m.usage.backfillPlatformCosts(account, signal)
+    return this.m.history.hold(null, () => this.m.usage.backfillPlatformCosts(account, signal))
   }
 
   usageList(q: UsageQuery & UsagePaging): UsagePage {
@@ -1308,6 +1333,7 @@ export class EngineHost {
   /** 退出应用：关掉所有引擎进程 */
   async shutdown(): Promise<void> {
     this.ctx.closing = true
+    this.m.history.shutdown()
     this.m.usage.abortSettlements()
     this.m.usage.saveLate()
     this.m.login.closeAll()

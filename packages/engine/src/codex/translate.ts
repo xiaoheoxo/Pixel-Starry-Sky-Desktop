@@ -137,9 +137,11 @@ export function codexAsyncQuestions(value: unknown): Question[] {
   })
 }
 
-/** 子智能体停在 running 的标成已中断（它的进程没了，或这一轮被中止，不会再有后续）；其他状态不动 */
+export const pendingAgent = (agent: AgentRun): boolean =>
+  ['running', 'pendingInit', 'pending_init'].includes(agent.state)
+/** 只在进程确实退出或冷读历史时收尾。主线程中断后，子线程可以继续运行。 */
 export const interruptedAgent = (agent: AgentRun): AgentRun =>
-  agent.state === 'running' ? { ...agent, state: 'interrupted' } : agent
+  pendingAgent(agent) ? { ...agent, state: 'interrupted' } : agent
 /** 当前 thread 的条目转换；原生用户消息由宿主负责，只用于输入确认。 */
 export class CodexTranslator {
   readonly items = new Map<string, Item>()
@@ -161,6 +163,8 @@ export class CodexTranslator {
     private readonly cwd?: string,
     /** 关闭「允许中途向我提问」时不挂结构化 questions，只保留普通正文 */
     private readonly askQuestions = true,
+    /** 子线程接到追加任务会开新轮。跨主轮记住它，迟到的旧轮完成通知不能结束新任务。 */
+    private readonly childTurns = new Map<string, string>(),
   ) {}
   private agnes?: AgnesAttribution
   private readonly dispatchMarkers = new Map<string, string>()
@@ -364,14 +368,15 @@ export class CodexTranslator {
           type: 'Codex',
           model: (spawns ? string(raw.model) : '') || priorAgent?.model || '',
           ...(source ? { modelSource: source } : {}),
-          state: string(state.status) || (complete ? 'completed' : 'running'),
+          state: string(state.status) || priorAgent?.state || (status === 'failed' ? 'failed' : 'running'),
           startedAt: priorAgent?.startedAt ?? Date.now(),
-          durationMs: 0,
-          tokens: 0,
-          toolCalls: 0,
+          durationMs: priorAgent?.durationMs ?? 0,
+          tokens: priorAgent?.tokens ?? 0,
+          toolCalls: priorAgent?.toolCalls ?? 0,
+          lastAt: priorAgent?.lastAt,
           phase: null,
-          prompt: stripAgnesTag(string(raw.prompt)) || priorAgent?.prompt || '',
-          result: string(state.message),
+          prompt: priorAgent?.prompt || stripAgnesTag(string(raw.prompt)),
+          result: string(state.message) || priorAgent?.result || '',
           // 只有派出调用认领子智能体；等待 / 发消息 / 关闭沿用派出时的卡片 id
           toolUseId: spawns ? id : (priorAgent?.toolUseId ?? id),
         })
@@ -406,7 +411,20 @@ export class CodexTranslator {
       prior = this.agents.get(agentId),
       label = string(raw.agentPath).split('/').filter(Boolean).pop() || prior?.label || agentId.slice(0, 8),
       startedAt = prior?.startedAt ?? Date.now(),
-      done = kind === 'completed'
+      turn = this.childTurns.get(agentId)
+    if (!complete && kind !== 'started') return
+    if (
+      kind === 'completed' &&
+      turn &&
+      string(raw.id).startsWith('subagent-completed-') &&
+      raw.id !== 'subagent-completed-' + turn
+    )
+      return
+    // interacted 也可能只是投递消息。是否开启下一轮由子线程自身的 turn/started 确认。
+    let state = prior?.state ?? 'running'
+    if (kind === 'interrupted') state = 'interrupted'
+    else if (raw.status === 'failed') state = 'failed'
+    else if (kind === 'completed' && !(turn && (state === 'failed' || state === 'interrupted'))) state = 'completed'
     let toolUseId = prior?.toolUseId ?? null
     if (kind === 'started') {
       const id = 'cx-' + string(raw.id),
@@ -440,9 +458,10 @@ export class CodexTranslator {
       type: 'Codex',
       model,
       ...(source ? { modelSource: source } : {}),
-      state: done ? 'completed' : 'running',
+      state,
       startedAt,
-      durationMs: done ? Date.now() - startedAt : 0,
+      lastAt: kind === 'interacted' ? Date.now() : prior?.lastAt,
+      durationMs: state === 'running' ? 0 : prior?.durationMs || Date.now() - startedAt,
       tokens: prior?.tokens ?? 0,
       toolCalls: prior?.toolCalls ?? 0,
       phase: null,
@@ -452,13 +471,26 @@ export class CodexTranslator {
     })
     this.emitRuns()
   }
-  /** 子智能体线程自己的事件：只算工具次数和 token，不进主对话 */
+  /** 子线程自己的事件只进追踪。主线程可能已经在另一轮，甚至空闲。 */
   child(threadId: string, method: string, params: Message): void {
     this.observeAgnesChild(threadId, method, params)
     const agent = this.agents.get(threadId)
     if (!agent) return
     let next = agent
-    if (method === 'item/completed') {
+    if (method === 'turn/started' || method === 'turn/completed') {
+      const turn = object(params.turn),
+        id = string(turn.id)
+      const current = this.childTurns.get(threadId)
+      if (method === 'turn/completed' && current && id && current !== id) return
+      if (id) this.childTurns.set(threadId, id)
+      const state =
+        method === 'turn/started'
+          ? 'running'
+          : turn.status === 'interrupted' || turn.status === 'failed'
+            ? turn.status
+            : 'completed'
+      next = { ...agent, state, durationMs: state === 'running' ? 0 : Date.now() - agent.startedAt }
+    } else if (method === 'item/completed') {
       const type = string(object(params.item).type)
       if (!/^(agentMessage|plan|reasoning|userMessage|contextCompaction)$/.test(type))
         next = { ...agent, toolCalls: agent.toolCalls + 1 }
@@ -479,6 +511,7 @@ export class CodexTranslator {
         id: agent.id,
         label: agent.label,
         status: agent.state,
+        background: agent.state === 'running',
         message: agent.result || agent.prompt,
       })),
     })
@@ -559,9 +592,9 @@ export class CodexTranslator {
         this.items.set(item.id, finished)
         this.emit({ type: 'item_completed', item: finished })
       }
-    // 进程退出 / 这一轮被中断或失败：还在 running 的子智能体小卡片不能一直转，标成已中断（同 runs.ts 读回磁盘时）。
-    // 正常结束（completed）不动：子智能体可能在主轮结束后才跑完；之后到的「跑完」事件会把状态改回 completed
-    if (outcome === 'completed') return
+  }
+  processExited(): void {
+    this.childTurns.clear()
     let changed = false
     for (const [id, agent] of this.agents) {
       const next = interruptedAgent(agent)

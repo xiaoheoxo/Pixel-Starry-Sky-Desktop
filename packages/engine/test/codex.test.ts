@@ -1,5 +1,14 @@
 import { AdvisorIsolationError } from '../src/oneshot'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -33,7 +42,16 @@ import {
 } from '../src/codex/session'
 import { CODEX_MIN_VERSION, codexVersionStatus } from '../src/codex/discover'
 import { CodexTranslator, tokenCounts } from '../src/codex/translate'
-import { loadCodexRuns, loadCodexSubagentUsage } from '../src/codex/runs'
+import {
+  codexChildUsage,
+  codexDispatches,
+  loadCodexRuns,
+  loadCodexRunsAsync,
+  loadCodexSubagentUsage,
+  loadCodexSubagentUsageAsync,
+} from '../src/codex/runs'
+import { codexScanStats } from '../src'
+import { codexSubagentItems } from '../src/codex/native'
 import { Store } from '../src/store'
 import { makeTmp, removeTmp } from './helpers/tmp'
 import { NATIVE_TEXT } from '../src/native/text'
@@ -1133,6 +1151,23 @@ describe('Codex app-server adapter', () => {
     translator.usage(16_000)
     expect(translator.items.get('cx-c1')).toMatchObject({ postTokens: 15_000 })
   })
+  it('插队后旧主轮的子代理还在跑，后到的完成事件更新原卡片，不打断新主轮', async () => {
+    const { session, events } = setup(5000, { env: { FAKE_CODEX_ACROSS_TURNS: '1' } })
+    await host!.send(session.id, '慢一点')
+    await wait(() => host!.open(session.id).runs.agents[0]?.state === 'running')
+    const receipt = await host!.send(session.id, { text: '接着做', clientMessageId: 'jump' })
+    await host!.runQueuedNow(session.id, receipt.queueId)
+    await wait(() => host!.open(session.id).runs.agents[0]?.state === 'completed')
+    const snap = host!.open(session.id)
+    expect(snap.runs.agents).toMatchObject([{ state: 'completed', toolCalls: 1, toolUseId: 'cx-spawn-a' }])
+    expect(snap.subagents[0]?.status).toBe('completed')
+    expect(snap.items.filter(i => i.kind === 'tool' && i.name === 'spawn_agent')).toHaveLength(1)
+    const updates = events.flatMap(e =>
+      e.kind === 'session' && e.event.type === 'runs' ? [e.event.runs.agents[0]] : [],
+    )
+    expect(updates.some(a => a?.state === 'running' && a.toolCalls === 1)).toBe(true)
+    expect(updates.some(a => a?.state === 'interrupted')).toBe(false)
+  })
   it('新版子智能体：派出出一张卡并进追踪，发消息不出卡，跑完跨轮也能更新，子线程算工具次数和 token', () => {
     const events: EngineEvent[] = [],
       agents = new Map<string, AgentRun>()
@@ -1186,6 +1221,295 @@ describe('Codex app-server adapter', () => {
     })
     const runs = events.filter(e => e.type === 'runs').at(-1)
     expect(runs).toMatchObject({ runs: { agents: [{ id: 'child-1', state: 'completed' }] } })
+  })
+  it('追踪只读发给这个子线程的任务和消息，按顺序穿插，半行补齐后再读不重复', async () => {
+    const parent = '01a14092-744d-7183-a67e-8a03c58f3578'
+    const dir = join(root, 'sessions', '2026', '12', '27')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `rollout-${parent}.jsonl`)
+    const dispatch = (name: string, id: string, message: string, at: number, agent = 'a') =>
+      [
+        JSON.stringify({
+          type: 'response_item',
+          payload: { type: 'function_call', name, call_id: id, arguments: JSON.stringify({ message }) },
+        }),
+        JSON.stringify({
+          type: 'event_msg',
+          payload: {
+            type: 'item_completed',
+            started_at_ms: at,
+            item: {
+              type: 'SubAgentActivity',
+              kind: name === 'spawn_agent' ? 'started' : 'interacted',
+              id,
+              agent_thread_id: agent,
+            },
+          },
+        }),
+      ].join('\n') + '\n'
+    const follow = dispatch('followup_task', 'c4', '再检查', 50)
+    writeFileSync(
+      file,
+      dispatch('spawn_agent', 'c1', '任务', 10) +
+        dispatch('send_message', 'c2', '另一位', 20, 'b') +
+        dispatch('send_message', 'c3', '补充', 30) +
+        follow.slice(0, -6),
+    )
+    const first = await codexDispatches(root, parent, 'a')
+    expect(first.map(m => m.text)).toEqual(['任务', '补充'])
+    appendFileSync(file, follow.slice(-6))
+    const sent = await codexDispatches(root, parent, 'a')
+    const reply = (id: string, text: string, startedAtMs: number) => ({ type: 'agentMessage', id, text, startedAtMs })
+    const thread = {
+      turns: [
+        {
+          items: [
+            { type: 'userMessage', id: 'u', content: [{ type: 'text', text: '任务' }] },
+            reply('m1', '进展', 20),
+            reply('m2', '结果', 40),
+          ],
+        },
+        { items: [reply('m3', '复查结果', 60)] },
+      ],
+    }
+    const items = codexSubagentItems(thread, root, sent)
+    expect(items.map(i => 'text' in i && i.text)).toEqual(['任务', '进展', '补充', '结果', '再检查', '复查结果'])
+    expect(codexSubagentItems(thread, root, [])[0]).toMatchObject({ kind: 'user', text: '任务' })
+  })
+  describe('子线程独立更新', () => {
+    const parent = '01a14092-744d-7183-a67e-8a03c58f3578'
+    const a = '01a14092-744d-7183-a67e-8a03c58f3579'
+    const b = '01a14092-744d-7183-a67e-8a03c58f3580'
+    function log(id: string, part = 1) {
+      const dir = join(root, 'sessions', '2026', '12', '27')
+      mkdirSync(dir, { recursive: true })
+      return join(dir, `rollout-${part}-${id}.jsonl`)
+    }
+    function activity(child: string, kind: string, at: number, id = kind) {
+      appendFileSync(
+        log(parent),
+        JSON.stringify({
+          type: 'event_msg',
+          payload: {
+            type: 'item_completed',
+            started_at_ms: at,
+            item: { type: 'SubAgentActivity', kind, id, agent_thread_id: child },
+          },
+        }) + '\n',
+      )
+    }
+    const childEvent = (type: string, at: number, turn = 't1') =>
+      JSON.stringify({ timestamp: new Date(at).toISOString(), type: 'event_msg', payload: { type, turn_id: turn } }) +
+      '\n'
+    const tokens = (at: number, n: number) => {
+      const counts = { input_tokens: n, output_tokens: 1, cached_input_tokens: 2, cache_write_input_tokens: 3 }
+      return JSON.stringify({
+        timestamp: new Date(at).toISOString(),
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: { total_token_usage: counts, last_token_usage: counts },
+        },
+      })
+    }
+    it('超大工具行跨块和跨轮询时废弃旧的计时起点，下一次输入后恢复', async () => {
+      activity(a, 'started', 10)
+      const tool = (at: number, output: string) =>
+        JSON.stringify({
+          timestamp: new Date(at).toISOString(),
+          type: 'response_item',
+          payload: { type: 'function_call_output', output },
+        })
+      const big = tool(2000, 'A'.repeat(1024 * 1024 + 16))
+      const head = tool(10, '') + '\r\n'
+      writeFileSync(log(a), head + big.slice(0, -10))
+      expect(loadCodexSubagentUsage(root, parent)).toEqual({})
+      appendFileSync(log(a), big.slice(-10) + '\r\n' + tokens(4000, 40))
+      expect((await loadCodexSubagentUsageAsync(root, parent))[a]).toMatchObject({ input: 35, last: { ms: null } })
+      appendFileSync(log(a), '\n' + tool(5000, '结束') + '\n' + tokens(6500, 50))
+      expect(loadCodexSubagentUsage(root, parent)[a].last?.ms).toBe(1500)
+    })
+    it('UTF-8 跨块、残行补齐、末尾无换行，追加时读入量有界，等长改写、替换、截断和轮转按最新累计', async () => {
+      activity(a, 'started', 10)
+      const model = JSON.stringify({ type: 'turn_context', payload: { model: '蓝🚀' } })
+      const text = '\n' + model + '\r\n' + tokens(4000, 40)
+      const split = Buffer.byteLength(text.slice(0, text.indexOf('蓝'))) + 1
+      const body = Buffer.concat([Buffer.alloc(1024 * 1024 - split, 32), Buffer.from(text)])
+      writeFileSync(log(a), body.subarray(0, -5))
+      expect(loadCodexSubagentUsage(root, parent)).toEqual({})
+      const before = codexScanStats()
+      appendFileSync(log(a), body.subarray(-5))
+      expect((await loadCodexSubagentUsageAsync(root, parent))[a]).toEqual(codexChildUsage(text))
+      const after = codexScanStats()
+      expect(after.bytesRead - before.bytesRead).toBeLessThan(4096)
+      expect(loadCodexSubagentUsage(root, parent)[a].model).toBe('蓝🚀')
+      expect(codexScanStats().bytesRead).toBe(after.bytesRead)
+      const reset = (n: number) => {
+        writeFileSync(log(a), tokens(20, n))
+        utimesSync(log(a), 1000, 1000)
+        expect(loadCodexSubagentUsage(root, parent)[a].input).toBe(n - 5)
+      }
+      reset(25)
+      renameSync(log(a), log(a) + '.old')
+      reset(35)
+      writeFileSync(log(a), tokens(20, 45))
+      expect(loadCodexSubagentUsage(root, parent)[a].input).toBe(40)
+      writeFileSync(log(a, 2), tokens(30, 90))
+      expect((await loadCodexSubagentUsageAsync(root, parent))[a].input).toBe(85)
+    })
+    it('关闭增量缓存时同步与异步都会重读文件，不改变累计口径', async () => {
+      activity(a, 'started', 10)
+      const body = tokens(4000, 40) + '\n' + tokens(5000, 90)
+      writeFileSync(log(a), body)
+      const baseline = loadCodexSubagentUsage(root, parent)[a]
+      const bytes = codexScanStats().bytesRead
+      vi.stubEnv('PIXELSKY_CODEX_ROLLOUT_CACHE', '0')
+      try {
+        expect(loadCodexSubagentUsage(root, parent)[a]).toEqual(baseline)
+        expect((await loadCodexSubagentUsageAsync(root, parent))[a]).toEqual(baseline)
+        expect(codexScanStats().bytesRead - bytes).toBeGreaterThanOrEqual(2 * Buffer.byteLength(body))
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+    it('同步、异步共用一个在途读取，取消单个观察者不影响其他人，重写中不提交旧进度', async () => {
+      activity(a, 'started', 10)
+      writeFileSync(log(a), ' '.repeat(3 * 1024 * 1024) + '\n' + tokens(10, 40))
+      const controller = new AbortController()
+      const cancelled = loadCodexSubagentUsageAsync(root, parent, controller.signal)
+      const other = loadCodexSubagentUsageAsync(root, parent)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      const bytes = codexScanStats().bytesRead
+      controller.abort()
+      await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
+      writeFileSync(log(a), tokens(20, 90))
+      expect(loadCodexSubagentUsage(root, parent)[a].input).toBe(85)
+      expect((await other)[a].input).toBe(85)
+      expect(codexScanStats().bytesRead - bytes).toBeLessThan(1024 * 1024)
+      expect(codexScanStats().inFlight).toBe(0)
+    })
+    it('最后的观察者撤销后不提交半份索引，文件消失不沿用旧数据，重建后能再次追加', async () => {
+      activity(a, 'started', 10)
+      const body = 'x'.repeat(4 * 1024 * 1024) + '\n' + tokens(10, 40)
+      writeFileSync(log(a), body)
+      const stop = new AbortController()
+      const reading = loadCodexSubagentUsageAsync(root, parent, stop.signal)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      stop.abort()
+      await expect(reading).rejects.toMatchObject({ name: 'AbortError' })
+      const before = codexScanStats()
+      expect(before.inFlight).toBe(0)
+      expect(loadCodexSubagentUsage(root, parent)[a].input).toBe(35)
+      expect(codexScanStats().bytesRead - before.bytesRead).toBeGreaterThanOrEqual(Buffer.byteLength(body))
+      rmSync(log(a))
+      expect(await loadCodexSubagentUsageAsync(root, parent)).toEqual({})
+      writeFileSync(log(a), tokens(20, 60))
+      expect(loadCodexSubagentUsage(root, parent)[a].input).toBe(55)
+      const invalidated = codexScanStats().invalidated
+      writeFileSync(log(a), tokens(20, 70) + '\n' + '{}\n'.repeat(100))
+      expect(loadCodexSubagentUsage(root, parent)[a].input).toBe(65)
+      expect(codexScanStats().invalidated).toBeGreaterThan(invalidated)
+    })
+    it('残行计入缓存上限，淘汰后完整重建', async () => {
+      activity(a, 'started', 10)
+      const before = codexScanStats()
+      const body = 'x'.repeat(before.partialLimit)
+      for (let i = 10; i < 28; i++) writeFileSync(log(a, i), tokens(i, i) + '\n' + body)
+      expect((await loadCodexSubagentUsageAsync(root, parent))[a].input).toBe(22)
+      const after = codexScanStats()
+      expect(after.cacheBytes).toBeLessThanOrEqual(after.cacheLimit)
+      expect(after.evicted).toBeGreaterThan(before.evicted)
+      expect(loadCodexSubagentUsage(root, parent)[a].input).toBe(22)
+    })
+    it('终端关闭时第一轮异步读取即使还在继续也不再发布其状态', async () => {
+      const { adapter, session } = setup(5000, { env: { CODEX_HOME: root } })
+      const record = { ...host!.open(session.id).record, engineSessionId: parent }
+      activity(a, 'started', 100)
+      appendFileSync(log(parent), 'x'.repeat(3 * 1024 * 1024))
+      const first = adapter.tuiRuns(record, 50, true)
+      const last = adapter.tuiRuns(record, 50, false)
+      expect(await first).toBeNull()
+      expect((await last)?.agents[0].state).toBe('interrupted')
+    })
+    it('纯消息保留完成状态，追加任务以子轮为准，重开和迟到通知不会带回旧结果', async () => {
+      activity(a, 'started', 100)
+      activity(a, 'completed', 200, 'subagent-completed-t1')
+      activity(a, 'interacted', 300)
+      writeFileSync(log(a), childEvent('task_started', 110) + childEvent('task_complete', 200))
+      const check = async (state: string) => {
+        const runs = loadCodexRuns(root, parent)
+        expect(runs.agents).toMatchObject([{ state, toolUseId: 'cx-started', startedAt: 100 }])
+        expect(await loadCodexRunsAsync(root, parent)).toEqual(runs)
+      }
+      await check('completed')
+      activity(a, 'interacted', 400)
+      appendFileSync(log(a), childEvent('task_started', 410, 't2'))
+      expect((await loadCodexRunsAsync(root, parent, 50)).agents[0].state).toBe('running')
+      await check('interrupted')
+      appendFileSync(log(a), childEvent('turn_aborted', 500, 't2'))
+      await check('interrupted')
+      activity(a, 'completed', 510, 'subagent-completed-t1')
+      await check('interrupted')
+      activity(a, 'interacted', 600)
+      appendFileSync(log(a), childEvent('task_started', 610, 't3') + childEvent('task_complete', 700, 't3'))
+      await check('completed')
+      expect(loadCodexRuns(root, parent).agents[0].durationMs).toBe(600)
+    })
+    it('终端轮询在父日志不动时跟进子日志完成、中断和轮转，任务结束后停止检查', async () => {
+      const { adapter, session } = setup(5000, { env: { CODEX_HOME: root } })
+      const record = { ...host!.open(session.id).record, engineSessionId: parent }
+      const poll = async (live = true) => (await adapter.tuiRuns(record, 50, live))?.agents.map(x => x.state)
+      activity(a, 'started', 100)
+      activity(b, 'started', 110)
+      writeFileSync(log(a), childEvent('task_started', 120))
+      writeFileSync(log(b), childEvent('task_started', 130))
+      expect(await poll()).toEqual(['running', 'running'])
+      expect(await poll()).toBeUndefined()
+      appendFileSync(log(a), childEvent('token_count', 170))
+      expect(await poll()).toBeUndefined()
+      appendFileSync(log(a), childEvent('task_complete', 200))
+      expect(await poll()).toEqual(['completed', 'running'])
+      appendFileSync(log(a), '\n')
+      expect(await poll()).toBeUndefined()
+      writeFileSync(log(b, 2), childEvent('turn_aborted', 300))
+      expect(await poll()).toEqual(['completed', 'interrupted'])
+      appendFileSync(log(b, 2), '\n')
+      expect(await poll()).toBeUndefined()
+      expect(await poll(false)).toEqual(['completed', 'interrupted'])
+    })
+  })
+  it('旧版派发后没等结果就插队，重新打开时用子线程自己的最后一轮确认状态', () => {
+    const parent = '01a14092-744d-7183-a67e-8a03c58f3578'
+    const child = '01a14092-744d-7183-a67e-8a03c58f3579'
+    const dir = join(root, 'sessions', '2026', '12', '27')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, `rollout-${parent}.jsonl`),
+      JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          started_at_ms: 100,
+          item: {
+            type: 'CollabAgentToolCall',
+            id: 's1',
+            tool: 'spawn_agent',
+            status: 'completed',
+            receiver_thread_ids: [child],
+            agents_states: { [child]: 'pending_init' },
+            prompt: '任务',
+          },
+        },
+      }),
+    )
+    const log = join(dir, `rollout-${child}.jsonl`)
+    const event = (type: string) => JSON.stringify({ type: 'event_msg', payload: { type } }) + '\n'
+    writeFileSync(log, event('task_started') + event('task_complete'))
+    expect(loadCodexRuns(root, parent).agents).toMatchObject([
+      { state: 'completed', prompt: '任务', toolUseId: 'cx-s1' },
+    ])
+    appendFileSync(log, event('task_started') + event('turn_aborted'))
+    expect(loadCodexRuns(root, parent).agents[0].state).toBe('interrupted')
   })
   it('重新打开会话：从线程的各段 rollout 还原子智能体追踪', () => {
     const thread = '01a14092-744d-7183-a67e-8a03c58f3578',

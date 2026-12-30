@@ -1,4 +1,5 @@
 // 像素星空会话：一个会话一个 `pixelsky --mode rpc` 子进程（docs/own-cli.md §4.1）
+import { TurnWaiters } from '../turn-waiters'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { delimiter, dirname } from 'node:path'
@@ -448,7 +449,7 @@ export class PixelSession implements EngineSession {
   private readonly guidance: string[] = []
   private promptUserSeen = false
   private translator: PixelTranslator
-  private turnWaiters: Array<() => void> = []
+  private readonly turnWaiters = new TurnWaiters()
   /** 会话里的 MCP 服务器：命令行状态变了自己推（setStatus），不用轮询 */
   private readonly mcpReporter: McpReporter
   /** 等 /pixelsky-mcp 操作结果的（按发送顺序），值是报错，成功为空 */
@@ -1190,7 +1191,7 @@ export class PixelSession implements EngineSession {
     }
     // 等它报完 agent_settled 再结束这一轮，不然那条事件会落到下一轮头上；一直不报（还没开始跑）就结束进程，
     // 免得它准备完又自己跑起来
-    if (this.active === active && !(await this.waitTurnEnd(5_000))) proc.kill()
+    if (this.active === active && !(await this.turnWaiters.wait(5_000))) proc.kill()
     throw new Error(reason)
   }
 
@@ -1896,9 +1897,7 @@ export class PixelSession implements EngineSession {
       error,
       usage: this.translator.turnUsage(Date.now() - active.started),
     })
-    const waiters = this.turnWaiters
-    this.turnWaiters = []
-    for (const w of waiters) w()
+    this.turnWaiters.finish()
     this.syncFile()
     // 换了要换进程的模型（网关注册的不一样）：目标不能用旧进程、旧模型接着做
     const stale = this.goalState?.status === 'active' && this.restartsForModel(this.ctx.record().model)
@@ -1922,22 +1921,6 @@ export class PixelSession implements EngineSession {
     this.translator.stopOmpAgents()
     this.setGoal(null, false)
     this.closing = this.fileSync.then(() => proc.close())
-  }
-
-  /** 等当前一轮结束，超时返回 false */
-  private waitTurnEnd(timeoutMs: number): Promise<boolean> {
-    if (!this.active) return Promise.resolve(true)
-    return new Promise(resolve => {
-      const timer = setTimeout(() => {
-        this.turnWaiters = this.turnWaiters.filter(w => w !== done)
-        resolve(false)
-      }, timeoutMs)
-      const done = (): void => {
-        clearTimeout(timer)
-        resolve(true)
-      }
-      this.turnWaiters.push(done)
-    })
   }
 
   async interrupt(opts?: InterruptOptions): Promise<void> {
@@ -2027,7 +2010,7 @@ export class PixelSession implements EngineSession {
       return
     }
     // agent_settled(aborted) 通常紧跟其后；最多再等 5 秒，超时才强制结束进程
-    if (this.active && !(await this.waitTurnEnd(5_000))) {
+    if (this.active && !(await this.turnWaiters.wait(5_000))) {
       this.proc?.kill()
       this.finish('interrupted', null)
     }

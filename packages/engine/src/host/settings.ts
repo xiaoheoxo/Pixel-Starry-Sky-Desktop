@@ -761,7 +761,7 @@ export class HostSettings {
         rt.idleTimer = null
         const s = rt.session!
         rt.session = null
-        return s.close().catch(() => undefined)
+        return this.ctx.m.history.hold(rt.snapshot.record.id, () => s.close()).catch(() => undefined)
       }),
     )
   }

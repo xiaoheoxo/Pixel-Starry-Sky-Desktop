@@ -192,7 +192,11 @@ export class HostCheckpoints {
   }
 
   /** 拍快照，成功时清掉连续超时的计数；失败、磁盘快满返回 null */
-  private async capture(id: string, state: State): Promise<string | null> {
+  private capture(id: string, state: State): Promise<string | null> {
+    return this.ctx.m.history.hold(id, () => this.captureTree(id, state))
+  }
+
+  private async captureTree(id: string, state: State): Promise<string | null> {
     if (await this.diskLow()) return null
     try {
       // 排在前面的拍完可能已经停用（超过大小删了仓库）、连续超时或在退出：排到时不再拍，免得把删掉的仓库又建起来
@@ -361,7 +365,7 @@ export class HostCheckpoints {
     state.data.turns[itemId] = entry
     this.save(id, state)
     if (!this.capturable(id)) return
-    void (async () => {
+    void this.ctx.m.history.hold(id, async () => {
       const after = await this.capture(id, state)
       if (!after) return
       try {
@@ -376,7 +380,7 @@ export class HostCheckpoints {
       } catch (err) {
         this.failed(id, err)
       }
-    })()
+    })
   }
 
   /** 这条消息有开始前的快照 */

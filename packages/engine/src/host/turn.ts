@@ -344,6 +344,7 @@ export class HostTurn {
       autoVisuals,
       record: () => ({ ...m.sessions.runtime(id).snapshot.record, ...(m.sessions.runtime(id).execution ?? {}) }),
       emit: e => {
+        if (this.ctx.runtimes.get(id) !== rt) return
         // 表格只在回答完成后增强，沿用这一轮启动时的选择。独立的可视化围栏始终可显示。
         if (e.type === 'item_completed' && e.item.kind === 'assistant' && e.item.text.includes('|'))
           e = { ...e, item: { ...e.item, visualTables: rt.turn?.autoVisuals ?? autoVisuals } }
@@ -613,7 +614,7 @@ export class HostTurn {
     return adapter.subagentTranscript(record, agentId)
   }
 
-  subagentUsage(id: string): Record<string, SubagentUsage> {
+  subagentUsage(id: string): Record<string, SubagentUsage> | Promise<Record<string, SubagentUsage>> {
     const { record, runs } = this.ctx.m.sessions.runtime(id).snapshot
     return this.ctx.adapters[record.engine]?.subagentUsage?.(record, runs.agents) ?? {}
   }

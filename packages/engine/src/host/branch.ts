@@ -6,6 +6,7 @@ import {
   messageWithFiles,
   normalizeSessionTitle,
   SESSION_TITLE_LIMIT,
+  sideHistory,
   validateFiles,
   validateImages,
 } from '@pixelsky/protocol'
@@ -88,6 +89,11 @@ export class HostBranch {
   private readonly sideQuestions = new Map<string, AbortController>()
 
   constructor(private readonly ctx: HostContext) {}
+
+  historyProtection(id: string): 'undo' | 'busy' | undefined {
+    if (this.undo.has(id)) return 'undo'
+    if (this.sideQuestions.has(id)) return 'busy'
+  }
 
   private userItem(id: string, userItemId: string): { index: number; target: UserItem } {
     const rt = this.ctx.m.sessions.runtime(id)
@@ -721,7 +727,7 @@ export function sidePrompt(question: string, history: SideTurn[], canLook = fals
       : '（旁聊：用户就上面的对话顺便问一个问题。这段问答不会进入主对话。你不能使用任何工具，请直接、简短地回答，用用户提问的语言。）',
     inlineVisualPrompt(autoVisuals),
   ]
-  for (const turn of history.slice(-10)) lines.push('', `问：${turn.question}`, `答：${turn.answer}`)
+  for (const turn of sideHistory(history)) lines.push('', `问：${turn.question}`, `答：${turn.answer}`)
   lines.push('', `问：${question || '（看附带的图片或文件）'}`)
   return lines.join('\n')
 }

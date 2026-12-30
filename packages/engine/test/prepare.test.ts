@@ -135,6 +135,34 @@ describe('宿主 prepare', () => {
     }
   })
 
+  it('删除失败重试打开时，旧分块读取的结果不能写回或清掉新请求', async () => {
+    const t = await saved()
+    const pending: Array<() => void> = []
+    const load = vi
+      .spyOn(t.store, 'loadItemsAsync')
+      .mockImplementation(() => new Promise(resolve => pending.push(() => resolve({ items: [], bytes: 0 }))))
+    vi.spyOn(t.store, 'deleteSession').mockImplementationOnce(() => {
+      throw new Error('占用中')
+    })
+    try {
+      const old = t.host.prepare(t.id)
+      await expect(t.host.deleteSession(t.id)).rejects.toThrow('占用中')
+      const retry = t.host.prepare(t.id)
+      pending[0]()
+      await old
+      expect(t.runtimes.size).toBe(0)
+      expect(t.host.prepare(t.id)).toBe(retry)
+      expect(load).toHaveBeenCalledTimes(2)
+      pending[1]()
+      await retry
+      expect(t.host.openSession(t.id).snapshot.items[0].id).toBe('u1')
+      await t.host.deleteSession(t.id)
+      expect(t.runtimes.size).toBe(0)
+    } finally {
+      await t.host.shutdown()
+    }
+  })
+
   it('读的间隙里追加的（没载入时加提示、补录）读进来，位置也记上', async () => {
     const t = await saved()
     try {

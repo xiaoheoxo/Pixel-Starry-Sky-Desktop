@@ -14,17 +14,20 @@ export class HostQuery {
 
   search(value: unknown, signal?: AbortSignal) {
     const { ctx } = this
-    return searchSessions(
-      {
-        dataDir: ctx.store.dir,
-        records: [...ctx.records.values()],
-        projects: ctx.m.projects.projects(),
-        liveItems: id => ctx.runtimes.get(id)?.snapshot.items,
-        body: (id, item) => ctx.store.body(id, item),
-        exists: id => ctx.records.has(id),
-      },
-      searchQuery(value),
-      signal,
+    // 扫描时每 128 项让出一次事件循环，整个读取期间仍需按行索引还原长输出。
+    return ctx.m.history.hold(null, () =>
+      searchSessions(
+        {
+          dataDir: ctx.store.dir,
+          records: [...ctx.records.values()],
+          projects: ctx.m.projects.projects(),
+          liveItems: id => ctx.runtimes.get(id)?.snapshot.items,
+          body: (id, item) => ctx.store.body(id, item),
+          exists: id => ctx.records.has(id),
+        },
+        searchQuery(value),
+        signal,
+      ),
     )
   }
 

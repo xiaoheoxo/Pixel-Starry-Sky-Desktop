@@ -25,6 +25,7 @@ import type { HostBranch } from './branch'
 import type { HostCheckpoints } from './checkpoints'
 import type { HostGuard } from './guard'
 import type { HostHandoff } from './handoff'
+import type { HostHistory } from './history'
 import type { HostLogin } from './login'
 import type { HostNative } from './native'
 import type { HostProjects } from './projects'
@@ -41,6 +42,10 @@ import type { NodeRuntime } from '../npm'
 export interface EngineHostOptions {
   /** 远程宿主跟随当前桌面的可视化偏好，不写入远端机器。 */
   autoVisuals?: () => boolean
+  /** 当前所有读者的引用总数。缺少登记或数量未知时保留，只有明确的 0 才能释放历史。 */
+  historyReferences?: (id: string) => number | undefined
+  /** 无引用会话的条目与行索引预算，false 仅统计。 */
+  historyBudget?: false | { highBytes?: number; lowBytes?: number; minIdleMs?: number }
   claudeGuard?: (env: NodeJS.ProcessEnv) => Promise<void>
   /** 本机的系统代理（http://主机:端口）：补给引擎进程（env.ts systemProxyEnv）；远程机器上不传 */
   systemProxy?: (engine: EngineId) => string | null
@@ -140,6 +145,10 @@ export interface TurnTrack {
 
 export interface Runtime {
   liveOutput?: LiveOutput
+  historyUsedAt: number
+  /** 内存有新文字、还没等到完整条目写盘。 */
+  unsavedItems?: Set<string>
+  unsavedQueue?: boolean
   /** 最后一次作数的上下文占用：进程退出、重开后接着显示它（events.ts 的 keepContext）；压缩、换模型后清掉 */
   lastContext?: ContextWindow | null
   inspectingContext?: boolean
@@ -195,6 +204,7 @@ export interface Runtime {
 }
 
 export interface HostModules {
+  history: HostHistory
   guard: HostGuard
   settings: HostSettings
   projects: HostProjects

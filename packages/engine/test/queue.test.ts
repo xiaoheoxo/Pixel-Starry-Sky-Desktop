@@ -148,6 +148,47 @@ describe('消息队列：调度与恢复', () => {
     expect(adapter.sessions.at(-1)!.inputs.at(-1)?.text).toBe('普通消息')
     expect(resumed.item(record.id, 'next')).not.toHaveProperty('origin')
   })
+
+  it('只核对指定会话的发送编号，移出队列后返回接收或撤回回执，不带消息内容', async () => {
+    const { host, adapter, record, send } = setup()
+    const other = host.createSession({ projectId: record.projectId })
+    host.open(other.id)
+    await send('a', '正文')
+    await until(() => !!adapter.sessions[0]?.active)
+    await send('b', '排队原文')
+    expect(host.sendStatus(record.id, 'a')).toEqual({ queueId: 'a', status: 'running' })
+    expect(host.sendStatus(record.id, 'b')).toEqual({ queueId: 'b', status: 'queued' })
+    expect(host.sendStatus(record.id, 'missing')).toBeNull()
+    expect(host.sendStatus(other.id, 'a')).toBeNull()
+    host.cancelQueued(record.id, 'b')
+    adapter.sessions[0].finish()
+    expect(host.sendStatus(record.id, 'a')).toEqual({ queueId: 'a', status: 'accepted' })
+    expect(host.sendStatus(record.id, 'b')).toEqual({ queueId: 'b', status: 'cancelled' })
+    expect(host.sendStatus(other.id, 'b')).toBeNull()
+  })
+
+  it('核对不会加载历史会话，打开后只查最近 256 条回执，同编号以队列为准', async () => {
+    const { host, adapter, record, send } = setup()
+    await send('q256')
+    await until(() => !!adapter.sessions[0]?.active)
+    adapter.sessions[0].finish('failed')
+    await host.shutdown()
+    const dataDir = join(root, 'data')
+    const store = new Store(dataDir)
+    store.saveQueue(record.id, {
+      ...store.loadQueue(record),
+      receipts: Array.from({ length: 257 }, (_, i) => ({ queueId: `q${i}`, status: 'accepted' })),
+    })
+    const resumed = new EngineHost({ dataDir, adapters: { claude: adapter }, emit() {} })
+    hosts.push(resumed)
+    expect(resumed.sendStatus(record.id, 'q256')).toBeNull()
+    expect(resumed.loaded(record.id)).toBeNull()
+    resumed.open(record.id)
+    expect(resumed.sendStatus(record.id, 'q0')).toBeNull()
+    expect(resumed.sendStatus(record.id, 'q1')).toEqual({ queueId: 'q1', status: 'accepted' })
+    expect(resumed.sendStatus(record.id, 'q256')).toEqual({ queueId: 'q256', status: 'failed' })
+  })
+
   it('纯图片入队、失败后保留、重启恢复与撤回均不丢图片，搜索不索引 Base64', async () => {
     const { host, adapter, record } = setup()
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='
@@ -358,8 +399,10 @@ describe('消息队列：调度与恢复', () => {
     const snapshot = host.open(record.id)
     session.ctx.emit({ type: 'flags', flags: { ...snapshot.flags, steerAvailable: true } })
     await host.steerQueued(record.id, 'b', snapshot.turnId!)
+    expect(host.sendStatus(record.id, 'b')?.status).toBe('delivering')
     session.finish()
     session.ctx.emit({ type: 'input_ack', id: 'b', state: 'uncertain' })
+    expect(host.sendStatus(record.id, 'b')?.status).toBe('uncertain')
     const after = host.open(record.id)
     expect(after.state).toBe('idle')
     expect(after.queue.find(q => q.id === 'b')?.status).toBe('uncertain')
@@ -888,6 +931,7 @@ describe('消息队列：空闲时直接发送不算排队', () => {
     await send('a')
     await until(() => host.open(record.id).queue[0]?.status === 'dispatching')
     expect(host.open(record.id).queue[0]).toMatchObject({ id: 'a', direct: true })
+    expect(host.sendStatus(record.id, 'a')?.status).toBe('dispatching')
     await send('b')
     expect(host.open(record.id).queue.find(q => q.id === 'b')?.direct).toBeUndefined()
     adapter.beforeInfo = null

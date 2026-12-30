@@ -330,6 +330,7 @@ export {
 } from './usage'
 export type { CostState, TimeWindow } from './usage'
 export { EMPTY_FLAGS, emptySnapshot, reduce, settle } from './reduce'
+export { sideHistory } from './sideHistory'
 export { CUT_EDGE, CUT_OVER, cutItem, withBodies } from './itemCut'
 export {
   BROWSER_TOOLS_LEVELS,
@@ -438,6 +439,17 @@ export {
   isSubagentBox,
 } from './turnFold'
 export type { TurnEntry, ProcessSummary, FoldOptions } from './turnFold'
+export {
+  EMPTY_DRAFT as EMPTY_QUESTION_DRAFT,
+  canWriteIn,
+  displayLabel as displayQuestionLabel,
+  draftAnswer,
+  isRecommended as isQuestionRecommended,
+  pickOption,
+  recommendedAnswers,
+  toggleOther,
+  type QuestionDraft,
+} from './questionDraft'
 export { backgroundAgents } from './backgroundAgents'
 export type { BackgroundAgentRef } from './backgroundAgents'
 export type {

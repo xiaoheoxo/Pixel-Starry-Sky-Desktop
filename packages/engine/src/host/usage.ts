@@ -146,6 +146,13 @@ export class HostUsage {
       }
   }
 
+  pendingForHistory(id: string): boolean {
+    const prefix = id + ':'
+    for (const key of this.settlements.keys()) if (key.startsWith(prefix)) return true
+    for (const key of this.platformRequests.keys()) if (key.startsWith(prefix)) return true
+    return false
+  }
+
   /** 这一轮经平台网关发过请求（引擎没报用量也要记一行待结算） */
   hasPlatformRequests(id: string, turnId: string): boolean {
     const rt = this.ctx.runtimes.get(id),

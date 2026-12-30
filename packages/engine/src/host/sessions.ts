@@ -51,6 +51,15 @@ export class HostSessions {
 
   /** prepare 进行中的分块读 */
   private readonly preparing = new Map<string, Promise<void>>()
+  private readonly deleting = new Set<string>()
+
+  get loading(): number {
+    return this.preparing.size
+  }
+
+  transitioning(id: string): boolean {
+    return this.deleting.has(id) || this.preparing.has(id) || this.tuiBusy.has(id)
+  }
 
   /** 终端模式里在干活的会话（主进程报，§5.6） */
   readonly tuiBusy = new Set<string>()
@@ -175,7 +184,7 @@ export class HostSessions {
     // 关之前记下来：关的时候引擎会把列表清空
     const tasks = rt.snapshot.tasks
     const count = tasks.length || (rt.snapshot.background ?? 0)
-    await session.close(opts)
+    await this.ctx.m.history.hold(id, () => session.close(opts))
     if (!count || !ENGINES[engine].caps.backgroundTasks) return
     const names = tasks.map(t => t.description.trim() || t.kind).join('、') || '后台子智能体'
     log.info('换进程时结束了后台任务', { sessionId: id, why, count })
@@ -193,8 +202,13 @@ export class HostSessions {
   /** 会话的运行时；第一次访问时从磁盘读条目和队列，并排期续跑未完成的结算 */
   runtime(id: string): Runtime {
     const { ctx } = this
+    // 中断流程仍需访问原运行时。摘掉以后，即使 close 还没结束也不能再建。
     const rt = ctx.runtimes.get(id)
-    if (rt) return rt
+    if (rt) {
+      rt.historyUsedAt = Date.now()
+      return rt
+    }
+    if (this.deleting.has(id)) throw new Error('正在处理这个会话，请稍后重试')
     const record = ctx.records.get(id)
     if (!record) throw new Error('会话不存在')
     return this.build(record, ctx.store.loadItems(id))
@@ -202,30 +216,41 @@ export class HostSessions {
 
   /**
    * 打开前先分块读条目、不卡主进程（docs/session-memory.md 第 4 期），读完建运行时；已载入的直接返回，同一会话同时只读一次。
-   * 读的期间别的同步调用建了运行时就丢掉读到的；文件大小和读到的对不上（期间被追加、换掉）就同步重读
+   * 期间别的同步调用建了运行时就丢掉读到的；文件版本变化（期间被追加、换掉）就同步重读
    */
   prepare(id: string): Promise<void> {
     const { ctx } = this
-    if (ctx.runtimes.has(id)) return Promise.resolve()
+    if (this.deleting.has(id)) return Promise.reject(new Error('正在处理这个会话，请稍后重试'))
+    if (ctx.runtimes.has(id)) {
+      this.runtime(id)
+      return Promise.resolve()
+    }
     const opening = ctx.records.get(id)
     if (!opening) return Promise.reject(new Error('会话不存在'))
     let reading = this.preparing.get(id)
     if (!reading) {
       const { engine, engineSessionId } = opening
+      const version = ctx.store.itemsVersion(id)
+      const current = () => this.preparing.get(id) === reading && !ctx.runtimes.has(id) && ctx.records.has(id)
       const adapter = ctx.adapters[engine]
       // 追踪数据是可选的。异步读取失败时不要在 build 里同步重试同一份大文件。
       const runs = adapter?.loadRunsAsync?.(opening).catch(() => ({ workflows: [], agents: [] }))
-      reading = Promise.all([ctx.store.loadItemsAsync(id), runs])
+      reading = Promise.all([ctx.store.loadItemsAsync(id, undefined, current), runs])
         .then(([{ items, bytes }, prepared]) => {
           // 期间删掉了：交给之后的 openSession 报「会话不存在」
           const record = ctx.records.get(id)
-          if (ctx.runtimes.has(id) || !record) return
+          if (!current() || !record) return
           // 期间追加了条目时只重读条目，避免再同步扫描同一个线程的 rollout。
-          const current = ctx.store.itemsSize(id) === bytes ? items : ctx.store.loadItems(id)
+          const content =
+            ctx.store.itemsVersion(id) === version && ctx.store.itemsSize(id) === bytes
+              ? items
+              : ctx.store.loadItems(id)
           const sameThread = record.engine === engine && record.engineSessionId === engineSessionId
-          this.build(record, current, sameThread ? prepared : undefined)
+          this.build(record, content, sameThread ? prepared : undefined)
         })
-        .finally(() => this.preparing.delete(id))
+        .finally(() => {
+          if (this.preparing.get(id) === reading) this.preparing.delete(id)
+        })
       this.preparing.set(id, reading)
     }
     return reading
@@ -275,6 +300,7 @@ export class HostSessions {
     const lastContext = ctx.store.loadContext(id)
     if (lastContext) snapshot.context = { ...lastContext, stale: false, compacting: false, saved: true }
     const rt: Runtime = {
+      historyUsedAt: Date.now(),
       lastContext,
       snapshot,
       seq: 0,
@@ -290,22 +316,24 @@ export class HostSessions {
       pumpFinished: null,
       sessionMaxRetries: undefined,
     }
+    ctx.m.history.restore(id, rt)
     ctx.runtimes.set(id, rt)
     // The original account and request IDs are persisted, never inferred from the current route.
     queueMicrotask(() => {
-      ctx.m.usage.resumeSettlements(id, snapshot.items)
+      if (ctx.runtimes.get(id) === rt) ctx.m.usage.resumeSettlements(id, snapshot.items)
     })
     return rt
   }
 
   open(id: string): SessionSnapshot {
+    if (this.deleting.has(id)) throw new Error('正在处理这个会话，请稍后重试')
     const { snapshot } = this.runtime(id)
     const queue = visibleQueue(snapshot.queue)
     return queue === snapshot.queue ? snapshot : { ...snapshot, queue }
   }
 
   /**
-   * 按 id 取一条完整条目（截掉的图片数据、长输出从磁盘补回）：已载入的从快照里找，补不回来给截过的那条；
+   * 按 id 取一条完整条目（截掉的图片数据、长输出从磁盘补回）：已载入的从快照里找，补不回来返回 null；
    * 没载入的从磁盘读，不建运行时。没有这一条为 null
    */
   item(id: string, itemId: string): Item | null {
@@ -316,10 +344,11 @@ export class HostSessions {
       return ctx.store.readItem(id, itemId)
     }
     const item = items.findLast(i => i.id === itemId)
-    return item ? (ctx.store.body(id, item) ?? item) : null
+    return item ? ctx.store.body(id, item) : null
   }
 
   openSession(id: string): OpenedSession {
+    if (this.deleting.has(id)) throw new Error('正在处理这个会话，请稍后重试')
     const rt = this.runtime(id)
     // 重启后还标着终端模式：先当作已切回、补轮次（docs/ui/tui-toggle.md §3.4），界面看到标记被清会再接回终端；
     // 补轮次异步做，先清标记让界面显示。位置（mark）在清之前取出来传过去
@@ -720,6 +749,9 @@ export class HostSessions {
     const m = ctx.m
     if (ctx.changingSessions.has(id)) throw new Error('正在处理这个会话，请稍后重试')
     ctx.changingSessions.add(id)
+    this.deleting.add(id)
+    // 让已经开始的异步载入失效，包括删除失败后重新打开的情况。
+    this.preparing.delete(id)
     try {
       m.cache.forget(id)
       m.compaction.forget(id)
@@ -730,6 +762,7 @@ export class HostSessions {
         rt.generation++
         if (rt.idleTimer) clearTimeout(rt.idleTimer)
         if (rt.reconnectTimer) clearTimeout(rt.reconnectTimer)
+        m.history.remember(id, rt)
         ctx.runtimes.delete(id)
         m.approvalRules.forget(id)
         await rt.session?.close()
@@ -737,23 +770,23 @@ export class HostSessions {
       const record = ctx.records.get(id)
       ctx.records.delete(id)
       m.queue.forget(id)
-      // 记录删掉之后：一轮结束时的快照不会再开始，等正在跑的 git 结束再删目录
-      await m.checkpoints.forget(id)
-      // 不用项目的对话：文件夹跟着走。分叉共用 chats/<原会话 ID>，最后一个用它的（含归档）删了才处理
-      const folder =
-        record?.projectId === CHAT_PROJECT_ID &&
-        dirname(record.cwd) === m.projects.chatRoot() &&
-        ![...ctx.records.values()].some(r => r.cwd === record.cwd)
-          ? record.cwd
-          : null
-      let full = false
       try {
-        full = !!folder && readdirSync(folder).length > 0
-      } catch {
-        // 已经不在了
-      }
-      const trash = full ? ctx.opts.trash : undefined
-      try {
+        // 等正在跑的 git 结束后，再按最新的会话列表检查原对话与分叉是否共用目录。
+        await m.checkpoints.forget(id)
+        // 不用项目的对话：文件夹跟着走。分叉共用 chats/<原会话 ID>，最后一个用它的（含归档）删了才处理
+        const folder =
+          record?.projectId === CHAT_PROJECT_ID &&
+          dirname(record.cwd) === m.projects.chatRoot() &&
+          ![...ctx.records.values()].some(r => r.cwd === record.cwd)
+            ? record.cwd
+            : null
+        let full = false
+        try {
+          full = !!folder && readdirSync(folder).length > 0
+        } catch {
+          // 已经不在了
+        }
+        const trash = full ? ctx.opts.trash : undefined
         // 有文件先回收：回收失败就报错、会话放回列表（对话框说的是移到回收站，不能留下找不到的文件夹）
         if (trash)
           await trash(folder!).catch(error => {
@@ -761,6 +794,13 @@ export class HostSessions {
             if (existsSync(folder!)) throw error
           })
         ctx.store.deleteSession(id)
+        m.history.forget(id)
+        if (folder && !trash)
+          try {
+            rmSync(folder, { recursive: true, force: true, maxRetries: 2 })
+          } catch {
+            // 空文件夹被占着之类：留下也无妨
+          }
       } catch (error) {
         // 目录没删掉（被别的程序占着之类）：会话放回列表，可以再删一次，不会变成「会话已不存在」
         if (record) ctx.records.set(id, record)
@@ -768,13 +808,8 @@ export class HostSessions {
       } finally {
         m.events.broadcastSessions()
       }
-      if (folder && !trash)
-        try {
-          rmSync(folder, { recursive: true, force: true, maxRetries: 2 })
-        } catch {
-          // 空文件夹被占着之类：留下也无妨
-        }
     } finally {
+      this.deleting.delete(id)
       ctx.changingSessions.delete(id)
     }
   }

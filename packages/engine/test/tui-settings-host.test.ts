@@ -152,7 +152,9 @@ describe('终端模式里改的模型、强度', () => {
     await host.prepareTui(rec.id)
     const tick = () =>
       (host as unknown as { m: { native: { tuiRunsTick(id: string): Promise<void> } } }).m.native.tuiRunsTick(rec.id)
-    const agent = (state: string) => ({ id: 'a1', label: '查', state, startedAt: Date.now() + 1000 }) as AgentRun
+    // 连续轮询同一任务，跨过毫秒边界也应返回同一个开始时间。
+    const startedAt = Date.now() + 1000
+    const agent = (state: string) => ({ id: 'a1', label: '查', state, startedAt }) as AgentRun
     fake.runs = live => ({ workflows: [], agents: [agent(live ? 'running' : 'stopped')] })
     await tick()
     await tick()

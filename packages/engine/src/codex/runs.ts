@@ -1,9 +1,13 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
 import type { AgentRun, AgentRuns, ContextWindow, EngineEvent, SubagentUsage, UsageCall } from '@pixelsky/protocol'
-import { object, string } from './process'
-import { CodexTranslator, interruptedAgent, tokenCounts } from './translate'
+import { array, object, string } from './process'
+import { rolloutCounts, type CodexDispatch } from './rollout-index'
+import { fileStamp, readRollouts, readRolloutsAsync, type Rollouts } from './rollout-reader'
+export { rolloutCounts, type CodexDispatch, codexChildUsage } from './rollout-index'
+export { codexScanStats } from './rollout-reader'
+import { CodexTranslator, interruptedAgent, pendingAgent } from './translate'
 
 const DAY = 86_400_000
 
@@ -42,13 +46,12 @@ export function findCodexRollouts(codexHome: string, threadId: string): string[]
 // 按字节找换行。只解码追踪事件，工具输出里的整张图片不进入字符串。
 // 不保留超大行的前缀，跨块时等到下一个换行再恢复。单个追踪事件通常只有几百字节。
 const BLOCK = 1024 * 1024
-const ACTIVITY = Buffer.from('SubAgentActivity')
 const REQUEST = Buffer.from('"token_usage_record"')
 const COUNT = Buffer.from('"token_count"')
 const RESPONSE_ITEM = Buffer.from('"response_item"')
 const ITEM_COMPLETED = Buffer.from('"item_completed"')
 const STATUS = Buffer.from('"status"')
-function* rolloutBlocks(file: string, mode: 'all' | 'activity' | 'tokens'): Generator<string[]> {
+function* tokenBlocks(file: string): Generator<string[]> {
   const fd = openSync(file, 'r')
   try {
     const buf = Buffer.allocUnsafe(BLOCK)
@@ -69,14 +72,12 @@ function* rolloutBlocks(file: string, mode: 'all' | 'activity' | 'tokens'): Gene
         }
         if (pending) {
           const row = pending.length ? Buffer.concat([pending, slice]) : slice
-          if (mode === 'tokens') {
-            // 响应项与用量之间可能插入工具完成通知。遇到新输入、其他事件或超大行就断开关联。
-            const request = row.includes(REQUEST)
-            if (request && previousItem) lines.push(previousItem)
-            if (request || row.includes(COUNT)) lines.push(row.toString('utf8'))
-            if (!row.includes(ITEM_COMPLETED))
-              previousItem = row.includes(RESPONSE_ITEM) && row.includes(STATUS) ? row.toString('utf8') : undefined
-          } else if (mode === 'all' || row.includes(ACTIVITY)) lines.push(row.toString('utf8'))
+          // 响应项与用量之间可能插入工具完成通知。遇到新输入、其他事件或超大行就断开关联。
+          const request = row.includes(REQUEST)
+          if (request && previousItem) lines.push(previousItem)
+          if (request || row.includes(COUNT)) lines.push(row.toString('utf8'))
+          if (!row.includes(ITEM_COMPLETED))
+            previousItem = row.includes(RESPONSE_ITEM) && row.includes(STATUS) ? row.toString('utf8') : undefined
         } else previousItem = undefined
         pending = Buffer.alloc(0)
         start = end + 1
@@ -89,43 +90,30 @@ function* rolloutBlocks(file: string, mode: 'all' | 'activity' | 'tokens'): Gene
   }
 }
 
-function* rolloutLines(file: string, activityOnly: boolean): Generator<string> {
-  for (const block of rolloutBlocks(file, activityOnly ? 'activity' : 'all')) yield* block
-}
-
-function* activities(codexHome: string, threadId: string): Generator<string[]> {
-  for (const file of findCodexRollouts(codexHome, threadId)) {
-    try {
-      yield* rolloutBlocks(file, 'activity')
-    } catch {
-      // 轮转时被移走的一段不影响其它段。
-    }
-  }
-}
-
 /** since：终端模式里还开着（docs/ui/tui-toggle.md §13.3），切过去之后派的没结束就是在跑 */
-export async function loadCodexRunsAsync(codexHome: string, threadId: string, since?: number): Promise<AgentRuns> {
-  const tracker = runTracker()
-  for (const block of activities(codexHome, threadId)) {
-    tracker.accept(block)
-    await yieldTurn()
-  }
-  return tracker.finish(since)
+export function loadCodexRunsAsync(
+  codexHome: string,
+  threadId: string,
+  since?: number,
+  pending?: Map<string, string>,
+): Promise<AgentRuns> {
+  return readRolloutsAsync(runsFor(codexHome, threadId, since, pending))
 }
 
 export function loadCodexRuns(codexHome: string, threadId: string): AgentRuns {
-  const tracker = runTracker()
-  for (const block of activities(codexHome, threadId)) tracker.accept(block)
-  return tracker.finish()
+  return readRollouts(runsFor(codexHome, threadId))
 }
 
-/** 重新打开会话时从 rollout 还原子智能体追踪（rollout 里字段是 snake_case） */
-function runTracker() {
+function* runsFor(
+  home: string,
+  threadId: string,
+  since = Infinity,
+  pending?: Map<string, string>,
+): Rollouts<AgentRuns> {
   const agents = new Map<string, AgentRun>()
   const translator = new CodexTranslator((_: EngineEvent) => {}, undefined, agents)
   function accept(lines: string[]) {
     for (const line of lines) {
-      if (!line.includes('SubAgentActivity')) continue
       let entry: unknown
       try {
         entry = JSON.parse(line)
@@ -134,15 +122,48 @@ function runTracker() {
       }
       const payload = object(object(entry).payload),
         item = object(payload.item)
-      if (object(entry).type !== 'event_msg' || payload.type !== 'item_completed' || item.type !== 'SubAgentActivity')
+      if (object(entry).type !== 'event_msg' || payload.type !== 'item_completed') continue
+      // v1 用 CollabAgentToolCall，派出后主线程可能没再 wait。恢复时从子线程末尾补真实结果。
+      if (item.type === 'CollabAgentToolCall') {
+        const ids = array(item.receiver_thread_ids)
+          .map(string)
+          .filter(id => id && (item.tool === 'spawn_agent' || agents.has(id)))
+        if (!ids.length) continue
+        const states = object(item.agents_states)
+        translator.item(
+          {
+            ...item,
+            type: 'collabAgentToolCall',
+            receiverThreadIds: ids,
+            agentsStates: Object.fromEntries(
+              ids.map(id => {
+                const status = states[id]
+                return [id, { status: string(status) || Object.keys(object(status))[0] }]
+              }),
+            ),
+          },
+          true,
+          false,
+        )
+        for (const id of ids) {
+          const agent = agents.get(id)
+          if (agent && item.tool === 'spawn_agent' && typeof payload.started_at_ms === 'number')
+            agents.set(id, { ...agent, startedAt: payload.started_at_ms })
+        }
         continue
-      const startedAt = typeof payload.started_at_ms === 'number' ? payload.started_at_ms : null,
+      }
+      if (item.type !== 'SubAgentActivity') continue
+      const startedAt =
+          typeof payload.started_at_ms === 'number'
+            ? payload.started_at_ms
+            : Date.parse(string(object(entry).timestamp)) || null,
         agentId = string(item.agent_thread_id),
         prior = agents.get(agentId)
       translator.subagent(
         {
           id: item.id,
           kind: item.kind,
+          status: item.status,
           agentThreadId: agentId,
           agentPath: item.agent_path,
           model: item.model,
@@ -155,34 +176,71 @@ function runTracker() {
       const begun = prior?.startedAt ?? startedAt
       agents.set(agentId, {
         ...agent,
-        ...(item.kind === 'interrupted' && { state: 'interrupted' }),
         startedAt: begun,
-        durationMs: agent.state === 'completed' ? Math.max(0, startedAt - begun) : 0,
+        lastAt: item.kind === 'interacted' ? startedAt : prior?.lastAt,
+        durationMs:
+          item.kind === 'interacted'
+            ? (prior?.durationMs ?? 0)
+            : agent.state === 'running'
+              ? 0
+              : Math.max(0, startedAt - begun),
       })
     }
   }
-  function finish(since = Infinity): AgentRuns {
-    // 从磁盘读回来的会话没有活着的子进程：还停在 running 的子智能体不会再有后续，标成已中断（与 Claude 侧把没结束的工具标中断一致）
-    return {
-      workflows: [],
-      agents: [...agents.values()].map(a => (a.startedAt >= since ? a : interruptedAgent(a))),
+
+  for (const file of rolloutsOf(home, threadId, true)) {
+    const index = yield file
+    // 轮询必须在下一次重试失败的读取，不能把未读到的状态标成已确认。
+    if (!index && pending) throw new Error('Codex 主线程记录暂时不可读')
+    if (index) accept(index.activities)
+  }
+  for (const agent of agents.values()) {
+    // interacted 可能只是发消息，也可能启动新一轮。旧的完成通知不能替新一轮收尾。
+    if (!pendingAgent(agent) && agent.lastAt === undefined) continue
+    const stamp = pending && rolloutStamp(home, agent.id)
+    const latest = yield* childOutcome(home, agent, !!pending)
+    if (latest.startedAt < since) agents.set(agent.id, interruptedAgent(latest))
+    else {
+      if (stamp !== undefined && pendingAgent(latest)) pending?.set(agent.id, stamp)
+      agents.set(agent.id, latest)
     }
   }
-  return { accept, finish }
+  return { workflows: [], agents: [...agents.values()] }
 }
 
 /** 找过的 rollout 文件：目录树大，按线程记下，隔一会儿才重找（接着跑的线程会多出新的一段） */
-const rolloutLists = new Map<string, { at: number; files: string[] }>()
+const rolloutLists = new Map<string, { at: number; files: string[]; dirTime: string }>()
 const ROLLOUT_RESCAN_MS = 60_000
 const LIST_CACHE = 512
 
-function rolloutsOf(codexHome: string, threadId: string, now = Date.now()): string[] {
+function rolloutsOf(codexHome: string, threadId: string, watch = false): string[] {
+  const now = Date.now()
   const key = codexHome + '|' + threadId
   const hit = rolloutLists.get(key)
-  if (hit && hit.files.length && now - hit.at < ROLLOUT_RESCAN_MS) return hit.files
+  // 终端里的线程可能在同一天新开一段。目录未变时继续复用清单。
+  const dirTime = (files: string[]): string => {
+    if (!files.length) return ''
+    const latest = dirname(files.at(-1)!)
+    const today = new Date(now)
+    const current = join(
+      codexHome,
+      'sessions',
+      String(today.getFullYear()),
+      String(today.getMonth() + 1).padStart(2, '0'),
+      String(today.getDate()).padStart(2, '0'),
+    )
+    return [...new Set([latest, current])]
+      .map(dir => {
+        const stat = statSync(dir, { bigint: true, throwIfNoEntry: false })
+        return stat && fileStamp(stat)
+      })
+      .join()
+  }
+  if (hit && hit.files.length && now - hit.at < ROLLOUT_RESCAN_MS && (!watch || hit.dirTime === dirTime(hit.files)))
+    return hit.files
   const files = findCodexRollouts(codexHome, threadId)
   rolloutLists.delete(key)
-  rolloutLists.set(key, { at: now, files })
+  rolloutLists.set(key, { at: now, files, dirTime: dirTime(files) })
   while (rolloutLists.size > LIST_CACHE) rolloutLists.delete(rolloutLists.keys().next().value!)
   return files
 }
@@ -190,11 +248,6 @@ function rolloutsOf(codexHome: string, threadId: string, now = Date.now()): stri
 /** 读过的文件：大小和修改时间没变就用上次的结果 */
 const parsed = new Map<string, { size: number; mtimeMs: number; value: unknown }>()
 const PARSED_CACHE = 2048
-
-function cachedRead<T>(file: string, read: (text: Iterable<string>) => T, activityOnly = false): T | null {
-  const key = (activityOnly ? 'children:' : 'usage:') + file
-  return cachedFile(file, key, () => read(rolloutLines(file, activityOnly)))
-}
 
 function cachedFile<T>(file: string, key: string, read: () => T): T | null {
   let stat: { size: number; mtimeMs: number }
@@ -217,16 +270,8 @@ function cachedFile<T>(file: string, key: string, read: () => T): T | null {
   return value
 }
 
-/** rollout 里的用量字段是 snake_case，换成 app-server 的写法再交给 tokenCounts（输入减掉缓存读写，四项互不包含） */
-export function rolloutCounts(raw: unknown): ReturnType<typeof tokenCounts> {
-  const u = object(raw)
-  return tokenCounts({
-    inputTokens: u.input_tokens,
-    cachedInputTokens: u.cached_input_tokens,
-    cacheWriteInputTokens: u.cache_write_input_tokens,
-    outputTokens: u.output_tokens,
-    totalTokens: u.total_tokens,
-  })
+export function codexDispatches(home: string, parent: string, agentId: string): Promise<CodexDispatch[]> {
+  return readRolloutsAsync(messagesFor(home, parent, agentId))
 }
 
 interface RecordedCall extends UsageCall {
@@ -267,7 +312,7 @@ async function readCalls(file: string, threadId: string): Promise<RecordedCall[]
   const responses: RecordedCall[] = []
   const fallback: RecordedCall[] = []
   try {
-    for (const lines of rolloutBlocks(file, 'tokens')) {
+    for (const lines of tokenBlocks(file)) {
       for (const [index, line] of lines.entries()) {
         if (!line.includes('"token_usage_record"') && !line.includes('"token_count"')) continue
         try {
@@ -313,81 +358,15 @@ export async function codexUsageCalls(home: string, threadId: string): Promise<R
   return [...calls.values()].sort((a, b) => a.at - b.at)
 }
 
-/** 主线程 rollout 里派过的子智能体：子线程 id → 派它时报的模型 */
-function childThreads(lines: Iterable<string>): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const line of lines) {
-    if (!line.includes('SubAgentActivity')) continue
-    try {
-      const item = object(object(object(JSON.parse(line)).payload).item)
-      const id = string(item.agent_thread_id)
-      if (id && item.type === 'SubAgentActivity') out.set(id, string(item.model) || out.get(id) || '')
-    } catch {
-      // 半行（正在写）
-    }
+function* messagesFor(home: string, parent: string, agentId: string): Rollouts<CodexDispatch[]> {
+  const messages = new Map<string, CodexDispatch>()
+  for (const file of rolloutsOf(home, parent, true)) {
+    const index = yield file
+    if (index)
+      for (const message of index.sent.values())
+        if (message.agentId === agentId) messages.set(message.id, { ...message })
   }
-  return out
-}
-
-/**
- * 一个子线程 rollout 的用量（docs/ui/subagent-all-engines.md §3）：最后一条 token_count 的累计值，
- * 「最后一次请求」是累计值最后一次变化时的 last_token_usage（工具结果后面还会再报一条累计没变的，不算），
- * 用时从它之前最后一条输入（工具结果、用户消息）算起；模型取最近的 turn_context
- */
-export function codexChildUsage(text: string | Iterable<string>, fallbackModel = ''): SubagentUsage | null {
-  let total: unknown = null
-  let totalKey = ''
-  let last: { raw: unknown; at: number; start: number } | null = null
-  let model = ''
-  let inputAt = 0
-  for (const line of typeof text === 'string' ? text.split('\n') : text) {
-    if (!line) continue
-    const token = line.includes('"token_count"'),
-      context = line.includes('"turn_context"'),
-      input = line.includes('_call_output"') || line.includes('"role":"user"')
-    if (!token && !context && !input) continue
-    try {
-      const entry = object(JSON.parse(line)),
-        payload = object(entry.payload),
-        at = Date.parse(string(entry.timestamp)) || 0
-      if (entry.type === 'turn_context' && string(payload.model)) model = string(payload.model)
-      else if (entry.type === 'response_item' && input) inputAt = at || inputAt
-      else if (entry.type === 'event_msg' && payload.type === 'token_count') {
-        const info = object(payload.info)
-        const key = JSON.stringify(info.total_token_usage ?? null)
-        if (info.total_token_usage && key !== totalKey) {
-          total = info.total_token_usage
-          totalKey = key
-          last = { raw: info.last_token_usage, at, start: inputAt }
-        }
-      }
-    } catch {
-      // 半行（正在写）
-    }
-  }
-  if (!total) return null
-  const sum = rolloutCounts(total),
-    name = model || fallbackModel
-  const usage: SubagentUsage = {
-    model: name,
-    input: sum.input,
-    output: sum.output,
-    cacheRead: sum.cacheRead,
-    cacheWrite: sum.cacheWrite,
-  }
-  if (last?.at && last.raw) {
-    const one = rolloutCounts(last.raw)
-    usage.last = {
-      at: last.at,
-      model: name,
-      input: one.input,
-      output: one.output,
-      cacheRead: one.cacheRead,
-      cacheWrite: one.cacheWrite,
-      ms: last.start && last.at >= last.start ? last.at - last.start : null,
-    }
-  }
-  return usage
+  return [...messages.values()].sort((a, b) => a.createdAt - b.createdAt)
 }
 
 /** 终端模式里看一眼上下文占用（docs/ui/tui-toggle.md §13.2）：只读最新一段 rollout 的末尾 */
@@ -420,12 +399,54 @@ function rolloutTail(codexHome: string, threadId: string, since = Infinity, want
   }
 }
 
-/** 全部 rollout 的大小：没变就不用重扫子智能体 */
+/** 主线程没有等到结果时，只看子线程最后一轮。早一轮的完成不能算给后来的追加任务。 */
+function* childOutcome(home: string, agent: AgentRun, live: boolean): Rollouts<AgentRun> {
+  const file = rolloutsOf(home, agent.id, true).at(-1)
+  if (!file) return agent
+  const index = yield file
+  if (!index && live) throw new Error('Codex 子线程记录暂时不可读')
+  const outcome = index?.outcome
+  if (!outcome || (agent.lastAt !== undefined && outcome.at < agent.lastAt && !pendingAgent(agent))) return agent
+  if (outcome.type === 'task_started') return { ...agent, state: 'running', durationMs: 0 }
+  return {
+    ...agent,
+    state: outcome.type === 'task_complete' ? 'completed' : 'interrupted',
+    durationMs: outcome.at > agent.startedAt ? outcome.at - agent.startedAt : agent.durationMs,
+  }
+}
+
+/** 父日志没有变化时只看未结束的子线程。先记签名再读，读的过程中又追加的内容下次还能发现。 */
+export function refreshCodexChildren(
+  home: string,
+  pending: Map<string, string>,
+  runs: AgentRuns,
+): Promise<AgentRuns | null> {
+  return readRolloutsAsync(refreshChildren(home, pending, runs))
+}
+
+function* refreshChildren(home: string, pending: Map<string, string>, runs: AgentRuns): Rollouts<AgentRuns | null> {
+  let changed = false
+  const agents = [...runs.agents]
+  for (const [i, agent] of agents.entries()) {
+    const old = pending.get(agent.id)
+    if (old === undefined) continue
+    const stamp = rolloutStamp(home, agent.id)
+    if (stamp === old) continue
+    const next = yield* childOutcome(home, agent, true)
+    if (pendingAgent(next)) pending.set(agent.id, stamp)
+    else pending.delete(agent.id)
+    if (next.state !== agent.state) changed = true
+    agents[i] = next
+  }
+  return changed ? { workflows: [], agents } : null
+}
+
+/** 文件被替换或等长改写时也要重读。 */
 export function rolloutStamp(codexHome: string, threadId: string): string {
-  return rolloutsOf(codexHome, threadId)
+  return rolloutsOf(codexHome, threadId, true)
     .map(file => {
       try {
-        return statSync(file).size
+        return basename(file) + ':' + fileStamp(statSync(file, { bigint: true }))
       } catch {
         return 0
       }
@@ -513,17 +534,31 @@ export function codexTailContext(
   return found && { ...found, model: found.model ?? model }
 }
 
-/** 每个子智能体（子线程）花掉的量，键是子线程 id（AgentRun.id）；追踪面板算花费用。接着跑过的子线程按最后一段的累计 */
-export function loadCodexSubagentUsage(codexHome: string, threadId: string): Record<string, SubagentUsage> {
+/** 每个子智能体花掉的量，键是子线程 id。接着跑过的子线程按最后一段的累计，不能把各段再相加。 */
+function* usageFor(codexHome: string, threadId: string): Rollouts<Record<string, SubagentUsage>> {
   const children = new Map<string, string>()
-  for (const file of rolloutsOf(codexHome, threadId))
-    for (const [id, model] of cachedRead(file, childThreads, true) ?? [])
-      children.set(id, model || children.get(id) || '')
+  for (const file of rolloutsOf(codexHome, threadId, true)) {
+    const index = yield file
+    if (index) for (const [id, model] of index.children) children.set(id, model || children.get(id) || '')
+  }
   const out: Record<string, SubagentUsage> = {}
   for (const [id, model] of children) {
-    let best: SubagentUsage | null = null
-    for (const file of rolloutsOf(codexHome, id)) best = cachedRead(file, text => codexChildUsage(text, model)) ?? best
-    if (best) out[id] = best
+    for (const file of rolloutsOf(codexHome, id, true)) {
+      const usage = (yield file)?.usage(model)
+      if (usage) out[id] = usage
+    }
   }
   return out
+}
+
+export function loadCodexSubagentUsage(codexHome: string, threadId: string): Record<string, SubagentUsage> {
+  return readRollouts(usageFor(codexHome, threadId))
+}
+
+export function loadCodexSubagentUsageAsync(
+  codexHome: string,
+  threadId: string,
+  signal?: AbortSignal,
+): Promise<Record<string, SubagentUsage>> {
+  return readRolloutsAsync(usageFor(codexHome, threadId), signal)
 }

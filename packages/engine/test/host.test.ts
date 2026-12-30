@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { HostEvent, SessionRecord } from '@pixelsky/protocol'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EngineEvent, HostEvent, Item, SessionRecord } from '@pixelsky/protocol'
+import type { HostContext } from '../src/host/context'
 import { ClaudeAdapter, EngineHost, LONG_CONTEXT_ENV, type EngineHostOptions } from '../src'
 import { setLogSink } from '../src/log'
 
@@ -303,6 +304,44 @@ describe('EngineHost + Claude（假引擎）', () => {
     const again = makeHost(60_000, { FAKE_CLAUDE_CONTINUE_MS: '200' })
     expect(again.open(record.id).items.map(i => i.kind)).toEqual(snap.items.map(i => i.kind))
   }, 15_000)
+
+  it('同一清单每个事件只写一次，写失败时不发布快照、序号或通知，重试顺序与重开一致', () => {
+    const host = makeHost()
+    const {
+      record: { id },
+    } = setup(host)
+    const { ctx } = host as unknown as { ctx: HostContext }
+    const emit = (e: EngineEvent) => ctx.m.events.apply(id, e)
+    const todo = (text: string): Item => ({
+      kind: 'todo',
+      id: 'plan',
+      steps: [{ text, status: 'in_progress' }],
+      status: 'completed',
+    })
+    const append = vi.spyOn(ctx.store, 'appendItem')
+    host.openSession(id)
+    emit({ type: 'item_started', item: todo('一') })
+    emit({ type: 'item_completed', item: { kind: 'assistant', id: 'a', text: '中间', status: 'completed' } })
+    const before = host.openSession(id)
+    const count = sessionEvents(id).length
+    append.mockImplementationOnce(() => {
+      throw new Error('磁盘满')
+    })
+    const finish = () => emit({ type: 'item_completed', item: todo('二') })
+    expect(finish).toThrow('磁盘满')
+    expect(host.openSession(id)).toEqual(before)
+    expect(sessionEvents(id)).toHaveLength(count)
+    finish()
+    expect(append.mock.calls.map(([, item]) => item.id)).toEqual(['plan', 'a', 'plan', 'plan'])
+    expect(append.mock.calls.at(-1)?.[1]).toMatchObject({
+      stepMarks: [
+        { step: '一', afterItemId: null },
+        { step: '二', afterItemId: 'a' },
+      ],
+    })
+    expect(host.openSession(id).seq).toBe(before.seq + 1)
+    expect(makeHost().open(id).items).toEqual(host.open(id).items)
+  })
 
   it('计划每一步的起点写进记录：重开会话还能分步（docs/ui/auto-fold.md §3）', async () => {
     const host = makeHost()

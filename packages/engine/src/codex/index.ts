@@ -55,23 +55,25 @@ import { CodexSession, codexLaunchConfig, reservedCodexArg, tomlValue, type Code
 import { CodexReader } from './reader'
 import {
   codexThreadExists,
+  codexSubagentItems,
   codexThreadSettings,
   liveCodexThreads,
   listCodexThreads,
   newerCodexTurns,
   readCodexThread,
 } from './native'
-import { CodexTranslator, interruptedAgent } from './translate'
+import { interruptedAgent } from './translate'
 import {
   codexStartSettings,
+  codexDispatches,
   codexTailContext,
   loadCodexRuns,
   loadCodexRunsAsync,
-  loadCodexSubagentUsage,
+  loadCodexSubagentUsageAsync,
+  refreshCodexChildren,
   rolloutStamp,
 } from './runs'
 import { CODEX_NPM_PACKAGE, installCodexWithNpm, updateCodexWithNpm } from './update'
-import { array } from './process'
 import { codexViewedImage } from './images'
 import { accountEnv, forgetCodexAccount, prepareAccountHome } from './accounts'
 import { Rerun } from '../rerun'
@@ -513,15 +515,10 @@ export class CodexAdapter implements EngineAdapter {
   async subagentTranscript(record: SessionRecord, agentId: string): Promise<Item[]> {
     if (!/^[A-Za-z0-9-]{1,100}$/.test(agentId)) throw new Error('Invalid Codex subagent')
     const result = await this.reader.request('thread/read', { threadId: agentId, includeTurns: true })
-    const translator = new CodexTranslator(
-      () => {},
-      undefined,
-      undefined,
-      string(object(result.thread).cwd) || record.cwd,
-    )
-    for (const turn of array(object(result.thread).turns))
-      for (const item of array(object(turn).items)) translator.item(object(item), true, false)
-    return [...translator.items.values()]
+    const sent = record.engineSessionId
+      ? await codexDispatches(this.codexHome(record), record.engineSessionId, agentId)
+      : []
+    return codexSubagentItems(object(result.thread), record.cwd, sent)
   }
   /**
    * 回退 / 分叉的截断点：起一个临时 app-server 冷读线程的轮次（不 resume），按用户消息 clientId 求「最后保留的一轮」。
@@ -832,15 +829,33 @@ export class CodexAdapter implements EngineAdapter {
     if (start.effort !== undefined) this.tuiStarts.set(id, { since, start })
     return codexThreadSettings(this.reader, id, launched, start)
   }
-  private readonly tuiStamps = new Map<string, string>()
+  private readonly tuiStamps = new Map<string, { stamp: string; pending: Map<string, string>; runs?: AgentRuns }>()
   async tuiRuns(record: SessionRecord, since: number, live: boolean): Promise<AgentRuns | null> {
     const id = record.engineSessionId
     if (!id) return null
     const home = this.codexHome(record)
-    const stamp = since + ':' + rolloutStamp(home, id)
-    if (live && this.tuiStamps.get(id) === stamp) return null
-    this.tuiStamps.set(id, stamp)
-    return loadCodexRunsAsync(home, id, live ? since : undefined)
+    if (!live) {
+      this.tuiStamps.delete(id)
+      return loadCodexRunsAsync(home, id)
+    }
+    const stamp = home + ':' + since + ':' + rolloutStamp(home, id)
+    // 读第一份记录时也登记身份。终端关闭、重开或新轮询先完成时，旧请求不得再发布。
+    const prior = this.tuiStamps.get(id)
+    const reading = prior ? { ...prior } : { stamp: '', pending: new Map<string, string>() }
+    this.tuiStamps.set(id, reading)
+    if (prior?.stamp === stamp) {
+      if (!prior.runs) return null
+      const pending = new Map(prior.pending)
+      const runs = await refreshCodexChildren(home, pending, prior.runs)
+      if (this.tuiStamps.get(id) !== reading) return null
+      this.tuiStamps.set(id, { stamp, pending, runs: pending.size ? (runs ?? prior.runs) : undefined })
+      return runs
+    }
+    const pending = new Map<string, string>()
+    const runs = await loadCodexRunsAsync(home, id, since, pending)
+    if (this.tuiStamps.get(id) !== reading) return null
+    this.tuiStamps.set(id, { stamp, pending, runs: pending.size ? runs : undefined })
+    return runs
   }
   async tuiContext(_cwd: string, id: string, record: SessionRecord) {
     return codexTailContext(this.codexHome(record), id)
@@ -861,8 +876,8 @@ export class CodexAdapter implements EngineAdapter {
     return loadCodexRuns(this.codexHome(record), record.engineSessionId)
   }
   /** 每个子智能体花掉的量（子线程 rollout 里的 token_count），追踪面板算花费用（docs/ui/subagent-all-engines.md） */
-  subagentUsage(record: SessionRecord): Record<string, SubagentUsage> {
+  async subagentUsage(record: SessionRecord): Promise<Record<string, SubagentUsage>> {
     if (!record.engineSessionId) return {}
-    return loadCodexSubagentUsage(this.codexHome(record), record.engineSessionId)
+    return loadCodexSubagentUsageAsync(this.codexHome(record), record.engineSessionId)
   }
 }

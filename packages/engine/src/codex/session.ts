@@ -1,3 +1,4 @@
+import { TurnWaiters } from '../turn-waiters'
 import {
   AgnesForeignRegistration,
   registerBundledDispatch,
@@ -735,6 +736,7 @@ export class CodexSession implements EngineSession {
   private translator: CodexTranslator
   /** 派出过的子智能体：每轮换新翻译器也要保留 */
   private readonly agents = new Map<string, AgentRun>()
+  private readonly childTurns = new Map<string, string>()
   /** 正在跑的输入预测（分叉出的线程）；新一轮开始、关会话时取消，结果按 gen 丢弃过期的 */
   private prediction: { thread: string | null; turn: string | null; gen: number; text: string } | null = null
   private predictionGen = 0
@@ -770,7 +772,7 @@ export class CodexSession implements EngineSession {
   /** 当前这次启动的 initialize 进度：只有 initialize 失败（进程起不来）才可能是开关引起的 */
   private startup: 'pending' | 'done' | 'failed' = 'pending'
   /** 停止后等待 turn/completed 的回调，finish() 时统一唤醒 */
-  private turnWaiters: Array<() => void> = []
+  private readonly turnWaiters = new TurnWaiters()
 
   constructor(
     private readonly launcher: Launcher,
@@ -796,6 +798,7 @@ export class CodexSession implements EngineSession {
       this.agents,
       this.ctx.record().cwd,
       this.options.askQuestions !== false,
+      this.childTurns,
     )
   }
   private async open(): Promise<void> {
@@ -902,6 +905,7 @@ export class CodexSession implements EngineSession {
           localDispatch?.close()
           // 带开关启动时在 initialize 前退出：connect() 会不带开关重试，不在这里结束这一轮
           if (this.proc !== proc || (askFlag && this.startup === 'pending')) return
+          this.translator.processExited()
           if (!this.closed && this.active) this.finish('failed', tail || 'Codex process exited')
           this.threadId = null
           this.setGoal(null, false)
@@ -1364,6 +1368,7 @@ export class CodexSession implements EngineSession {
       this.agents,
       this.ctx.record().cwd,
       this.options.askQuestions !== false,
+      this.childTurns,
     )
     this.reportedError = null
     this.blocked = null
@@ -2144,7 +2149,7 @@ export class CodexSession implements EngineSession {
     const eventThread = string(params.threadId)
     if (eventThread && this.prediction && eventThread === this.prediction.thread)
       return this.predictionEvent(method, params)
-    // 子智能体线程的事件只记进追踪（工具次数、token）
+    // 子线程的状态和用量跨主轮更新
     if (eventThread && this.agents.has(eventThread)) {
       if (method === 'thread/tokenUsage/updated') this.childUsage(eventThread, params)
       else if ((method === 'item/started' || method === 'item/completed') && object(params.item).type !== 'userMessage')
@@ -2170,18 +2175,26 @@ export class CodexSession implements EngineSession {
       }
       return
     }
-    // 子智能体可能在主轮结束后才跑完：没有进行中的轮次也要更新追踪
-    if (!this.active && method === 'item/completed' && object(params.item).type === 'subAgentActivity')
-      return this.translator.subagent(object(params.item), true)
     // Codex 自己开的一轮（目标模式接着做）：没有进行中的轮次、也不是自己刚发的 turn/start
     if (!this.active && method === 'turn/started' && !this.startInFlight && !this.closed) {
       const id = string(object(params.turn).id)
       if (id && !this.finishedTurns.has(id)) this.beginAuto()
     }
-    if (!this.active) return
     const eventTurn = string(params.turnId || object(params.turn).id)
-    if (eventTurn && this.finishedTurns.has(eventTurn)) return
-    if (eventTurn && this.nativeTurnId && eventTurn !== this.nativeTurnId) return
+    if (
+      !this.active ||
+      (eventTurn && (this.finishedTurns.has(eventTurn) || (this.nativeTurnId && eventTurn !== this.nativeTurnId)))
+    ) {
+      // 完成通知带的是派发时的主轮 id。旧轮只能更新已有的追踪，不能往新一轮插入条目。
+      const item = object(params.item)
+      if (
+        method === 'item/completed' &&
+        item.type === 'subAgentActivity' &&
+        (!this.active || (item.kind !== 'started' && this.agents.has(string(item.agentThreadId))))
+      )
+        this.translator.subagent(item, true)
+      return
+    }
     if (method === 'turn/started') this.nativeTurnId = string(object(params.turn).id)
     else if (method === 'turn/completed') {
       // 接管的那一轮在消息送进去之前结束了：不算这条消息的结束，run() 接着另开一轮
@@ -2628,9 +2641,7 @@ export class CodexSession implements EngineSession {
       usage: { durationMs: Date.now() - active.started, models },
     })
     this.nativeTurnId = null
-    const waiters = this.turnWaiters
-    this.turnWaiters = []
-    for (const w of waiters) w()
+    this.turnWaiters.finish()
     this.refreshMcpSoon()
     // 自己开的一轮（目标模式接着做）不预测：用户没在等着输入
     if (outcome === 'completed' && !active.auto) void this.predict()
@@ -2753,21 +2764,6 @@ export class CodexSession implements EngineSession {
     this.finishedTurns.add(turnId)
     if (this.finishedTurns.size > 200) this.finishedTurns.delete(this.finishedTurns.values().next().value!)
   }
-  /** 等待当前轮次结束（turn/completed 或本地 finish），超时返回 false */
-  private waitTurnEnd(timeoutMs: number): Promise<boolean> {
-    if (!this.active) return Promise.resolve(true)
-    return new Promise(resolve => {
-      const timer = setTimeout(() => {
-        this.turnWaiters = this.turnWaiters.filter(w => w !== done)
-        resolve(false)
-      }, timeoutMs)
-      const done = (): void => {
-        clearTimeout(timer)
-        resolve(true)
-      }
-      this.turnWaiters.push(done)
-    })
-  }
   async interrupt(): Promise<void> {
     if (this.opening) await this.opening.catch(() => {})
     // 有进行中的目标先暂停（最多等 2 秒），不然 Codex 马上再开一轮；两轮之间按停止也要暂停。
@@ -2801,7 +2797,7 @@ export class CodexSession implements EngineSession {
       return
     }
     // 和 Claude 一致：等原生结束轮次（turn/completed）最多 5 秒，超时才强制结束进程
-    if (this.active && !(await this.waitTurnEnd(5_000))) {
+    if (this.active && !(await this.turnWaiters.wait(5_000))) {
       this.proc?.kill()
       this.finish('interrupted', null)
     }

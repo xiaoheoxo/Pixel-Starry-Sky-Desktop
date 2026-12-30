@@ -35,8 +35,7 @@ it('跨块读取追踪事件，略过超长工具输出和坏行，保留末行'
       join(dir, 'rollout-' + thread + '.jsonl'),
       prefix + first + '\n' + 'x'.repeat(3 << 20) + '\n{SubAgentActivity\n' + event('completed', 600),
     )
-    const expected = loadCodexRuns(root, thread)
-    expect(expected.agents).toMatchObject([{ id: 'child', label: '追踪', durationMs: 500, state: 'completed' }])
+    // 先走异步冷读，避免命中同步恢复已经建好的索引。
     let done = false
     const reading = loadCodexRunsAsync(root, thread).then(runs => {
       done = true
@@ -44,7 +43,9 @@ it('跨块读取追踪事件，略过超长工具输出和坏行，保留末行'
     })
     await nextTurn()
     expect(done).toBe(false)
-    expect(await reading).toEqual(expected)
+    const runs = await reading
+    expect(runs.agents).toMatchObject([{ id: 'child', label: '追踪', durationMs: 500, state: 'completed' }])
+    expect(loadCodexRuns(root, thread)).toEqual(runs)
   } finally {
     removeTmp(root)
   }
