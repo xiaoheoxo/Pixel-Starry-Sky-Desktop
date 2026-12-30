@@ -23,8 +23,8 @@ const FALLBACK_EFFORTS: readonly Effort[] = ['low', 'medium', 'high']
 
 function Line({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div data-setting-title={title} className="flex items-center justify-between gap-4 px-4 py-3">
-      <div className="min-w-0">
+    <div data-setting-title={title} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-44">
         <div className="text-meta font-medium text-fg">{title}</div>
         {hint && <p className="mt-0.5 text-label text-fg-muted">{hint}</p>}
       </div>
@@ -64,7 +64,8 @@ function ClaudeCard({ save }: { save: (patch: EngineConfigPatch) => void }) {
       <Line title={tr('subagentChat.set.model')} hint={tr('subagentChat.set.modelHint')}>
         <Select
           label={tr('subagentChat.set.model')}
-          className="w-56 shrink-0"
+          className="@2xl:w-80"
+          stacked
           mono
           disabled={off}
           value={model}
@@ -79,7 +80,7 @@ function ClaudeCard({ save }: { save: (patch: EngineConfigPatch) => void }) {
       <Line title={tr('subagentChat.effort')}>
         <Select<Effort | ''>
           label={tr('subagentChat.effort')}
-          className="w-56 shrink-0"
+          className="w-full! @2xl:w-80!"
           disabled={off}
           value={config?.subagentEffort ?? ''}
           onChange={e => save({ subagentEffort: e || null })}
@@ -107,7 +108,7 @@ export function ChatSubagents() {
   }
   const name = ENGINES[engine].name
   return (
-    <div className="mt-8">
+    <div className="@container mt-8">
       <GroupTitle
         action={
           <Segmented<ChatEngine>
@@ -126,7 +127,7 @@ export function ChatSubagents() {
       </GroupTitle>
       <div className="flex flex-col gap-3">
         {engine === 'claude' ? <ClaudeCard save={save} /> : <CodexSubagentCard onError={setError} />}
-        <div className="divide-y divide-line-subtle rounded-xl bg-surface shadow-sm">
+        <div className="grid divide-y divide-line-subtle rounded-xl bg-surface shadow-sm @2xl:grid-cols-2 @2xl:divide-x @2xl:divide-y-0">
           <Line title={tr('subagentChat.allow')}>
             <Switch label={tr('subagentChat.allow')} checked={!off} onChange={on => save({ subagentOff: !on })} />
           </Line>

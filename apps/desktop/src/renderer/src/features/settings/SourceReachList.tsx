@@ -30,7 +30,7 @@ export function SourceReachList({
           })
         : tr(agnes ? 'subagentRoute.reach.agnesNone' : 'subagentRoute.reach.none')
   return (
-    <div data-source-reach className="mx-4 mb-3 border-t border-line-subtle/60 pt-2">
+    <div data-source-reach className="mx-4 mb-3 border-t border-line-subtle/60 pt-2 [overflow-wrap:anywhere]">
       <div className="mb-1 text-label text-fg-muted">{title}</div>
       <ul className="grid gap-1">
         {rows.map(r => (
@@ -44,8 +44,10 @@ export function SourceReachList({
             >
               {r.state === 'none' ? '!' : '✓'}
             </span>
-            <span className="flex-none font-medium text-fg">{sourceName(r)}</span>
-            <span className="min-w-0 text-fg-muted">{text(r)}</span>
+            <div className="flex min-w-0 flex-1 flex-wrap gap-x-2 gap-y-0.5">
+              <span className="min-w-0 font-medium text-fg">{sourceName(r)}</span>
+              <span className="min-w-0 flex-1 basis-40 text-fg-muted">{text(r)}</span>
+            </div>
           </li>
         ))}
       </ul>

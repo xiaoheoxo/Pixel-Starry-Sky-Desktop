@@ -428,15 +428,15 @@ export const subagentRouteMessages = {
   'agnesStatus.copied': { zh: '已复制', en: 'Copied' },
   'subagentRoute.advisor.title': { zh: 'Agnes 子智能体模型建议', en: 'Agnes subagent model advice' },
   'subagentRoute.advisor.hint': {
-    zh: '仅 Codex 会话。按子任务难度建议模型和推理强度，不会自动切换或派出。',
-    en: 'Codex only. Suggests a model and effort by task difficulty; never switches or dispatches on its own.',
+    zh: '按子任务难度为 Codex 推荐模型和推理强度。是否派出仍由主会话决定。',
+    en: 'Recommends a model and reasoning effort by task difficulty. The main Codex session decides when to delegate.',
   },
   'subagentRoute.advisor.dispatchMode': { zh: '派遣执行方式', en: 'Dispatch mode' },
   'subagentRoute.advisor.dispatchSuggestShort': { zh: '建议', en: 'Suggest' },
   'subagentRoute.advisor.dispatchForceShort': { zh: '强制', en: 'Enforce' },
   'subagentRoute.advisor.dispatchSuggestHint': {
-    zh: '派遣子智能体时经内置组件注入建议（首次需在 Codex /hooks 确认信任），不阻断派遣。',
-    en: 'Injects model advice when spawning subagents via the built-in hook (review and trust once in Codex /hooks); never blocks dispatch.',
+    zh: '派出时只提供建议，不阻断任务。首次使用需在 Codex /hooks 中确认信任。',
+    en: 'Offers advice without blocking dispatch. Review and trust the hook once in Codex /hooks.',
   },
   'subagentRoute.advisor.dispatchForceHint': {
     zh: '派遣时强制改写模型与推理强度并带回执核验（仅支持隔离上下文的独立派遣；评估失败会拒绝派遣）。首次需在 Codex /hooks 确认信任。',
@@ -445,8 +445,8 @@ export const subagentRouteMessages = {
   'subagentRoute.advisor.evaluator': { zh: '难度评估方式', en: 'Difficulty evaluator' },
   'subagentRoute.advisor.local': { zh: '本机规则（零额外请求）', en: 'Local rules (no extra requests)' },
   'subagentRoute.advisor.localHint': {
-    zh: '纯本地规则判定难度，不发送任何额外请求、不消耗额度。',
-    en: 'Assesses task difficulty locally without sending extra requests or using quota.',
+    zh: '在本机评估任务难度，不消耗额度。',
+    en: 'Evaluates difficulty locally without using quota.',
   },
   'subagentRoute.advisor.remoteHint': {
     zh: '所选模型经当前 Codex 账号单独评估任务文本（隔离历史与 MCP），可能消耗额度；附件、平台／自定义通道与超时自动回退本机规则。',
@@ -482,8 +482,8 @@ export const subagentRouteMessages = {
   'subagentRoute.advisor.expertSub': { zh: '核心架构 / 根因分析', en: 'Architecture / deep root cause' },
   'subagentRoute.codex.title': { zh: 'Codex 子智能体', en: 'Codex subagents' },
   'subagentRoute.codex.hint': {
-    zh: 'Codex 派出的子智能体用这个模型，主会话不变；跟随主会话时 Astra 会派出一批 Astra。只影响之后派出的；自带模型的角色（explorer）不受影响。会话所在的线路里没有这个模型时，子智能体跟着主会话。',
-    en: 'Codex subagents use this model while the main session keeps its own; following the main session means an Astra session spawns Astra subagents. Applies to subagents spawned from now on; roles with their own model (explorer) are unaffected. If the session’s route does not offer this model, subagents follow the main session.',
+    zh: '仅影响新派出的子智能体。当前线路没有所选模型时，跟随主会话。主会话和自带模型的角色（如 explorer）保持不变。',
+    en: 'Applies to new subagents. If the model is unavailable on this route, they follow the main session. The main session and roles with their own model, such as explorer, stay unchanged.',
   },
   'subagentRoute.codex.model': { zh: '子智能体模型', en: 'Subagent model' },
   'subagentRoute.codex.limit': { zh: '子代理最大并发数', en: 'Max concurrent subagents' },
