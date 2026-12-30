@@ -70,7 +70,7 @@ import { formatDuration } from './agentTrace'
 import { ImageSessionContext } from '../attachments/imageSource'
 import { fullDateTime, shortDateTime, useMessageTime } from '@/features/settings/messageTime'
 import { STEP_CLOCK_MS, baseName, clockText, noteReviewRetry, reviewRetryDone, reviewRetryMessage } from './currentStep'
-import { useSince } from './stepClock'
+import { useSince, useNow } from './stepClock'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { NativeNoticeAction } from '@/features/resume/NativeNoticeAction'
 import {
@@ -390,12 +390,7 @@ export function ReasoningBlock({ item }: { item: ItemOf<'reasoning'> }) {
   const look = rowLook(running, useLiveOwned())
   const hasText = !!item.text.trim()
   const { open, toggle, fold } = useFold(item.id, hasText, useRowMode().mode === 'detailed')
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!look.clock) return
-    const timer = setInterval(() => tick(n => n + 1), 1000)
-    return () => clearInterval(timer)
-  }, [look.clock])
+  useNow(look.clock)
   if (running && !thinkingStart.has(item.id)) {
     thinkingStart.set(item.id, Date.now())
     capThinking(thinkingStart)

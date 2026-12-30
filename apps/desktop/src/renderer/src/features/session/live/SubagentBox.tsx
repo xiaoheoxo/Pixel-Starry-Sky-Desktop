@@ -1,5 +1,5 @@
 import { AgnesModelBadge } from './AgnesModelBadge'
-import { useEffect, useState } from 'react'
+import { useNow } from './stepClock'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 子智能体的小框（docs/ui/subagent-box.md §3）：派发时一个，后台子智能体完成时再来一个；点开智能体追踪里的详情
@@ -22,18 +22,6 @@ const DOT: Record<BoxState, DotStatus> = {
   failed: 'failed',
   stopped: 'interrupted',
   queued: 'pending',
-}
-
-/** 每秒走一次的当前时间，只在 active 时转 */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [active])
-  return now
 }
 
 function BoxView({ model }: { model: BoxModel }) {

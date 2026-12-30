@@ -87,6 +87,9 @@ describe('派发小框', () => {
   it('Codex 派出调用完成只说明派出去了：有运行记录时看子智能体自己的状态', () => {
     const spawn = (status: Tool['status']) => call(status, 'spawn_agent')
     expect(dispatchBox(spawn('completed'), runs(run())).state).toBe('running')
+    expect(dispatchBox(spawn('interrupted'), runs(run())).state).toBe('running')
+    expect(dispatchBox(spawn('interrupted'), runs(run({ state: 'completed' }))).state).toBe('done')
+    expect(dispatchBox(spawn('interrupted'), runs(run({ state: 'interrupted' }))).state).toBe('stopped')
     expect(dispatchBox(spawn('completed'), runs(run({ state: 'completed' }))).state).toBe('done')
     expect(dispatchBox(spawn('completed')).state).toBe('done')
     expect(dispatchBox(spawn('failed'), runs(run())).state).toBe('failed')

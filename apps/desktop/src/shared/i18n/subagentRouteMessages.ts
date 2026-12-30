@@ -486,6 +486,18 @@ export const subagentRouteMessages = {
     en: 'Codex subagents use this model while the main session keeps its own; following the main session means an Astra session spawns Astra subagents. Applies to subagents spawned from now on; roles with their own model (explorer) are unaffected. If the session’s route does not offer this model, subagents follow the main session.',
   },
   'subagentRoute.codex.model': { zh: '子智能体模型', en: 'Subagent model' },
+  'subagentRoute.codex.limit': { zh: '子代理最大并发数', en: 'Max concurrent subagents' },
+  'subagentRoute.codex.limitHint': {
+    zh: '每个会话可同时运行的子代理数量。留空跟随 Codex，下次启动引擎时生效。',
+    en: 'Per session. Leave blank to use the Codex default. Takes effect at the next engine start.',
+  },
+  'subagentRoute.codex.defaultLimit': { zh: '跟随 Codex', en: 'Codex default' },
+  'subagentRoute.codex.invalidLimit': {
+    zh: '请输入正整数，或清空以恢复默认。',
+    en: 'Enter a positive integer or clear to reset.',
+  },
+  'subagentRoute.codex.fromParent': { zh: '来自主对话', en: 'From main conversation' },
+  'subagentRoute.codex.running': { zh: '{n} / {limit} 运行中', en: '{n} / {limit} running' },
   'subagentRoute.codex.follow': { zh: '跟随主会话', en: 'Follow main session' },
   'subagentRoute.codex.followAdvisor': { zh: '跟随 Agnes 智能建议', en: 'Follow Agnes model selection' },
   'subagentRoute.codex.followAdvisorHint': {

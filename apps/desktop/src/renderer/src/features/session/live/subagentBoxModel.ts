@@ -93,9 +93,9 @@ export function dispatchBox(item: ToolItem, runs: AgentRuns = NONE, approval = f
     ? { startedAt: Math.min(...sent.map(a => a.startedAt)), durationMs: Math.max(...sent.map(a => a.durationMs)) }
     : (workflow ?? agent)
   // 条目已经结束就以条目为准；还在跑时看运行记录（后台子智能体的条目要等它真正结束才收尾）。
-  // Codex 派出成功只说明派出去了，有运行记录时看子智能体自己的状态
+  // Codex 主轮中断时派发条目可能一起被收尾，已派出的子线程仍以自己的状态为准。
   const state: RunState =
-    item.status === 'completed' && agent && CODEX_SPAWN.test(item.name)
+    (item.status === 'completed' || item.status === 'interrupted') && agent && CODEX_SPAWN.test(item.name)
       ? runState(agent.state)
       : item.status !== 'running'
         ? itemState(item.status)

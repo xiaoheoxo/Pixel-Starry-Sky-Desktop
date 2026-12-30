@@ -6,6 +6,8 @@ import { tr, type TranslationKey } from '../../../i18n/core'
 // 会话主区右侧的抽屉。总览：每个多智能体编排一节（按阶段折叠，阶段一行带圆点，docs/ui/agent-trace-phases.md），
 // 再加「子智能体（Agent 工具）」一节（每个下面一行「正在做什么」）；
 // 点一个智能体进入它的会话（只读），还在运行时每 2.5 秒刷新。
+import { useNow } from './stepClock'
+import { useSessionVisible } from '../visibility'
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp,
@@ -643,7 +645,14 @@ function TranscriptItem({ item }: { item: Item }) {
   useI18n()
   switch (item.kind) {
     case 'user':
-      return <UserBubble item={item} />
+      return item.engine === 'codex' ? (
+        <div>
+          <div className="mb-1 text-right text-meta text-fg-muted">{tr('subagentRoute.codex.fromParent')}</div>
+          <UserBubble item={item} />
+        </div>
+      ) : (
+        <UserBubble item={item} />
+      )
     case 'assistant':
       return blankText(item.text) ? null : <Markdown text={item.text} />
     case 'reasoning':
@@ -894,7 +903,7 @@ function AgentFocus({
   useI18n()
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [taskOpen, setTaskOpen] = useState(false)
+  const [taskOpen, setTaskOpen] = useState(agent.type === 'Codex')
   const [usageOpen, setUsageOpen] = useState(false)
   // 列表下拉开着时点别处就收起
   const switcher = useRef<HTMLDivElement>(null)
@@ -910,22 +919,33 @@ function AgentFocus({
   const usage = useContext(UsageContext)[agent.id]
   const s = runState(agent.state)
   const live = s === 'running'
+  // 已空闲的 Codex 子代理也能收到消息，不一定触发新一轮。
+  const visible = useSessionVisible()
+  const idleActivity = !live && agent.type === 'Codex' ? agent.lastAt : undefined
 
   useEffect(() => {
+    if (!visible) return
     let cancelled = false
+    let loading = false
     const load = (): void => {
+      if (loading) return
       // 演示模式从演示数据取（docs/ui/demo-conversation.md）
       const request = isDemo
         ? Promise.resolve().then(() => demo().conversations.subagentTranscript(sessionId, agent.id))
         : bridge?.subagentTranscript(sessionId, agent.id)
+      if (!request) return
+      loading = true
       request
-        ?.then(list => {
+        .then(list => {
           if (cancelled) return
           setItems(list)
           setError(null)
         })
         .catch((err: Error) => {
           if (!cancelled) setError(err.message)
+        })
+        .finally(() => {
+          loading = false
         })
     }
     load()
@@ -940,7 +960,7 @@ function AgentFocus({
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [sessionId, agent.id, live])
+  }, [sessionId, agent.id, live, idleActivity, visible])
 
   // 第一条用户消息就是任务说明，单独折叠显示
   const task = items?.[0]?.kind === 'user' ? items[0].text : agent.prompt
@@ -1135,6 +1155,7 @@ interface TraceNav {
 export interface AgentTracePanelProps {
   sessionId: string
   runs: AgentRuns
+  agentLimit?: number | null
   /** 打开时定位的智能体；null 表示总览 */
   focus: string | null
   onFocus: (agentId: string | null) => void
@@ -1143,15 +1164,19 @@ export interface AgentTracePanelProps {
   belowHeader?: boolean
 }
 
-export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belowHeader }: AgentTracePanelProps) {
+export function AgentTracePanel({
+  sessionId,
+  runs,
+  agentLimit,
+  focus,
+  onFocus,
+  onClose,
+  belowHeader,
+}: AgentTracePanelProps) {
   useI18n()
-  const [now, setNow] = useState(() => Date.now())
   const running = anyRunning(runs.workflows, runs.agents)
-  useEffect(() => {
-    if (!running) return
-    const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(t)
-  }, [running])
+  const now = useNow(running)
+  const visible = useSessionVisible()
 
   // 正在跑的编排默认展开；需要看一眼的默认收起
   const [open, setOpen] = useState<Record<string, boolean>>({})
@@ -1167,7 +1192,7 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
   }, [focus, runs])
 
   // 子智能体改了几个文件：主会话里它的工具条目带着派出它的 Agent 调用 id
-  const sessionItems = useEngineState(s => s.snapshots[sessionId]?.items)
+  const sessionItems = useEngineState(s => (visible ? s.snapshots[sessionId]?.items : undefined))
   const fileCounts = useMemo(() => filesByAgent(sessionItems ?? []), [sessionItems])
   const turnIds = useMemo(() => turnToolUseIds(sessionItems ?? []), [sessionItems])
   const hist = useTraceHistoryState(sessionId)
@@ -1212,9 +1237,10 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
   const focusedId = focused && bad(focused.agent.state) ? focused.agent.id : undefined
   const focusedWfId = focused?.run && bad(focused.run.status) ? focused.run.id : undefined
   useEffect(() => {
+    if (!visible) return
     if (focusedId) markSeen(sessionId, focusedId)
     if (focusedWfId) markSeen(sessionId, focusedWfId)
-  }, [sessionId, focusedId, focusedWfId])
+  }, [visible, sessionId, focusedId, focusedWfId])
   useEffect(() => {
     for (const id of held) markSeen(sessionId, id)
   }, [sessionId, held])
@@ -1384,7 +1410,11 @@ export function AgentTracePanel({ sessionId, runs, focus, onFocus, onClose, belo
         {!empty && (
           <span className="min-w-0 truncate text-meta text-fg-muted tabular-nums">
             {runningCount > 0 ? (
-              <span className="text-warn">{tr('trace.history.running', { n: runningCount })}</span>
+              <span className="text-warn">
+                {agentLimit
+                  ? tr('subagentRoute.codex.running', { n: runningCount, limit: agentLimit })
+                  : tr('trace.history.running', { n: runningCount })}
+              </span>
             ) : part.attention.length > 0 ? (
               <span className="text-warn">{tr('trace.history.attention', { n: part.attention.length })}</span>
             ) : (

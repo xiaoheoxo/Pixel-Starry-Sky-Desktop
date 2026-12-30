@@ -1,4 +1,5 @@
 import { defaultableEfforts } from '@pixelsky/protocol'
+import { useState } from 'react'
 // 设置 › 本机引擎 › Codex › Codex 子智能体（docs/ui/codex-subagent-model.md）：Codex 派出的子智能体统一用哪个模型 / 强度，
 // 主会话不变。存在引擎级设置（engine:setConfig 的 subagentModel / subagentEffort / subagentFollowAdvisor）
 import type { Effort, SubagentAdvisor } from '@pixelsky/protocol'
@@ -9,7 +10,8 @@ import { useEngineCatalog } from '@/features/engine/catalog'
 import { effortLabel } from '@/features/engine/labels'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
-import { Select } from '@/ui'
+import { cn, Select } from '@/ui'
+import { codexAgentLimit, parseAgentLimit, withCodexAgentLimit } from './codexAgentLimit'
 import { codexSources, mergedModels, sourceReach, type MergedModel } from './codexSources'
 import { SourceReachList } from './SourceReachList'
 
@@ -43,6 +45,9 @@ export function CodexSubagentCard({ onError }: { onError: (message: string | nul
   const model = config?.subagentModel ?? ''
   const followsAdvisor = config?.subagentFollowAdvisor === true
   const advisorEnabled = !!config?.subagentAdvisor
+  const { limit } = codexAgentLimit(config?.args)
+  const [draft, setDraft] = useState<string | null>(null)
+  const invalid = !!draft && parseAgentLimit(draft) === null
   // 强度档只有自有目录报；只在平台 / 接口里有的模型不给选，跟着模型自己的默认
   const efforts = defaultableEfforts(own.find(m => m.id === model)?.efforts ?? [])
   const save = (patch: {
@@ -50,6 +55,7 @@ export function CodexSubagentCard({ onError }: { onError: (message: string | nul
     subagentEffort?: Effort | null
     subagentFollowAdvisor?: boolean
     subagentAdvisor?: SubagentAdvisor | null
+    args?: string[]
   }): void => {
     onError(null)
     void bridge
@@ -102,6 +108,41 @@ export function CodexSubagentCard({ onError }: { onError: (message: string | nul
           />
         )}
       </div>
+      <label className="mx-4 flex items-center justify-between gap-3 border-t border-line-subtle py-3">
+        <span>
+          <span className="block text-label font-medium text-fg">{tr('subagentRoute.codex.limit')}</span>
+          <span className={cn('block text-meta', invalid ? 'text-danger' : 'text-fg-muted')}>
+            {tr(invalid ? 'subagentRoute.codex.invalidLimit' : 'subagentRoute.codex.limitHint')}
+          </span>
+        </span>
+        <input
+          aria-label={tr('subagentRoute.codex.limit')}
+          aria-invalid={invalid}
+          className={cn(
+            'h-7 w-28 shrink-0 rounded-md border bg-subtle px-2 text-right text-label text-fg tabular-nums outline-none placeholder:text-fg-faint',
+            invalid ? 'border-danger' : 'border-line focus:border-line-strong',
+          )}
+          inputMode="numeric"
+          placeholder={tr('subagentRoute.codex.defaultLimit')}
+          value={draft ?? limit ?? ''}
+          disabled={!config}
+          onChange={e => setDraft(e.target.value.trim())}
+          onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              setDraft(null)
+            }
+          }}
+          onBlur={() => {
+            if (!config || draft === null || invalid) return
+            const next = parseAgentLimit(draft)
+            if (limit !== next) save({ args: withCodexAgentLimit(config.args, next) })
+            setDraft(null)
+          }}
+        />
+      </label>
       {model && !followsAdvisor && (
         <SourceReachList title={tr('subagentRoute.reach.title', { model })} rows={sourceReach([model], sources)} />
       )}

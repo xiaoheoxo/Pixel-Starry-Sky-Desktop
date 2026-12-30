@@ -8,7 +8,11 @@ let subagentModel: string | null = 'gpt-6-sol'
 vi.mock('@/features/engine', () => ({
   bridge: { setConfig: vi.fn() },
   useEngineState: (sel: (s: unknown) => unknown) =>
-    sel({ config: { codex: { subagentModel, subagentEffort: null, subagentAdvisor: null } } }),
+    sel({
+      config: {
+        codex: { subagentModel, subagentEffort: null, subagentAdvisor: null, args: ['-c', 'agents.max_threads=7'] },
+      },
+    }),
 }))
 vi.mock('@/features/engine/catalog', () => ({
   useEngineCatalog: () => ({
@@ -75,6 +79,9 @@ describe('Codex 子智能体卡：各来源用不用得上（docs/ui/codex-subag
 
   it('跟随主会话：不列各来源', () => {
     subagentModel = null
-    expect(render()).not.toContain('data-source-reach')
+    const html = render()
+    expect(html).not.toContain('data-source-reach')
+    expect(html).toContain('子代理最大并发数')
+    expect(html).toContain('value="7"')
   })
 })

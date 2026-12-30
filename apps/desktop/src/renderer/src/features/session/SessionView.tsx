@@ -34,6 +34,7 @@ import type { PlanActions } from './live/PlanReview'
 import { ApprovalWaitContext } from './live/approvals/focus'
 import { focusComposer } from './composerTarget'
 import { AgentTracePanel } from './live/AgentTracePanel'
+import { codexAgentLimit } from '@/features/settings/codexAgentLimit'
 import { KeptAgentsStrip, TaskStrip } from './live/SessionStrips'
 import { keptAgents } from './live/subagentStop'
 import { stopAgents } from './live/stopAgents'
@@ -388,6 +389,11 @@ function LiveSessionView({
   const dockTo = dockTarget({ panelOpen, focused, tab: panelTab, slot: overviewSlot })
   const docked = !!dockTo
   const fullProgress = useProgress(snapshot, docked)
+  const agentLimit = useEngineState(s =>
+    record?.engine === 'codex' && machineOf(record.id) === 'local'
+      ? codexAgentLimit(s.config?.codex?.args).limit
+      : null,
+  )
   // 极简模式：计划写在对话末尾，浮动卡片只剩子智能体（docs/ui/minimal-mode.md §3）
   const minimal = useMinimal()
   const inlinePlan = minimal && !!snapshot && snapshot.state !== 'idle' ? fullProgress.plan : null
@@ -589,6 +595,7 @@ function LiveSessionView({
       <ProgressCard
         key={sessionId}
         progress={progress}
+        agentLimit={agentLimit}
         belowFind={find !== null}
         offset={stripsHeight}
         onOpenTrace={hasRuns ? () => openTrace() : undefined}
@@ -954,6 +961,7 @@ function LiveSessionView({
                     <Leaving>
                       {activeAsyncQuestion && sessionId && !snapshot?.pending.length && (
                         <AsyncQuestionCard
+                          sessionId={sessionId}
                           key={activeAsyncQuestion.itemId}
                           active={activeAsyncQuestion}
                           bounds={mainRef}
@@ -1059,6 +1067,7 @@ function LiveSessionView({
                     <AgentTracePanel
                       sessionId={sessionId}
                       runs={runs}
+                      agentLimit={agentLimit}
                       focus={trace.focus}
                       onFocus={focus => setTrace({ focus })}
                       onClose={() => setTrace(null)}
