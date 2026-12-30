@@ -1,6 +1,7 @@
 // 输入框上方的「子代理」按钮显示不显示（设置 › 子智能体 › 对话里的子代理、外观里的图标位置都能改），保存在本机。
 // 藏起来只是不出按钮，选好的模型照旧生效
 import { useSyncExternalStore } from 'react'
+import { storageSubscription } from '@/features/settings/storageSubscription'
 
 export const SUBAGENT_BUTTON_KEY = 'pixelsky.subagent-button'
 /** 跳到设置时记一笔：设置 › 子智能体 打开后直接停在要的那张入口卡 */
@@ -20,7 +21,7 @@ function read(): boolean {
 }
 
 let shown = typeof window === 'undefined' ? true : read()
-const listeners = new Set<() => void>()
+const { subscribe, notify } = storageSubscription(onStorage)
 
 export function setSubagentButtonShown(next: boolean): void {
   if (next === shown) return
@@ -30,7 +31,7 @@ export function setSubagentButtonShown(next: boolean): void {
   } catch {
     /* 存储不可用时，本次仍然生效 */
   }
-  listeners.forEach(listener => listener())
+  notify()
 }
 
 function onStorage(event: StorageEvent): void {
@@ -38,16 +39,7 @@ function onStorage(event: StorageEvent): void {
   const next = read()
   if (next === shown) return
   shown = next
-  listeners.forEach(listener => listener())
-}
-
-function subscribe(listener: () => void): () => void {
-  if (!listeners.size) window.addEventListener('storage', onStorage)
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-    if (!listeners.size) window.removeEventListener('storage', onStorage)
-  }
+  notify()
 }
 
 export function useSubagentButtonShown(): boolean {
@@ -67,8 +59,6 @@ export function requestSubagentsPlace(place: SubagentsPlace): void {
   }
   window.dispatchEvent(new Event(SUBAGENTS_PLACE_EVENT))
 }
-
-export const requestChatSubagentsTab = (): void => requestSubagentsPlace('chat')
 
 /** 读一次就清掉 */
 export function takeSubagentsPlace(): SubagentsPlace | null {

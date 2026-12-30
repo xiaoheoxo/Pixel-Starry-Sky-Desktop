@@ -1,4 +1,4 @@
-// 新建团队、团队设置（docs/ui/channels-phase-c.md §3.2）。演示模式也能用，只改内存。
+// 团队设置（docs/ui/channels-phase-c.md §3.2）。演示模式也能用，只改内存。
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../i18n/core'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -22,62 +22,6 @@ const INPUT =
   'w-full min-w-0 rounded-md border border-line bg-surface px-3 py-2 text-ui text-fg outline-none focus:border-accent-line focus:ring-2 focus:ring-composer-ring disabled:opacity-60'
 
 const errorText = (error: unknown) => translateMessage((error as Error)?.message ?? String(error))
-
-// ---------------------------------------------------------------------------
-// 新建团队
-// ---------------------------------------------------------------------------
-
-/** 新建团队：只有名字；建好后交给调用方打开团队设置（成员页，焦点在邀请输入框） */
-export function CreateTeamDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (teamId: string) => void }) {
-  useI18n()
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const submit = () => {
-    if (!name.trim() || busy) return
-    setBusy(true)
-    setError(null)
-    channelActions.createTeam(name).then(
-      id => {
-        onClose()
-        onCreated(id)
-      },
-      e => {
-        setError(errorText(e))
-        setBusy(false)
-      },
-    )
-  }
-  return (
-    <ConfirmDialog
-      title={tr('team.create.title')}
-      confirmLabel={tr('team.create.confirm')}
-      cancelLabel={tr('channels.dialog.cancel')}
-      busy={busy}
-      error={error}
-      focusInput
-      confirmDisabled={!name.trim()}
-      onConfirm={submit}
-      onCancel={onClose}
-      description={
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={e => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          <label className="flex flex-col gap-1.5">
-            <span className="text-meta font-medium text-fg-muted">{tr('team.create.name')}</span>
-            <input value={name} maxLength={40} onChange={e => setName(e.target.value)} className={INPUT} />
-          </label>
-          <p className="text-meta text-fg-faint">{tr('team.create.hint')}</p>
-          <button type="submit" hidden />
-        </form>
-      }
-    />
-  )
-}
 
 // ---------------------------------------------------------------------------
 // 团队设置

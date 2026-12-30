@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { storageSubscription } from '@/features/settings/storageSubscription'
 
 export type ComposerStyle = 'chatgpt' | 'claude'
 export const COMPOSER_STYLE_KEY = 'pixelsky.composer-style'
@@ -13,7 +14,7 @@ function read(): ComposerStyle {
   }
 }
 let style = read()
-const listeners = new Set<() => void>()
+const { subscribe, notify } = storageSubscription(onStorage)
 export function setComposerStyle(next: ComposerStyle): void {
   if (next !== 'chatgpt' && next !== 'claude') return
   const changed = style !== next
@@ -23,22 +24,14 @@ export function setComposerStyle(next: ComposerStyle): void {
   } catch {
     /* 存储不可用时，本次仍然可切换。 */
   }
-  if (changed) listeners.forEach(listener => listener())
+  if (changed) notify()
 }
 function onStorage(event: StorageEvent): void {
   if (event.storageArea !== localStorage || (event.key !== COMPOSER_STYLE_KEY && event.key !== null)) return
   const next = read()
   if (next === style) return
   style = next
-  listeners.forEach(listener => listener())
-}
-function subscribe(listener: () => void): () => void {
-  if (!listeners.size) window.addEventListener('storage', onStorage)
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-    if (!listeners.size) window.removeEventListener('storage', onStorage)
-  }
+  notify()
 }
 export function useComposerStyle(): ComposerStyle {
   return useSyncExternalStore(

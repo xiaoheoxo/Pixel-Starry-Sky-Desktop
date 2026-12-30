@@ -1143,16 +1143,6 @@ export function relayRulesOf(channel: { relayRules?: RelayRules | null }): Relay
   return channel.relayRules ?? DEFAULT_RELAY_RULES
 }
 
-/** 规则正好是哪个预设（不看 notify）；都不是为 null（自定义） */
-export function relayPresetOf(rules: RelayRules): RelayPreset | null {
-  const same = (a: RelayRules, b: RelayRules) =>
-    a.hops === b.hops &&
-    a.pair === b.pair &&
-    a.maxMinutes === b.maxMinutes &&
-    (a.pair === null || a.windowMinutes === b.windowMinutes)
-  return (Object.keys(RELAY_PRESETS) as RelayPreset[]).find(p => same(rules, RELAY_PRESETS[p])) ?? null
-}
-
 /** 检查并整理界面 / IPC 传来的规则；不对时抛中文错误 */
 export function cleanRelayRules(raw: unknown): RelayRules {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>

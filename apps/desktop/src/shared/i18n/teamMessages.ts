@@ -31,13 +31,7 @@ export const teamMessages = {
   'team.role.member': { zh: '成员', en: 'Member' },
   'team.role.observer': { zh: '观察者', en: 'Observer' },
   // ── 新建团队 / 团队设置 ──
-  'team.create.title': { zh: '新建团队', en: 'New team' },
   'team.create.name': { zh: '团队名字', en: 'Team name' },
-  'team.create.hint': {
-    zh: '建好后邀请队友加入，团队里所有人都能看到所有频道。',
-    en: 'Invite teammates after creating it. Everyone in the team can see every channel.',
-  },
-  'team.create.confirm': { zh: '创建', en: 'Create' },
   'team.settings.title': { zh: '团队设置', en: 'Team settings' },
   'team.settings.close': { zh: '关闭', en: 'Close' },
   'team.tab.members': { zh: '成员', en: 'Members' },

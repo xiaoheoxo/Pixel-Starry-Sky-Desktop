@@ -1,6 +1,7 @@
 // 你发的消息上「复制 / 分叉 / 回退」放在哪里（GitHub #28，docs/ui/chat-fixes-queue-actions-cost.md §9）：
 // 气泡左侧 / 气泡下方，保存在本机，多窗口同步，改了马上生效
 import { useSyncExternalStore } from 'react'
+import { storageSubscription } from '@/features/settings/storageSubscription'
 
 export type MessageActionsPosition = 'left' | 'below'
 export const MESSAGE_ACTIONS_KEY = 'pixelsky.message-actions'
@@ -18,7 +19,7 @@ function read(): MessageActionsPosition {
 }
 
 let position: MessageActionsPosition = typeof window === 'undefined' ? DEFAULT_MESSAGE_ACTIONS : read()
-const listeners = new Set<() => void>()
+const { subscribe, notify } = storageSubscription(onStorage)
 
 export function setMessageActionsPosition(next: MessageActionsPosition): void {
   if (!valid(next) || next === position) return
@@ -28,7 +29,7 @@ export function setMessageActionsPosition(next: MessageActionsPosition): void {
   } catch {
     /* 存储不可用时，本次仍然生效 */
   }
-  listeners.forEach(listener => listener())
+  notify()
 }
 
 function onStorage(event: StorageEvent): void {
@@ -36,16 +37,7 @@ function onStorage(event: StorageEvent): void {
   const next = read()
   if (next === position) return
   position = next
-  listeners.forEach(listener => listener())
-}
-
-function subscribe(listener: () => void): () => void {
-  if (!listeners.size) window.addEventListener('storage', onStorage)
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-    if (!listeners.size) window.removeEventListener('storage', onStorage)
-  }
+  notify()
 }
 
 export function useMessageActionsPosition(): MessageActionsPosition {

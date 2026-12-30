@@ -1,5 +1,6 @@
 // 长对话先显示最近几轮（docs/ui/turn-rail.md §9，D121）：20 轮 / 50 轮 / 全部，保存在本机，多窗口同步
 import { useSyncExternalStore } from 'react'
+import { storageSubscription } from '@/features/settings/storageSubscription'
 import { capTurns, useLightweight } from '@/features/recovery/lightweight'
 
 export type LongConversationChoice = '20' | '50' | 'all'
@@ -18,7 +19,7 @@ function read(): LongConversationChoice {
 }
 
 let choice: LongConversationChoice = typeof window === 'undefined' ? DEFAULT_LONG_CONVERSATION : read()
-const listeners = new Set<() => void>()
+const { subscribe, notify } = storageSubscription(onStorage)
 
 export function setLongConversation(next: LongConversationChoice): void {
   if (!valid(next) || next === choice) return
@@ -28,7 +29,7 @@ export function setLongConversation(next: LongConversationChoice): void {
   } catch {
     /* 存储不可用时，本次仍然生效 */
   }
-  listeners.forEach(listener => listener())
+  notify()
 }
 
 function onStorage(event: StorageEvent): void {
@@ -36,16 +37,7 @@ function onStorage(event: StorageEvent): void {
   const next = read()
   if (next === choice) return
   choice = next
-  listeners.forEach(listener => listener())
-}
-
-function subscribe(listener: () => void): () => void {
-  if (!listeners.size) window.addEventListener('storage', onStorage)
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-    if (!listeners.size) window.removeEventListener('storage', onStorage)
-  }
+  notify()
 }
 
 export function useLongConversation(): LongConversationChoice {

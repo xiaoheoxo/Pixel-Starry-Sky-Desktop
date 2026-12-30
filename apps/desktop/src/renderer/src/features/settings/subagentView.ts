@@ -1,5 +1,6 @@
 // 子智能体在对话里怎么显示（docs/ui/subagent-box.md，D128）：小框（默认）/ 展开在执行里（0.3.1 之前的样子），保存在本机，多窗口同步
 import { useSyncExternalStore } from 'react'
+import { storageSubscription } from '@/features/settings/storageSubscription'
 
 export type SubagentView = 'box' | 'inline'
 export const SUBAGENT_VIEW_KEY = 'pixelsky.subagent-view'
@@ -18,7 +19,7 @@ function read(): SubagentView {
 }
 
 let view: SubagentView = typeof window === 'undefined' ? DEFAULT_SUBAGENT_VIEW : read()
-const listeners = new Set<() => void>()
+const { subscribe, notify } = storageSubscription(onStorage)
 
 export function setSubagentView(next: SubagentView): void {
   if ((next !== 'box' && next !== 'inline') || next === view) return
@@ -28,7 +29,7 @@ export function setSubagentView(next: SubagentView): void {
   } catch {
     /* 存储不可用时，本次仍然生效 */
   }
-  listeners.forEach(listener => listener())
+  notify()
 }
 
 function onStorage(event: StorageEvent): void {
@@ -36,16 +37,7 @@ function onStorage(event: StorageEvent): void {
   const next = read()
   if (next === view) return
   view = next
-  listeners.forEach(listener => listener())
-}
-
-function subscribe(listener: () => void): () => void {
-  if (!listeners.size) window.addEventListener('storage', onStorage)
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-    if (!listeners.size) window.removeEventListener('storage', onStorage)
-  }
+  notify()
 }
 
 export function useSubagentView(): SubagentView {

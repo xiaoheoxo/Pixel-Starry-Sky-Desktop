@@ -604,10 +604,6 @@ export function setModelsHidden(models: readonly string[], hidden: boolean): voi
   saveHidden(hidden ? [...rest, ...models] : rest)
 }
 
-export function showAllModels(): void {
-  saveHidden([])
-}
-
 /** 菜单里列出的模型：隐藏的不列，但 keep 里的（正在用的、默认的）照常显示，免得选中的东西不见了 */
 export function visibleModels(models: string[], hidden: string[], keep: Array<string | null>): string[] {
   return models.filter(m => !hidden.includes(m) || keep.includes(m))
