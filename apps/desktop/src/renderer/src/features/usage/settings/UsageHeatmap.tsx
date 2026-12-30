@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, getLocale } from '../../../i18n/core'
 import { cacheHitRate, emptyTotals, mergeTotals, outputSpeed, totalTokens } from '@/features/usage/aggregate'
@@ -7,6 +8,7 @@ import { formatPercent, formatShortCost, formatTokens } from '@/features/usage/f
 import { COMPACT_WEEKS, compactStart, heatLevels, heatStats, monthLabels } from '@/features/usage/heatmap'
 import type { UsageBucket } from '@/features/usage/types'
 import { cn } from '@/ui'
+import { placePopover, type PlaceRect } from '@/ui/placePopover'
 import { formatMetric, metricLabel } from './UsageChart'
 
 const LEVEL_BG = [
@@ -19,6 +21,25 @@ const LEVEL_BG = [
 
 /** 只画最近几周时一格的边长（px）：格子不跟着卡片变宽，右边留给统计 */
 const COMPACT_CELL = 13
+
+/** 详情不接收鼠标，不能靠滚动查看。上下都放不下时改放在日期格侧面。 */
+export function placeHeatmapTip(
+  cell: PlaceRect,
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+  dialog?: PlaceRect,
+) {
+  const preferred = placePopover(cell, size, viewport, {
+    side: 'top',
+    align: cell.left > viewport.width / 2 ? 'end' : 'start',
+    offset: 6,
+    within: dialog,
+    bounds: dialog,
+  })
+  if (preferred.maxHeight >= size.height) return preferred
+  const side = placePopover(cell, size, viewport, { side: 'right', offset: 6 })
+  return { ...side, left: Math.max(8, Math.min(side.left, viewport.width - size.width - 8)) }
+}
 
 /**
  * 每天用量（docs/ui/usage-learn.md §2）：最近 53 周，一列一周、周一开头，单色四档；悬停看当天。
@@ -38,7 +59,36 @@ export function UsageHeatmap({
   custom?: boolean
 }) {
   useI18n()
-  const [hover, setHover] = useState<{ i: number; x: number; y: number; flip: boolean } | null>(null)
+  const [hover, setHover] = useState<{ cell: HTMLElement; day: UsageBucket } | null>(null)
+  const tip = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => setHover(null), [allDays, metric, account])
+  useLayoutEffect(() => {
+    const el = tip.current
+    if (!hover || !el) return
+    const { cell } = hover
+    const dismiss = () => setHover(null)
+    const place = () => {
+      const p = placeHeatmapTip(
+        cell.getBoundingClientRect(),
+        el.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        cell.closest('[aria-modal="true"]')?.getBoundingClientRect(),
+      )
+      el.style.left = `${p.left}px`
+      el.style.top = `${p.top}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    observer.observe(cell)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', dismiss, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', dismiss, true)
+    }
+  }, [hover])
   const from = custom ? 0 : compactStart(allDays)
   const days = from > 0 ? allDays.slice(from) : allDays
   const offset = custom && days.length ? (new Date(days[0].start).getDay() + 6) % 7 : 0
@@ -86,7 +136,7 @@ export function UsageHeatmap({
     p1: (account ? sum.requests : sum.turns).toLocaleString('en-US'),
     p2: formatShortCost(sum),
   })
-  const shown = hover && days[hover.i]
+  const shown = hover?.day
   // 周一、周三、周五、周日：2024-01-01 是周一
   const weekday = (offset: number) =>
     new Intl.DateTimeFormat(locale, { weekday: 'narrow' }).format(new Date(2024, 0, 1 + offset))
@@ -107,13 +157,12 @@ export function UsageHeatmap({
       {hint && <p className="mb-2 rounded-md bg-subtle px-2.5 py-1.5 text-meta text-fg-secondary">{hint}</p>}
       <div className={cn(compact && 'flex items-start gap-x-8 gap-y-3 @max-[700px]:flex-col')}>
         <div
-          className={cn('relative', compact && 'shrink-0')}
+          className={compact ? 'shrink-0' : undefined}
           onMouseMove={e => {
-            const index = (e.target as HTMLElement).dataset?.heatDay
-            if (index === undefined) return setHover(null)
-            const box = e.currentTarget.getBoundingClientRect()
-            const x = e.clientX - box.left
-            setHover({ i: Number(index), x, y: e.clientY - box.top, flip: x > box.width / 2 })
+            const cell = e.target as HTMLElement
+            if (hover?.cell === cell) return
+            const day = days[Number(cell.dataset.heatDay)]
+            setHover(day ? { cell, day } : null)
           }}
           onMouseLeave={() => setHover(null)}
         >
@@ -148,37 +197,36 @@ export function UsageHeatmap({
               ))}
             </div>
           </div>
-          {shown && hover && (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute z-10 min-w-36 rounded-lg border border-line bg-popover px-3 py-2 text-meta whitespace-nowrap shadow-popover"
-              style={{
-                left: hover.x,
-                top: hover.y,
-                transform: `translate(${hover.flip ? 'calc(-100% - 12px)' : '12px'}, -100%)`,
-              }}
-            >
-              <div className="mb-1 font-medium text-fg">{dayText(shown.start)}</div>
-              {shown.records === 0 ? (
-                <div className="text-fg-muted">{tr('usageColumns.heatEmpty')}</div>
-              ) : (
-                <div className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
-                  {[
-                    ['Token', formatTokens(totalTokens(shown))],
-                    [metricLabel('turns', account), String(shown.turns)],
-                    [tr('settings.replyStats.cost'), formatShortCost(shown)],
-                    [tr('settings.usage.KpiCards.cacheHit'), formatPercent(cacheHitRate(shown))],
-                    ...(account ? [] : [[tr('usageColumns.tokenSpeed'), formatMetric('speed', shown)]]),
-                  ].map(([name, value]) => (
-                    <div key={name} className="contents">
-                      <span className="text-fg-muted">{name}</span>
-                      <span className="text-right text-fg tabular-nums">{value}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          {shown &&
+            createPortal(
+              <div
+                ref={tip}
+                aria-hidden
+                data-heatmap-tip
+                className="pointer-events-none fixed z-[90] w-max min-w-36 rounded-lg border border-line bg-popover px-3 py-2 text-meta whitespace-nowrap shadow-popover"
+              >
+                <div className="mb-1 font-medium text-fg">{dayText(shown.start)}</div>
+                {shown.records === 0 ? (
+                  <div className="text-fg-muted">{tr('usageColumns.heatEmpty')}</div>
+                ) : (
+                  <div className="grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
+                    {[
+                      ['Token', formatTokens(totalTokens(shown))],
+                      [metricLabel('turns', account), String(shown.turns)],
+                      [tr('settings.replyStats.cost'), formatShortCost(shown)],
+                      [tr('settings.usage.KpiCards.cacheHit'), formatPercent(cacheHitRate(shown))],
+                      ...(account ? [] : [[tr('usageColumns.tokenSpeed'), formatMetric('speed', shown)]]),
+                    ].map(([name, value]) => (
+                      <div key={name} className="contents">
+                        <span className="text-fg-muted">{name}</span>
+                        <span className="text-right text-fg tabular-nums">{value}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>,
+              document.body,
+            )}
         </div>
         {compact && (
           <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-3 pt-5 @max-[700px]:pt-0">

@@ -1,7 +1,7 @@
 // 账号远端调用记录的数据来源（docs/ui/usage.md §9.3）：
 // - 演示模式：mock/remoteCalls.ts 的假数据；
 // - 真实模式：通过主进程读取已上线的用户调用接口；
-//   不存在时返回 NOT_IMPLEMENTED，页面显示「需认证服务提供接口」的占位说明。
+//   旧 preload 缺少接口时用 not-implemented 状态，页面保留占位说明。
 import { useEffect, useState } from 'react'
 import { isDemo } from '@/data'
 import type { RemoteCall, RemoteCallPage } from './remote-types'
@@ -12,8 +12,6 @@ import type { UsageBucket, UsageSummary } from './types'
 import type { UsageRange } from './types'
 import { rangeWindow } from './aggregate'
 import { demo } from '@/data/demo'
-
-export const NOT_IMPLEMENTED = 'not_implemented'
 
 export interface RemoteCallsQuery {
   range: UsageRange
@@ -43,7 +41,7 @@ export function remoteCallsAvailable(): boolean {
 export interface RemoteCallsResult {
   page: RemoteCallPage | null
   loading: boolean
-  /** NOT_IMPLEMENTED = 服务端还没这个接口；其他字符串是错误信息 */
+  /** 只在请求出错时提供错误信息 */
   error: string | null
   status: 'ready' | 'not-implemented' | 'error' | 'loading'
 }
@@ -145,11 +143,15 @@ export interface RemoteSummaryResult {
 }
 
 /** 读取账号调用的合计（卡片、图表、按模型分布）；读不到时不挡住明细表 */
-export function useRemoteSummary(query: { range: UsageRange; model: string | null }): RemoteSummaryResult {
+export function useRemoteSummary(
+  query: { range: UsageRange; model: string | null },
+  enabled: boolean,
+): RemoteSummaryResult {
   const [result, setResult] = useState<RemoteSummaryResult>({ summary: null, status: 'loading' })
   const key = JSON.stringify(query)
 
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
     const now = Date.now()
     if (isDemo) {
@@ -170,7 +172,7 @@ export function useRemoteSummary(query: { range: UsageRange; model: string | nul
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, enabled])
 
   return result
 }

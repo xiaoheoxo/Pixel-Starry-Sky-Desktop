@@ -95,14 +95,45 @@ const RANGE_OPTIONS: Array<SegmentedOption<UsageRangeId>> = [
  * 「图表看什么」只管热力图和趋势图，放在这两张图的上面（MetricRow），不和筛选混在一起。
  */
 export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: string) => void }) {
+  const acc = useAccount()
+  const [chosenMode, setMode] = useState<'local' | 'account' | null>(null)
+  const [ranges, setRanges] = useState<Record<'local' | 'account', UsageRange>>({ local: '7d', account: '7d' })
+  // 换号时卸载旧账号的请求、分页和筛选，保留来源和各自的时间范围。
+  return (
+    <UsageContent
+      key={acc.user?.email ?? null}
+      acc={acc}
+      chosenMode={chosenMode}
+      setMode={setMode}
+      ranges={ranges}
+      setRanges={setRanges}
+      onOpenSession={onOpenSession}
+    />
+  )
+}
+
+function UsageContent({
+  acc,
+  chosenMode,
+  setMode,
+  ranges,
+  setRanges,
+  onOpenSession,
+}: {
+  acc: ReturnType<typeof useAccount>
+  chosenMode: 'local' | 'account' | null
+  setMode: (mode: 'local' | 'account') => void
+  ranges: Record<'local' | 'account', UsageRange>
+  setRanges: (ranges: Record<'local' | 'account', UsageRange>) => void
+  onOpenSession: (sessionId: string) => void
+}) {
   useI18n()
-  const [local, setLocal] = useState<UsageQuery>({ range: '7d', filter: {} })
-  const [account, setAccount] = useState<UsageQuery>({ range: '7d', filter: {} })
+  const [local, setLocal] = useState<UsageQuery>({ range: ranges.local, filter: {} })
+  const [account, setAccount] = useState<UsageQuery>({ range: ranges.account, filter: {} })
   const [dim, setDim] = useState<UsageDimension>('model')
   /** 费用明细「按模型分布 ›」滚到分布表 */
   const distRef = useRef<HTMLDivElement>(null)
   const [offset, setOffset] = useState(0)
-  const [chosenMode, setMode] = useState<'local' | 'account' | null>(null)
   const [view, setView] = useState<CallView>(defaultCallView)
   const [localView, setLocalView] = useState<UsageRecordView>(defaultCallView)
   const [detail, setDetail] = useState<'requests' | 'turns'>('requests')
@@ -117,7 +148,6 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   /** 导出 / 清空没做成的原因（清空失败时记录还在，不能看起来像清掉了） */
   const [actionError, setActionError] = useState<string | null>(null)
   const { exportCsv, clear } = useUsageActions()
-  const acc = useAccount()
   const signedIn = acc.status === 'signed-in' || (acc.status === 'signing-in' && acc.user !== null)
   const mode = chosenMode ?? (signedIn && remoteCallsAvailable() ? 'account' : 'local')
   const { summary, page, error, loading, models } = useUsage(
@@ -129,20 +159,21 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
   const setQuery = mode === 'local' ? setLocal : setAccount
   const { range, filter } = query
   const accountModel = typeof account.filter.model === 'string' ? account.filter.model : undefined
+  const accountEnabled = mode === 'account' && signedIn
   const remoteQuery = { range: account.range, model: accountModel ?? null }
   const rm = useRemoteCalls(
     { ...remoteQuery, offset: accountOffset, limit: PAGE_SIZE },
     needsCallRange(view),
-    mode === 'account' && signedIn ? acc.user?.email || 'signed-in' : undefined,
+    accountEnabled ? acc.user?.email || 'signed-in' : undefined,
   )
-  const rs = useRemoteSummary(remoteQuery)
+  const rs = useRemoteSummary(remoteQuery, accountEnabled)
   const [modelChoices, setModelChoices] = useState<string[]>([])
   useEffect(() => {
     if (rs.status === 'ready' && rs.summary && !accountModel) setModelChoices(rs.summary.groups.model.map(r => r.key))
   }, [rs, accountModel])
   const localDays = useUsageDaily(local.filter, mode === 'local' && typeof range === 'string')
-  const accountDays = useRemoteDaily(remoteQuery.model, mode === 'account' && typeof range === 'string')
-  const timing = useRemoteCallTiming(remoteQuery, mode === 'account')
+  const accountDays = useRemoteDaily(remoteQuery.model, accountEnabled && typeof range === 'string')
+  const timing = useRemoteCallTiming(remoteQuery, accountEnabled)
   const { metric: savedMetric } = useChartPrefs()
   // 账号调用没有按天的速度：看不了这一项时不改保存的选择，切回本机记录还在
   const metric: UsageMetric = mode === 'account' && savedMetric === 'speed' ? 'tokens' : savedMetric
@@ -158,6 +189,7 @@ export function UsageSection({ onOpenSession }: { onOpenSession: (sessionId: str
 
   const changeQuery = (next: UsageQuery) => {
     setLocalView(defaultCallView)
+    setRanges({ ...ranges, [mode]: next.range })
     setQuery(next)
     setOffset(0)
     setAccountOffset(0)
