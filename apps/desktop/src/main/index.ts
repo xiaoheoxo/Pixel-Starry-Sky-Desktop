@@ -54,6 +54,7 @@ import { stopPageChecks } from './workspace/page-check'
 import { initNotifications } from './notifications/notifications'
 import { confirmTerminalClose, closeWindowTerminals } from './terminal/ipc'
 import { createAppContext } from './app/context'
+import { initDiagnostics } from './app/diagnostics'
 import { initLogIpc, initLogging, logService } from './app/logging'
 import {
   allowCallStacks,
@@ -67,7 +68,7 @@ import {
   watchRemoteMemory,
   watchWindow,
 } from './app/responsiveness'
-import { initMemory, memoryTick, noteLoaded } from './app/memory'
+import { initMemory, memoryTick, watchMemoryWindow } from './app/memory'
 import { startupTimeline } from './app/startup-timing'
 import { rememberTheme, startSplash } from './app/splash'
 import type { SplashController } from './app/splash-controller'
@@ -321,7 +322,7 @@ function attachWindow(win: BrowserWindow, query: Record<string, string> = {}): v
     )
       stopPageChecks()
   })
-  wc.on('did-finish-load', () => noteLoaded(wc))
+  watchMemoryWindow(win)
   // 普通输入框右键：系统原生的剪切 / 复制 / 粘贴菜单（app/editMenu.ts）
   watchEditMenu(win)
   // 外部链接用系统浏览器打开
@@ -365,6 +366,7 @@ function createWindow(): BrowserWindow {
     trackWindowState(win, restored.maximized)
   }
   attachWindow(win)
+  ctx.historyReferences.attach(win.webContents)
   settingsWindow?.attachMain(win)
   win.webContents.on('did-finish-load', () => startup.reach('didFinishLoad'))
   win.once('ready-to-show', () => {
@@ -596,9 +598,9 @@ app.whenReady().then(async () => {
     check: memoryChecker(),
     // 内存紧张时放掉闲置的引擎进程（docs/engine-idle-release.md §3 #2）；引擎要等 initEngine 之后才有
     releaseIdle: () => ctx.engine?.releaseIdleProcesses('memory') ?? 0,
-    rendererPid: () => {
+    renderer: () => {
       const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && !isPayWindow(w) && !isSettingsWindow(w))
-      return win ? win.webContents.getOSProcessId() : null
+      return win?.webContents ?? null
     },
   })
   watchMemory(memoryTick)
@@ -624,6 +626,7 @@ app.whenReady().then(async () => {
   initAppInfo() // 「关于」页的版本与运行环境，见 app/info.ts
   startup.step('initAppInfo')
   initLogIpc() // 设置 › 日志，见 app/logging.ts
+  initDiagnostics(ctx)
   watchFrames() // 画面停止刷新（页面报来），见 app/responsiveness.ts
   startup.step('initLogIpc')
   initUpdater(ctx) // 自动更新（GitHub Releases），见 app/updater.ts

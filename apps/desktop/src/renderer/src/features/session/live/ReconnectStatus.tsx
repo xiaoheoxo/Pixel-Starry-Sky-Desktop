@@ -1,6 +1,7 @@
 import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
+import { useNow } from './stepClock'
 import { useEffect, useState } from 'react'
 import { RotateCw } from 'lucide-react'
 import type { QueuedMessage } from '@pixelsky/protocol'
@@ -23,24 +24,13 @@ export function ReconnectStatus({
   useI18n()
   const item = queue?.find(isReconnecting)
   const reconnect = item?.reconnect
-  const [now, setNow] = useState(Date.now)
+  const now = useNow(!!reconnect, 200)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     setBusy(false)
     setError(null)
   }, [sessionId, item?.id, reconnect?.attempt])
-  useEffect(() => {
-    setNow(Date.now())
-    if (!reconnect) return
-    const tick = (): void => setNow(Date.now())
-    const timer = window.setInterval(tick, 200)
-    document.addEventListener('visibilitychange', tick)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
-    }
-  }, [reconnect])
   if (!item || !reconnect) return null
   const phase = reconnectPhase(item, paused, now)
   const connecting = phase === 'connecting'

@@ -2,12 +2,14 @@
 import { isChatProject } from '@pixelsky/protocol'
 import { allMessages } from '../../shared/i18n/translate'
 import type { WorkspaceRef, WorkspaceTarget } from '../../shared/types/workspace'
+import type { WorkspaceChoice } from '../../shared/types/machines'
 import type { AppContext } from '../app/context'
 import { windowLocale } from '../app/ui-language'
 import { createToolsHost } from '../core/project-tools/tools'
+import { listWorkspaces } from '../core/project-tools/ops'
 import type { ToolsHost } from '../core/project-tools/common'
 import { resolveLocalWorkspace } from '../core/workspace/resolve'
-import { machineOf } from '../machines/identity'
+import { machineOf, remoteMethod } from '../machines/identity'
 import type { TerminalTarget } from '../terminal/manager'
 
 /** 「对话」（不用项目的会话）按界面语言的显示名 */
@@ -31,6 +33,17 @@ export function workspaceToolsHost(ctx: AppContext): ToolsHost {
     resolve: ref => resolveWorkspace(ctx, ref),
     record: id => (machineOf(id) === 'local' ? ctx.engine?.record(id) : ctx.machines?.record(id)),
   })
+}
+
+/** 工作区选择器和手机工具都按项目所在机器查，和窗口当前选中的机器无关。 */
+export function workspaceChoices(ctx: AppContext, projectId: string): Promise<WorkspaceChoice[]> {
+  const machine = machineOf(projectId)
+  if (machine !== 'local') {
+    if (!ctx.machines) throw new Error('SSH_NOT_CONNECTED')
+    return ctx.machines.call(machine, remoteMethod('machines:workspaces'), [projectId])
+  }
+  if (!ctx.projectTools) throw new Error('项目尚未加载')
+  return listWorkspaces({ host: workspaceToolsHost(ctx), tools: ctx.projectTools }, projectId)
 }
 
 /** 本机终端的工作目录：会话用会话目录，名称用项目名 */

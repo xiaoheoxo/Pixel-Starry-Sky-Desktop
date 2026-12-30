@@ -10,6 +10,7 @@ import { MAX_ENTRIES, appendLive, entryKey, recentProblems, remaining, scopesOf,
 import { onLogFocus, takeLogFocus, type LogFocus } from './focus'
 import { requestFeedback } from '../feedback/focus'
 import { useSettings } from '../settings/SettingsProvider'
+import { idleCapture } from '../../../../shared/performance'
 
 type LevelFilter = 'all' | 'warn' | 'error'
 
@@ -25,6 +26,7 @@ export function LogsSection() {
   const bridge = window.pixelsky?.log
   const appSettings = useSettings()
   const [settings, setSettings] = useState<LogSettings | null>(null)
+  const [capture, setCapture] = useState(idleCapture)
   const [entries, setEntries] = useState<LogEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -54,6 +56,10 @@ export function LogsSection() {
   useEffect(() => {
     if (!bridge) return
     bridge.settings().then(setSettings, (e: unknown) => setError(String((e as Error)?.message ?? e)))
+    if (!bridge.onProfile) return
+    const off = bridge.onProfile(setCapture)
+    bridge.profile().then(setCapture, (e: unknown) => setError(String((e as Error)?.message ?? e)))
+    return off
   }, [bridge])
 
   const query = useMemo<LogQuery>(
@@ -169,6 +175,7 @@ export function LogsSection() {
     })
 
   const left = remaining(settings?.verboseUntil ?? null, now)
+  const captureLeft = remaining(capture.until, now)
   const scopes = scopesOf(entries, scope)
 
   return (
@@ -214,6 +221,24 @@ export function LogsSection() {
       )}
 
       <SettingGroup className="mb-4">
+        <SettingRow
+          title={tr('logs.performance')}
+          description={tr('logs.performanceDesc')}
+          hint={captureLeft ? tr('logs.verboseLeft', { p0: tr('logs.minutes', { p0: captureLeft[1] }) }) : undefined}
+          control={
+            <Toggle
+              label={tr('logs.performance')}
+              checked={!!captureLeft}
+              onChange={on =>
+                run(async () => {
+                  if (!bridge) return
+                  setCapture(await bridge.profile(on))
+                  setNow(Date.now())
+                })
+              }
+            />
+          }
+        />
         <SettingRow
           title={tr('logs.verbose')}
           description={tr('logs.verboseDesc')}

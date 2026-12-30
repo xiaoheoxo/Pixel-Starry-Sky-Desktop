@@ -6,7 +6,8 @@ import { ChevronRight } from 'lucide-react'
 import type { EngineId, Item } from '@pixelsky/protocol'
 import { RunIcon, cn } from '@/ui'
 import { formatDuration } from './agentTrace'
-import { clockText, liveIcon, liveStatus, turnElapsed, turnWindow } from './currentStep'
+import { visibleTurn } from './transcriptHistory'
+import { clockText, liveIcon, liveStatus, turnElapsed } from './currentStep'
 import { quietFor, useNow } from './stepClock'
 import { QUIET_SHOW_MS, activityKey, quietReason, quietWarn } from './quietModel'
 
@@ -27,12 +28,14 @@ export function WaitingText({ text }: { text: string }) {
 
 export function LiveStatusLine({
   items,
+  box,
   turnId,
   fold,
   engine = null,
 }: {
   /** 对话里的全部条目（这里自己取最后一轮） */
   items: readonly Item[]
+  box: boolean
   /** 正在进行的一轮（snapshot.turnId）：本轮用时按它对应的用户消息算 */
   turnId: string | null
   /** 这一轮有「执行」块时给出展开状态和切换；没有可展开的内容时为 null，行末不画 › */
@@ -41,7 +44,7 @@ export function LiveStatusLine({
   engine?: EngineId | null
 }) {
   useI18n()
-  const turn = useMemo(() => turnWindow(items, turnId), [items, turnId])
+  const turn = useMemo(() => visibleTurn(items, turnId, box), [items, turnId, box])
   const status = liveStatus(turn.items)
   const icon = liveIcon(turn.items)
   const simple = icon === 'think' && status.more === 0

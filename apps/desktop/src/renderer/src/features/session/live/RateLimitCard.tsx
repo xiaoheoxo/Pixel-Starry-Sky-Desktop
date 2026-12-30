@@ -1,3 +1,4 @@
+import { useNow } from './stepClock'
 import { useEffect, useState } from 'react'
 import { Clock, RotateCw, TriangleAlert } from 'lucide-react'
 import type { EngineId, QueuedMessage } from '@pixelsky/protocol'
@@ -31,26 +32,14 @@ export function RateLimitCard({
 }) {
   useI18n()
   const item = limitItem(queue)
-  const [now, setNow] = useState(Date.now)
+  const now = useNow(item?.reconnect?.at !== undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const itemId = item?.id
-  const at = item?.reconnect?.at
   useEffect(() => {
     setBusy(false)
     setError(null)
   }, [sessionId, itemId])
-  useEffect(() => {
-    setNow(Date.now())
-    if (at === undefined) return
-    const tick = (): void => setNow(Date.now())
-    const timer = window.setInterval(tick, 1000)
-    document.addEventListener('visibilitychange', tick)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
-    }
-  }, [at])
   const limit = item?.limit
   if (!item || !item.reconnect || !limit) return null
   const phase = limitPhase(item, paused, now)

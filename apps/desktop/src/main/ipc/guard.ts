@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { IPC_CONTRACT, type IpcChannelName, type IpcChannelSpec, type IpcTrust } from '@pixelsky/protocol'
 import { logger } from '@pixelsky/engine'
+import { ipcTiming } from './timing'
 
 /**
  * 主进程 IPC 注册的唯一入口：按契约（packages/protocol/src/ipc/contract.ts）里每个通道的 `trust` 档位校验调用方，
@@ -112,11 +113,15 @@ function noteDone(channel: string, start: number, result?: unknown): void {
 export function track<T>(channel: string, run: () => T, firstArg?: unknown): T {
   const id = ++lastCall
   const start = performance.now()
+  const timing = channel === 'log:profile' || channel === 'log:probe' ? undefined : ipcTiming()
+  timing?.begin()
+  let syncMs: number | undefined
   inFlight.set(id, { channel, at: start })
-  const done = (result?: unknown): void => {
+  const done = (ok: boolean, result: unknown): void => {
     inFlight.delete(id)
     try {
-      noteDone(channel, start, result)
+      timing?.finish(channel, performance.now() - start, syncMs, ok, result)
+      noteDone(channel, start, ok ? result : undefined)
     } catch {
       /* 诊断出错不能把已经成功的请求变成失败 */
     }
@@ -125,21 +130,23 @@ export function track<T>(channel: string, run: () => T, firstArg?: unknown): T {
   try {
     result = timed(channel, run, firstArg)
   } catch (err) {
-    done()
+    done(false, err)
     throw err
   }
-  if (result instanceof Promise)
+  if (result instanceof Promise) {
+    if (timing) syncMs = performance.now() - start
     return result.then(
       value => {
-        done(value)
+        done(true, value)
         return value
       },
       (err: unknown) => {
-        done()
+        done(false, err)
         throw err
       },
     ) as T
-  done(result)
+  }
+  done(true, result)
   return result
 }
 

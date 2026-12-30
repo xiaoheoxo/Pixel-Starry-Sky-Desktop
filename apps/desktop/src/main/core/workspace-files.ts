@@ -13,7 +13,8 @@ import {
   codedError,
   parseCodedError,
 } from '@pixelsky/protocol'
-import { grepWorkspace } from './workspace-grep'
+import { grepFolders } from './workspace-grep'
+import { SearchRegistry } from './search-registry'
 import { IGNORED_STATUS } from '../../shared/types/workspace'
 import { IMAGE_LIMIT, imageMime, sniffImage } from '../../shared/imageFiles'
 import { isLfsPointer } from './lfs'
@@ -325,6 +326,7 @@ const safeStageName = (name: string): string => {
 }
 
 export class WorkspaceFiles {
+  readonly greps = new SearchRegistry()
   private saves = new Map<string, Promise<unknown>>()
   private stagedUploads = new Map<string, StagedUpload>()
   /** 上一个 begin（检查合计 + 登记）做完；下一个接在后面 */
@@ -802,22 +804,8 @@ export class WorkspaceFiles {
   }
 
   /** 内容搜索（git grep 或逐个读文件），路径相对项目 */
-  async grep(ref: WorkspaceRef, query: unknown): Promise<GrepResult> {
-    const folders = allFolders(this.target(ref))
-    const main = await grepWorkspace(await workspacePath(folders[0][0], '', 'directory'), query)
-    if (folders.length === 1) return main
-    // 多文件夹项目：每个文件夹各搜一遍，结果按文件夹顺序接起来；一个文件夹搜不了（不在了）就跳过
-    const matches = [...main.matches]
-    let truncated = main.truncated
-    for (const [path, prefix] of folders.slice(1)) {
-      const result = await workspacePath(path, '', 'directory')
-        .then(root => grepWorkspace(root, query))
-        .catch(() => null)
-      if (!result) continue
-      matches.push(...result.matches.map(m => ({ ...m, path: prefix + m.path })))
-      truncated ||= result.truncated
-    }
-    return { matches, truncated }
+  async grep(ref: WorkspaceRef, query: unknown, signal?: AbortSignal): Promise<GrepResult> {
+    return grepFolders(allFolders(this.target(ref)), query, path => workspacePath(path, '', 'directory'), signal)
   }
 
   async read(ref: WorkspaceRef, path: string): Promise<FileDocument> {

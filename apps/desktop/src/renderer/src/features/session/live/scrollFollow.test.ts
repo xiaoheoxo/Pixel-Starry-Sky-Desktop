@@ -35,6 +35,13 @@ describe('followResize', () => {
 
 describe('followAfterScroll', () => {
   const at = (top: number, height: number) => ({ top, height })
+  it('重挂后的首个滚动事件晚于草稿布局：在底部的保持跟随，恢复的历史锚点不跟', () => {
+    const first = at(4473, 5073)
+    const near = nearBottom({ scrollTop: first.top, scrollHeight: first.height, clientHeight: 512 })
+    expect(near).toBe(false)
+    expect(followAfterScroll(true, null, first, near)).toBe(true)
+    expect(followAfterScroll(false, null, first, near)).toBe(false)
+  })
   it('内容长高、离底很远但用户没往上滚：还跟着', () => {
     expect(followAfterScroll(true, at(1000, 1600), at(1000, 2600), false)).toBe(true)
   })
@@ -53,6 +60,11 @@ describe('afterResize', () => {
   // 下面的卡片收起，对话区高了 100px、滚动位置没变：离底部 50px，已经算到底
   const grown = { scrollHeight: 1150, scrollTop: 500, clientHeight: 600 }
 
+  it('启动后首个 500ms 内重排：没操作过时仍跟到底，实际操作后才暂停', () => {
+    expect(afterResize(away, true, false, 0, 400)).toEqual({ follow: true })
+    expect(afterResize(away, true, false, 120, 400)).toEqual({ follow: false, stick: false, away: true })
+    expect(afterResize(away, false, true, 0, 400)).toEqual({ follow: false, stick: false, away: true })
+  })
   it('贴底且最近没有操作：跟到底', () => {
     expect(afterResize(away, true, false, 0, INTERACT_MS)).toEqual({ follow: true })
   })

@@ -1,7 +1,7 @@
 // 引擎接口（docs/engines.md §3、§5）：本机与远端共用的操作表，参数先校验再交给 EngineHost。
 // 「添加项目」（本机弹对话框）和「导出用量」（本机弹保存框）不在表里，见 engine/ipc.ts / machines/remote-runtime.ts
 import { searchQuery, type EngineHost } from '@pixelsky/engine'
-import { toCsv } from '@pixelsky/protocol'
+import { sideHistory, toCsv } from '@pixelsky/protocol'
 import type {
   ApprovalDecision,
   InterruptOptions,
@@ -11,7 +11,6 @@ import type {
   SessionRecord,
   SessionSettings,
   SideExtra,
-  SideTurn,
 } from '@pixelsky/protocol'
 import type { SessionPatch } from '../../../shared/types/engine'
 import {
@@ -34,7 +33,7 @@ import type { OpTable } from '../ops'
 import type { ToolsHost } from '../project-tools/common'
 import type { ProjectTools } from '../project-tools/tools'
 import { branchStatus, branchSummary, createBranch, mergeBranch, prepareBranch } from './branches'
-import type { SearchRegistry } from '../search-registry'
+import { cancelledSearch, type SearchRegistry } from '../search-registry'
 import { workspaceRef } from '../workspace-files'
 import { readArtifact } from '../artifact-files'
 import { itemDetail, sessionTail, tailOptions } from './tail'
@@ -91,17 +90,6 @@ export function queueMove(raw: unknown): QueueMove {
 
 function interruptOptions(raw: unknown): InterruptOptions {
   return (raw as { background?: unknown } | null)?.background === true ? { background: true } : {}
-}
-
-/** 旁聊之前的问答：最多 20 轮，每段最多 20000 字 */
-function sideHistory(raw: unknown): SideTurn[] {
-  if (!Array.isArray(raw)) return []
-  return raw.slice(-20).flatMap(t => {
-    const o = (t ?? {}) as Record<string, unknown>
-    return typeof o.question === 'string' && typeof o.answer === 'string'
-      ? [{ question: o.question.slice(0, 20_000), answer: o.answer.slice(0, 20_000) }]
-      : []
-  })
 }
 
 /** 旁聊附带的图片、文件（内容由宿主校验）；没带这个参数就不放开工具（手机） */
@@ -171,7 +159,6 @@ export function mobileChangeNotice(
   return parts.length ? `手机把${parts.join('，把')}` : null
 }
 
-const SEARCH_CANCELLED = { results: [], cancelled: true, truncated: false, partial: false, sessionCount: 0 }
 const SCAN_CANCELLED = { turns: [], delivered: [], outsideCount: 0, truncated: false, partial: false, cancelled: true }
 
 export const ENGINE_OPS = {
@@ -182,7 +169,7 @@ export const ENGINE_OPS = {
       c.owner,
       q.requestId,
       signal => c.host.search(q, signal),
-      () => ({ requestId: q.requestId, ...SEARCH_CANCELLED }),
+      () => cancelledSearch(q.requestId),
     )
   },
   'engine:cancelSearch': (c, id) => c.searches.cancel(c.owner, id),

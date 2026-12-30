@@ -1,13 +1,26 @@
 // 内存遥测（docs/ui/renderer-memory.md §3.2、§4.1）
-import { describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import type { BrowserWindow } from 'electron'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { markSettingsWindow } from './settingsWindowRegistry'
 
-vi.mock('electron', () => ({ app: { getAppMetrics: () => [] } }))
+vi.mock('electron', () => ({
+  app: {
+    getVersion: () => 'test',
+    getAppMetrics: () => [{ pid: 9, type: 'GPU', memory: { workingSetSize: 1024 } }],
+  },
+}))
 vi.mock('@pixelsky/engine', () => ({
   logger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }))
 
 import {
   bandOf,
+  crashFields,
+  initMemory,
+  memoryTick,
+  onRendererSample,
+  watchMemoryWindow,
   createLowMemory,
   createTelemetry,
   HEARTBEAT_MS,
@@ -118,13 +131,66 @@ describe('bandOf：档位和回差', () => {
   })
 })
 
+describe('按窗口和主文档隔离采样', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  function setup() {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'process',
+      Object.assign(Object.create(process), {
+        getSystemMemoryInfo: () => ({ total: 4096, free: 2048 }),
+      }),
+    )
+    function makeWindow(id: number, settings = false) {
+      const webContents = Object.assign(new EventEmitter(), { id, getOSProcessId: () => id })
+      const win = { webContents } as unknown as BrowserWindow
+      if (settings) markSettingsWindow(win)
+      watchMemoryWindow(win)
+      webContents.emit('did-navigate')
+      webContents.emit('did-finish-load')
+      return win.webContents
+    }
+    const main = makeWindow(1)
+    initMemory({ engine: () => ({ runtimes: 0, processes: 0, running: 0 }), check: vi.fn(), renderer: () => main })
+    onRendererSample(main, renderer())
+    return { main, settings: makeWindow(2, true), second: makeWindow(3) }
+  }
+  it.each([true, false])('交错退出，设置窗先退出 %s', settingsFirst => {
+    const { main, settings, second } = setup()
+    onRendererSample(settings, renderer({ heapUsedMb: 55 }))
+    onRendererSample(second, renderer({ heapUsedMb: 77 }))
+    for (const wc of settingsFirst ? [settings, main] : [main, settings]) {
+      const fields = crashFields(wc)
+      if (wc === main) expect(fields).toMatchObject({ window: 1, role: 'main', recent: [{ renderer: { heap: 80 } }] })
+      else {
+        expect(fields).toMatchObject({ window: 2, role: 'settings', system: { freeMb: 2 }, gpu: { workingSetMb: 1 } })
+        expect(fields).not.toHaveProperty('recent')
+      }
+    }
+    expect(crashFields(second)).toMatchObject({ recent: [{ renderer: { heap: 77 } }] })
+  })
+  it('主窗重载立即隔开，补采归当前页面', () => {
+    const { main, settings } = setup()
+    ;(main as unknown as EventEmitter).emit('did-navigate')
+    expect(crashFields(main)).toMatchObject({ generation: 2, recent: [] })
+    expect(crashFields(main)).not.toHaveProperty('sinceLoadMs')
+    vi.advanceTimersByTime(130_000)
+    memoryTick([])
+    expect(crashFields(main)).toMatchObject({ recent: [{ renderer: null }] })
+    expect(crashFields(settings)).not.toHaveProperty('recent')
+    onRendererSample(main, renderer({ heapUsedMb: 65 }))
+    expect(crashFields(main)).toMatchObject({ recent: [{ renderer: null }, { renderer: { heap: 65 } }] })
+  })
+})
+
 describe('写盘规则', () => {
-  it('首条一定写；之后没换档不写；加载后的第一条再写', () => {
+  it('首条一定写；之后没换档不写', () => {
     const t = createTelemetry()
     expect(t.push(sample(0), 0).write).toBe(true)
     expect(t.push(sample(MIN), MIN).write).toBe(false)
-    t.markLoaded()
-    expect(t.push(sample(2 * MIN), 2 * MIN).write).toBe(true)
   })
 
   it('换档超过 60 秒才写；JS 堆升档不突破限速，攒到 60 秒', () => {

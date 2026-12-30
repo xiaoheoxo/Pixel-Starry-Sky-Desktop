@@ -54,19 +54,30 @@ export function mergeFileHits(
   }
 }
 
+let nextGrep = 0
 /** options 只管内容搜索；全是默认时照旧发字符串，没升级的远端辅助进程也能搜 */
 export async function searchFiles(
   ref: WorkspaceRef,
   text: string,
   mode: FileSearchMode,
   options: SearchOptions = NO_OPTIONS,
+  signal?: AbortSignal,
 ): Promise<FileHits> {
   const files = window.pixelsky!.files
+  signal?.throwIfAborted()
+  const requestId = ++nextGrep
+  const cancel = (): void => {
+    void files.cancelGrep(requestId).catch(() => {})
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
   const plain = !options.caseSensitive && !options.wholeWord && !options.regex
   const [names, content] = await Promise.all([
     files.search(ref, text),
-    files.grep(ref, plain ? text : { text, ...options }),
+    files
+      .grep(ref, plain ? text : { text, ...options }, requestId)
+      .finally(() => signal?.removeEventListener('abort', cancel)),
   ])
+  signal?.throwIfAborted()
   return {
     ...mergeFileHits(
       ref,

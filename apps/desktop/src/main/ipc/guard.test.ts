@@ -447,6 +447,54 @@ describe('卡顿诊断（docs/ui/logging.md §4.9）', () => {
 })
 
 describe('慢同步警告带的参数（docs/memory-tier3.md §1）', () => {
+  it('限时采样按结果闭合并区分同步和异步，不记录内容或改变异常', async () => {
+    const { IpcTiming, setIpcTiming } = await import('./timing')
+    const counts = new IpcTiming()
+    setIpcTiming(counts)
+    try {
+      let resolve!: (value: string) => void
+      const request = guard.track(
+        'engine:send',
+        () =>
+          new Promise<string>(done => {
+            resolve = done
+          }),
+        'sensitive-input',
+      )
+      expect(guard.track('files:grep', () => ({ cancelled: true }))).toEqual({ cancelled: true })
+      const timeout = Object.assign(new Error('sensitive-error'), { name: 'TimeoutError' })
+      await expect(guard.track('mobile:slow', () => Promise.reject(timeout))).rejects.toBe(timeout)
+      expect(() =>
+        guard.track('custom:sensitive', () => {
+          throw new Error('failed')
+        }),
+      ).toThrow('failed')
+      guard.track('log:probe', () => 42)
+      expect(counts.summary()).toMatchObject({
+        started: 4,
+        success: 0,
+        cancelled: 1,
+        timeout: 1,
+        failed: 1,
+        inFlight: 1,
+        peak: 2,
+      })
+      resolve('sensitive-result')
+      await expect(request).resolves.toBe('sensitive-result')
+      const report = counts.summary()
+      expect(report).toMatchObject({
+        started: 4,
+        success: 1,
+        inFlight: 0,
+        syncMs: { count: 4 },
+        asyncMs: { count: 2 },
+        totalMs: { count: 4 },
+      })
+      expect(JSON.stringify(report)).not.toContain('sensitive')
+    } finally {
+      setIpcTiming()
+    }
+  })
   it('只对引擎通道带，只收字符串和数字，截 40 字', async () => {
     const { slowArg } = await import('./guard')
     expect(slowArg('engine:catalog', 'claude')).toBe('claude')

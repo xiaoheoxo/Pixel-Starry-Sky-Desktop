@@ -321,9 +321,7 @@ export function FilterChips<T extends string>({
   )
 }
 
-/** 一行（样稿 .row）：悬停底色是胶囊，伸出内容区一点，文字还和别的行对齐。点得动的用 button，不点的加 SECTION_ROW_STATIC */
-export const SECTION_ROW =
-  'group/row press -mx-1.5 flex min-h-7 w-[calc(100%+12px)] items-center gap-[9px] rounded-full px-1.5 text-left text-fg-secondary hover:bg-hover'
+/** 静态行。悬停时显示胶囊底色，文字仍与内容区对齐。 */
 export const SECTION_ROW_STATIC =
   'group/row -mx-1.5 flex min-h-7 w-[calc(100%+12px)] items-center gap-[9px] rounded-full px-1.5 text-fg-secondary hover:bg-hover'
 
@@ -333,9 +331,6 @@ export const ROW_OPS =
 
 /** 行里悬停时让位给操作的那部分（增删数字、多久前） */
 export const ROW_HIDE = 'group-hover/row:hidden group-focus-within/row:hidden'
-
-/** 行里图标的样式 */
-export const ROW_ICON = 'shrink-0 text-fg-muted'
 
 /** 小一级的分组标题（「这个会话的」「分类」） */
 export const SUB_LABEL = 'flex pt-1.5 pb-0.5 text-label text-fg-faint'

@@ -14,7 +14,14 @@ import { dataRoot, localRoot } from '../app/data-dir'
 import * as ipc from '../ipc/guard'
 import { nativeText, windowLocale } from '../app/ui-language'
 import { EngineHost } from '@pixelsky/engine'
-import { ENGINES, codexSubagentModels, isChatProject, type HostEvent, type SessionRecord } from '@pixelsky/protocol'
+import {
+  ENGINES,
+  codexSubagentModels,
+  isChatProject,
+  type HostEvent,
+  type SessionRecord,
+  type OpenedSession,
+} from '@pixelsky/protocol'
 import type { AppContext } from '../app/context'
 import { platformCalls, platformCharges, accountCalls, accountSummary } from '../platform/billing'
 import { onAccountChange, signedInEmail } from '../account/account'
@@ -63,6 +70,7 @@ import { createClaudeGuard } from './claudeGuard'
 import { parseProxyRule, SystemProxy } from './systemProxy'
 import { createNodeRuntime } from './node-runtime'
 import { initSessionStatus } from '../session-status'
+import { SessionPages } from './sessionPages'
 
 export async function initEngine(ctx: AppContext): Promise<void> {
   ctx.providers = initProviders(ctx)
@@ -154,6 +162,8 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     return systemProxy.setEnabled(enabled)
   })
   const h = new EngineHost({
+    historyReferences: id => ctx.historyReferences.count(id),
+    historyBudget: process.env.PIXELSKY_HISTORY_TRIM === '0' ? false : undefined,
     get claudeGuard() {
       return systemProxy.claudeGuard ? guard : undefined
     },
@@ -202,6 +212,7 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     onQuota: quota => ctx.events.broadcast('quota:changed', quota),
   })
   ctx.engine = h
+  ipc.on('engine:retainHistories', (event, ids: unknown) => ctx.historyReferences.replace(event.sender, ids))
   // 自定义接口的模型资料：启动后查一次公开模型目录（docs/magpie-learn.md 第 1 条），别和启动抢网络
   setTimeout(() => refreshModelInfo(ctx), 20_000).unref()
   ipc.handle('engine:magpieAccounts', () => magpieAccounts())
@@ -284,12 +295,24 @@ export async function initEngine(ctx: AppContext): Promise<void> {
   // 终端模式在不在干活进会话摘要：托盘、更新、防休眠、Git 守卫、定时任务等都认（docs/ui/tui-toggle.md §5.6）
   localTerminals().watchSessionActivity((id, busy) => h.setTuiBusy(id, busy))
 
+  const pages = new SessionPages()
+  ipc.handle('engine:sessionPage', (event, request: unknown) => pages.read(event, request))
   const handle = (channel: ipc.InvokeChannel, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void => {
-    ipc.handle(channel, (event, ...args) =>
-      channel.startsWith('engine:') && ctx.machines
-        ? ctx.machines.invoke(channel, args, () => fn(event, ...args))
-        : fn(event, ...args),
-    )
+    ipc.handle(channel, (event, ...args) => {
+      // 分批参数只在桌面消费，机器路由和宿主只收到原来的会话 ID。
+      const paged = channel === 'engine:openSession' && args[1] === true
+      if (paged) args.length = 1
+      const result =
+        channel.startsWith('engine:') && ctx.machines
+          ? ctx.machines.invoke(
+              channel,
+              args,
+              () => fn(event, ...args),
+              channel === 'engine:search' ? { owner: owner(event), registry: searches } : undefined,
+            )
+          : fn(event, ...args)
+      return paged ? pages.open(event, result as Promise<OpenedSession>) : result
+    })
   }
 
   handle('account:calls', (_e, query) => accountCalls(query))
@@ -405,7 +428,14 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     const op = Object.hasOwn(ops, channel) ? ops[channel as InvokeName] : undefined
     if (!op) throw new Error('UNSUPPORTED: ' + channel)
     const run = () => op({ ...context, owner: caller }, ...args)
-    return ctx.machines ? ctx.machines.invoke(channel, args, run) : run()
+    return ctx.machines
+      ? ctx.machines.invoke(
+          channel,
+          args,
+          run,
+          channel === 'engine:search' ? { owner: caller, registry: searches } : undefined,
+        )
+      : run()
   }
   initArtifacts(h)
   initProjectImport(ctx, h)

@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Item, OpenedSession, SessionSnapshot } from '@pixelsky/protocol'
 import { itemDetail, sessionTail, slimForPhone, tailOptions } from './tail'
@@ -86,6 +88,67 @@ describe('sessionTail', () => {
 })
 
 describe('itemDetail', () => {
+  it('导出手机两端共用的实时、重开和详情边界样例', () => {
+    const cases = [4096, 4097, 6000, 262145].map(length => {
+      const item: Item = {
+        kind: 'command',
+        id: 'cmd',
+        command: 'ls',
+        description: null,
+        output: 'x'.repeat(length),
+        exitCode: 0,
+        status: 'completed',
+      }
+      const tail = sessionTail(opened([item]), tailOptions({}))
+      const { event } = slimForPhone({ event: { type: 'item_completed', item } })
+      const detail = itemDetail(item)!
+      return {
+        length,
+        event,
+        tailCuts: tail.truncated,
+        detailLength: (detail.item as typeof item).output.length,
+        detailCut: detail.truncated,
+      }
+    })
+    const path = resolve(import.meta.dirname, '../../../../../app/test/fixtures/phone_session.json')
+    if (process.env.APP_FIXTURES_UPDATE === '1') writeFileSync(path, JSON.stringify(cases, null, 1) + '\n')
+    else expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(cases)
+  })
+  it.each([4096, 4097, 6000, 262145])('实时推送和重开对 %i 字输出同样标记，详情仅超上限时截断', length => {
+    const item: Item = {
+      kind: 'command',
+      id: 'cmd',
+      command: 'ls',
+      description: null,
+      output: '好'.repeat(length),
+      exitCode: 0,
+      status: 'completed',
+    }
+    const tail = sessionTail(opened([item]), tailOptions({}))
+    const event = { kind: 'session', sessionId: 's', seq: 1, event: { type: 'item_completed', item } }
+    const live = slimForPhone(event)
+    expect(live.event.item.output.length).toBe(Math.min(4096, length))
+    expect(tail.truncated).toEqual(length > 4096 ? ['cmd'] : [])
+    expect((live.event as { truncated?: string[] }).truncated ?? []).toEqual(tail.truncated)
+    expect(itemDetail(item)?.truncated).toBe(length > 262144)
+    expect(item.output).toHaveLength(length)
+  })
+
+  it('重置逐条标记，图片不算文字截断，不从代理对中间截断', () => {
+    const text = 'x'.repeat(4095) + '😀'
+    const event = {
+      type: 'items_reset',
+      items: [assistant(1, text), { kind: 'user', id: 'u', text: 'hi', attachments: [image(5000)] }],
+    }
+    const reset = slimForPhone({ event })
+    expect(reset.event).toMatchObject({
+      truncated: ['a1'],
+      items: [{ text: 'x'.repeat(4095) }, { attachments: [{ dataBase64: '' }] }],
+    })
+    expect(
+      slimForPhone({ event: { type: 'item_delta', itemId: 'i', field: 'output', delta: text } }).event,
+    ).toMatchObject({ truncated: ['i'] })
+  })
   it('returns the full item, with images only when they fit in one frame (a dropped image is not a cut)', () => {
     const user = { kind: 'user', id: 'u1', text: 'hi', attachments: [image(1000)] } as unknown as Item
     const big = { kind: 'user', id: 'u2', text: 'hi', attachments: [image(900_000)] } as unknown as Item

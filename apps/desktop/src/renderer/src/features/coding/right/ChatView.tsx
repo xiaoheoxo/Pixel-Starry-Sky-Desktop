@@ -16,7 +16,8 @@ import { codingLayout } from '../layoutStore'
 import { setAppMode } from '../mode'
 import { chatDraftKey, newChatInProject, useCodingChatTab, useCodingSessionId, useCodingWorkspace } from '../workspace'
 import { ConversationSwitcher } from './ConversationSwitcher'
-import { forgetInput } from '@/features/logs/switchTiming'
+import { failSessionSwitch, forgetInput } from '@/features/logs/switchTiming'
+import { useSwitchTiming } from '@/features/logs/useSwitchTiming'
 
 const noop = () => {}
 
@@ -25,6 +26,7 @@ export function ChatView({ visible }: { visible: boolean }) {
   const { t } = useI18n()
   const chatTab = useCodingChatTab()
   const sessionId = useCodingSessionId()
+  useSwitchTiming(sessionId, 'code', visible)
   // 引擎会话 ID（features/session/copyableId.ts）；菜单打开时会重新渲染，读到的是当时的记录
   const copyId = sessionId ? copyableSessionId(sessionRecord(sessionId), sessionId) : null
   const title = useSessionTitle(sessionId)
@@ -131,9 +133,10 @@ export function ChatView({ visible }: { visible: boolean }) {
           <ErrorBoundary
             resetKeys={[chatTab, sessionId]}
             label="coding-right-chat"
-            onError={(error, componentStack, boundary) =>
+            onError={(error, componentStack, boundary) => {
+              failSessionSwitch(sessionId)
               reportRendererError('react.boundary', error, { ...(componentStack ? { componentStack } : {}), boundary })
-            }
+            }}
           >
             <SessionView
               sessionId={sessionId}

@@ -1,67 +1,177 @@
-// 切换对话的耗时（docs/ui/performance.md §5.2 B1）：从点击 / 按键到新对话画出来超过 100 毫秒，记一条 warn。
-// 只量用户操作引起的切换：标签变成当前标签前 1 秒内没有点击、按键（启动恢复标签、程序自己切的）不量。
-// 分段：commitMs 点击到标签切过来的提交，loadMs 等主进程读出对话快照（已有快照的不记），totalMs 到快照到手后的下一帧。
-import { getEngineState, subscribeEngine } from '@/features/engine/store'
+// 只追踪当前操作。id 只在内存里比对，不把会话、路径或错误文本交给日志。
+import type { LogBridge } from '../../../../preload/log'
+import type { AppMode } from '@/features/coding/types'
 
 const SLOW_MS = 100
-const INPUT_WINDOW_MS = 1_000
-/** 等快照最多等这么久，超过就不量了（读失败、会话被删） */
-const LOAD_TIMEOUT_MS = 15_000
+const TIMEOUT_MS = 15_000
+const BATCH_SIZE = 32
+type Outcome = 'success' | 'cancelled' | 'timeout' | 'failed'
+type Attempt = {
+  target: string
+  mode: AppMode
+  op: string
+  start: number
+  cached: boolean
+  cold?: boolean
+  commit?: number
+  ready?: number
+  items?: number
+  timer: ReturnType<typeof setTimeout>
+  frame?: number
+  paint?: ReturnType<typeof setTimeout>
+}
+
+// 只在操作发起时关联输入，提交和等快照不再受这一秒的限制。
+export const switchStart = (now: number, input: number): number | null => (now - input <= 1_000 ? input : null)
+
+const round = Math.round
+export function createSwitchTiming(log: Pick<LogBridge, 'write'>, enabled: boolean) {
+  let current: Attempt | undefined
+  let batch = 0
+  let flushTimer: ReturnType<typeof setTimeout> | undefined
+  const counts = { started: 0, success: 0, cancelled: 0, failed: 0, timeout: 0, missing: 0, dropped: 0 }
+  const samples: Record<string, unknown>[] = []
+  function flush(): void {
+    if (flushTimer === undefined) return
+    clearTimeout(flushTimer)
+    flushTimer = undefined
+    log.write('info', 'session-switch', {
+      scenario: 'session-switch',
+      batch: ++batch,
+      ...counts,
+      inFlight: current ? 1 : 0,
+      size: samples.length,
+      samples: samples.splice(0),
+    })
+  }
+  function schedule(): void {
+    if (enabled) flushTimer ??= setTimeout(flush, 10_000)
+  }
+  function finish(outcome: Outcome): void {
+    const a = current
+    if (!a) return
+    current = undefined
+    clearTimeout(a.timer)
+    clearTimeout(a.paint)
+    if (a.frame !== undefined) cancelAnimationFrame(a.frame)
+    const elapsed = performance.now() - a.start
+    const totalMs = round(elapsed)
+    const fields = {
+      totalMs,
+      cold: a.cold,
+      items: a.items,
+      commitMs: a.commit === undefined ? undefined : round(a.commit - a.start),
+      loadMs: a.cached || a.ready === undefined || a.commit === undefined ? undefined : round(a.ready - a.commit),
+    }
+    if (outcome === 'success' && elapsed >= SLOW_MS) log.write('warn', '切换会话慢', fields)
+    if (!enabled) return
+    counts[outcome]++
+    if (a.commit === undefined || a.ready === undefined) counts.missing++
+    if (samples.length === BATCH_SIZE) {
+      samples.shift()
+      counts.dropped++
+    }
+    samples.push({
+      op: a.op,
+      mode: a.mode,
+      outcome,
+      visible: !document.hidden,
+      path: !a.cached ? 'load' : a.cold === undefined ? 'unknown' : a.cold ? 'remount' : 'mounted',
+      ...fields,
+      readyMs: a.ready === undefined ? undefined : round(a.ready - a.start),
+      frameMs: outcome === 'success' ? totalMs : undefined,
+    })
+    schedule()
+  }
+  return {
+    start(target: string | null, mode: AppMode, cached: boolean, start: number | null): void {
+      finish('cancelled')
+      if (!target || start === null) return
+      current = {
+        target,
+        mode,
+        start,
+        cached,
+        op: enabled ? crypto.randomUUID().slice(0, 8) : '',
+        timer: setTimeout(() => finish('timeout'), Math.max(0, TIMEOUT_MS - (performance.now() - start))),
+      }
+      counts.started++
+      schedule()
+      if (document.hidden) finish('cancelled')
+    },
+    commit(target: string, mode: AppMode, cold: boolean, items: number | undefined): void {
+      const a = current
+      if (!a || a.target !== target || a.mode !== mode || a.ready !== undefined) return
+      a.cold ??= cold
+      a.commit ??= performance.now()
+      if (items === undefined) return
+      // 快照已进入 React 提交，作为首次可交互的近似值。帧后任务也是近似，不代表屏幕已显示。
+      a.ready = performance.now()
+      a.items = items
+      a.frame = requestAnimationFrame(() => {
+        if (a !== current) return
+        a.paint = setTimeout(() => {
+          if (a === current) finish(document.hidden ? 'cancelled' : 'success')
+        })
+      })
+    },
+    fail(target: string | null): void {
+      if (current?.target === target) finish('failed')
+    },
+    leave(target: string, mode: AppMode): void {
+      if (current?.target === target && current.mode === mode) finish('cancelled')
+    },
+    cancel(): void {
+      finish('cancelled')
+    },
+    flush,
+  }
+}
 
 let lastInput = -Infinity
+let monitor: ReturnType<typeof createSwitchTiming> | undefined
 
-/** 起点：1 秒内有过点击、按键就从那一刻算，否则不量（null） */
-export const switchStart = (now: number, input: number): number | null =>
-  now - input <= INPUT_WINDOW_MS ? input : null
-
-/** 接下来的标签切换不是用户在切对话（欢迎页发第一条消息、建好会话后换成会话标签）：不量，免得把建会话的时间算进去 */
+/** 欢迎页发第一条消息后换成会话标签，不算切换。 */
 export function forgetInput(): void {
   lastInput = -Infinity
 }
 
 export function installInputClock(): void {
+  const bridge = window.pixelsky?.log
+  if (!bridge) return
+  let enabled = true
+  try {
+    enabled = localStorage.getItem('pixelsky.switchTiming') !== 'off'
+  } catch {}
+  monitor = createSwitchTiming(bridge, enabled)
   const note = (e: Event): void => {
     lastInput = e.timeStamp
   }
   window.addEventListener('pointerdown', note, { capture: true, passive: true })
   window.addEventListener('keydown', note, { capture: true, passive: true })
+  const stop = (): void => {
+    monitor?.cancel()
+    monitor?.flush()
+    forgetInput()
+  }
+  window.addEventListener('pagehide', stop)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stop()
+  })
 }
 
-const round = (ms: number): number => Math.round(ms)
-
-/** 对话标签变成当前标签时（提交阶段）调用；cold：内容是这次才挂载的（没保活着） */
-export function noteSessionSwitch(sessionId: string, cold: boolean): void {
-  const bridge = window.pixelsky?.log
-  if (!bridge) return
-  const commit = performance.now()
-  const start = switchStart(commit, lastInput)
-  if (start === null) return
-  const items = (): number | undefined => getEngineState().snapshots[sessionId]?.items.length
-  const done = (loadMs: number | null): void => {
-    // 下一帧画完：rAF 在绘制前，再排一个任务就到了绘制之后
-    requestAnimationFrame(() =>
-      setTimeout(() => {
-        const totalMs = performance.now() - start
-        if (totalMs < SLOW_MS) return
-        bridge.write('warn', '切换会话慢', {
-          totalMs: round(totalMs),
-          commitMs: round(commit - start),
-          ...(loadMs !== null ? { loadMs } : {}),
-          cold,
-          items: items() ?? null,
-        })
-      }),
-    )
-  }
-  if (items() !== undefined) return done(null)
-  const unsubscribe = subscribeEngine(() => {
-    if (items() === undefined) return
-    stop()
-    done(round(performance.now() - commit))
-  })
-  const timer = setTimeout(() => stop(), LOAD_TIMEOUT_MS)
-  const stop = (): void => {
-    clearTimeout(timer)
-    unsubscribe()
-  }
+export function beginSessionSwitch(id: string | null, mode: AppMode, cached: boolean): void {
+  monitor?.start(id, mode, cached, switchStart(performance.now(), lastInput))
+}
+export function failSessionSwitch(id: string | null): void {
+  monitor?.fail(id)
+}
+export function cancelSessionSwitch(): void {
+  monitor?.cancel()
+}
+export function leaveSessionSwitch(id: string, mode: AppMode): void {
+  monitor?.leave(id, mode)
+}
+export function noteSessionSwitch(id: string, mode: AppMode, cold: boolean, items: number | undefined): void {
+  monitor?.commit(id, mode, cold, items)
 }

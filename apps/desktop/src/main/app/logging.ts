@@ -12,7 +12,7 @@ import { LogService } from '../core/log/service'
 import * as ipc from '../ipc/guard'
 import type { AppContext } from './context'
 import { appInfo } from './info'
-import { crashFields, onRendererSample, systemNow } from './memory'
+import { crashFields, onRendererSample, systemNow, windowFields } from './memory'
 import { sendTo } from './rendererHealth'
 import { recoveryStep } from './crashRecovery'
 
@@ -71,7 +71,7 @@ function captureCrashes(svc: LogService): void {
   const crashTimes = new WeakMap<WebContents, number[]>()
   app.on('render-process-gone', (_event, contents, details) => {
     if (details.reason === 'clean-exit') return
-    // 主窗口的界面进程：带上崩溃前最近的内存采样和这一刻的整机内存（docs/ui/renderer-memory.md §3.2.5）；内置浏览器的页面不带
+    // 主窗口只带本次加载的采样。设置窗口地址可能包含跳转参数，不写入日志。
     const isWindow = BrowserWindow.fromWebContents(contents) !== null
     let extra: Record<string, unknown> = {}
     if (isWindow) {
@@ -79,7 +79,7 @@ function captureCrashes(svc: LogService): void {
       crashTimes.set(contents, step.times)
       extra = { ...crashFields(contents), recoveries: step.n }
     }
-    log.error('渲染进程退出', { reason: details.reason, exitCode: details.exitCode, url: contents.getURL(), ...extra })
+    log.error('渲染进程退出', { reason: details.reason, exitCode: details.exitCode, ...extra })
     // 崩溃后用户可能直接关掉程序
     if (isWindow) svc.flushSync()
   })
@@ -206,21 +206,26 @@ export function initLogIpc(): void {
     log.info('导出诊断文件', { path: filePath })
     return filePath
   })
-  // 渲染进程报错（§4.5「renderer」）：限流，只收 warn / error
+  // 切换统计通常每 10 秒一批，隐藏窗口时提前结算。与原有告警分开限流，避免慢切换本身挤掉统计。
   const rendererLog = logger('renderer')
   // 按窗口记：WeakMap 跟着窗口释放，开关很多次窗口也不会越积越多
   const budget = new WeakMap<WebContents, { minute: number; count: number }>()
+  const switchBudget = new WeakMap<WebContents, { minute: number; count: number }>()
+  const profileBudget = new WeakMap<WebContents, { minute: number; count: number }>()
   ipc.on('log:write', (event, raw: unknown) => {
     const e = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
     const level = e.level === 'warn' || e.level === 'info' ? e.level : 'error'
     const message = typeof e.message === 'string' ? e.message.slice(0, 2000) : ''
     if (!message) return
     const minute = Math.floor(Date.now() / 60_000)
-    const used = budget.get(event.sender)
-    if (used?.minute === minute && used.count >= RENDERER_PER_MINUTE) return
-    budget.set(event.sender, { minute, count: used?.minute === minute ? used.count + 1 : 1 })
+    const summary = level === 'info' && (message === 'session-switch' || message === 'performance-renderer')
+    const quota = summary ? (message === 'session-switch' ? switchBudget : profileBudget) : budget
+    const used = quota.get(event.sender)
+    if (used?.minute === minute && used.count >= (summary ? 12 : RENDERER_PER_MINUTE)) return
+    quota.set(event.sender, { minute, count: used?.minute === minute ? used.count + 1 : 1 })
     const fields = e.fields && typeof e.fields === 'object' && !Array.isArray(e.fields) ? e.fields : {}
-    rendererLog[level](message, { ...(fields as Record<string, unknown>), window: event.sender.id })
+    const source = summary ? windowFields(event.sender) : { window: event.sender.id }
+    rendererLog[level](message, { ...(fields as Record<string, unknown>), ...source })
   })
 }
 

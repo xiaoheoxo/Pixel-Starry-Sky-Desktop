@@ -27,7 +27,6 @@ import type {
   SendReceipt,
   SearchQuery,
   SearchResponse,
-  OpenedSession,
   ProjectRecord,
   ProjectRemoval,
   RemoveProjectsResult,
@@ -44,7 +43,14 @@ import type {
   UsagePaging,
   UsageSummary,
 } from '@pixelsky/protocol'
-import type { MagpieAccount, UsageQuery, SessionPatch } from '../shared/types/engine'
+import type {
+  MagpieAccount,
+  UsageQuery,
+  SessionPatch,
+  SessionStart,
+  SessionPage,
+  SessionPageRequest,
+} from '../shared/types/engine'
 import type { ImportCandidates } from '../shared/types/workspace'
 import type { ProjectImportBatch, ProjectImportPicker } from '../shared/types/project-import'
 
@@ -112,6 +118,8 @@ export interface EngineBridge {
   setIdleRelease(minutes: 5 | 10 | 30 | null): Promise<{ minutes: 5 | 10 | 30 | null }>
   /** 手动关掉这些本机会话的引擎进程，只放闲置的；返回放了几个 */
   releaseSessions(ids: string[]): Promise<number>
+  /** 当前工作台持有的快照及正在载入的会话，用于本机闲置回收保护。 */
+  retainHistories(ids: string[]): void
   /** 防止自动释放：到点和超上限时不关这个会话的进程 */
   setKeepProcess(id: string, keep: boolean): Promise<SessionRecord>
   setRetrySettings(maxRetries: number | null): Promise<{ maxRetries: number | null }>
@@ -149,7 +157,9 @@ export interface EngineBridge {
     } & Partial<SessionSettings>,
   ): Promise<SessionRecord>
   /** 打开会话：返回快照和序号，之后只应用 onEvent 里序号更大的会话事件 */
-  openSession(id: string): Promise<OpenedSession>
+  openSession(id: string, paged?: boolean): Promise<SessionStart>
+  /** 仅 paged 模式且首批带 transfer 时续取，offset 为 null 时放弃其余条目。 */
+  sessionPage(request: SessionPageRequest): Promise<SessionPage | null>
   /** 一张图的原图：桌面界面的快照里图片不带数据，显示、复制、重发时按需取；找不到为 null */
   image(id: string, itemId: string, imageId: string): Promise<import('@pixelsky/protocol').ImageAttachment | null>
   /**

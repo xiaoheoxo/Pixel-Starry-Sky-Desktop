@@ -270,6 +270,23 @@ describe('多文件夹项目（docs/ui/multi-root-projects.md §3.4）', () => {
     expect(Object.keys(await multi.status(ref))).toContain('::1/src')
   })
 
+  it('多个文件夹共用结果上限，附加路径带前缀', async () => {
+    await writeFile(join(root, 'main.ts'), '银河\n'.repeat(150))
+    await writeFile(join(extra, 'src', 'a.ts'), '银河\n'.repeat(150))
+    const result = await multi.grep(ref, '银河')
+    expect(result.matches).toHaveLength(200)
+    expect(result.matches.at(-1)).toMatchObject({ path: '::1/src/a.ts', line: 50 })
+    expect(result.truncated).toBe(true)
+  })
+  it('两个文件夹都有回溯时只等一次总时限', async () => {
+    for (const path of [join(root, 'main.ts'), join(extra, 'src', 'a.ts')])
+      await writeFile(path, 'ok:\n' + 'a'.repeat(150))
+    const start = performance.now()
+    const result = await multi.grep(ref, { text: '(\\w+\\s?)+:', regex: true })
+    expect(performance.now() - start).toBeLessThan(4500)
+    expect(result).toMatchObject({ truncated: true, matches: [{ line: 1, path: 'main.ts' }] })
+  }, 8000)
+
   it('附加文件夹不在了：按名字搜跳过它，主文件夹照样搜；主文件夹不在了才报错（#85）', async () => {
     const gone = new WorkspaceFiles(value => ({
       ref: value,
@@ -282,6 +299,9 @@ describe('多文件夹项目（docs/ui/multi-root-projects.md §3.4）', () => {
     }))
     expect((await gone.search(ref, 'main')).entries.map(e => e.path)).toEqual(['main.ts'])
     expect((await gone.search(ref, 'a.ts')).entries.map(e => e.path)).toEqual(['::2/src/a.ts'])
+    const partial = await gone.grep(ref, '银河')
+    expect(partial).toMatchObject({ partial: true, truncated: true })
+    expect(partial.matches.map(hit => hit.path)).toEqual(['main.ts', '::2/src/a.ts'])
     const noMain = new WorkspaceFiles(value => ({
       ref: value,
       name: '测试项目',
@@ -289,6 +309,7 @@ describe('多文件夹项目（docs/ui/multi-root-projects.md §3.4）', () => {
       folders: [{ path: extra, name: '附加' }],
     }))
     await expect(noMain.search(ref, 'a.ts')).rejects.toThrow('项目目录不存在')
+    await expect(noMain.grep(ref, 'a.ts')).rejects.toThrow('项目目录不存在')
   })
 })
 

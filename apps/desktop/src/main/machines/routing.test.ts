@@ -57,6 +57,16 @@ const decodeShapes: unknown[][] = [
 ]
 
 const routeProfiles: Record<string, [string, string, string]> = {
+  sessionSearch: [
+    'L L L L L L L L L L L R1 R1 L L L L L L L',
+    'R1 R1 R1 R1 R1 R1 R1 R1 L R1 L R1 R1 R1 R1 R1 R1 R1 R1 R1',
+    'R2 R2 R2 R2 R2 R2 R2 R2 L R2 L R1 R1 R2 R2 R2 R2 R2 R2 R2',
+  ],
+  taskSearch: [
+    'L L L L R1 L R1 R1 L L L L L L L L L L L L',
+    'R1 R1 R1 R1 R1 L R1 R1 R1 R1 R1 R1 R1 R1 R1 R1 R1 R1 R1 R1',
+    'R2 R2 R2 R2 R1 L R1 R1 R2 R2 R2 R2 R2 R2 R2 R2 R2 R2 R2 R2',
+  ],
   plain: [
     'L L R1 R2 L R1 L L L L R1 R1 R1 R1 R1 L L L L L',
     'R1 R1 R1 R2 R1 R1 R1 R1 L L R1 R1 R1 R1 R1 R1 R1 R1 R1 R1',
@@ -123,7 +133,7 @@ const routeChannels: Record<string, string> = {
   'engine:artifactRead': 'plain',
   'engine:artifacts': 'plain',
   'engine:cancelQueued': 'resource',
-  'engine:cancelSearch': 'plain',
+  'engine:cancelSearch': 'hostOnly',
   'engine:catalog': 'plain',
   'engine:compact': 'resource',
   'engine:config': 'plain',
@@ -173,7 +183,7 @@ const routeChannels: Record<string, string> = {
   'engine:sideQuestion': 'resource',
   'engine:cancelSideQuestion': 'resource',
   'engine:runQueuedNow': 'resource',
-  'engine:search': 'plain',
+  'engine:search': 'sessionSearch',
   'engine:send': 'resource',
   'engine:sessions': 'sessions',
   'engine:setConfig': 'plain',
@@ -218,6 +228,7 @@ const routeChannels: Record<string, string> = {
   'files:create': 'plain',
   'files:finishClose': 'hostOnly',
   'files:grep': 'plain',
+  'files:cancelGrep': 'hostOnly',
   'files:headContent': 'plain',
   'files:import': 'hostOnly',
   'files:list': 'plain',
@@ -281,7 +292,7 @@ const routeChannels: Record<string, string> = {
   'projectTools:pinTask': 'resource',
   'projectTools:pinnedTasks': 'plain',
   'projectTools:allTasks': 'plain',
-  'projectTools:searchTasks': 'plain',
+  'projectTools:searchTasks': 'taskSearch',
   'projectTools:services': 'plain',
   'projectTools:startService': 'resource',
   'projectTools:stopService': 'resource',
@@ -467,6 +478,7 @@ const decodeChannels: Record<string, string> = {
   'files:create': 'first',
   'files:finishClose': 'first',
   'files:grep': 'first',
+  'files:cancelGrep': 'first',
   'files:headContent': 'first',
   'files:import': 'first',
   'files:list': 'first',
@@ -592,6 +604,23 @@ describe('resolveRoute golden table', () => {
     expect(() => resolveRoute(channel, [[{ id: R1 }, { id: L }]], M1)).toThrow('同一台机器')
     expect(() => resolveRoute(channel, [[{ id: R1 }, { id: R2 }]], M1)).toThrow('同一台机器')
   })
+  it.each(['local', M1, 'wsl-3333'])('会话和任务都只按筛选项目或当前机器 %s 路由', current => {
+    for (const machine of [null, 'local', M1, 'wsl-3333']) {
+      const projectId = machine === null ? null : machine === 'local' ? L : machine + '~' + U
+      const target = machine ?? current
+      const expected = target === 'local' ? { kind: 'local' } : { kind: 'remote', machine: target }
+      for (const text of [R2, 'wsl-3333~chat', R1, '中文']) {
+        expect(resolveRoute('engine:search', [{ text, projectId }], current)).toEqual(expected)
+        expect(resolveRoute('projectTools:searchTasks', [text, projectId], current)).toEqual(expected)
+        if (target !== 'local')
+          expect(remoteArguments('projectTools:searchTasks', [text, projectId], target)).toEqual([
+            text,
+            projectId ? U : null,
+          ])
+      }
+    }
+    expect(resolveRoute('engine:cancelSearch', [7], current)).toEqual({ kind: 'local' })
+  })
   it('routes wsl machine resources to that machine', () => {
     const wsl = 'wsl-33333333-3333-4333-8333-333333333333'
     expect(resolveRoute('engine:send', [wsl + '~' + U], L)).toEqual({ kind: 'remote', machine: wsl })
@@ -633,6 +662,18 @@ const invoked = new Set(['aggregate', 'selected', 'resource', 'hostOnly'])
 const notInvoked = ['editor:choose', 'editor:preferences', 'editor:remove', 'editor:state']
 
 describe('IPC contract agrees with resolveRoute', () => {
+  it('性能采样和轻量探针只由本机窗口调用，状态只经广播送达', () => {
+    for (const channel of ['log:profile', 'log:probe'])
+      expect(contract[channel]).toEqual({ kind: 'invoke', route: 'local', trust: 'window' })
+    expect(contract['log:profileChanged']).toEqual({ kind: 'push', route: 'push', trust: 'none' })
+  })
+  it('登记窗口引用仅更新本机，远端 ID 保留机器前缀', () => {
+    expect(contract['engine:retainHistories']).toEqual({ kind: 'send', route: 'local', trust: 'window' })
+  })
+  it('会话只在原机器打开一次，续取同一份快照只交给本机原窗口', () => {
+    expect(resolveRoute('engine:openSession', [R1], M2)).toEqual({ kind: 'remote', machine: M1 })
+    expect(contract['engine:sessionPage']).toEqual({ kind: 'invoke', route: 'local', trust: 'window' })
+  })
   const routed = Object.keys(contract).filter(channel => invoked.has(contract[channel].route))
   const listed = Object.keys(routeChannels).filter(channel => channel !== 'x:unknown')
   it('declares exactly the channels that pass through Machines.invoke', () => {

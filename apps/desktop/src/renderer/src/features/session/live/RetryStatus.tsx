@@ -1,6 +1,7 @@
 import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
+import { useNow } from './stepClock'
 import { useEffect, useRef, useState } from 'react'
 import { RotateCw } from 'lucide-react'
 import type { RequestRetryState } from '@pixelsky/protocol'
@@ -10,7 +11,7 @@ import { retryProgress } from './retryProgress'
 
 export function RetryStatus({ sessionId, retry }: { sessionId: string; retry: RequestRetryState | null | undefined }) {
   useI18n()
-  const [now, setNow] = useState(Date.now)
+  const now = useNow(!!retry?.retryAt, 200)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const stopping = useRef(false)
@@ -19,17 +20,6 @@ export function RetryStatus({ sessionId, retry }: { sessionId: string; retry: Re
     setError(null)
     stopping.current = false
   }, [sessionId, retry?.turnId])
-  useEffect(() => {
-    setNow(Date.now())
-    if (!retry?.retryAt) return
-    const tick = (): void => setNow(Date.now())
-    const timer = window.setInterval(tick, 200)
-    document.addEventListener('visibilitychange', tick)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
-    }
-  }, [retry?.retryAt])
   if (!retry) return null
   const seconds = retry.retryAt === null ? null : Math.max(0, Math.ceil((retry.retryAt - now) / 1000))
   const attempt = retryProgress(retry)

@@ -16,9 +16,9 @@ export interface ScrollBox {
 
 export const nearBottom = (el: ScrollBox): boolean => el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX
 
-/** 对话流高度变了：贴底、而且用户最近没有操作时才跟到底 */
+/** 0 表示还没操作过。启动后前 500ms 内容重新排版时，也应继续贴底。 */
 export const followResize = (stick: boolean, lastInteract: number, now: number): boolean =>
-  stick && now - lastInteract >= INTERACT_MS
+  stick && (lastInteract === 0 || now - lastInteract >= INTERACT_MS)
 
 export interface ScrollPos {
   top: number

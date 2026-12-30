@@ -67,16 +67,36 @@ export function anchorOf(scroller: HTMLElement): TranscriptPlace['anchor'] {
 }
 
 /** 把对话区滚回保存的位置：先按锚点，条目不在了用 scrollTop */
-export function scrollToPlace(scroller: HTMLElement, place: TranscriptPlace): void {
+export function scrollToPlace(
+  scroller: HTMLElement,
+  place: TranscriptPlace,
+  remountSession?: string,
+): (() => void) | undefined {
   const row = place.anchor
     ? Array.from(scroller.querySelectorAll<HTMLElement>('[data-search-item]')).find(
         // 不显示的行（空的外层 display: none）位置量出来是 0，按它滚会跳到别处
         e => e.dataset.searchItem === place.anchor?.itemId && e.getClientRects().length > 0,
       )
     : undefined
-  if (row && place.anchor)
-    scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.anchor.offset
-  else scroller.scrollTop = place.scrollTop
+  const { anchor } = place
+  if (!row || !anchor) {
+    scroller.scrollTop = place.scrollTop
+    return
+  }
+  const align = (): void => {
+    scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset
+  }
+  align()
+  // 重挂时首屏可能还在用 content-visibility 的估高。只允许原会话、原行、原位置在首轮排版后再对齐一次。
+  if (!remountSession || place.atBottom) return
+  const top = scroller.scrollTop
+  let pending = true
+  return () => {
+    if (!pending) return
+    pending = false
+    if (scroller.dataset.searchSession !== remountSession || scroller.scrollTop !== top) return
+    if (scroller.contains(row) && row.dataset.searchItem === anchor.itemId && row.getClientRects().length) align()
+  }
 }
 
 // 遥测（docs/ui/renderer-memory.md §3.2.1）：挂着的对话流和各自显示的轮数

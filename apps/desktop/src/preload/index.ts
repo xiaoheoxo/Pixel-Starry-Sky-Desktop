@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 import { nativeMemoryFrom } from '../shared/nativeMemory'
+import { Durations, idleCapture, type CaptureState } from '../shared/performance'
 import type { HostEvent, IpcChannelName } from '@pixelsky/protocol'
 import type { AccountState, PayWindowEvent } from '../shared/types/account'
 import type { PlatformKeyMode } from '../shared/types/platform-catalog'
@@ -42,8 +43,15 @@ import type { CheckRun } from '../shared/types/checks'
 
 // 通道名一律用契约键约束：拼错或未登记的通道在这里就是类型错误
 type Listener = Parameters<typeof ipcRenderer.on>[1]
-const invoke = <T = unknown>(channel: IpcChannelName, ...args: unknown[]): Promise<T> =>
-  ipcRenderer.invoke(channel, ...args)
+let capture = idleCapture
+let trips: Durations | undefined
+let lastTrips: ReturnType<Durations['summary']> | undefined
+const invoke = <T = unknown>(channel: IpcChannelName, ...args: unknown[]): Promise<T> => {
+  const samples = trips
+  if (!samples || channel === 'log:probe' || channel === 'log:profile') return ipcRenderer.invoke(channel, ...args)
+  const start = performance.now()
+  return ipcRenderer.invoke(channel, ...args).finally(() => samples.add(performance.now() - start))
+}
 const send = (channel: IpcChannelName, ...args: unknown[]): void => ipcRenderer.send(channel, ...args)
 const sendSync = (channel: IpcChannelName, ...args: unknown[]): unknown => ipcRenderer.sendSync(channel, ...args)
 const on = (channel: IpcChannelName, listener: Listener): void => {
@@ -147,6 +155,7 @@ const engine: EngineBridge = {
   idleRelease: () => call('engine:idleRelease'),
   setIdleRelease: minutes => call('engine:setIdleRelease', minutes),
   releaseSessions: ids => call('engine:releaseSessions', ids),
+  retainHistories: ids => send('engine:retainHistories', ids),
   setKeepProcess: (id, keep) => call('engine:setKeepProcess', id, keep),
   setRetrySettings: maxRetries => call('engine:setRetrySettings', maxRetries),
   engines: force => call('engine:engines', !!force),
@@ -166,7 +175,8 @@ const engine: EngineBridge = {
   pickFolders: () => call('engine:pickFolders'),
   sessions: () => call('engine:sessions'),
   createSession: opts => call('engine:createSession', opts),
-  openSession: id => call('engine:openSession', id),
+  openSession: (id, paged) => (paged ? call('engine:openSession', id, true) : call('engine:openSession', id)),
+  sessionPage: request => call('engine:sessionPage', request),
   image: (id, itemId, imageId) => call('engine:image', id, itemId, imageId),
   item: (id, itemId) => call('engine:item', id, itemId),
   send: (id, text) => call('engine:send', id, text),
@@ -251,7 +261,37 @@ const appInfo: AppInfoBridge = {
 
 // 本机日志（docs/ui/logging.md §4.7）：实时条目只在有页面订阅时才让主进程推过来
 const logListeners = new Set<(entry: import('@pixelsky/protocol').LogEntry) => void>()
+const profileListeners = new Set<(state: CaptureState) => void>()
+let profileTimer: ReturnType<typeof setTimeout> | undefined
+function updateProfile(state: CaptureState): CaptureState {
+  if (state.revision <= capture.revision) return capture
+  // 先让旧采样结算，随后才释放这一段的往返分布。
+  capture = state
+  clearTimeout(profileTimer)
+  for (const listener of profileListeners) listener(state)
+  trips = undefined
+  lastTrips = undefined
+  const left = state.until - Date.now()
+  if (!state.paused && left > 0) {
+    trips = new Durations()
+    profileTimer = setTimeout(() => {
+      lastTrips = trips?.summary()
+      trips = undefined
+    }, left)
+  }
+  return capture
+}
+on('log:profileChanged', (_event, state: CaptureState) => updateProfile(state))
 const log: LogBridge = {
+  profile: enabled => invoke<CaptureState>('log:profile', enabled).then(updateProfile),
+  onProfile: callback => {
+    profileListeners.add(callback)
+    return () => {
+      profileListeners.delete(callback)
+    }
+  },
+  probe: () => invoke('log:probe'),
+  roundTrips: () => trips?.summary() ?? lastTrips,
   read: query => call('log:read', query),
   onEntry: callback => {
     if (logListeners.size === 0) {
@@ -322,7 +362,8 @@ const files: FilesBridge = {
   listExisting: (ref, path) => call('files:list', ref, path, true),
   kind: (ref, path) => call('files:kind', ref, path),
   search: (ref, name) => call('files:search', ref, name),
-  grep: (ref, query) => call('files:grep', ref, query),
+  grep: (ref, query, requestId) => call('files:grep', ref, query, requestId),
+  cancelGrep: requestId => call('files:cancelGrep', requestId),
   create: (ref, path, kind) => call('files:create', ref, path, kind),
   rename: (ref, from, to) => call('files:rename', ref, from, to),
   copy: (ref, from, to) => call('files:copy', ref, from, to),

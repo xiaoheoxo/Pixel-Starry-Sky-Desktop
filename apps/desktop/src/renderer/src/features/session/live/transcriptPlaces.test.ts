@@ -5,6 +5,7 @@ import {
   placeOf,
   registerTranscriptView,
   restoredHidden,
+  scrollToPlace,
   savePlace,
   transcriptViewStats,
 } from './transcriptPlaces'
@@ -63,6 +64,53 @@ describe('重新挂载时隐藏几轮', () => {
   it('轻量模式下至少隐藏到只显示设置的轮数', () => {
     expect(restoredHidden(40, 100, 20, true)).toBe(100)
     expect(restoredHidden(120, 100, 20, true)).toBe(120)
+  })
+})
+
+describe('重挂后按首次排版校准一次', () => {
+  function remount() {
+    const row = {
+      dataset: { searchItem: 'a' },
+      y: 100,
+      getClientRects: () => [{}],
+      getBoundingClientRect: (): { top: number } => ({ top: row.y - scroller.scrollTop }),
+    }
+    const scroller = {
+      dataset: { searchSession: 's' },
+      scrollTop: 0,
+      contains: (node: unknown) => node === row,
+      querySelectorAll: () => [row],
+      getBoundingClientRect: () => ({ top: 0 }),
+    }
+    const saved = { ...place(1), anchor: { itemId: 'a', offset: -10 } }
+    const align = scrollToPlace(scroller as unknown as HTMLElement, saved, 's')
+    expect(scroller.scrollTop).toBe(110)
+    row.y += 3
+    return { row, scroller, align }
+  }
+
+  it('首轮估高被实高替换后仍露出同一部分，后续重排不再校准', () => {
+    const { row, scroller, align } = remount()
+    align?.()
+    expect(scroller.scrollTop).toBe(113)
+    row.y += 8
+    align?.()
+    expect(scroller.scrollTop).toBe(113)
+  })
+
+  it('用户改了位置、换会话或换了条目就放弃', () => {
+    const moved = remount()
+    moved.scroller.scrollTop = 105
+    moved.align?.()
+    expect(moved.scroller.scrollTop).toBe(105)
+    const switched = remount()
+    switched.scroller.dataset.searchSession = 'other'
+    switched.align?.()
+    expect(switched.scroller.scrollTop).toBe(110)
+    const replaced = remount()
+    replaced.row.dataset.searchItem = 'b'
+    replaced.align?.()
+    expect(replaced.scroller.scrollTop).toBe(110)
   })
 })
 

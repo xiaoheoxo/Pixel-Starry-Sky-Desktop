@@ -82,6 +82,8 @@ export interface GrepMatch {
 export interface GrepResult {
   matches: GrepMatch[]
   truncated: boolean
+  cancelled?: boolean
+  partial?: boolean
 }
 export type FileDocument =
   | {

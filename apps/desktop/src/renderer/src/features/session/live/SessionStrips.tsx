@@ -2,7 +2,7 @@ import { translateMessage } from '../../../i18n/core'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 对话流上方的后台任务条（docs/engines.md §15.3，参考 JuCode TaskStrip）；子智能体在进度卡片里（docs/ui/progress-card.md）
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ChevronUp, ExternalLink, Globe, List, Square, SquareTerminal } from 'lucide-react'
 import type { AgentRun, AgentRuns, BackgroundTask, TaskOutput } from '@pixelsky/protocol'
 import { IconButton, Spinner, cn } from '@/ui'
@@ -131,12 +131,7 @@ export function TaskStrip({
   const [outputs, setOutputs] = useState<Record<string, TaskOutput | { error: string } | undefined>>({})
   const [stopping, setStopping] = useState<Record<string, true>>({})
   // 概况里显示跑了多久（只到分钟）：半分钟刷新一次
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!bare) return
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [bare])
+  const now = useNow(!!bare && tasks.length > 0, 30_000)
   if (tasks.length === 0) return null
 
   const loadOutput = (taskId: string): void => {

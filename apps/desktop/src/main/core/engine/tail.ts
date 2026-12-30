@@ -1,6 +1,6 @@
 // 给手机的会话快照（docs/mobile-remote.md §5.2、§11.1）：只取最后一段条目，去掉图片、截断长文本。
 // 纯函数，本机和 SSH 辅助进程共用；手机点开某一条时再用 itemDetail 取完整内容。
-import type { Item, OpenedSession, SessionSnapshot } from '@pixelsky/protocol'
+import type { EngineEvent, Item, OpenedSession, SessionSnapshot } from '@pixelsky/protocol'
 import { int } from '../args'
 import type { ItemDetail, SessionTail } from '../../../shared/types/mobile'
 
@@ -38,7 +38,8 @@ function slim<T>(value: T, cut: number, hit: { cut: boolean }, keepImages = fals
   if (typeof value === 'string') {
     if (value.length <= cut) return value
     hit.cut = true
-    return value.slice(0, cut) as T
+    const last = value.charCodeAt(cut - 1)
+    return value.slice(0, last >= 0xd800 && last <= 0xdbff ? cut - 1 : cut) as T
   }
   if (Array.isArray(value)) return value.map(v => slim(v, cut, hit, keepImages, textCut)) as T
   if (value && typeof value === 'object') {
@@ -63,9 +64,30 @@ const size = (value: unknown): number => JSON.stringify(value)?.length ?? 0
  * 只带一条的 item_started / item_completed 放宽正文：否则回复结束时 4 KB 的版本会盖掉手机流式拼好的全文
  */
 export function slimForPhone<T>(value: T): T {
-  const type = (value as { event?: { type?: unknown } } | null)?.event?.type
-  const single = type === 'item_started' || type === 'item_completed'
-  return slim(value, STRING_CUT, { cut: false }, false, single ? DETAIL_CUT : STRING_CUT)
+  const event = (value as { event?: EngineEvent } | null)?.event
+  const truncated: string[] = []
+  if (event?.type === 'items_reset') {
+    const items = event.items.map(item => preview(item, truncated, STRING_CUT))
+    return { ...value, event: { type: event.type, items, ...(truncated.length ? { truncated } : {}) } }
+  }
+  if (event?.type === 'item_started' || event?.type === 'item_completed') {
+    const item = preview(event.item, truncated, DETAIL_CUT)
+    return { ...value, event: { ...event, item, ...(truncated.length ? { truncated } : {}) } }
+  }
+  const hit = { cut: false }
+  const result = slim(value, STRING_CUT, hit)
+  if (event?.type === 'item_delta' && event.delta.length > STRING_CUT) {
+    return { ...result, event: { ...(result as { event: EngineEvent }).event, truncated: [event.itemId] } }
+  }
+  return result
+}
+
+/** 与尾页共用截断语义。手机事件里的可选 truncated 不进入引擎事件和存储，旧版手机会忽略。 */
+function preview(item: Item, truncated: string[], textCut: number): Item {
+  const hit = { cut: false }
+  const result = slim(item, STRING_CUT, hit, false, textCut)
+  if (hit.cut || item.cutChars !== undefined) truncated.push(result.id)
+  return result
 }
 
 export function sessionTail(opened: OpenedSession, options: TailOptions): SessionTail {
@@ -79,15 +101,15 @@ export function sessionTail(opened: OpenedSession, options: TailOptions): Sessio
   const truncated: string[] = []
   let bytes = 0
   for (let i = end - 1; i >= 0 && window.length < options.limit; i--) {
-    const hit = { cut: false }
-    const item = slim(items[i], STRING_CUT, hit, false, DETAIL_CUT)
+    const ids: string[] = []
+    const item = preview(items[i], ids, DETAIL_CUT)
     const itemBytes = size(item)
     // 至少给一条，之后超过字节上限就停
     if (window.length > 0 && bytes + itemBytes > options.maxBytes) break
     bytes += itemBytes
     window.push(item)
     // 宿主快照里输出只留了头尾的（cutChars）也算：itemDetail 经 host.item 取完整的；只去掉图片的不算
-    if (hit.cut || items[i].cutChars !== undefined) truncated.push(item.id)
+    truncated.push(...ids)
   }
   window.reverse()
   const start = end - window.length
@@ -104,9 +126,9 @@ export function sessionTail(opened: OpenedSession, options: TailOptions): Sessio
 /** 一条的完整内容（EngineHost.item 补过图片数据的）：长文本放宽到 256 KB；图片放得下才带上（单帧 1 MB） */
 export function itemDetail(item: Item | null): ItemDetail | null {
   if (!item) return null
-  const hit = { cut: false }
+  const hit = { cut: item.cutChars !== undefined }
   const full = slim(item, DETAIL_CUT, hit, true)
-  if (size(full) <= DETAIL_BYTES) return { item: full, truncated: hit.cut }
+  if (Buffer.byteLength(JSON.stringify(full)) <= DETAIL_BYTES) return { item: full, truncated: hit.cut }
   const noImages = { cut: hit.cut }
   return { item: slim(item, DETAIL_CUT, noImages), truncated: noImages.cut }
 }

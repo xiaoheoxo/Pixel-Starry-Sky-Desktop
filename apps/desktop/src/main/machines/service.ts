@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { hostname, homedir } from 'node:os'
 import { spawn } from 'node:child_process'
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
-import type { EngineHost } from '@pixelsky/engine'
+import { searchQuery, type EngineHost } from '@pixelsky/engine'
 import {
   isChatProject,
   type HostEvent,
@@ -15,6 +15,7 @@ import {
 import type { CheckItem, MachineConnection, MachineInfo, MachineInput, MachineState } from '../../shared/types/machines'
 import type { WorkspaceRef, WorkspaceTarget } from '../../shared/types/workspace'
 import * as ipc from '../ipc/guard'
+import { timedRemote } from '../ipc/timing'
 import { platformCharges } from '../platform/billing'
 import { checkProvider, validateQueuedInput } from '../platform/platform'
 import { MODEL_SETTINGS_ENV, compactWindows } from '../platform/compact-window'
@@ -31,6 +32,7 @@ import type { RpcHandler } from './rpc'
 import { machineOf, remoteIds, remoteArguments, remoteMethod } from './identity'
 import { resolveRoute } from './routing'
 import { addProjectPath } from '../core/engine/ops'
+import type { SearchRegistry } from '../core/search-registry'
 import { chatName } from '../workspace/resolve'
 
 interface StoredMachine extends Omit<MachineInput, 'password' | 'passphrase'> {
@@ -574,7 +576,9 @@ export class Machines {
     return state.connection
   }
   async call<T = unknown>(id: string, channel: string, args: unknown[]): Promise<T> {
-    const result = await this.connection(id).peer!.call<T>(channel, remoteArguments(channel, args, id))
+    const result = await timedRemote(id, () =>
+      this.connection(id).peer!.call<T>(channel, remoteArguments(channel, args, id)),
+    )
     return remoteIds(result, id, true)
   }
   async select(id: string) {
@@ -605,7 +609,12 @@ export class Machines {
     this.hostEvent({ kind: 'projects', projects: [] })
     this.hostEvent({ kind: 'sessions', sessions: [] })
   }
-  async invoke(channel: string, args: unknown[], fallback: () => unknown): Promise<unknown> {
+  async invoke(
+    channel: string,
+    args: unknown[],
+    fallback: () => unknown,
+    search?: { owner: string; registry: SearchRegistry },
+  ): Promise<unknown> {
     const route = resolveRoute(channel, args, this.currentId)
     switch (route.kind) {
       case 'aggregate':
@@ -635,6 +644,21 @@ export class Machines {
       case 'picker':
         throw new Error('SSH_USE_WORKSPACE_PICKER')
       case 'remote':
+        if (channel === 'engine:search' && search) {
+          const query = searchQuery(remoteArguments(channel, args, route.machine)[0])
+          const peer = this.connection(route.machine).peer!
+          return remoteIds(
+            await timedRemote(route.machine, () => search.registry.forward(search.owner, query, peer)),
+            route.machine,
+            true,
+          )
+        }
+        if (channel === 'files:grep' && search) {
+          const peer = this.connection(route.machine).peer!
+          return timedRemote(route.machine, () =>
+            search.registry.forwardGrep(search.owner, remoteArguments(channel, args, route.machine), peer),
+          )
+        }
         return this.call(route.machine, remoteMethod(channel), args)
     }
   }

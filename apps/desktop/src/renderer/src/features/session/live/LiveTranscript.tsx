@@ -18,20 +18,13 @@ import {
 import { TurnRail } from './TurnRail'
 import { MergeCard } from '../branch/BranchViews'
 import { markTurnReviewed, useTurnReviewed } from '@/features/coding/review'
-import { turnRevisions } from '@/features/coding/ai/turnChangesModel'
+import { buildHistory, lastVisible, transcriptHistory } from './transcriptHistory'
+import { reuseHistory, useSessionVisible } from '../visibility'
 import { reuseTurns, turnsOf, type Turn } from './turnRailModel'
 import { useTurnRailOn } from '@/features/settings/turnRail'
 import { useTranscriptWindowSize } from '@/features/settings/longConversation'
 import { useSubagentView } from '@/features/settings/subagentView'
-import {
-  hiddenCount,
-  initialHidden,
-  reclaimHidden,
-  revealEarlier,
-  revealFor,
-  startIndex,
-  turnStarts,
-} from './transcriptWindow'
+import { hiddenCount, initialHidden, reclaimHidden, revealEarlier, revealFor, startIndex } from './transcriptWindow'
 import {
   anchorOf,
   placeOf,
@@ -42,20 +35,12 @@ import {
   type TranscriptPlace,
 } from './transcriptPlaces'
 import { useLightweight } from '@/features/recovery/lightweight'
-import {
-  blankText,
-  isSubagentCall,
-  isSubagentWork,
-  viaGateway,
-  type Item,
-  type SessionSnapshot,
-} from '@pixelsky/protocol'
+import { blankText, isSubagentCall, viaGateway, type Item, type SessionSnapshot } from '@pixelsky/protocol'
 import { Spinner, cn } from '@/ui'
 import type { ChangedFiles } from '@/data'
 import { ChangedFilesCard } from '../ChangedFilesCard'
 import { useTurnUndo } from '../undo/useTurnUndo'
 import { TurnStats } from '../TurnStats'
-import { repeatedModels } from '../turnStatsData'
 import { finishedStagedTodo } from './planStages'
 import { useMinimal } from '@/features/appearance/ThemeProvider'
 import { Markdown } from '@/ui/markdown/Markdown'
@@ -80,6 +65,7 @@ import {
   afterGlideCancel,
   afterResize,
   contentMark,
+  followAfterScroll,
   innerCanScrollUp,
   nearBottom,
   scrollUpKey,
@@ -359,7 +345,7 @@ function modeAnchor(root: HTMLElement, id: string): HTMLElement | null {
   return own
 }
 
-const NO_ITEMS: readonly Item[] = []
+const NO_ITEMS: Item[] = []
 const NO_FOLD: FoldPoint = { before: null, compaction: null }
 // 带会话 id：切换会话时这个组件不一定重新挂载，上一个会话点开的不能带到这个会话
 const foldKeyOf = (sessionId: string | null, e: Extract<FoldEntry, { type: 'fold' }>): string =>
@@ -371,19 +357,55 @@ function closeFolds(folds: Record<string, boolean>, all: boolean): Record<string
   return kept.length === Object.keys(folds).length ? folds : Object.fromEntries(kept)
 }
 
-export function LiveTranscript({
-  snapshot,
-  header,
-  footer,
-  divider,
-}: {
+interface TranscriptProps {
   snapshot: SessionSnapshot | null
   header?: ReactNode
   /** 对话末尾（最后一轮后面）：极简模式下运行中的计划（InlinePlan） */
   footer?: ReactNode
   /** 放在某条条目前面的分隔（开分支的会话：「分支从这里开始」，docs/ui/branch-merge.md §4） */
   divider?: { beforeItemId: string; node: ReactNode } | null
-}) {
+}
+
+// 自动复审、端口发现和导入同步继续运行，历史正文等切回来再追上最新快照。
+export function LiveTranscript(props: TranscriptProps) {
+  const visible = useSessionVisible()
+  const { snapshot } = props
+  const sessionId = snapshot?.record.id ?? null
+  const items = snapshot?.items ?? NO_ITEMS
+  const reviewRunner = useReviewRunner(sessionId, items, !!snapshot && snapshot.state !== 'idle')
+  usePublishPorts(sessionId, items)
+  const terminalLive = useNativeCheck(
+    sessionId,
+    !!snapshot &&
+      !snapshot.record.imported?.forked &&
+      (!!snapshot.record.imported || !!snapshot.record.engineSessionId),
+  )
+  return <TranscriptBody {...props} visible={visible} reviewRunner={reviewRunner} terminalLive={terminalLive} />
+}
+
+const TranscriptBody = memo(TranscriptContent, (prev, next) => {
+  if (next.visible || prev.visible) return false
+  // 重试卡有到点补发的动作，队列和运行状态变化必须立即送达。
+  const a = prev.snapshot,
+    b = next.snapshot
+  return (
+    a?.record === b?.record &&
+    a?.state === b?.state &&
+    a?.turnId === b?.turnId &&
+    a?.queue === b?.queue &&
+    a?.pending === b?.pending
+  )
+})
+
+function TranscriptContent({
+  snapshot,
+  header,
+  footer,
+  divider,
+  visible,
+  reviewRunner,
+  terminalLive,
+}: TranscriptProps & { visible: boolean; reviewRunner: ReviewRunner; terminalLive: boolean }) {
   useI18n()
   // 限流说明里写自定义接口的名字
   const providerList = useProviders().providers
@@ -392,6 +414,7 @@ export function LiveTranscript({
   // stick：新内容到达时滚到底；detached：搜索跳转后暂时不按位置重新判断 stick，直到用户自己滚动或操作
   const stick = useRef(true)
   const detached = useRef(false)
+  const restoreFrame = useRef(0)
   // 回到最新（docs/ui/conversation-ux.md §2.4）：away 离开了底部，unseen 离开后又来了新内容
   const [away, setAway] = useState(false)
   const [unseen, setUnseen] = useState(false)
@@ -414,53 +437,27 @@ export function LiveTranscript({
   // 不然它会继续往底部推、最后还强行写到底。先于下面改 stick，打断回调里的重算才不会盖掉它
   const cancelGlide = useCallback(() => glide.current?.(), [])
   const detachForSearch = useCallback(() => {
+    cancelAnimationFrame(restoreFrame.current)
     cancelGlide()
     stick.current = false
     detached.current = true
   }, [cancelGlide])
-  const highlight = useItemLocation(snapshot?.record.id ?? null, scroller, !!snapshot, detachForSearch)
+  const highlight = useItemLocation(snapshot?.record.id ?? null, scroller, visible && !!snapshot, detachForSearch)
   const running = !!snapshot && snapshot.state !== 'idle'
-  const items = snapshot?.items ?? []
+  const items = snapshot?.items ?? NO_ITEMS
   // 轮次跳转条（docs/ui/turn-rail.md）
   const showTurns = useTurnRailOn()
   const sessionId = snapshot?.record.id ?? null
-  // 审查结果卡片（docs/ui/review-pr-actions.md §2）：审、发去修、修完自动复审，一个会话一份
-  const reviewRunner = useReviewRunner(sessionId, snapshot?.items ?? NO_ITEMS, running)
-  usePublishPorts(sessionId, snapshot?.items ?? NO_ITEMS)
-  // 导入的终端会话（原地接着的）：打开 / 窗口回到前台时查终端里有没有又聊了新的
-  // 只在执行者还是导入的那个引擎、还在接着导入的会话（或复制出来还没启动）时写「正在加载 X 会话」，引擎名取正在启动的执行者
   const importedEngine = loadingImportedEngine(snapshot?.record)
-  // 导入的（原地接着的）和自己开的都自动补上终端里新聊的（docs/ui/native-sync.md §3）；复制出来的不补
-  const terminalLive = useNativeCheck(
-    sessionId,
-    !!snapshot &&
-      !snapshot.record.imported?.forked &&
-      (!!snapshot.record.imported || !!snapshot.record.engineSessionId),
-  )
 
   // 长对话只显示最近几轮（docs/ui/turn-rail.md §9）：win.hidden 是从头隐藏了几轮。
   // 打开这个会话时按设置算一次，之后变少（点「显示更早的」、跳转到隐藏的内容）；新的轮次往后加不会把已显示的藏回去，
   // 只有新一轮开始、用户停在底部时才收回（见下面 reclaimHidden 的 effect，A7）
   const windowSize = useTranscriptWindowSize()
   const [win, setWin] = useState<{ sessionId: string | null; hidden: number } | null>(null)
-  const starts = useMemo(() => turnStarts(snapshot?.items ?? []), [snapshot?.items])
-  // 每轮结束的时间（统计里的「日期时间」）：条目里没记，按这一轮用户消息的时间 + 总耗时算
-  const ends = useMemo(() => {
-    const map = new Map<string, number>()
-    let start: number | null = null
-    for (const it of snapshot?.items ?? []) {
-      if (it.kind === 'user' && it.mode !== 'guidance') start = it.createdAt
-      else if (it.kind === 'turn_stats' && start) map.set(it.id, start + (it.usage.durationMs || 0))
-    }
-    return map
-  }, [snapshot?.items])
-  // 模型和上一轮一样的统计行：轮尾不再写模型
-  const repeats = useMemo(
-    () =>
-      repeatedModels(
-        (snapshot?.items ?? []).flatMap(it => (it.kind === 'turn_stats' ? [{ id: it.id, usage: it.usage }] : [])),
-      ),
-    [snapshot?.items],
+  const { starts, ends, repeats, revisions } = useMemo(
+    () => (reuseHistory ? transcriptHistory(items) : buildHistory(items)),
+    [items],
   )
   // 标签卸载过再挂载：沿用卸载前显示的轮数（transcriptPlaces.ts）；轻量模式下最多只显示设置的轮数
   const capped = useLightweight()
@@ -504,10 +501,7 @@ export function LiveTranscript({
   if (opened) placeRef.current.hidden = hidden
   const placeTimer = useRef<number>(0)
   const firstShown = startIndex(starts, hidden)
-  const shownItems = useMemo(
-    () => (firstShown > 0 && snapshot ? snapshot.items.slice(firstShown) : (snapshot?.items ?? [])),
-    [snapshot, firstShown],
-  )
+  const shownItems = useMemo(() => (firstShown > 0 ? items.slice(firstShown) : items), [items, firstShown])
   // 旧的轮次、压缩前的对话收成一行（docs/ui/auto-fold.md §4、§5）：收到哪里只在下面的 effect 里挪，用户往上翻着时不动
   const wantedFold = useMemo(() => foldPoint(shownItems), [shownItems])
   const [foldAt, setFoldAt] = useState<{ sessionId: string | null; point: FoldPoint } | null>(null)
@@ -545,8 +539,6 @@ export function LiveTranscript({
     return toBlocks(reconnects.items, running, changesCache.current.map, { subagents, interleave })
   }, [reconnects, running, sessionId, subagents, interleave])
   // 每轮统计行对应的回复：和显示在外面的「最后的回复」是同一段（中间穿插工具调用的过渡话不算）
-  // 每轮的版本（全部保留之后又有新改动要能看出来）；按完整快照算，和编辑器里 useTurnChanges 的 revision 一致
-  const revisions = useMemo(() => turnRevisions(snapshot?.items ?? NO_ITEMS), [snapshot?.items])
   const replies = useMemo(() => turnReplies(reconnects.items, { subagents }), [reconnects, subagents])
   // 子智能体要批准时，它的小框写「等你批准」
   const pending = snapshot?.pending
@@ -556,12 +548,7 @@ export function LiveTranscript({
   )
 
   // 小框模式下子智能体自己的工具调用不显示，判断「最后一条」和底部状态行写什么时都要跳过
-  const shownAll = snapshot?.items ?? NO_ITEMS
-  const visible = useMemo(
-    () => (subagents === 'box' ? shownAll.filter(it => !isSubagentWork(it)) : shownAll),
-    [shownAll, subagents],
-  )
-  const last = visible[visible.length - 1]
+  const last = lastVisible(items, subagents === 'box')
   // 正在压缩时压缩条自己带计时，不再叠一行状态
   const compacting = last?.kind === 'compaction' && last.status === 'running'
   // 进行中的压缩那一行要的会话状态（网关进度、重试等待、中断这一轮）；条目列表是 memo 的，经 context 传过去
@@ -666,10 +653,10 @@ export function LiveTranscript({
   useLayoutEffect(() => {
     const el = scroller.current
     // 「回到最新」滑动期间不在这里直接贴到底：那会把滑动变成一步到位，glide 还会把它当外部写入；让 glide 每帧追
-    if (el && stick.current && !jumping.current) followToEnd(el)
+    if (visible && el && stick.current && !jumping.current) followToEnd(el)
     // followToEnd 只读 ref、调 setState，每次渲染新建也不影响
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocks, entries, showLive, starting.length])
+  }, [blocks, entries, showLive, starting.length, visible])
 
   // 贴底之后再量新消息与输入区的距离。
   useEnterNewItems(stream, snapshot, starting)
@@ -748,12 +735,12 @@ export function LiveTranscript({
   // 要跳到的条目在隐藏的部分（全局搜索、从别处打开对话并定位）：先展开到它所在那一轮，再由 useItemLocation 找它
   const navigation = useItemNavigation()
   useLayoutEffect(() => {
-    if (!navigation || navigation.sessionId !== sessionId || !snapshot || hidden <= 0) return
+    if (!visible || !navigation || navigation.sessionId !== sessionId || !snapshot || hidden <= 0) return
     const next = revealFor(snapshot.items, starts, hidden, navigation.itemId)
     if (next === hidden) return
     detachForSearch()
     setWin({ sessionId, hidden: next })
-  }, [navigation, sessionId, snapshot, starts, hidden, detachForSearch])
+  }, [visible, navigation, sessionId, snapshot, starts, hidden, detachForSearch])
 
   // 对话内搜索等程序滚动之前会先发 DETACH_EVENT：和搜索跳转一样暂时不贴底
   useEffect(() => {
@@ -785,11 +772,40 @@ export function LiveTranscript({
     const place = placeOf(sessionId),
       el = scroller.current
     if (!place || place.atBottom || !el || navigation?.sessionId === sessionId) return
-    scrollToPlace(el, place)
+    const align = scrollToPlace(el, place, sessionId)
     stick.current = false
     released.current = true
     setAway(true)
-  }, [opened, sessionId, navigation])
+    if (!visible || !align) return
+    // 跳过首帧估高，下一帧只校准一次。期间操作、导航、隐藏或卸载就取消。
+    restoreFrame.current = requestAnimationFrame(() => {
+      restoreFrame.current = requestAnimationFrame(() => {
+        if (!stick.current && released.current && !detached.current && !jumping.current) align()
+      })
+    })
+    return () => cancelAnimationFrame(restoreFrame.current)
+  }, [opened, sessionId, navigation, visible])
+
+  // 隐藏期间正文未排版。只恢复已停稳的位置，刚滚动过还没记锚点时保留浏览器的当前位置。
+  const wasHidden = useRef(false)
+  useLayoutEffect(() => {
+    if (!visible) {
+      wasHidden.current = true
+      return
+    }
+    if (!wasHidden.current) return
+    wasHidden.current = false
+    const el = scroller.current,
+      place = placeRef.current
+    if (
+      el &&
+      !stick.current &&
+      place.anchor &&
+      navigation?.sessionId !== sessionId &&
+      Math.abs(el.scrollTop - place.scrollTop) < 1
+    )
+      scrollToPlace(el, place)
+  }, [visible, navigation, sessionId])
 
   // 新一轮开始、用户停在底部时把窗口收回（A7，D121）：点过「显示全部 / 显示更早的」、搜索跳转展开过的部分不会一直挂在 DOM 上。
   // 只在轮数增加的那一次判断，不用计时器：用户往上翻（released）、搜索跳转 / 回到最新的滑动中、对话内搜索开着时绝不收回，
@@ -843,7 +859,7 @@ export function LiveTranscript({
   useEffect(() => {
     const el = scroller.current,
       content = stream.current
-    if (!el || !content || typeof ResizeObserver === 'undefined') return
+    if (!visible || !el || !content || typeof ResizeObserver === 'undefined') return
     let width = content.offsetWidth
     const observer = new ResizeObserver(() => {
       const rewrapped = content.offsetWidth !== width && content.offsetWidth > 0
@@ -872,7 +888,7 @@ export function LiveTranscript({
     return () => observer.disconnect()
     // followToEnd 只读 ref、调 setState，用第一次渲染的那个就行
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [visible])
 
   /** 滑动结束：「回到最新」和输出时的跟随共用 */
   function glideEnded(el: HTMLDivElement, reason: GlideEnd): void {
@@ -932,6 +948,7 @@ export function LiveTranscript({
 
   // 用户自己滚动或操作：结束搜索跳转后的暂停和「回到最新」的平滑滚动
   const resume = (): void => {
+    cancelAnimationFrame(restoreFrame.current)
     detached.current = false
     jumping.current = false
   }
@@ -1107,16 +1124,20 @@ export function LiveTranscript({
               <div
                 ref={scroller}
                 onScroll={e => {
+                  if (!visible) return
                   const el = e.currentTarget
                   const pos = { top: el.scrollTop, height: el.scrollHeight }
-                  const up = scrolledUp(lastPos.current, pos)
+                  const prev = lastPos.current
+                  const up = scrolledUp(prev, pos)
                   lastPos.current = pos
                   if (jumping.current) return
                   const near = nearBottom(el)
                   // 往上滚了就松开；往下滚回底部附近（或内容变短、底部自己靠过来）才重新贴底
                   if (up) released.current = true
                   else if (near) released.current = false
-                  if (!detached.current) stick.current = near && !released.current
+                  // 重挂时，程序贴底触发的 scroll 送到之前，草稿和正文可能已重新排版。没往上滚就继续跟。
+                  if (!detached.current)
+                    stick.current = !released.current && followAfterScroll(stick.current, prev, pos, near)
                   setAway(!near)
                   if (near) setUnseen(false)
                   // 滚动停下 200 毫秒后记一次位置（标签已经隐藏就不记，那时量出来的不准）
@@ -1268,7 +1289,8 @@ export function LiveTranscript({
                     >
                       {showLive && (
                         <LiveStatusLine
-                          items={visible}
+                          items={items}
+                          box={subagents === 'box'}
                           turnId={snapshot.turnId}
                           engine={snapshot.record.engine}
                           fold={liveFold}

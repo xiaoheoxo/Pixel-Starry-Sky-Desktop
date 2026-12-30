@@ -13,6 +13,11 @@ export const logMessages = {
   'logs.export': { zh: '导出诊断文件', en: 'Export diagnostics' },
   'logs.exported': { zh: '已导出到 {p0}', en: 'Exported to {p0}' },
   'logs.verbose': { zh: '详细日志', en: 'Verbose logging' },
+  'logs.performance': { zh: '性能采样', en: 'Performance sampling' },
+  'logs.performanceDesc': {
+    zh: '在本机日志里汇总帧间隔、输入延迟、内存和请求耗时。只记统计值，10 分钟后自动关闭。',
+    en: 'Summarize frame intervals, input latency, memory and request times in local logs. Only statistics are recorded. Stops after 10 minutes.',
+  },
   'logs.verboseDesc': {
     zh: '多记引擎输出的每一行、每个网关请求等细节，排查问题时打开。24 小时后自动关闭。',
     en: 'Also records every line of engine output, every gateway request and other details. Turn it on while troubleshooting. Turns off after 24 hours.',

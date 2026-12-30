@@ -8,7 +8,9 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { cn } from '@/ui'
 import { ErrorBoundary } from '@/ui/ErrorBoundary'
 import { reportRendererError } from '@/features/logs/rendererErrors'
-import { forgetInput, noteSessionSwitch } from '@/features/logs/switchTiming'
+import { failSessionSwitch, forgetInput } from '@/features/logs/switchTiming'
+import { useSwitchTiming } from '@/features/logs/useSwitchTiming'
+import { SessionVisible, pauseHidden } from '@/features/session/visibility'
 import { SessionView } from '@/features/session/SessionView'
 import { isLive, useSessionTitle } from '@/features/engine'
 import { noteTabSessions } from '@/features/engine/store'
@@ -161,10 +163,9 @@ const TabBody = memo(function TabBody({
   const sessionId = isNewTab(tab) || isFileTab(tab) ? null : tab
   const title = useSessionTitle(sessionId)
   const mounting = useRef(true)
+  useSwitchTiming(sessionId, 'chat', active)
 
   useLayoutEffect(() => {
-    // 切到这个对话（含这次才挂载的）：量到画出来要多久，慢了记日志
-    if (active && sessionId && (mounting.current || !wasActive.current)) noteSessionSwitch(sessionId, mounting.current)
     // 切到已开着的标签、或刚打开一个会话（侧栏点开、新建）都淡入；应用刚启动时挂载的不动（docs/ui/motion-v2.md §6）
     const opened = mounting.current && performance.now() > BOOT_QUIET_MS
     if (active && (!wasActive.current || opened) && ref.current) fadeIn(ref.current, 140, 4)
@@ -186,28 +187,31 @@ const TabBody = memo(function TabBody({
       <ErrorBoundary
         resetKeys={[tab, sessionId]}
         label="tab"
-        onError={(error, componentStack, boundary) =>
+        onError={(error, componentStack, boundary) => {
+          failSessionSwitch(sessionId)
           reportRendererError('react.boundary', error, { ...(componentStack ? { componentStack } : {}), boundary })
-        }
+        }}
       >
         {isFileTab(tab) ? (
           <FileEditor id={tab} active={active} />
         ) : (
-          <SessionView
-            active={active}
-            embedded
-            sessionId={sessionId}
-            draftKey={isLive ? tab : `demo:${tab}`}
-            title={title}
-            sidebarOpen={sidebarOpen}
-            panelOpen={panelOpen}
-            onToggleSidebar={onToggleSidebar}
-            onTogglePanel={onTogglePanel}
-            onOpenSession={id => {
-              forgetInput()
-              paneActions.replace(tab, id)
-            }}
-          />
+          <SessionVisible.Provider value={active || !pauseHidden}>
+            <SessionView
+              active={active}
+              embedded
+              sessionId={sessionId}
+              draftKey={isLive ? tab : `demo:${tab}`}
+              title={title}
+              sidebarOpen={sidebarOpen}
+              panelOpen={panelOpen}
+              onToggleSidebar={onToggleSidebar}
+              onTogglePanel={onTogglePanel}
+              onOpenSession={id => {
+                forgetInput()
+                paneActions.replace(tab, id)
+              }}
+            />
+          </SessionVisible.Provider>
         )}
       </ErrorBoundary>
     </div>

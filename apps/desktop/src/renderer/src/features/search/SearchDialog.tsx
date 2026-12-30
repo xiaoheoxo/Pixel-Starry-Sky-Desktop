@@ -19,6 +19,7 @@ import {
 import type { SearchQuery, SearchResponse, SearchResult, SearchScope } from '@pixelsky/protocol'
 import { IconButton, Spinner, cn } from '@/ui'
 import { OPEN_SESSION_EVENT, bridge, useEngineState } from '@/features/engine'
+import { useMachines } from '@/features/machines/store'
 import { isDemo } from '@/data'
 import { ProjectFilter } from './ProjectFilter'
 import { demo } from '@/data/demo'
@@ -135,6 +136,8 @@ export function SearchDialog({
   const channelMembers = useChannels(s => s.members)
   const memberNames = useMemo(() => new Map(channelMembers.map(m => [m.id, m.name])), [channelMembers])
   const [projectId, setProjectId] = useState<string | null>(null)
+  const currentId = useMachines().currentId
+  const searchTarget = projectId ?? currentId
   const [response, setResponse] = useState(emptyResponse)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -230,6 +233,7 @@ export function SearchDialog({
     setExpanded(new Set())
     if (composing) return
     let disposed = false
+    const grep = new AbortController()
     const timer = window.setTimeout(
       async () => {
         // 项目文件：「全部」里带前几条，「项目文件」范围取全部；需要有项目和搜索词
@@ -245,7 +249,7 @@ export function SearchDialog({
                   fileOptions,
                 ),
               )
-            : searchFiles(fileRef!, text, scope === 'files' ? 'full' : 'brief', fileOptions).catch(err =>
+            : searchFiles(fileRef!, text, scope === 'files' ? 'full' : 'brief', fileOptions, grep.signal).catch(err =>
                 // 「全部」里文件搜索出错不影响会话结果；「项目文件」范围直接显示错误
                 scope === 'files' ? Promise.reject(err) : noFiles,
               )
@@ -322,10 +326,11 @@ export function SearchDialog({
     )
     return () => {
       disposed = true
+      grep.abort()
       window.clearTimeout(timer)
       if (!isDemo) void bridge?.cancelSearch(requestId).catch(() => undefined)
     }
-  }, [text, scope, projectId, composing, fileRefKey, fileOptions.caseSensitive, fileOptions.wholeWord])
+  }, [text, scope, projectId, searchTarget, composing, fileRefKey, fileOptions.caseSensitive, fileOptions.wholeWord])
   useEffect(() => {
     scrollInPane(dialog.current?.querySelector(`[data-result-index="${selected}"]`), 'nearest')
   }, [selected, response, fileHits, channelHits])

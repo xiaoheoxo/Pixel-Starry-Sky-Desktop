@@ -18,6 +18,8 @@ import { isChatProject, type SessionRecord } from '@pixelsky/protocol'
 import type { WorkspaceChoice } from '../../../../shared/types/machines'
 import { getMachines } from '@/features/machines/store'
 import { showWorkbench } from '@/features/layout/page'
+import { getAppMode } from '@/features/coding/mode'
+import { beginSessionSwitch } from '@/features/logs/switchTiming'
 
 export { MIN_PANE } from './drop'
 
@@ -72,8 +74,20 @@ function save(): void {
   }, 300)
 }
 
+/** 在通知 React 前记操作，快速连切时中间的标签可能根本不提交。 */
+export function timeFocusedSession(layout: Layout = state.layout, previous?: Layout): void {
+  const tab = T.focusedTab(layout)
+  if (previous && T.focusedTab(previous) === tab) return
+  const mode = getAppMode()
+  // 对话模式只聚焦另一个已经显示的窗格，内容没有切换。
+  const alreadyVisible = mode === 'chat' && previous && T.findLeaf(previous.root, layout.focused)?.active === tab
+  const id = tab && !alreadyVisible && !T.isFileTab(tab) && !T.isNewTab(tab) ? tab : null
+  beginSessionSwitch(id, mode, !!id && !!getEngineState().snapshots[id])
+}
+
 function setLayout(layout: Layout, persist = true): void {
   if (layout === state.layout) return
+  timeFocusedSession(layout, state.layout)
   state = { ...state, layout }
   emit()
   if (persist) save()

@@ -4,6 +4,7 @@
 // 进度条是软进度：还没出字时来回扫，输出时按「已输出 / 平时的摘要长度」推进；直连时按以往用时估算，画成斜纹（compactionEstimate.ts）。
 // 结束：「压缩前 → 压缩后」、减少的比例和用时；模型、首字、摘要 token、请求次数只在点开的详情里。
 // 在页面上看着它压完时，进度条从停下的位置接着缩到压缩后的比例、数字从压缩前递减到压缩后；翻历史时直接显示结果
+import { useNow } from './stepClock'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { FoldVertical } from 'lucide-react'
 import type { CompactionProgress } from '@pixelsky/protocol'
@@ -59,18 +60,6 @@ const PHASE_KEY = {
 
 const seconds = (ms: number): number => Math.max(0, Math.floor(ms / 1000))
 const secondsFixed = (ms: number): string => (Math.max(0, ms) / 1000).toFixed(1)
-
-/** 进行中每秒刷新 */
-function useClock(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    setNow(Date.now())
-    const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(t)
-  }, [active])
-  return now
-}
 
 /** 刚在页面上压完：0→1 的进度，驱动数字递减；其它情况直接是 1。watched：在页面上看着它压的 */
 function useShrink(item: CompactionItem, reduced: boolean): { t: number; watched: boolean } {
@@ -315,7 +304,7 @@ export function CompactionRow({ item }: { item: CompactionItem }) {
   const reduced = useReducedMotion()
   const live = useContext(CompactionLiveContext)
   const running = item.status === 'running'
-  const now = useClock(running)
+  const now = useNow(running)
   const { t: progress, watched } = useShrink(item, reduced)
   const ratio = compactionRatio(item)
   const saved = compactionSaved(item)

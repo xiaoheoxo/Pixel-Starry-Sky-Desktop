@@ -4,12 +4,12 @@ import { join } from 'node:path'
 import { dataRoot } from '../app/data-dir'
 import { value } from '../core/project-tools/common'
 import { ProjectTools } from '../core/project-tools/tools'
-import { PROJECT_TOOL_OPS, listWorkspaces, openWorkspace } from '../core/project-tools/ops'
+import { PROJECT_TOOL_OPS, openWorkspace } from '../core/project-tools/ops'
 import { opEntries } from '../core/ops'
 import { workspaceRef } from '../core/workspace-files'
 import { nativeText } from '../app/ui-language'
 import type { AppContext } from '../app/context'
-import { workspaceToolsHost } from './resolve'
+import { workspaceChoices, workspaceToolsHost } from './resolve'
 import { stopTerminalsUnder } from '../terminal/ipc'
 import { externalUrl, initProjectBrowser } from './browser'
 import { machineOf, remoteMethod } from '../machines/identity'
@@ -47,11 +47,7 @@ export async function initProjectTools(ctx: AppContext): Promise<void> {
   ctx.projectTools = tools
   await tools.init()
   const context = { host, tools }
-  ipc.handle('machines:workspaces', async (_event, projectId: string) => {
-    const machine = machineOf(projectId)
-    if (machine !== 'local') return ctx.machines!.call(machine, remoteMethod('machines:workspaces'), [projectId])
-    return listWorkspaces(context, projectId)
-  })
+  ipc.handle('machines:workspaces', async (_event, projectId: string) => workspaceChoices(ctx, projectId))
   ipc.handle('machines:openWorkspace', async (_event, choice: WorkspaceChoice) => {
     const machine = machineOf(choice.projectId)
     if (machine !== 'local')

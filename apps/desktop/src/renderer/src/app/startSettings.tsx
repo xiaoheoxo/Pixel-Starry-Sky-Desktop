@@ -15,6 +15,7 @@ import { WallpaperLayer } from '../features/appearance/WallpaperLayer'
 import { I18nProvider } from '../i18n/I18nProvider'
 import { installRendererErrorLog, reactRootErrorOptions } from '../features/logs/rendererErrors'
 import { installLongTaskLog } from '../features/logs/longTasks'
+import { installPerformanceCapture } from '../features/logs/performanceCapture'
 import { startPrivacyVeil } from '../ui/privacy/veil'
 import { startWindowActivity } from '../features/layout/windowActivity'
 import { startLoopClock } from '../features/layout/loopClock'
@@ -26,6 +27,8 @@ installRendererErrorLog()
 startPrivacyVeil()
 // 界面一次卡住超过 2 秒记一条（docs/ui/logging.md §4.9）
 installLongTaskLog()
+const stopCapture = installPerformanceCapture()
+if (import.meta.hot) import.meta.hot.dispose(stopCapture)
 // 窗口不在前台时暂停循环动画（docs/ui/performance.md）
 startWindowActivity()
 // 转圈、闪烁的点对齐同一个节奏（docs/ui/motion-proposal.html）

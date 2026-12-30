@@ -1,6 +1,7 @@
 // 本机日志：设置 › 日志用（docs/ui/logging.md §4.7）
 import type { LogEntry, LogQuery, LogSettings } from '@pixelsky/protocol'
 import type { RendererMemorySample } from '../shared/types/memory'
+import type { CaptureState, Durations } from '../shared/performance'
 
 /** 画面停止 / 恢复刷新（docs/ui/logging.md §4.9）：页面量的数，主进程补上窗口状态和各进程内存再写 */
 export interface FrameReport {
@@ -14,6 +15,10 @@ export interface FrameReport {
 }
 
 export interface LogBridge {
+  profile(on?: boolean): Promise<CaptureState>
+  onProfile(callback: (state: CaptureState) => void): () => void
+  probe(): Promise<number>
+  roundTrips(): ReturnType<Durations['summary']> | undefined
   /** 按条件读最近的条目（跨重启，从文件读），按时间先后 */
   read(query: LogQuery): Promise<LogEntry[]>
   /** 实时条目；返回取消订阅 */

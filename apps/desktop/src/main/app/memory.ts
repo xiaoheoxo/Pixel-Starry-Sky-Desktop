@@ -1,8 +1,9 @@
 // 内存遥测（docs/ui/renderer-memory.md §3.2）：界面每次 log.sample() 进来，主进程当场取自己这边的数合成一条采样，
 // 只在换档、首条、心跳时写日志；崩溃时把最近 10 条和整机内存写进「渲染进程退出」。
-import { app, type WebContents } from 'electron'
+import { app, type BrowserWindow, type WebContents } from 'electron'
 import { logger } from '@pixelsky/engine'
 import type { NativeMemory, RendererMemorySample } from '../../shared/types/memory'
+import { isSettingsWindow } from './settingsWindowRegistry'
 
 const log = logger('perf')
 
@@ -275,10 +276,6 @@ export function createTelemetry() {
   let fast = false
 
   return {
-    /** 每次界面加载后的第一条一定写 */
-    markLoaded(): void {
-      first = true
-    },
     recent(count = RING_SIZE): MemorySample[] {
       return ring.slice(-count)
     },
@@ -378,33 +375,54 @@ export interface MemoryDeps {
   /** 每次取到的 getAppMetrics() 同时喂给原来的「内存占用高」分档（responsiveness.ts memoryChecker） */
   check: (metrics: ReturnType<typeof app.getAppMetrics>) => void
   /** 看门狗：没人报时取哪个窗口的界面进程 */
-  rendererPid: () => number | null
+  renderer: () => WebContents | null
   /** 内存紧张时放掉本机所有闲置的引擎进程，返回放了几个；引擎还没起来时为 0。同步返回，关进程在后台 */
   releaseIdle?: () => number
 }
 
 let deps: MemoryDeps | null = null
-const telemetry = createTelemetry()
 const lowMemory = createLowMemory()
-let intervalMs = NORMAL_MS
-let lastSampleAt = Date.now()
-/** 界面最近一次加载完的时刻，崩溃时算 sinceLoadMs */
-const loadedAt = new WeakMap<WebContents, number>()
+const pages = new WeakMap<
+  WebContents,
+  {
+    role: 'main' | 'settings'
+    generation: number
+    loadedAt?: number
+    telemetry?: ReturnType<typeof createTelemetry>
+    intervalMs: number
+    lastSampleAt: number
+  }
+>()
 
 export function initMemory(d: MemoryDeps): void {
   deps = d
-  lastSampleAt = Date.now()
 }
 
-/** 界面加载完（did-finish-load）：下一条采样一定写 */
-export function noteLoaded(contents: WebContents): void {
-  loadedAt.set(contents, Date.now())
-  telemetry.markLoaded()
+/** 重载会复用 WebContents。新主文档提交时就换一份历史，避免加载途中崩溃带出上一页的数据。 */
+export function watchMemoryWindow(win: BrowserWindow): void {
+  const contents = win.webContents
+  const role = isSettingsWindow(win) ? 'settings' : 'main'
+  let generation = 0
+  const reset = (): void => {
+    pages.set(contents, {
+      role,
+      generation: generation++,
+      lastSampleAt: Date.now(),
+      intervalMs: NORMAL_MS,
+      telemetry: role === 'main' ? createTelemetry() : undefined,
+    })
+  }
+  reset()
+  contents.on('did-navigate', reset)
+  contents.on('did-finish-load', () => {
+    const page = pages.get(contents)
+    if (page) page.loadedAt = Date.now()
+  })
 }
 
-export function sinceLoadMs(contents: WebContents): number | null {
-  const at = loadedAt.get(contents)
-  return at === undefined ? null : Date.now() - at
+export function windowFields(contents: WebContents): Record<string, unknown> {
+  const page = pages.get(contents)
+  return { window: contents.id, role: page?.role ?? 'other', generation: page?.generation, version: app.getVersion() }
 }
 
 function collect(renderer: RendererMemorySample | null, rendererPid: number, metrics: AppMetric[]): MemorySample {
@@ -419,11 +437,13 @@ function collect(renderer: RendererMemorySample | null, rendererPid: number, met
   }
 }
 
-function record(sample: MemorySample): number {
-  lastSampleAt = Date.now()
-  const decision = telemetry.push(sample, sample.at)
-  intervalMs = decision.intervalMs
-  if (decision.write) log[decision.level]('内存采样', sampleFields(sample))
+function record(contents: WebContents, sample: MemorySample): number {
+  const page = pages.get(contents)
+  if (!page?.telemetry) return NORMAL_MS
+  page.lastSampleAt = sample.at
+  const decision = page.telemetry.push(sample, sample.at)
+  page.intervalMs = decision.intervalMs
+  if (decision.write) log[decision.level]('内存采样', { ...windowFields(contents), ...sampleFields(sample) })
   relieve(sample)
   return decision.intervalMs
 }
@@ -452,11 +472,11 @@ export const roomMb = (s: SystemMem): number => Math.min(s.freeMb, s.commitFreeM
 
 /** log:sample 的处理：界面报来的数 + 主进程同一时刻的数；回复下一次采样的间隔和整机还能用的内存 */
 export function onRendererSample(contents: WebContents, raw: unknown): { intervalMs: number; freeMb?: number } {
-  if (!deps) return { intervalMs: NORMAL_MS }
+  if (!deps || !pages.get(contents)?.telemetry) return { intervalMs: NORMAL_MS }
   const metrics = app.getAppMetrics()
   deps.check(metrics)
   const sample = collect(parseRendererSample(raw), contents.getOSProcessId(), metrics)
-  return { intervalMs: record(sample), freeMb: roomMb(sample.system) }
+  return { intervalMs: record(contents, sample), freeMb: roomMb(sample.system) }
 }
 
 /**
@@ -466,26 +486,28 @@ export function onRendererSample(contents: WebContents, raw: unknown): { interva
 export function memoryTick(metrics: ReturnType<typeof app.getAppMetrics>): void {
   if (!deps) return
   deps.check(metrics)
-  if (Date.now() - lastSampleAt <= intervalMs * 2 + 5_000) return
-  const pid = deps.rendererPid()
+  const contents = deps.renderer()
+  const page = contents && pages.get(contents)
   // 没有窗口（macOS 关掉了所有窗口）：不记采样，但内存紧张照样释放闲置的引擎进程
-  if (pid === null) {
+  if (!contents || !page?.telemetry) {
     relieve({ at: Date.now(), system: systemMemory(process.getSystemMemoryInfo()), engine: deps.engine() })
     return
   }
-  record(collect(null, pid, metrics))
+  if (Date.now() - page.lastSampleAt > page.intervalMs * 2 + 5_000)
+    record(contents, collect(null, contents.getOSProcessId(), metrics))
 }
 
 /** 渲染进程退出时补进日志的字段：最近 10 条采样、这一刻的整机内存和 GPU 进程；退出之后 getAppMetrics 里已经没有界面进程了 */
 export function crashFields(contents: WebContents): Record<string, unknown> {
   const gpu = app.getAppMetrics().find(p => p.type === 'GPU')
   const system = systemMemory(process.getSystemMemoryInfo())
-  const since = sinceLoadMs(contents)
+  const page = pages.get(contents)
   return {
-    recent: telemetry.recent().map(s => ({ at: s.at, ...sampleFields(s) })),
+    ...windowFields(contents),
+    ...(page?.telemetry ? { recent: page.telemetry.recent().map(s => ({ at: s.at, ...sampleFields(s) })) } : {}),
     system: pickSystem(system),
     ...(gpu ? { gpu: procMem(gpu.memory) } : {}),
-    ...(since !== null ? { sinceLoadMs: since } : {}),
+    ...(page?.loadedAt !== undefined ? { sinceLoadMs: Date.now() - page.loadedAt } : {}),
   }
 }
 

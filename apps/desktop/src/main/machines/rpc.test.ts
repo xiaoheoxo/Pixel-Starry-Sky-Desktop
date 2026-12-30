@@ -81,9 +81,12 @@ describe('SSH JSONL RPC', () => {
     const forward = new PassThrough(),
       backward = new PassThrough()
     const a = new RpcPeer(backward, forward)
-    // 序列化本身失败（RangeError，几百 MB 的会话超过 V8 字符串上限时也是）同样只算这一条太大
-    let deep: unknown = []
-    for (let i = 0; i < 1_000_000; i++) deep = [deep]
+    // Node 26 能成功序列化百万层数组。用 toJSON 模拟超过 V8 字符串上限时的序列化错误。
+    const deep = {
+      toJSON(): never {
+        throw new RangeError('Invalid string length')
+      },
+    }
     const b = new RpcPeer(forward, backward, async (method, args) =>
       method === 'big' ? big : method === 'deep' ? deep : args,
     )

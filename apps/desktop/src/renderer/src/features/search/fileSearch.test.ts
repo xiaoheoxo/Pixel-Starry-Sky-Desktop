@@ -4,6 +4,14 @@ import { demoFileHits, mergeFileHits } from './fileSearch'
 const ref = { projectId: 'p' }
 
 describe('global search › project files', () => {
+  it('保留命中原行的 UTF-16 列号，即使预览已截短', () => {
+    const prefix = '中文🚀abc'.repeat(45)
+    const line = { path: 'a.ts', line: 1, column: prefix.length + 1, text: prefix.slice(0, 240) + '…' }
+    const [hit] = mergeFileHits(ref, [], [line], 'full', false).hits
+    const [demo] = demoFileHits(ref, { 'a.ts': prefix + '目标' }, '目标', 'full').hits
+    expect(hit.column).toBe(prefix.length + 1)
+    expect(hit.key).toBe(demo.key)
+  })
   it('lists name hits first, then line hits, and caps the brief mode', () => {
     const lines = Array.from({ length: 8 }, (_, i) => ({ path: 'src/a.ts', line: i + 1, column: 1, text: 'x' }))
     const brief = mergeFileHits(ref, ['a.ts', 'b.ts', 'c.ts', 'd.ts'], lines, 'brief', false)

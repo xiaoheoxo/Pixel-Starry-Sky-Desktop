@@ -60,10 +60,11 @@ export function SearchView({ visible }: { visible: boolean }) {
       return
     }
     setSearching(true)
+    const grep = new AbortController()
     const timer = setTimeout(() => {
       const run = isDemo
         ? Promise.resolve(demoFileHits(ref, demo().files.contents, needle, 'full', active))
-        : searchFiles(ref, needle, 'full', active)
+        : searchFiles(ref, needle, 'full', active, grep.signal)
       void run.then(
         r => {
           if (cancelled) return
@@ -80,6 +81,7 @@ export function SearchView({ visible }: { visible: boolean }) {
     }, 200)
     return () => {
       cancelled = true
+      grep.abort()
       clearTimeout(timer)
     }
     // key 是 ref 序列化后的值，只在文字、开关或项目变化时重新搜

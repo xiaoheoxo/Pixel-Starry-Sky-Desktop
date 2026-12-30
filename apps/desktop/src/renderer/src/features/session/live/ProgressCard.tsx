@@ -3,6 +3,7 @@ import { useOverviewPrefs } from '@/features/panel/overview/overviewPrefs'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../../i18n/core'
 // 进度卡片：显示当前计划和子智能体，按对话区宽度浮着或收成顶部一条，概况开着时停靠进右栏（docs/ui/progress-card.md §4，参考 Claude 桌面版）
+import { useNow } from './stepClock'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   Bot,
@@ -93,7 +94,9 @@ export function useProgress(snapshot: SessionSnapshot | null, docked = false): P
   const items = snapshot?.items
   const running = !!snapshot && snapshot.state !== 'idle'
   // 这一轮说完了但后台子智能体还在跑：卡片留着显示它们（docs/ui/notifications.md §7）
-  const background = !!snapshot?.background
+  const background =
+    !!snapshot?.background ||
+    (snapshot?.record.engine === 'codex' && snapshot.subagents.some(a => a.background && a.status === 'running'))
   const plan = useMemo(() => (items ? currentPlan(items, running) : null), [items, running])
   const agents = useMemo(
     () => progressAgents(snapshot?.subagents ?? [], snapshot?.runs, items),
@@ -149,18 +152,7 @@ function StateIcon({ state }: { state: RunState }) {
   return <CircleSlash size={12} strokeWidth={1.75} className="mt-[3px] shrink-0 text-fg-muted" />
 }
 
-/** 运行中的子智能体每秒刷新已用时间 */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(t)
-  }, [active])
-  return now
-}
-
-function summary(plan: Plan | null, agents: ProgressAgent[], finished: boolean): string {
+function summary(plan: Plan | null, agents: ProgressAgent[], finished: boolean, limit?: number | null): string {
   const parts: string[] = []
   if (plan)
     parts.push(
@@ -169,7 +161,12 @@ function summary(plan: Plan | null, agents: ProgressAgent[], finished: boolean):
         : tr('session.progress.steps', { done: plan.done, total: plan.steps.length }),
     )
   const running = agents.filter(a => a.state === 'running').length
-  if (running > 0) parts.push(tr('session.progress.agentsRunning', { n: running }))
+  if (running > 0)
+    parts.push(
+      limit
+        ? tr('subagentRoute.codex.running', { n: running, limit })
+        : tr('session.progress.agentsRunning', { n: running }),
+    )
   else if (agents.length > 0) parts.push(tr('session.progress.agents', { n: agents.length }))
   const stopped = agents.filter(a => a.state === 'stopped').length
   if (running > 0 && stopped > 0) parts.push(tr('subagentStop.stoppedCount', { n: stopped }))
@@ -536,6 +533,7 @@ function ActivityLine({ agent, now, seen }: { agent: ProgressAgent; now: number;
 
 export function ProgressCard({
   progress,
+  agentLimit,
   belowFind,
   offset = 0,
   onOpenTrace,
@@ -549,6 +547,7 @@ export function ProgressCard({
   planEditing,
 }: {
   progress: Progress
+  agentLimit?: number | null
   /** 对话内搜索条打开着：卡片挪到搜索条下面 */
   belowFind?: boolean
   /** 上面后台任务条的高度：卡片放到任务条下面，不盖住「输出 / 停止」 */
@@ -714,14 +713,14 @@ export function ProgressCard({
                   allDone ? 'text-success' : 'text-fg-muted',
                 )}
               >
-                {summary(plan, agents, allDone)}
+                {summary(plan, agents, allDone, agentLimit)}
               </button>
             ) : (
               <span
                 data-progress-sum={step ? '' : undefined}
                 className={cn('min-w-0 truncate text-meta tabular-nums', allDone ? 'text-success' : 'text-fg-muted')}
               >
-                {summary(plan, agents, allDone)}
+                {summary(plan, agents, allDone, agentLimit)}
               </span>
             )}
             {/* 卡片展开着（窄的时候盖在这一条下面）：当前步骤卡片里有，这里不重复 */}
@@ -775,7 +774,7 @@ export function ProgressCard({
                 data-progress-summary
                 className={cn('min-w-0 truncate text-meta tabular-nums', finished ? 'text-success' : 'text-fg-muted')}
               >
-                {summary(plan, agents, finished)}
+                {summary(plan, agents, finished, agentLimit)}
               </span>
             )}
             {docked && plan && (
@@ -811,7 +810,7 @@ export function ProgressCard({
           </div>
           {docked && (
             <div className={cn('px-2 pb-1 text-meta tabular-nums', finished ? 'text-success' : 'text-fg-muted')}>
-              {summary(plan, agents, finished)}
+              {summary(plan, agents, finished, agentLimit)}
             </div>
           )}
           {current && (

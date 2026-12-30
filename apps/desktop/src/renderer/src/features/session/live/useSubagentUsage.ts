@@ -4,6 +4,7 @@ import type { SubagentUsage } from '@pixelsky/protocol'
 import { bridge } from '@/features/engine'
 import { isDemo } from '@/data'
 import { demo } from '@/data/demo'
+import { useSessionVisible } from '../visibility'
 
 /** 引擎读不出时是空的，花费就不显示 */
 export type UsageMap = Readonly<Record<string, SubagentUsage>>
@@ -13,26 +14,36 @@ export const hasUsage = (usage: UsageMap): boolean => Object.keys(usage).length 
 /** 打开时取一次，子智能体数目变了再取；有在跑的每 5 秒取一次（窗口在后台不取）。enabled 为 false 时不取 */
 export function useSubagentUsage(sessionId: string, running: boolean, stamp: string, enabled = true): UsageMap {
   const [usage, setUsage] = useState<UsageMap>(NO_USAGE)
+  const visible = useSessionVisible()
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !visible) return
     let cancelled = false
+    let pending = false
     const load = (): void => {
+      if (pending || document.visibilityState !== 'visible') return
       const request = isDemo
         ? Promise.resolve().then(() => demo().conversations.subagentUsage(sessionId))
         : bridge?.subagentUsage(sessionId)
+      if (!request) return
+      pending = true
       request
-        ?.then(next => {
+        .then(next => {
           if (!cancelled) setUsage(next)
         })
         // 读不到就不显示花费，别的照常
         .catch(() => {})
+        .finally(() => {
+          pending = false
+        })
     }
     load()
-    const timer = running ? window.setInterval(() => document.visibilityState === 'visible' && load(), 5000) : undefined
+    document.addEventListener('visibilitychange', load)
+    const timer = running ? window.setInterval(load, 5000) : undefined
     return () => {
       cancelled = true
+      document.removeEventListener('visibilitychange', load)
       window.clearInterval(timer)
     }
-  }, [sessionId, running, stamp, enabled])
+  }, [sessionId, running, stamp, enabled, visible])
   return usage
 }

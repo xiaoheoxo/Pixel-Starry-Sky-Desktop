@@ -2,6 +2,8 @@ import { tr, translateMessage } from '../../i18n/core'
 import { cleanIpcError } from '@/features/account/useStore'
 import { useI18n } from '@/i18n/I18nProvider'
 // 给组件用的钩子：演示模式返回 mock 数据（或 undefined 让组件走演示逻辑），否则返回引擎的真实数据
+import { snapshotSelector } from './itemStream'
+import { useSessionVisible } from '@/features/session/visibility'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useEngineCatalog } from './catalog'
 import { getMachines, useMachines, machineOf } from '@/features/machines/store'
@@ -101,8 +103,13 @@ export function useEngineBoot(): void {
   useEffect(() => startEngineStore(), [])
 }
 
+function useSessionSnapshot(id: string | null): SessionSnapshot | null {
+  const visible = useSessionVisible()
+  return useEngineState(useMemo(() => snapshotSelector(id, visible), [id, visible]))
+}
+
 export function useSession(id: string | null): SessionSnapshot | null {
-  const snap = useEngineState(s => (id ? (s.snapshots[id] ?? null) : null))
+  const snap = useSessionSnapshot(id)
   // 引用计数：没人用了的会话快照过一会儿会被释放（store.ts），再用时 snap 变回 null，下面的 effect 重新打开
   useEffect(() => {
     if (!id) return
@@ -523,7 +530,7 @@ export function useComposerController(
   const engines = useEngineState(s => s.engines)
   const defaults = useEngineState(s => s.defaults)
   const config = useEngineState(s => s.config)
-  const snap = useEngineState(s => (sessionId ? (s.snapshots[sessionId] ?? null) : null))
+  const snap = useSessionSnapshot(sessionId)
   const [draft, setDraft] = useState<Draft | null>(null)
   // 不放进 Draft：Draft 的字段都是会话设置，建会话时整个传过去
   const [draftAutoCheck, setDraftAutoCheck] = useState(false)
@@ -1338,7 +1345,7 @@ export interface StatusBarController {
 export function useStatusBar(sessionId: string | null, draftKey?: string): StatusBarController | undefined {
   const projects = useEngineState(s => s.projects)
   const currentProjectId = useEngineState(s => s.currentProjectId)
-  const snap = useEngineState(s => (sessionId ? (s.snapshots[sessionId] ?? null) : null))
+  const snap = useSessionSnapshot(sessionId)
   const chosen = useDraftWorkspace(draftKey)
   if (!isLive) return undefined
   const pid = chosen?.projectId ?? snap?.record.projectId ?? (sessionId ? null : currentProjectId)

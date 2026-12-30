@@ -1,4 +1,8 @@
 export const sessionMessages = {
+  'session.loadInterrupted': {
+    zh: '对话载入中断，请重新打开这个标签页',
+    en: 'Loading was interrupted. Reopen this conversation tab to try again.',
+  },
   // 「下一步」框（docs/ui/next-step.md）
   'session.nextStep.title': { zh: '下一步', en: 'Next step' },
   // 轮次跳转条（docs/ui/turn-rail.md）

@@ -13,7 +13,7 @@
  *   - `hostOnly`：永远在本机，即使选中了远端机器；
  *   - `self`：处理函数自己按机器分流（`machines:*`、终端）；
  *   - `push`：主进程推给渲染进程的事件。
- * - `ids`：转发给远端时，哪些位置的字符串参数是资源 ID，需要去掉机器前缀（只管参数解码；路由只看第 0 个参数）。
+ * - `ids`：转发给远端时，哪些位置的字符串参数是资源 ID，需要去掉机器前缀（只管参数解码，路由见 machines/routing.ts）。
  * - `picker`：需要本机的文件夹 / 文件选择对话框，选中了远端机器时报 `SSH_USE_WORKSPACE_PICKER`。
  * - `special`：`Machines.invoke` 对选中远端机器时的特殊处理（`files:copyPath`、`files:target`、`engine:usageExport`）。
  * - `remote`：远端辅助进程方法表里的方法名；只有确有远端实现的通道才写（可能与通道名不同）。
@@ -214,7 +214,8 @@ export const IPC_CONTRACT = {
   },
   'engine:cancelSearch': {
     kind: 'invoke',
-    route: 'selected',
+    // 桌面端按窗口和请求号中止，远端查询由原请求转发取消。
+    route: 'hostOnly',
     ids: [0],
     remote: 'engine:cancelSearch',
     trust: 'sender',
@@ -314,6 +315,7 @@ export const IPC_CONTRACT = {
     trust: 'sender',
   },
   'engine:openSession': { kind: 'invoke', route: 'resource', ids: [0], remote: 'engine:openSession', trust: 'sender' },
+  'engine:sessionPage': { kind: 'invoke', route: 'local', trust: 'window' },
   'engine:openSessionTail': {
     kind: 'invoke',
     route: 'resource',
@@ -395,6 +397,7 @@ export const IPC_CONTRACT = {
   'engine:setIdleRelease': { kind: 'invoke', route: 'local', trust: 'sender' },
   // 右键「释放进程」「防止自动释放」：同样只管本机的会话
   'engine:releaseSessions': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'engine:retainHistories': { kind: 'send', route: 'local', trust: 'window' },
   'engine:setKeepProcess': { kind: 'invoke', route: 'local', trust: 'sender' },
   'engine:retrySettings': {
     kind: 'invoke',
@@ -786,6 +789,7 @@ export const IPC_CONTRACT = {
   'files:create': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:create', trust: 'sender' },
   'files:finishClose': { kind: 'invoke', route: 'hostOnly', trust: 'sender' },
   'files:grep': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:grep', trust: 'sender' },
+  'files:cancelGrep': { kind: 'invoke', route: 'hostOnly', ids: [0], remote: 'files:cancelGrep', trust: 'sender' },
   'files:headContent': { kind: 'invoke', route: 'selected', ids: [0], remote: 'files:headContent', trust: 'sender' },
   // 从系统拖进来的本机文件复制进项目（docs/ui/file-tree-external-drop.md）：源路径只在本机有意义，不转发远端
   'files:import': { kind: 'invoke', route: 'hostOnly', trust: 'sender' },
@@ -815,6 +819,9 @@ export const IPC_CONTRACT = {
   'log:export': { kind: 'invoke', route: 'local', trust: 'window' },
   'log:frames': { kind: 'send', route: 'local', trust: 'sender' },
   'log:open': { kind: 'invoke', route: 'local', trust: 'sender' },
+  'log:profile': { kind: 'invoke', route: 'local', trust: 'window' },
+  'log:profileChanged': { kind: 'push', route: 'push', trust: 'none' },
+  'log:probe': { kind: 'invoke', route: 'local', trust: 'window' },
   'log:read': { kind: 'invoke', route: 'local', trust: 'sender' },
   'log:sample': { kind: 'invoke', route: 'local', trust: 'sender' },
   'log:setVerbose': { kind: 'invoke', route: 'local', trust: 'sender' },

@@ -5,7 +5,6 @@ import { useSyncExternalStore } from 'react'
 import {
   CHAT_PROJECT_ID,
   isChatProject,
-  reduce,
   type EngineConfig,
   type EngineDefaults,
   type EngineId,
@@ -33,9 +32,12 @@ import type { ProjectImportBatch, ProjectImportPicker } from '../../../../shared
 import { addProjectsInBatches } from './projectImportBatches'
 import { isDemo, projects as demoProjects } from '@/data'
 import { demo } from '@/data/demo'
+import { reduceSession } from './itemStream'
+import { readSession } from './sessionPages'
 import { SESSION_REMOVED_EVENT } from './sessionLifecycle'
 import { RETAIN_RELEASED, evictions } from './retention'
 import { getMachines, machineOf } from '@/features/machines/store'
+import { failSessionSwitch } from '@/features/logs/switchTiming'
 
 export interface EngineState {
   /** 已经从主进程拿到初始数据 */
@@ -95,7 +97,8 @@ const listeners = new Set<() => void>()
 /** 每个会话已应用到的事件序号 */
 const seqs: Record<string, number> = {}
 /** 正在打开（等快照）的会话：期间到达的事件先存起来 */
-const opening: Record<string, Array<{ seq: number; event: HostEvent & { kind: 'session' } }>> = {}
+type SessionEvent = HostEvent & { kind: 'session' }
+const opening: Record<string, SessionEvent[]> = {}
 /** 用户正在看的会话（它的新回复不算未读） */
 // 正在显示的会话（多窗格时每个窗格一个），这些会话回复完不标「新回复」
 let viewing = new Set<string>()
@@ -113,8 +116,29 @@ const everOpened = new Set<string>()
 const SWEEP_DELAY_MS = 3000
 let sweepTimer: ReturnType<typeof setTimeout> | undefined
 
-/** 收到过几次 sessions / projects 推送：拉列表期间来了新推送，就不用拉回来的旧列表盖掉它 */
-let listPushes = 0
+// 项目与会话各自更新，收到其中一份推送不能让另一份的首次拉取失效。
+let projectVersion = 0
+let sessionVersion = 0
+let machineLoad = 0
+let defaultsLoad = 0
+
+// 宿主回收保护。只在引用和快照增减的路径检查，每帧的流式增量不遍历会话。
+const retainedListeners = new Set<() => void>()
+function retainedChanged(): void {
+  for (const listener of retainedListeners) listener()
+}
+export function observeRetainedSessions(listener: (ids: string[]) => void): () => void {
+  let previous: Set<string> | undefined
+  const sync = (): void => {
+    const ids = new Set([...refs.keys(), ...Object.keys(opening), ...Object.keys(state.snapshots)])
+    if (previous?.size === ids.size && [...ids].every(id => previous!.has(id))) return
+    previous = ids
+    listener([...ids])
+  }
+  retainedListeners.add(sync)
+  sync()
+  return () => retainedListeners.delete(sync)
+}
 
 let pendingRaf: number | undefined
 let pendingTimer: ReturnType<typeof setTimeout> | undefined
@@ -176,24 +200,27 @@ function pickProject(projects: ProjectRecord[], sessions: SessionSummary[], curr
   return recent?.record.projectId ?? projects[0]?.id ?? null
 }
 
-function applySessionEvent(e: HostEvent & { kind: 'session' }): void {
+function applySessionEvent(e: SessionEvent): void {
   const id = e.sessionId
-  if (opening[id]) {
-    opening[id].push({ seq: e.seq, event: e })
-    return
-  }
+  const queue = opening[id]
   const snap = state.snapshots[id]
-  if (!snap) {
-    // 快照被释放（或标签启动时没挂载）的会话：事件丢掉，但跑完了照样标「有新回复」
-    if (e.event.type === 'turn_completed' && everOpened.has(id) && !viewing.has(id) && !state.unread[id])
-      set({ unread: { ...state.unread, [id]: true } })
-    return
-  }
+  if (!queue && !snap && !everOpened.has(id)) return
   if (e.seq <= (seqs[id] ?? 0)) return
   seqs[id] = e.seq
-  const next = reduce(snap, e.event)
+  // 快照晚到也只在事件到达时判断一次。回放只折叠快照，不能把其间的已读、归档覆盖掉。
   const unread =
-    e.event.type === 'turn_completed' && !viewing.has(id) ? { ...state.unread, [id]: true as const } : state.unread
+    e.event.type === 'turn_completed' &&
+    !viewing.has(id) &&
+    !state.unread[id] &&
+    !state.sessions.find(s => s.record.id === id)?.record.archivedAt
+      ? { ...state.unread, [id]: true as const }
+      : state.unread
+  if (queue || !snap) {
+    queue?.push(e)
+    if (unread !== state.unread) set({ unread })
+    return
+  }
+  const next = reduceSession(snap, e.event)
   // 流式增量合并通知，其余事件（开始 / 完成 / 状态 / 审批…）照旧立刻通知
   set({ snapshots: { ...state.snapshots, [id]: next }, unread }, e.event.type !== 'item_delta')
 }
@@ -207,7 +234,7 @@ function onHostEvent(e: HostEvent): void {
       applySessionEvent(e)
       return
     case 'sessions': {
-      listPushes++
+      sessionVersion++
       const ids = new Set(e.sessions.map(s => s.record.id)),
         archived = new Set(
           e.sessions
@@ -216,13 +243,21 @@ function onHostEvent(e: HostEvent): void {
             )
             .map(s => s.record.id),
         )
-      const removed = state.sessions.filter(s => !ids.has(s.record.id)).map(s => s.record.id),
+      // 启动恢复标签可能先于首次列表。此时「旧列表」里还没有正在打开的 id。
+      const known = new Set([
+        ...state.sessions.map(s => s.record.id),
+        ...Object.keys(opening),
+        ...Object.keys(state.snapshots),
+      ])
+      const removed = [...known].filter(id => !ids.has(id)),
         snapshots = { ...state.snapshots },
         unread = { ...state.unread }
       for (const id of removed) {
         delete snapshots[id]
         delete unread[id]
         delete seqs[id]
+        if (opening[id]) failSessionSwitch(id)
+        delete opening[id]
         // refs 不动：它数的是还挂着的组件，由 releaseSession 归零时清；这里删了，组件卸载时会算出 -1
         everOpened.delete(id)
       }
@@ -240,6 +275,7 @@ function onHostEvent(e: HostEvent): void {
         unread,
         currentProjectId: pickProject(state.projects, e.sessions, state.currentProjectId),
       })
+      if (removed.length) retainedChanged()
       // 归档且没人用的直接释放，不进最近释放队列；其余的等延后的清理
       if (archived.size) drop(evictions({ ...sweepInput(), keep: Infinity }).filter(id => archived.has(id)))
       scheduleSweep()
@@ -248,7 +284,7 @@ function onHostEvent(e: HostEvent): void {
       return
     }
     case 'projects':
-      listPushes++
+      projectVersion++
       set({ projects: e.projects, currentProjectId: pickProject(e.projects, state.sessions, state.currentProjectId) })
       return
     case 'engines':
@@ -285,11 +321,23 @@ export function startEngineStore(): void {
   bridge?.onEvent(onHostEvent)
   void window.pixelsky?.app?.ready().catch(() => {})
   if (!bridge) return
+  const current = beginLoad()
   void Promise.all([bridge.projects(), bridge.sessions(), bridge.defaults()]).then(([projects, sessions, defaults]) => {
-    set({ ready: true, projects, sessions, defaults, currentProjectId: pickProject(projects, sessions, null) })
+    if (!current.valid()) return
+    const fresh = current.merge(projects, sessions, defaults)
+    set({
+      ready: true,
+      ...fresh,
+      currentProjectId: pickProject(fresh.projects, fresh.sessions, state.currentProjectId),
+    })
   })
-  void bridge.engines().then(engines => set({ engines }))
-  void bridge.config().then(config => set({ config }))
+  void bridge.engines().then(engines => {
+    if (current.valid() && state.engines === current.engines) set({ engines })
+  })
+  void bridge.config().then(config => {
+    if (current.valid() && state.config === current.config) set({ config })
+  })
+  const details = state.modelDetails
   void bridge
     .autoVisuals?.()
     .then(autoVisuals => {
@@ -298,9 +346,10 @@ export function startEngineStore(): void {
     .catch(() => {})
   void bridge
     .modelMetadata?.()
-    .then(meta =>
-      set({ modelDetails: meta.details, cloudModelCatalog: meta.cloudCatalog, modelSwap: meta.modelSwap ?? 'notice' }),
-    )
+    .then(meta => {
+      if (details === state.modelDetails)
+        set({ modelDetails: meta.details, cloudModelCatalog: meta.cloudCatalog, modelSwap: meta.modelSwap ?? 'notice' })
+    })
     .catch(() => {})
 }
 
@@ -312,15 +361,20 @@ export async function setAutoVisuals(enabled: boolean): Promise<void> {
 /** 确保会话快照已加载 */
 export async function openSession(id: string): Promise<void> {
   if (!bridge || state.snapshots[id] || opening[id]) return
-  opening[id] = []
+  const queue: SessionEvent[] = []
+  opening[id] = queue
+  retainedChanged()
   try {
-    const { snapshot, seq } = await bridge.openSession(id)
-    if (state.ready && !state.sessions.some(s => s.record.id === id)) return
+    const opened = await readSession(bridge, id, () => opening[id] === queue)
+    if (!opened || opening[id] !== queue) return
+    const { snapshot, seq } = opened
+    if ((state.ready || sessionVersion > 0) && !state.sessions.some(s => s.record.id === id))
+      return failSessionSwitch(id)
     let snap = snapshot
     let last = seq
-    for (const b of opening[id]) {
+    for (const b of queue) {
       if (b.seq > last) {
-        snap = reduce(snap, b.event.event)
+        snap = reduceSession(snap, b.event)
         last = b.seq
       }
     }
@@ -329,9 +383,14 @@ export async function openSession(id: string): Promise<void> {
     set({ snapshots: { ...state.snapshots, [id]: snap } })
     scheduleSweep()
   } catch (error) {
+    if (opening[id] !== queue) return
+    failSessionSwitch(id)
     if (!state.ready || state.sessions.some(s => s.record.id === id)) throw error
   } finally {
-    delete opening[id]
+    if (opening[id] === queue) {
+      delete opening[id]
+      retainedChanged()
+    }
   }
 }
 
@@ -361,8 +420,9 @@ export function markSessionUnread(id: string, unread: boolean): void {
 export async function refreshDefaults(): Promise<void> {
   if (!bridge) return
   const machine = getMachines().currentId,
+    version = ++defaultsLoad,
     defaults = await bridge.defaults()
-  if (getMachines().currentId === machine) set({ defaults })
+  if (getMachines().currentId === machine && version === defaultsLoad) set({ defaults })
 }
 
 export function setCurrentProject(id: string): void {
@@ -371,9 +431,27 @@ export function setCurrentProject(id: string): void {
 /** 某台机器上「对话」这个内置项目的 ID（远端机器带机器前缀） */
 export const chatProjectId = (machine = getMachines().currentId): string =>
   machine === 'local' ? CHAT_PROJECT_ID : `${machine}~${CHAT_PROJECT_ID}`
+// 首次加载和换机器用同一套防覆盖规则。切过去又切回来时，旧请求也不能覆盖新结果。
+function beginLoad(machine = getMachines().currentId) {
+  const generation = ++machineLoad,
+    pv = projectVersion,
+    sv = sessionVersion,
+    dv = ++defaultsLoad
+  return {
+    engines: state.engines,
+    config: state.config,
+    valid: () => machine === getMachines().currentId && generation === machineLoad,
+    merge: (projects: ProjectRecord[], sessions: SessionSummary[], defaults: EngineDefaults) => ({
+      projects: pv === projectVersion ? projects : state.projects,
+      sessions: sv === sessionVersion ? sessions : state.sessions,
+      defaults: dv === defaultsLoad ? defaults : state.defaults,
+    }),
+  }
+}
 export async function refreshMachineEngine(machine: string): Promise<void> {
   if (!bridge) return
-  const pushes = listPushes
+  if (machine !== getMachines().currentId) return
+  const load = beginLoad(machine)
   const [fetchedProjects, fetchedSessions, defaults, engines, config] = await Promise.all([
     bridge.projects(),
     bridge.sessions(),
@@ -381,28 +459,32 @@ export async function refreshMachineEngine(machine: string): Promise<void> {
     bridge.engines(),
     bridge.config(),
   ])
-  if (getMachines().currentId !== machine) return
-  // 引擎、配置走 SSH 比列表慢得多，期间推来的会话状态（刚变空闲、刚删掉）比拉回来的新
-  const fresh = listPushes === pushes
-  const projects = fresh ? fetchedProjects : state.projects,
-    sessions = fresh ? fetchedSessions : state.sessions
+  if (!load.valid()) return
+  const fresh = load.merge(fetchedProjects, fetchedSessions, defaults)
   let current: string | null = null
   try {
     current = JSON.parse(localStorage.getItem('pixelsky.last-workspace.' + machine) ?? 'null')?.projectId ?? null
   } catch {}
-  const allowed = projects.filter(p => machineOf(p.id) === machine)
-  set({ projects, sessions, defaults, engines, config, currentProjectId: pickProject(allowed, sessions, current) })
+  set({
+    ready: true,
+    ...fresh,
+    engines: load.engines === state.engines ? engines : state.engines,
+    config: load.config === state.config ? config : state.config,
+    currentProjectId: pickProject(fresh.projects, fresh.sessions, current),
+  })
   window.dispatchEvent(new Event('pixelsky:machine-context'))
 }
 export function invalidateRemoteSnapshots(machine: string): void {
   const snapshots = { ...state.snapshots }
-  for (const id of Object.keys(snapshots))
-    if (machineOf(id) === machine) {
-      delete snapshots[id]
-      delete seqs[id]
-    }
+  for (const id of Object.keys(seqs)) if (machineOf(id) === machine) delete seqs[id]
+  for (const id of Object.keys(snapshots)) if (machineOf(id) === machine) delete snapshots[id]
+  const stale = Object.keys(opening).filter(id => machineOf(id) === machine)
+  for (const id of stale) delete opening[id]
   released = released.filter(id => id in snapshots)
   set({ snapshots })
+  retainedChanged()
+  // 仍在等首个快照的视图不会经历「有快照 → 无快照」，主动重开。
+  for (const id of stale) if (refs.has(id)) void openSession(id).catch(() => {})
 }
 
 /** 这个会话现在有人在用（useSession 挂载）；演示模式的快照是固定数据，不参与释放 */
@@ -410,6 +492,7 @@ export function retainSession(id: string): void {
   if (!bridge) return
   refs.set(id, (refs.get(id) ?? 0) + 1)
   released = released.filter(x => x !== id)
+  if (refs.get(id) === 1) retainedChanged()
 }
 
 /** 用完了：引用归零后进最近释放队列，延后清理 */
@@ -421,6 +504,7 @@ export function releaseSession(id: string): void {
     return
   }
   refs.delete(id)
+  retainedChanged()
   // 快照已经没了（会话被删）就没有要释放的，不进队列
   if (!(id in state.snapshots)) return
   released = [...released.filter(x => x !== id), id]
@@ -461,16 +545,16 @@ function sweep(): void {
   released = released.filter(id => id in state.snapshots)
 }
 
-/** 从界面内存里删掉这些会话的快照和序号（再打开时从主进程重新拉） */
+/** 释放快照，留下序号为未读去重，删除会话或重连时再一起清理。 */
 function drop(ids: readonly string[]): void {
   if (!ids.length) return
   const snapshots = { ...state.snapshots }
   for (const id of ids) {
     delete snapshots[id]
-    delete seqs[id]
   }
   released = released.filter(id => !ids.includes(id))
   set({ snapshots })
+  retainedChanged()
 }
 
 /** 重新检测引擎（用户装好 / 登录之后） */

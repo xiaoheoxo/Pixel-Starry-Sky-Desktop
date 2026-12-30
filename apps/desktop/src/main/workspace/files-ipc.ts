@@ -41,9 +41,36 @@ export async function initWorkspace(ctx: AppContext): Promise<void> {
       { deny: '不允许的调用方' },
     )
   }
+  let anonymous = 0
   for (const [channel, op] of opEntries(FILE_OPS)) {
     const run = (args: unknown[]) => op({ files }, ...args)
     ctx.toolOps.set(channel, run)
+    if (channel === 'files:grep' || channel === 'files:cancelGrep') {
+      ipc.handle(
+        channel,
+        async ({ sender }, ...args: unknown[]) => {
+          const request = channel === 'files:grep' ? (args[2] ?? --anonymous) : args[0]
+          if (!Number.isSafeInteger(request)) throw new Error('搜索编号不正确')
+          const owner = sender.id + ':' + request
+          if (channel === 'files:cancelGrep') return op({ files, owner }, request)
+          args[2] = request
+          const release = (): void => files.greps.release(owner)
+          const local = () => op({ files, owner }, ...args)
+          sender.once('destroyed', release)
+          sender.once('render-process-gone', release)
+          try {
+            return await (ctx.machines
+              ? ctx.machines.invoke(channel, args, local, { owner, registry: files.greps })
+              : local())
+          } finally {
+            sender.removeListener('destroyed', release)
+            sender.removeListener('render-process-gone', release)
+          }
+        },
+        { deny: '不允许的调用方' },
+      )
+      continue
+    }
     handle(channel, (_e, ...args) => run(args))
   }
   handle('files:reveal', async (_e, ref, path = '') => {

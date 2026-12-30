@@ -12,6 +12,7 @@ import type { PhonePrs } from '../../shared/types/session-status'
 import type { ReviewStore } from '../reviews/store'
 import type { Privacy } from './privacy'
 import { EventBus } from './events'
+import { HistoryReferences } from './historyReferences'
 import { Lifecycle } from './lifecycle'
 
 /**
@@ -19,6 +20,7 @@ import { Lifecycle } from './lifecycle'
  * 后三项在对应模块初始化之后才有值；初始化之前收到的调用按原来的方式处理（多数报「项目尚未加载」或走本机）。
  */
 export interface AppContext {
+  readonly historyReferences: HistoryReferences
   readonly events: EventBus
   readonly lifecycle: Lifecycle
   /** 本机引擎宿主的事件，主进程里想跟着会话状态变的模块订阅（托盘，app/tray.ts） */
@@ -70,6 +72,7 @@ export type EngineCall = (channel: string, args: unknown[], owner: string) => Pr
 
 export function createAppContext(): AppContext {
   return {
+    historyReferences: new HistoryReferences(),
     events: new EventBus(),
     lifecycle: new Lifecycle(),
     hostListeners: new Set(),

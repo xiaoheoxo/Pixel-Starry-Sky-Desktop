@@ -28,9 +28,14 @@ import { CommandPaletteProvider } from '../features/commands/CommandPaletteProvi
 import { ShortcutsHelp } from '../features/layout/ShortcutsHelp'
 import { installRendererErrorLog, reactRootErrorOptions } from '../features/logs/rendererErrors'
 import { installLongTaskLog } from '../features/logs/longTasks'
+import { installPerformanceCapture } from '../features/logs/performanceCapture'
 import { installFrameStallLog } from '../features/logs/frameStall'
 import { installMemorySampler } from '../features/logs/memorySampler'
-import { installInputClock } from '../features/logs/switchTiming'
+import { observeRetainedSessions } from '../features/engine/store'
+import { cancelSessionSwitch, installInputClock } from '../features/logs/switchTiming'
+import { timeFocusedSession } from '../features/panes/store'
+import { subscribeAppMode } from '../features/coding/mode'
+import { subscribePage } from '../features/layout/page'
 import { RecoveredNotice } from '../features/recovery/RecoveredNotice'
 import { SettingsSyncRunner } from '../features/settings/sync/RestoreNotice'
 import { MainActionHost } from '../features/settings/MainActionHost'
@@ -50,10 +55,17 @@ installRendererErrorLog()
 startPrivacyVeil()
 // 界面一次卡住超过 2 秒记一条（docs/ui/logging.md §4.9）
 installLongTaskLog()
+const stopCapture = installPerformanceCapture()
+if (import.meta.hot) import.meta.hot.dispose(stopCapture)
 // 窗口在前台却连着 3 秒画不出一帧（GPU 进程卡住）记一条（docs/ui/logging.md §4.9）
 installFrameStallLog()
 // 每隔一阵把界面的内存数报给主进程，写进本机日志（docs/ui/renderer-memory.md §3.2）
 installMemorySampler()
+const engine = window.pixelsky?.engine
+if (engine?.retainHistories) {
+  const stop = observeRetainedSessions(ids => engine.retainHistories(ids))
+  if (import.meta.hot) import.meta.hot.dispose(stop)
+}
 // 窗口不在前台时暂停循环动画（docs/ui/performance.md）
 startWindowActivity()
 // 内置编辑器的自动保存（设置 › 编辑器 › 自动保存，默认关）
@@ -66,6 +78,8 @@ startPerfTier()
 startGlass()
 // 记最近一次点击、按键：切换对话慢时记日志用（docs/ui/performance.md §5.2 B1）
 installInputClock()
+subscribeAppMode(() => timeFocusedSession())
+subscribePage(cancelSessionSwitch)
 
 createRoot(document.getElementById('root')!, reactRootErrorOptions).render(
   <StrictMode>

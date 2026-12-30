@@ -721,6 +721,11 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   { section: 'logs', title: '日志', keywords: '日志 诊断 排查 报错 错误 导出 log logs diagnostics debug' },
   { section: 'logs', title: '详细日志', keywords: '日志 调试 详细 verbose debug stderr' },
   {
+    section: 'logs',
+    title: allMessages['logs.performance'].zh,
+    keywords: `${allMessages['logs.performance'].en} ${allMessages['logs.performanceDesc'].zh} ${allMessages['logs.performanceDesc'].en}`,
+  },
+  {
     section: 'feedback',
     title: '提交反馈',
     keywords: '反馈 问题 bug 建议 报错 联系 客服 意见 提交 feedback issue suggestion contact support',

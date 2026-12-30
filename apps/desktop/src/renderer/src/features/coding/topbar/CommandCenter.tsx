@@ -20,7 +20,7 @@ import { OPEN_SEARCH } from '@/features/layout/shortcuts'
 import { useCommandPalette } from '@/features/commands/CommandPaletteProvider'
 import { useOpenSearch } from '@/features/search/SearchProvider'
 import { setSearchShortcutOverride } from '@/features/search/shortcutOverride'
-import { demoFileHits, searchFiles, type FileHit } from '@/features/search/fileSearch'
+import { demoFileHits, mergeFileHits, type FileHit } from '@/features/search/fileSearch'
 import { openFile } from '@/features/files/store'
 import { FileIcon as FileTypeIcon } from '@/features/files/icons/FileIcon'
 import { isIgnoredPath, partitionIgnored, useIgnoredSet } from '@/features/files/ignored'
@@ -138,7 +138,15 @@ function CommandCenter({ anchor, onClose }: { anchor: RefObject<HTMLButtonElemen
     const timer = window.setTimeout(() => {
       const run = isDemo
         ? Promise.resolve(demoFileHits(ref, demo().files.contents, term, 'brief'))
-        : searchFiles(ref, term, 'brief')
+        : window.pixelsky!.files.search(ref, term).then(names =>
+            mergeFileHits(
+              ref,
+              names.entries.filter(e => e.kind === 'file').map(e => e.path),
+              [],
+              'brief',
+              names.truncated,
+            ),
+          )
       run
         .then(r => {
           if (!gone) setFiles({ hits: r.hits.filter(h => h.line === null), loading: false, error: false })
