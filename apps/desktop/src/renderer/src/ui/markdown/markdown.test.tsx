@@ -1,3 +1,4 @@
+import corpus from '../../../../../../../scripts/priority-ui/markdown-cases.json'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -16,11 +17,7 @@ const html = (text: string, streaming = false): string =>
 
 describe('中文加粗', () => {
   it.each([false, true])('中文标点后面紧跟文字也算加粗（流式 %s）', streaming => {
-    for (const [text, bold] of [
-      ['**提前刷新：**到期前换新令牌', '提前刷新：'],
-      ['这是**「重点」**内容', '「重点」'],
-      ['结果**很好。**下一步', '很好。'],
-    ]) {
+    for (const [text, bold] of corpus.strong) {
       const out = html(text, streaming)
       expect(out).toContain(`<strong>${bold}</strong>`)
       expect(out).not.toContain('**')
@@ -36,17 +33,10 @@ describe('中文加粗', () => {
   })
 
   it('单个星号按标准规则：乘法、通配符挨着中文标点不变成斜体', () => {
-    for (const text of [
-      '5*（3+2）*2',
-      '单价*（1-折扣）和数量*（1+税）',
-      '支持*.ts和*.js',
-      '用*号，*号',
-      '注*：见下*',
-    ]) {
+    for (const text of corpus.plain) {
       expect(html(text)).not.toContain('<em>')
     }
     expect(html('中文*斜体*中文')).toContain('<em>斜体</em>')
-    expect(html('foo_bar_baz')).not.toContain('<em>')
     expect(html('***重点：***后')).toContain('<strong>重点：</strong>')
   })
 })
