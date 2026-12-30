@@ -39,6 +39,7 @@ void openTool(
   String deviceId,
   Project project,
   ToolId id, {
+  String? sessionId,
   void Function(Widget page)? showSide,
 }) {
   final services = AppScope.read(context);
@@ -48,6 +49,7 @@ void openTool(
   final tool = ToolContext(
     deviceId: deviceId,
     project: project,
+    sessionId: sessionId,
     openSession: (sessionId) => openSession(nav.context, deviceId, sessionId),
     newSession: (projectId, draft) => openNewSession(
       nav.context,
@@ -73,6 +75,13 @@ Future<void> showToolPicker(
   final nav = Navigator.of(context, rootNavigator: true);
   // 从常驻抽屉（宽屏会话页）打开时，工具放进右边栏
   final side = context.getInheritedWidgetOfExactType<ToolHost>()?.show;
+  // 面板开着时会话可能消失。保留打开时的项目关系，交给电脑核对，不能降为项目操作。
+  final sessionProject = AppScope.read(context).lists
+      .get(deviceId)
+      .sessions
+      .where((s) => s.id == openSession)
+      .firstOrNull
+      ?.projectId;
   return showPanel<void>(
     context,
     (sheet) => _ToolPicker(
@@ -80,7 +89,14 @@ Future<void> showToolPicker(
       openSession: openSession,
       onTool: (project, id) {
         Navigator.pop(sheet);
-        openTool(nav.context, deviceId, project, id, showSide: side);
+        openTool(
+          nav.context,
+          deviceId,
+          project,
+          id,
+          sessionId: project.id == sessionProject ? openSession : null,
+          showSide: side,
+        );
       },
       onAddProject: () {
         Navigator.pop(sheet);

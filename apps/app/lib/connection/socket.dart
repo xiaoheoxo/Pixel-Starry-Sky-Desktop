@@ -15,6 +15,12 @@ abstract interface class RelaySocket {
   void close();
 }
 
+/// 实际握手成功的档位随 socket 保留。未经过自动选线时 tier 为空。
+/// 演示等不提供线路的连接不实现这个接口。
+abstract interface class RoutedRelaySocket implements RelaySocket {
+  RouteTier? get tier;
+}
+
 typedef SocketFactory = Future<RelaySocket> Function(
   Uri url,
   List<String> protocols,
@@ -25,6 +31,7 @@ Future<RelaySocket> connectRelay(
   Uri url,
   List<String> protocols, {
   HttpClient? client,
+  RouteTier? tier,
   Duration timeout = const Duration(seconds: 20),
 }) async {
   final ws = await WebSocket.connect(
@@ -35,12 +42,14 @@ Future<RelaySocket> connectRelay(
   ).timeout(timeout);
   // 中转每 20 秒发一条文本心跳；底层 ping 让系统更早发现断线
   ws.pingInterval = const Duration(seconds: 25);
-  return _IoSocket(ws);
+  return _IoSocket(ws, tier);
 }
 
-class _IoSocket implements RelaySocket {
-  _IoSocket(this._ws);
+class _IoSocket implements RoutedRelaySocket {
+  _IoSocket(this._ws, this.tier);
   final WebSocket _ws;
+  @override
+  final RouteTier? tier;
   StreamSubscription<dynamic>? _sub;
 
   @override
@@ -103,6 +112,7 @@ Future<RelaySocket> connectRouted(
         tierUrl(url, tier),
         protocols,
         client: client,
+        tier: tier,
         timeout: tierTimeout,
       );
     } finally {

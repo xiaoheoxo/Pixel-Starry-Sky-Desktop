@@ -16,6 +16,8 @@ import type { SessionSummary } from '@pixelsky/protocol'
 import type { MobileLinkStatus, MobilePrefs, MobileSeats, MobileState } from '../../shared/types/mobile'
 import { listDirectories } from '../core/directories'
 import { addProjectPath } from '../core/engine/ops'
+import { machineOf } from '../machines/identity'
+import { workspaceChoices, workspaceToolsHost } from '../workspace/resolve'
 import {
   accountSnapshot,
   baseUrl,
@@ -195,6 +197,14 @@ export function initMobile(ctx: AppContext): void {
   const gateway = new MobileGateway({
     store,
     desktopName: () => hostname(),
+    workspaces: {
+      resolve: workspaceToolsHost(ctx).resolve,
+      choices: projectId => workspaceChoices(ctx, projectId),
+      machine: projectId => {
+        const id = machineOf(projectId)
+        return id === 'local' ? null : (ctx.machines?.state().machines.find(m => m.id === id)?.name ?? id)
+      },
+    },
     // 二维码里的中转：手填 > 优质节点 > 默认（直连域名，手机 App 也认 CDN 域名并自己换成直连）
     relay: () => pickRelay(store.prefs.relay, assigned, defaultRelay(wsBaseUrl())),
     // 手机网页版总在主站（优质节点只做中转）；手机按二维码里的中转地址去连，只认主站列出的节点
@@ -218,6 +228,7 @@ export function initMobile(ctx: AppContext): void {
     local: {
       defaultEngine: () => ctx.engine?.defaults().engine ?? 'claude',
       allowFull: () => store.prefs.allowFull,
+      sendStatus: (sessionId, queueId) => ctx.engine?.sendStatus(sessionId, queueId) ?? null,
       account: () => {
         // 不等云端：缓存过期就后台刷新，这次先回已有的，下次打开是新的
         void refreshAccountIfStale()
@@ -437,6 +448,7 @@ export function initMobile(ctx: AppContext): void {
     return state()
   })
 
+  ctx.historyReferences.mobile = id => gateway.historyReferences(id)
   ctx.events.taps.add((channel, args) => gateway.hostEvent(channel, args))
   // 登录 / 退出 / 换账号：重新判断连不连（退出时断开，登录后马上连）
   let signedIn = signedInEmail()

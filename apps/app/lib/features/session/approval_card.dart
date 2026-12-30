@@ -152,26 +152,29 @@ class _ApprovalCardState extends State<ApprovalCard> {
               ),
               const SizedBox(height: 8),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: _Pill(
-                    label: L('不回答', "Don't answer"),
-                    onTap: off ? null : () => _answer({'type': 'deny'}),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _Pill(
+                      label: L('不回答', "Don't answer"),
+                      onTap: off ? null : () => _answer({'type': 'deny'}),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: _Pill(
-                    label: L('提交回答', 'Submit answers'),
-                    primary: true,
-                    onTap: off || answers == null
-                        ? null
-                        : () => _answer({'type': 'answer', 'answers': answers}),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _Pill(
+                      label: L('提交回答', 'Submit answers'),
+                      primary: true,
+                      onTap: off || answers == null
+                          ? null
+                          : () =>
+                                _answer({'type': 'answer', 'answers': answers}),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         );
@@ -470,7 +473,7 @@ class _ApprovalCardState extends State<ApprovalCard> {
                   ],
                   if (r.kind == 'question')
                     for (final q in questions)
-                      _QuestionField(
+                      QuestionField(
                         question: q,
                         draft: _drafts[q.question] ?? emptyDraft,
                         disabled: off,
@@ -574,8 +577,9 @@ class _Pill extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: SizedBox(
-          height: 48,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -583,12 +587,15 @@ class _Pill extends StatelessWidget {
                 Icon(icon, size: 18, color: fg),
                 const SizedBox(width: 6),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: Fs.prose,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: Fs.prose,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
                 ),
               ),
             ],
@@ -600,8 +607,9 @@ class _Pill extends StatelessWidget {
 }
 
 /// 一道题：选项（推荐的带标签）、「其他」自己填；没有选项的题直接填
-class _QuestionField extends StatelessWidget {
-  const _QuestionField({
+class QuestionField extends StatelessWidget {
+  const QuestionField({
+    super.key,
     required this.question,
     required this.draft,
     required this.disabled,

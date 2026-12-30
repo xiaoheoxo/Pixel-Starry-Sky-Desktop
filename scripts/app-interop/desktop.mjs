@@ -154,6 +154,11 @@ export async function startDesktop({ relayUrl, relay, log }) {
     const now = Date.now()
     log(`引擎调用 ${channel}`)
     if (channel === 'engine:sessions') return sessions(now)
+    if (channel === 'files:kind' && args[1] === '.git') return 'file'
+    if (channel === 'files:read' && args[1] === 'same.txt') {
+      const content = args[0].sessionId === SESSION ? 'copy' : 'main'
+      return { kind: 'text', path: 'same.txt', content, bytes: content.length }
+    }
     if (channel === 'engine:openSessionTail') {
       const result = tail(now)
       // 回完快照之后推事件：5 个流式增量（网关 100 ms 内打包成一帧 batch）、1 个条目完成、会话列表、工具页刷新
@@ -188,14 +193,21 @@ export async function startDesktop({ relayUrl, relay, log }) {
     }
     if (channel === 'engine:send') {
       const text = typeof args[1] === 'string' ? args[1] : args[1].text
-      const entry = { sessionId: args[0], chars: text.length, sha256: sha256(Buffer.from(text, 'utf8')) }
+      const entry = {
+        sessionId: args[0],
+        queueId: args[1].clientMessageId,
+        chars: text.length,
+        sha256: sha256(Buffer.from(text, 'utf8')),
+      }
       received.push(entry)
       log(`收到手机发来的消息：${entry.chars} 个字符，sha256 ${entry.sha256.slice(0, 16)}`)
-      return { accepted: true, chars: entry.chars, sha256: entry.sha256 }
+      return { queueId: entry.queueId, status: 'queued', chars: entry.chars, sha256: entry.sha256 }
     }
     throw new Error('MOBILE_UNSUPPORTED')
   }
 
+  const project = { projectId: 'proj-a0', path: '/demo/main', copyId: null, branch: 'main' }
+  const copy = { ...project, path: '/demo/copy', copyId: 'copy-a0', branch: 'feature' }
   gateway = new MobileGateway({
     store,
     desktopName: () => 'A0 模拟电脑',
@@ -203,6 +215,21 @@ export async function startDesktop({ relayUrl, relay, log }) {
     // 真实电脑的二维码是网页版链接（main/mobile/ipc.ts 的 webUrl）：App 也要认这种
     web: () => relayUrl.replace(/^ws/, 'http').replace(/\/v1\/bridge\/ws$/, '/m/'),
     call,
+    local: {
+      defaultEngine: () => 'claude',
+      sendStatus: (id, queueId) =>
+        received.some(r => r.sessionId === id && r.queueId === queueId) ? { queueId, status: 'accepted' } : null,
+      search: async text => ({
+        results: [{ sessionId: SESSION, itemId: 'it-1', snippet: [{ text, match: true }] }],
+        truncated: false,
+        partial: true,
+      }),
+    },
+    workspaces: {
+      resolve: ref => (ref.sessionId === SESSION ? copy : project),
+      choices: async () => [project, copy],
+      machine: () => 'A0',
+    },
     send: (phone, frame) => link.send(phone, frame),
     codec: codec(log),
     cloud: {

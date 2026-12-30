@@ -3,8 +3,11 @@
 // 工具在哪打开由 ToolHost 决定：手机上整页推进去，平板宽屏时放在会话右边一栏（A4c）。
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/scope.dart';
 import '../../data/tasks.dart';
+import '../../data/tools.dart';
 import '../../i18n/i18n.dart';
+import '../../protocol/json.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/tokens.dart';
 import '../../ui/theme/type.dart';
@@ -16,15 +19,151 @@ class ToolContext {
   const ToolContext({
     required this.deviceId,
     required this.project,
+    this.sessionId,
     required this.openSession,
     required this.newSession,
   });
   final String deviceId;
   final Project project;
+  final String? sessionId;
   final void Function(String sessionId) openSession;
 
   /// 在项目里新建会话，输入框里先放好 draft
   final void Function(String projectId, String draft) newSession;
+
+  ToolData readWorkspace(
+    BuildContext context,
+    String method, {
+    Object? arg,
+    ToolWorkspace? workspace,
+  }) => ToolData(
+    AppScope.read(context).connections,
+    deviceId,
+    method,
+    [?arg],
+    workspace: workspace ?? ToolWorkspace(project.id, sessionId, null),
+    watch: method == 'projectTools:gitStatus',
+  );
+}
+
+/// 目录、文件、Git 状态和改动详情都标明实际范围。只在工具首页提供切换。
+class WorkspaceBar extends StatelessWidget {
+  const WorkspaceBar(this.tool, this.source, {super.key, this.onSwitch});
+  final ToolContext tool;
+  final ToolData source;
+  final void Function(String? copyId)? onSwitch;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final info = source.workspaceInfo;
+    final link = AppScope.of(context).connections.link(tool.deviceId);
+    final desktop =
+        link?.hello?.name ?? link?.pairing.desktopName ?? tool.deviceId;
+    final machine = str(info?['machine']);
+    final device = machine == null ? desktop : '$desktop › $machine';
+    final copyId = str(info?['copyId']);
+    final inCopy = source.workspace?.copyId != null;
+    final scope = inCopy
+        ? L('会话副本 · 只读', 'Session worktree · Read only')
+        : L('项目目录', 'Project folder');
+    final path = str(info?['path']) ?? (inCopy ? null : tool.project.path);
+    final branch = source.method == 'projectTools:gitStatus'
+        ? null
+        : str(info?['branch']);
+    final canSwitch =
+        onSwitch != null &&
+        copyId != null &&
+        copyId.isNotEmpty &&
+        tool.sessionId != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                inCopy ? Icons.lock_outline : Icons.computer_outlined,
+                size: 16,
+                color: c.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '$device · $scope',
+                  style: TextStyle(
+                    fontSize: Fs.meta,
+                    fontWeight: FontWeight.w600,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (path != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                path,
+                style: TextStyle(
+                  fontSize: Fs.label,
+                  fontFamily: 'monospace',
+                  color: c.textMuted,
+                ),
+              ),
+            ),
+          if (branch != null && branch.isNotEmpty || canSwitch)
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (branch != null && branch.isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.account_tree_outlined,
+                        size: 14,
+                        color: c.textMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          branch,
+                          style: TextStyle(
+                            fontSize: Fs.meta,
+                            color: c.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                if (canSwitch)
+                  TextButton.icon(
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    label: Text(
+                      inCopy
+                          ? L('切到项目目录', 'View project folder')
+                          : L('查看会话副本', 'View session worktree'),
+                    ),
+                    onPressed: source.loading || source.checking
+                        ? null
+                        : () => onSwitch!(inCopy ? null : copyId),
+                  ),
+              ],
+            ),
+          if (source.checking)
+            ToolNote(
+              L(
+                '会话不在最近 200 条中，正在向电脑核对…',
+                'Not in the latest 200 conversations. Checking with the computer…',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 工具页的框：小标题 + 刷新；body 是滚动内容（大标题已经放好），footer 固定在底部

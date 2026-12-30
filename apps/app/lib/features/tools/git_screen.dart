@@ -30,6 +30,10 @@ class GitScreen extends StatefulWidget {
 /// 暂存 / 提交 / 推送：一次只做一件，结果里带着最新状态
 mixin _GitAction<T extends StatefulWidget> on State<T> {
   ToolContext get tool;
+  ToolData get source;
+  // 确认和执行之间，连接或目录变化就作废这次操作。
+  Object get _target =>
+      (source, AppScope.read(context).connections.link(tool.deviceId)?.hello);
   String? busy;
   String? actionError;
   String? done;
@@ -41,12 +45,18 @@ mixin _GitAction<T extends StatefulWidget> on State<T> {
     String? success,
     void Function(GitStatus)? onStatus,
   }) async {
+    if (busy != null || !source.canWriteGit) return false;
+    final target = _target;
     setState(() {
       busy = label;
       actionError = null;
       done = null;
     });
     try {
+      if (source.outsideList) {
+        await source.reload();
+        if (!mounted || target != _target || !source.canWriteGit) return false;
+      }
       final r = obj(
         await callTool(
           AppScope.read(context).connections,
@@ -59,7 +69,7 @@ mixin _GitAction<T extends StatefulWidget> on State<T> {
         ),
       );
       // 等结果时离开了这一页：不再碰已经释放的状态
-      if (!mounted) return false;
+      if (!mounted || target != _target || !source.canWriteGit) return false;
       final status = objOrNull(r['status']);
       if (status != null) onStatus?.call(GitStatus(status));
       if (r['ok'] == true) {
@@ -79,17 +89,25 @@ mixin _GitAction<T extends StatefulWidget> on State<T> {
 class _GitScreenState extends State<GitScreen> with _GitAction {
   @override
   ToolContext get tool => widget.tool;
-  late final ToolData _status = ToolData(
-    AppScope.read(context).connections,
-    tool.deviceId,
-    'projectTools:gitStatus',
-    [
-      {'projectId': tool.project.id},
-    ],
-    watch: true,
-  );
+  late ToolData _status = tool.readWorkspace(context, 'projectTools:gitStatus');
+  @override
+  ToolData get source => _status;
   final _message = TextEditingController();
   bool _pushAfter = false;
+
+  void _switch(String? copyId) {
+    if (busy != null) return;
+    final workspace = _status.workspace!.select(copyId);
+    _status.dispose();
+    setState(() {
+      actionError = done = null;
+      _status = tool.readWorkspace(
+        context,
+        'projectTools:gitStatus',
+        workspace: workspace,
+      );
+    });
+  }
 
   @override
   void dispose() {
@@ -113,6 +131,7 @@ class _GitScreenState extends State<GitScreen> with _GitAction {
   );
 
   Future<void> _commit(GitStatus s) async {
+    final target = _target;
     final files = gitCommitFiles(s);
     final staged = s.files(GitArea.staged).isNotEmpty;
     final remote = gitRemote(s);
@@ -140,7 +159,7 @@ class _GitScreenState extends State<GitScreen> with _GitAction {
       '${L('提交到 ${s.branch ?? '当前分支'}', 'Commit to ${s.branch ?? 'current branch'}')}\n\n$text',
       ok: _pushAfter ? L('提交并推送', 'Commit and push') : L('提交', 'Commit'),
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || target != _target) return;
     final done = await run(
       'commit',
       'projectTools:gitCommit',
@@ -158,6 +177,7 @@ class _GitScreenState extends State<GitScreen> with _GitAction {
   }
 
   Future<void> _push(GitStatus s) async {
+    final target = _target;
     final remote = gitRemote(s);
     final ok = await confirm(
       context,
@@ -172,7 +192,7 @@ class _GitScreenState extends State<GitScreen> with _GitAction {
             ),
       ok: L('推送', 'Push'),
     );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || target != _target) return;
     await run(
       'push',
       'projectTools:gitPush',
@@ -189,16 +209,21 @@ class _GitScreenState extends State<GitScreen> with _GitAction {
       listenable: Listenable.merge([_status, services.connections]),
       builder: (context, _) {
         final s = _s;
-        final canAct = canActOn(services.connections, tool.deviceId);
+        final canAct = _status.canWriteGit;
         final disabled = !canAct || busy != null;
         return ToolFrame(
           title: 'Git',
           heading: tool.project.name,
           crumb: s != null && s.repo ? _Branch(s) : null,
           loading: _status.loading,
-          onRefresh: _status.reload,
+          onRefresh: _status.expired ? null : _status.reload,
           footer: s != null && s.repo && canAct ? _footer(s, disabled) : null,
           children: [
+            WorkspaceBar(
+              tool,
+              _status,
+              onSwitch: busy == null ? _switch : null,
+            ),
             if (s == null)
               ToolLoading(error: _status.error)
             else if (s.missing)
@@ -293,8 +318,12 @@ class _GitScreenState extends State<GitScreen> with _GitAction {
                   busy: disabled,
                   onOpen: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          _DiffPage(tool: tool, area: area, file: f),
+                      builder: (_) => _DiffPage(
+                        tool: tool,
+                        area: area,
+                        file: f,
+                        workspace: _status.workspace!,
+                      ),
                     ),
                   ),
                   onStage: () => _stage(area == GitArea.staged, [f.path]),
@@ -624,10 +653,16 @@ class _FileRow extends StatelessWidget {
 }
 
 class _DiffPage extends StatefulWidget {
-  const _DiffPage({required this.tool, required this.area, required this.file});
+  const _DiffPage({
+    required this.tool,
+    required this.area,
+    required this.file,
+    required this.workspace,
+  });
   final ToolContext tool;
   final GitArea area;
   final GitFileChange file;
+  final ToolWorkspace workspace;
   @override
   State<_DiffPage> createState() => _DiffPageState();
 }
@@ -635,18 +670,17 @@ class _DiffPage extends StatefulWidget {
 class _DiffPageState extends State<_DiffPage> with _GitAction {
   @override
   ToolContext get tool => widget.tool;
-  late final ToolData _diff = ToolData(
-    AppScope.read(context).connections,
-    tool.deviceId,
+  @override
+  ToolData get source => _diff;
+  late final ToolData _diff = tool.readWorkspace(
+    context,
     'projectTools:gitDiff',
-    [
-      {'projectId': tool.project.id},
-      {
-        'path': widget.file.path,
-        'area': widget.area.name,
-        'origPath': ?widget.file.origPath,
-      },
-    ],
+    workspace: widget.workspace,
+    arg: {
+      'path': widget.file.path,
+      'area': widget.area.name,
+      'origPath': ?widget.file.origPath,
+    },
   );
 
   @override
@@ -657,21 +691,18 @@ class _DiffPageState extends State<_DiffPage> with _GitAction {
 
   @override
   Widget build(BuildContext context) {
-    final services = AppScope.of(context);
     final c = context.colors;
     final staged = widget.area == GitArea.staged;
     return ListenableBuilder(
       listenable: _diff,
       builder: (context, _) {
         final d = objOrNull(_diff.data);
-        final canAct =
-            canActOn(services.connections, tool.deviceId) &&
-            widget.area != GitArea.conflicted;
+        final canAct = _diff.canWriteGit && widget.area != GitArea.conflicted;
         return ToolFrame(
           title: baseName(widget.file.path),
           subtitle: '${gitAreaTitle(widget.area)} · ${widget.file.path}',
           loading: _diff.loading,
-          onRefresh: _diff.reload,
+          onRefresh: _diff.expired ? null : _diff.reload,
           footer: canAct
               ? Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -698,6 +729,7 @@ class _DiffPageState extends State<_DiffPage> with _GitAction {
                 )
               : null,
           children: [
+            WorkspaceBar(tool, _diff),
             if (actionError != null)
               ToolBanner(actionError!, tone: Tone.danger),
             if (d == null)

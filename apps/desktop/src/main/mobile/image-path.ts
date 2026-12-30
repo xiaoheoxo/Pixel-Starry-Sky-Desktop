@@ -3,22 +3,9 @@
 // + 多文件夹「::N/…」（features/files/pathLinks.ts workspaceRelativePath）；相对路径按工作目录根算。
 // 项目外的、带 .. 越界的、网址都返回 null：手机只能读这个会话项目里的文件（「::0/完整路径」不给手机）。
 
-const slash = (p: string): string => p.replaceAll('\\', '/')
+import { normalizePath } from '../../shared/normalizePath'
 
-function normalize(path: string): string | null {
-  const drive = /^[A-Za-z]:/.exec(path)?.[0] ?? ''
-  const rest = path.slice(drive.length)
-  const absolute = rest.startsWith('/')
-  const parts: string[] = []
-  for (const part of rest.split('/')) {
-    if (!part || part === '.') continue
-    if (part === '..') {
-      if (!parts.length) return null
-      parts.pop()
-    } else parts.push(part)
-  }
-  return drive + (absolute ? '/' : '') + parts.join('/')
-}
+const slash = (p: string): string => p.replaceAll('\\', '/')
 
 /** Markdown 图片地址里的本地路径；网址、锚点返回 null */
 export function imageSrcPath(src: string): string | null {
@@ -41,8 +28,8 @@ export function imageSrcPath(src: string): string | null {
 function inside(raw: string, root: string, windows: boolean): string | null {
   const input = slash(raw)
   const absolute = /^[A-Za-z]:\//.test(input) || input.startsWith('/')
-  const full = normalize(absolute ? input : slash(root).replace(/\/$/, '') + '/' + input)
-  const base = normalize(slash(root).replace(/\/$/, ''))
+  const full = normalizePath(absolute ? input : slash(root).replace(/\/$/, '') + '/' + input)
+  const base = normalizePath(slash(root).replace(/\/$/, ''))
   if (!full || !base) return null
   const prefix = full.slice(0, base.length)
   if (!(windows ? prefix.toLowerCase() === base.toLowerCase() : prefix === base) || full[base.length] !== '/')

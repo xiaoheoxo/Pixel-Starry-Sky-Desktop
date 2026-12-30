@@ -166,6 +166,10 @@ class DemoDesktop {
     'sessions': _summaries(),
   });
 
+  /// 用演示电脑模拟模型完成一条回复或工具调用，同时更新快照和已打开的会话。
+  void completeItem(String id, Json item) =>
+      _push(id, {'type': 'item_completed', 'item': item});
+
   void _setRecord(String id, Json patch) => _push(id, {
     'type': 'record',
     'record': {..._record(id), ...patch, 'updatedAt': _now},
@@ -411,8 +415,8 @@ class DemoDesktop {
     },
   };
 
-  Json _queued(String text, [List<Object?>? attachments]) => {
-    'id': _id('q'),
+  Json _queued(String id, String text, List<Object?>? attachments) => {
+    'id': id,
     'text': text,
     'createdAt': _now,
     'settings': <String, Object?>{},
@@ -612,8 +616,102 @@ class DemoDesktop {
     }
   }
 
+  Json _search(String query) {
+    final pattern = RegExp(RegExp.escape(query), caseSensitive: false);
+    final results = <Json>[];
+    for (final entry in _snaps.entries) {
+      final record = _record(entry.key);
+      final project = _projects
+          .where((p) => p['id'] == record['projectId'])
+          .firstOrNull;
+      for (final item in objList(entry.value['items']).reversed) {
+        final text = [
+          item['text'],
+          item['command'],
+          item['output'],
+        ].whereType<String>().join(' ').trim();
+        final hit = pattern.firstMatch(text);
+        if (hit == null) continue;
+        if (results.length == 30) {
+          return {'results': results, 'truncated': true};
+        }
+        results.add({
+          'sessionId': entry.key,
+          'itemId': item['id'],
+          'title': record['title'],
+          'projectName': project?['name'],
+          'snippet': [
+            {
+              'text': text.substring(
+                (hit.start - 36).clamp(0, text.length),
+                hit.start,
+              ),
+            },
+            {'text': hit.group(0), 'match': true},
+            {
+              'text': text.substring(
+                hit.end,
+                (hit.end + 64).clamp(0, text.length),
+              ),
+            },
+          ],
+        });
+      }
+    }
+    return {'results': results, 'truncated': false};
+  }
+
   Object? _handle(String method, List args) {
     final id = args.isEmpty ? null : args.first;
+    if (method == 'workspaceRead') {
+      final scope = obj(id);
+      final project = _projects
+          .where((p) => p['id'] == scope['projectId'])
+          .firstOrNull;
+      final session = str(scope['sessionId']);
+      final verb = args[1] as String;
+      final copyId = session == 's3' ? 'demo-docs' : null;
+      final copy = scope['copyId'] != null;
+      if (project == null ||
+          session != null &&
+              obj(_snaps[session]?['record'])['projectId'] != project['id'] ||
+          copy && scope['copyId'] != copyId) {
+        throw const LinkException('MOBILE_WORKSPACE_GONE');
+      }
+      if (!const {
+        'files:read',
+        'files:list',
+        'projectTools:gitStatus',
+        'projectTools:gitDiff',
+      }.contains(verb)) {
+        throw const LinkException('MOBILE_UNSUPPORTED');
+      }
+      final branch = copy
+          ? 'docs/handshake'
+          : project['id'] == 'p1'
+          ? 'fix/reconnect'
+          : 'main';
+      final result = obj(_tools.handle(verb, [scope, ...args.skip(2)]));
+      return {
+        'workspace': {
+          'path': copy ? r'D:\work\pixelsky-docs' : project['path'],
+          'branch': branch,
+          'copyId': copyId,
+        },
+        'result': {
+          ...result,
+          if (copy && verb == 'projectTools:gitStatus') ...{
+            'branch': branch,
+            'upstream': null,
+            'ahead': 0,
+          },
+          if (copy &&
+              verb == 'files:read' &&
+              '${result['path']}'.endsWith('.md'))
+            'content': '${result['content']}\n## 手机握手流程\n',
+        },
+      };
+    }
     final tool = _tools.handle(method, args);
     if (!identical(tool, notTool)) return tool;
     final feedback = _feedback.handle(method, args);
@@ -672,19 +770,26 @@ class DemoDesktop {
           'name': L10n.desktop,
           'access': 'act',
           'tools': true,
+          'workspaceRead': true,
           'queueMoveBefore': true,
         };
       case 'engine:sessions':
         return _summaries();
       case 'engine:projects':
         return _projects;
+      case 'search':
+        return _search(id as String);
       case 'engine:openSessionTail':
         final snap = _snaps[id] ?? _snaps.values.first;
         return {
           'snapshot': snap,
           'seq': _seq[id] ?? 0,
           'before': null,
-          'truncated': <String>[],
+          'truncated': <String>[
+            if (id == 's3' &&
+                objList(snap['items']).any((i) => i['id'] == 'dispatch3'))
+              'dispatch3',
+          ],
         };
       case 'unwatch' || 'away' || 'channelUnwatch':
         return null;
@@ -818,17 +923,36 @@ class DemoDesktop {
     final snap = _snaps[id]!;
     final running = snap['turnId'] != null;
     switch (method) {
+      case 'engine:itemDetail':
+        final item = objList(snap['items'])
+            .where((i) => i['id'] == args[1])
+            .firstOrNull;
+        if (item == null) throw const LinkException('MOBILE_NOT_FOUND');
+        return {
+          'item': {
+            ...item,
+            if (id == 's3' && item['id'] == 'dispatch3')
+              'output': [
+                for (var i = 1; i <= 1800; i++)
+                  '[integration] #$i  Waiting for test server',
+                'ERROR  测试服务未启动，等待连接超时。',
+              ].join('\n'),
+          },
+          'truncated': false,
+        };
       case 'engine:send':
         _undo.remove(id);
         final input = obj(args[1]);
         final text = str(input['text']) ?? '';
         final attachments = input['attachments'] as List?;
-        if (running || objList(snap['pending']).isNotEmpty) {
-          _queue(id, [..._queueOf(id), _queued(text, attachments)]);
+        final queueId = str(input['clientMessageId']) ?? _id('q');
+        final queued = running || objList(snap['pending']).isNotEmpty;
+        if (queued) {
+          _queue(id, [..._queueOf(id), _queued(queueId, text, attachments)]);
         } else {
           _turn(id, text, attachments: attachments);
         }
-        return null;
+        return {'queueId': queueId, 'status': queued ? 'queued' : 'accepted'};
       case 'engine:interrupt':
         _stop(id);
         return null;
@@ -1245,6 +1369,7 @@ class DemoDesktop {
       'context': s['context'],
       // 一轮说完、后台子智能体还在跑（§17）
       if (s['subagents'] != null) 'subagents': s['subagents'],
+      if (s['runs'] != null) 'runs': s['runs'],
       if (s['background'] != null) 'background': s['background'],
     };
   }
@@ -1395,6 +1520,23 @@ class DemoDesktop {
         'compacting': false,
       },
       'background': 2,
+      'runs': {
+        'agents': [
+          {
+            'id': 'ag3',
+            'label': '运行集成测试',
+            'toolUseId': 'dispatch3',
+            'state': 'failed',
+            'result': '测试服务未启动，等待连接超时。',
+          },
+          {
+            'id': 'ag4',
+            'label': '检查文档链接',
+            'state': 'completed',
+            'result': '文档里的 12 个链接均可打开。',
+          },
+        ],
+      },
       'subagents': [
         {
           'id': 'ag1',
@@ -1420,6 +1562,15 @@ class DemoDesktop {
         },
         read('t1', 'packages/link/src/noise.ts'),
         read('t2', 'packages/link/src/pairing.ts'),
+        {
+          'kind': 'tool',
+          'tool': 'task',
+          'name': 'Task',
+          'id': 'dispatch3',
+          'title': '运行集成测试',
+          'status': 'completed',
+          'output': '测试服务未启动，等待连接超时。',
+        },
         {
           'kind': 'file_change',
           'id': 'f1',

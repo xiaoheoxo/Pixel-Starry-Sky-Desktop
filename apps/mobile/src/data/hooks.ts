@@ -18,6 +18,7 @@ import { desktopLists, NO_LISTS } from './desktop'
 import { markCurrentModel } from './mode'
 import { imageDataUrl, imageKey, rememberImage } from './images'
 import { applyEvent, applyTail, emptyView, prependOlder, replaceItem, type SessionView, type Tail } from './session'
+import { retainSession } from './sessionWatch'
 
 /** 配对过的电脑和当前选中的那台；连接状态变化时刷新 */
 export function useConnections(): { list: Pairing[]; active: Pairing | null } {
@@ -87,11 +88,15 @@ export function useSession(deviceId: string, sessionId: string): SessionData {
   const state = useLinkState(deviceId)
   const link = connections.link(deviceId)
   const [view, setView] = useState<SessionView>(emptyView)
+  const current = useRef(view)
+  current.current = view
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const generation = useRef(0)
 
   useEffect(() => {
     if (state !== 'ready' || !link) return
+    const release = retainSession(link, sessionId)
     let alive = true
     // 重新取时清掉上次的错误（重连后不再挂着旧的红条，也不挡「正在加载…」）
     setError(null)
@@ -102,7 +107,8 @@ export function useSession(deviceId: string, sessionId: string): SessionData {
     )
     return () => {
       alive = false
-      link.call('unwatch', sessionId).catch(() => undefined)
+      generation.current++
+      release()
     }
   }, [state, link, sessionId, reload])
 
@@ -116,16 +122,23 @@ export function useSession(deviceId: string, sessionId: string): SessionData {
   }, [view.stale])
 
   const loadOlder = useCallback(async () => {
-    if (!link || !view.before) return
-    const older = await link.call<Tail>('engine:openSessionTail', sessionId, { before: view.before })
-    setView(v => prependOlder(v, older))
+    const before = view.before
+    if (!link || !before) return
+    const gen = generation.current
+    const older = await link.call<Tail>('engine:openSessionTail', sessionId, { before })
+    if (gen === generation.current) setView(v => prependOlder(v, older, before))
   }, [link, sessionId, view.before])
 
   const detail = useCallback(
     async (itemId: string) => {
       if (!link) return
+      const gen = generation.current
+      const expected = current.current.snapshot?.items.find(item => item.id === itemId)
+      if (!expected) return
       const r = await link.call<{ item: Item; truncated: boolean } | null>('engine:itemDetail', sessionId, itemId)
-      if (r) setView(v => replaceItem(v, r.item, r.truncated))
+      if (gen !== generation.current) return
+      if (!r || r.item.id !== itemId) throw new Error(L('内容已不可用', 'Content is no longer available'))
+      setView(v => replaceItem(v, r.item, r.truncated, expected))
     },
     [link, sessionId],
   )

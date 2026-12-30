@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/scope.dart';
 import '../../data/tasks.dart' show Tone;
 import '../../data/tools.dart';
 import '../../i18n/i18n.dart';
@@ -23,8 +22,9 @@ final _image = RegExp(
 );
 
 class FilesScreen extends StatefulWidget {
-  const FilesScreen(this.tool, {super.key, this.path = ''});
+  const FilesScreen(this.tool, {super.key, this.path = '', this.workspace});
   final ToolContext tool;
+  final ToolWorkspace? workspace;
 
   /// 相对项目目录，根目录是空串
   final String path;
@@ -33,15 +33,20 @@ class FilesScreen extends StatefulWidget {
 }
 
 class _FilesScreenState extends State<FilesScreen> {
-  late final ToolData _list = ToolData(
-    AppScope.read(context).connections,
-    widget.tool.deviceId,
+  late ToolData _list = _directory(widget.workspace);
+
+  ToolData _directory(ToolWorkspace? workspace) => widget.tool.readWorkspace(
+    context,
     'files:list',
-    [
-      {'projectId': widget.tool.project.id},
-      widget.path,
-    ],
+    arg: widget.path,
+    workspace: workspace,
   );
+
+  void _switch(String? copyId) {
+    final workspace = _list.workspace!.select(copyId);
+    _list.dispose();
+    setState(() => _list = _directory(workspace));
+  }
 
   @override
   void dispose() {
@@ -50,12 +55,13 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   void _open(String path, {required bool directory}) {
+    final workspace = _list.workspace!;
     final nav = Navigator.of(context);
     nav.push(
       MaterialPageRoute<void>(
         builder: (_) => directory
-            ? FilesScreen(widget.tool, path: path)
-            : _FilePage(tool: widget.tool, path: path),
+            ? FilesScreen(widget.tool, path: path, workspace: workspace)
+            : _FilePage(tool: widget.tool, path: path, workspace: workspace),
       ),
     );
   }
@@ -111,8 +117,13 @@ class _FilesScreenState extends State<FilesScreen> {
                   ],
                 ),
           loading: _list.loading,
-          onRefresh: _list.reload,
+          onRefresh: _list.expired ? null : _list.reload,
           children: [
+            WorkspaceBar(
+              widget.tool,
+              _list,
+              onSwitch: parts.isEmpty ? _switch : null,
+            ),
             if (data == null)
               ToolLoading(error: _list.error)
             else if (entries.isEmpty)
@@ -218,22 +229,24 @@ String codeFence(String content, String path) {
 }
 
 class _FilePage extends StatefulWidget {
-  const _FilePage({required this.tool, required this.path});
+  const _FilePage({
+    required this.tool,
+    required this.path,
+    required this.workspace,
+  });
   final ToolContext tool;
   final String path;
+  final ToolWorkspace workspace;
   @override
   State<_FilePage> createState() => _FilePageState();
 }
 
 class _FilePageState extends State<_FilePage> {
-  late final ToolData _file = ToolData(
-    AppScope.read(context).connections,
-    widget.tool.deviceId,
+  late final ToolData _file = widget.tool.readWorkspace(
+    context,
     'files:read',
-    [
-      {'projectId': widget.tool.project.id},
-      widget.path,
-    ],
+    arg: widget.path,
+    workspace: widget.workspace,
   );
 
   @override
@@ -257,7 +270,7 @@ class _FilePageState extends State<_FilePage> {
           title: baseName(widget.path),
           subtitle: dir.isEmpty ? widget.tool.project.name : dir,
           loading: _file.loading,
-          onRefresh: _file.reload,
+          onRefresh: _file.expired ? null : _file.reload,
           actions: [
             if (kind == 'text')
               RoundIconButton(
@@ -274,6 +287,7 @@ class _FilePageState extends State<_FilePage> {
               ),
           ],
           children: [
+            WorkspaceBar(widget.tool, _file),
             if (doc == null)
               ToolLoading(error: _file.error)
             else if (kind == 'image')

@@ -12,6 +12,8 @@ describe('enterKind', () => {
   it('Shift+Enter、输入法选字、别的键不发', () => {
     expect(enterKind({ ...enter, shiftKey: true, ctrlKey: true }, true)).toBeNull()
     expect(enterKind({ ...enter, isComposing: true }, true)).toBeNull()
+    expect(enterKind({ ...enter, keyCode: 229 }, true)).toBeNull()
+    expect(enterKind({ ...enter, repeat: true }, true)).toBeNull()
     expect(enterKind({ ...enter, key: 'a', ctrlKey: true }, true)).toBeNull()
   })
 })
@@ -27,6 +29,7 @@ describe('escapeStops', () => {
   })
   it('输入法选字中不停', () => {
     expect(escapeStops({ ...esc, isComposing: true }, true)).toBe(false)
+    expect(escapeStops({ ...esc, keyCode: 229 }, true)).toBe(false)
   })
   it('已经被别处处理（例如关闭智能体活动面板）时不停', () => {
     expect(escapeStops({ ...esc, defaultPrevented: true }, true)).toBe(false)

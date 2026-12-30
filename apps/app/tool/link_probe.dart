@@ -278,6 +278,7 @@ class _Probe {
         final seq = await _bigReply(s, first);
         await _events(s, seq);
         await _bigSend(s, first);
+        await _readTools(s, first);
     }
     await _close();
   }
@@ -396,7 +397,10 @@ class _Probe {
     final hello = await s.rpc.call('hello', [
       {'batch': true},
     ], _helloTimeout);
-    if (hello is! Map || hello['version'] != linkVersion) {
+    if (hello is! Map ||
+        hello['version'] != linkVersion ||
+        hello['workspaceRead'] != true ||
+        hello['sendStatus'] != true) {
       _fail('hello 的回复不对：$hello');
     }
     _ok('hello', jsonEncode(hello));
@@ -492,23 +496,57 @@ class _Probe {
       (i) => '第 $i 行：中文、emoji 🙂🚀、引号 "x"、反斜杠 \\、制表符\t。',
     ).join('\n');
     final before = s.codec.deflated;
+    final queueId = 'probe-${DateTime.now().millisecondsSinceEpoch}';
     final r = await s.rpc.call('engine:send', [
       id,
-      {
-        'text': text,
-        'clientMessageId': 'probe-${DateTime.now().millisecondsSinceEpoch}',
-      },
+      {'text': text, 'clientMessageId': queueId},
     ], _callTimeout);
     final expected = toHex(sha256(utf8.encode(text)));
     if (s.codec.deflated == before) _fail('消息 ${text.length} 字符却没有压缩');
     // chars 是 UTF-16 长度：Dart 和 JS 的 String.length 一样
-    if (r is! Map || r['sha256'] != expected || r['chars'] != text.length) {
+    if (r is! Map ||
+        r['sha256'] != expected ||
+        r['chars'] != text.length ||
+        r['queueId'] != queueId ||
+        r['status'] != 'queued') {
       _fail('电脑收到的消息不一致：$r，本地 sha256 $expected');
     }
     _ok(
       '发大消息 engine:send',
       '${text.length} 个字符压缩后发出，电脑解开算的 sha256 ${expected.substring(0, 16)}… 一致',
     );
+    final receipt = await s.rpc.call('sendStatus', [id, queueId], _callTimeout);
+    if (receipt is! Map ||
+        receipt['queueId'] != queueId ||
+        receipt['status'] != 'accepted' ||
+        await s.rpc.call('sendStatus', [id, 'missing'], _callTimeout) != null) {
+      _fail('回执未匹配原发送编号');
+    }
+    _ok('核对回执', '按编号读取，不补发');
+  }
+
+  Future<void> _readTools(_Session s, String id) async {
+    final search = await s.rpc.call('search', ['连接层', null], _callTimeout);
+    if (search is! Map ||
+        search['partial'] != true ||
+        search['results'][0]['sessionId'] != id ||
+        search['results'][0]['itemId'] != 'it-1') {
+      _fail('缺少命中位置或部分结果标记');
+    }
+    final project = {'projectId': 'proj-a0', 'sessionId': id};
+    for (final copy in [false, true]) {
+      final response = await s.rpc.call('workspaceRead', [
+        {...project, if (copy) 'copyId': 'copy-a0'},
+        'files:read',
+        'same.txt',
+      ], _callTimeout);
+      if (response is! Map ||
+          response['workspace']['copyId'] != 'copy-a0' ||
+          response['result']['content'] != (copy ? 'copy' : 'main')) {
+        _fail('同名文件没有来自选定目录');
+      }
+    }
+    _ok('搜索与只读工作目录', '保留命中位置和不完整标记，区分项目与副本');
   }
 
   /// 中转改坏发给手机的第 2 个数据帧（第 1 个是 hello 的回复）：同时调两个，回复都到不了

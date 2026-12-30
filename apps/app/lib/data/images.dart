@@ -103,8 +103,38 @@ class PendingImages extends ChangeNotifier {
   final List<Json> images = [];
   bool busy = false;
   String? error;
+  int _generation = 0;
+  bool _disposed = false;
+  Future<void> _work = Future.value();
 
-  Future<void> add(List<XFile> files) async {
+  void discardAll() {
+    _generation++;
+    images.clear();
+    error = null;
+    busy = false;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    super.dispose();
+  }
+
+  /// 切页时相册压缩可能还没结束；确认追加的分享图片排在后面，沿用同一个容量限制。
+  Future<void> add(List<XFile> files) {
+    if (_disposed || files.isEmpty) return Future.value();
+    final generation = _generation;
+    return _work = busy
+        ? _work.then((_) async {
+            if (generation == _generation) await _add(files);
+          })
+        : _add(files);
+  }
+
+  Future<void> _add(List<XFile> files) async {
+    final generation = _generation;
     error = null;
     final room = maxImages - images.length;
     if (room <= 0) {
@@ -134,13 +164,19 @@ class PendingImages extends ChangeNotifier {
         );
       }
       for (final f in chosen) {
-        images.add(await compress(f, each));
+        final image = await compress(f, each);
+        if (generation != _generation) return;
+        images.add(image);
       }
     } catch (e) {
-      error = '$e'.replaceFirst('Exception: ', '');
+      if (generation == _generation) {
+        error = '$e'.replaceFirst('Exception: ', '');
+      }
     } finally {
-      busy = false;
-      notifyListeners();
+      if (generation == _generation) {
+        busy = false;
+        notifyListeners();
+      }
     }
   }
 

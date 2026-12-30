@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/scope.dart';
 import '../../connection/desktop_link.dart';
 import '../../data/actions.dart';
-import '../../data/images.dart';
+import '../../data/session_drafts.dart';
 import '../../data/share.dart';
 import '../../data/mode.dart';
 import '../../data/sources.dart';
@@ -104,26 +104,24 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
   Future<PhoneSources?>? _sourcesFuture;
   _Mode _mode = const _Mode();
   String _modeEngine = '';
-  late final _draft = TextEditingController(text: widget.draft);
-  final _images = PendingImages();
+  late final SessionDrafts _drafts;
+  late final SessionDraft _draft;
   bool _started = false;
-
-  // 上次建好了会话、但消息没发成功：重试时不再新建
-  ({String key, String id})? _created;
-  SessionActions? _sending;
+  bool _creating = false;
+  String? _created;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _desktop = DesktopActions(
-      AppScope.read(context).connections,
-      widget.deviceId,
-    );
+    final services = AppScope.read(context);
+    _desktop = DesktopActions(services.connections, widget.deviceId);
+    _drafts = services.lists.drafts;
+    _draft = _drafts.create(widget.deviceId, widget.draft);
     _projectId = widget.projectId;
     if (widget.images.isNotEmpty) {
-      _images.addPaths(widget.images);
+      _draft.images.addPaths(widget.images);
     }
     _desktop.defaults().then((d) {
       if (!mounted) return;
@@ -136,8 +134,8 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
 
   @override
   void dispose() {
-    _draft.dispose();
-    _images.dispose();
+    // 已点发送时即使通知换页，也等电脑返回编号后再释放本页持有的草稿。
+    if (!_creating) _drafts.close(_draft);
     super.dispose();
   }
 
@@ -211,29 +209,52 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
       ...mode.toJson(),
       if (_sourceNow != null) ...sourcePatch(_sourceNow!),
     };
-    final key = settings.toString();
     final connections = AppScope.read(context).connections;
-    if (_created?.key != key) {
-      try {
-        final id = await _desktop.createSession(settings);
-        _created = (key: key, id: id);
-        _sending = SessionActions(connections, widget.deviceId, id);
-      } catch (e) {
-        if ('$e' == 'MOBILE_BAD_ARGUMENT') {
-          throw Exception(
-            L(
-              '电脑不接受这个模式，换一个或用电脑上的设置。',
-              "The computer didn't accept this mode. Pick another or use the computer's settings.",
-            ),
-          );
-        }
-        rethrow;
+    final deviceId = widget.deviceId;
+    final String id;
+    _creating = true;
+    try {
+      id = await _desktop.createSession(settings);
+      if (_draft.removed) return;
+      if (!_drafts.bind(_draft, id)) {
+        throw Exception(
+          L(
+            '这个会话已有草稿，未发送。',
+            'This conversation already has a draft. Nothing was sent.',
+          ),
+        );
       }
+    } catch (e) {
+      if ('$e' == 'MOBILE_BAD_ARGUMENT') {
+        throw Exception(
+          L(
+            '电脑不接受这个模式，换一个或用电脑上的设置。',
+            "The computer didn't accept this mode. Pick another or use the computer's settings.",
+          ),
+        );
+      }
+      rethrow;
+    } finally {
+      _creating = false;
+      if (!mounted) _drafts.close(_draft);
     }
-    final id = _created!.id;
-    await _sending!.send(text, images);
-    _created = null;
-    if (mounted) openSession(context, widget.deviceId, id, replace: true);
+    // 只切换本页的内容，不替换用户此时打开的全屏编辑页或通知目标。
+    if (mounted) setState(() => _created = id);
+    final actions = SessionActions(connections, deviceId, id);
+    try {
+      final result = await actions.send(text, images, _draft.attempts);
+      _draft.showReceipt(result.message);
+    } catch (e) {
+      if (mounted &&
+          !_draft.removed &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          !(e is SendProblem && e.state == SendState.unknown)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(actionError(e)), showCloseIcon: true),
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<void> _pickProject(
@@ -537,6 +558,10 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final id = _created;
+    if (id != null) {
+      return SessionScreen(deviceId: widget.deviceId, sessionId: id);
+    }
     final c = context.colors;
     final services = AppScope.of(context);
     return ListenableBuilder(
@@ -670,7 +695,7 @@ class _NewSessionScreenState extends State<NewSessionScreen> {
             running: false,
             autofocus: true,
             engineName: engines[_engine]?.name ?? _engine,
-            images: _images,
+            images: _draft.images,
             placeholder: L(
               '例如：把登录页的按钮改成圆角，并补上单元测试',
               'e.g. Round the login buttons and add unit tests',

@@ -28,6 +28,13 @@ import {
   type SessionSummary,
 } from '@pixelsky/protocol'
 import { imageOf } from '../core/engine/desktop-images'
+import { bindOps } from '../core/ops'
+import { git, type ToolsHost } from '../core/project-tools/common'
+import { listWorkspaces, PROJECT_TOOL_OPS } from '../core/project-tools/ops'
+import { ProjectTools } from '../core/project-tools/tools'
+import { WorkspaceFiles } from '../core/workspace-files'
+import { FILE_OPS } from '../core/workspace/ops'
+import type { ProjectCopy } from '../../shared/types/project-tools'
 import {
   DELTA_BATCH,
   checkSettings,
@@ -47,7 +54,7 @@ import {
   type PhoneSearch,
 } from './gateway'
 import type { StoredDevice } from './store'
-import { rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { reviewFixRequest } from '../../shared/types/ai'
@@ -277,10 +284,50 @@ describe('MobileGateway calls', () => {
       ['engine:send', ['s1', { text: 'hi', clientMessageId: 'c1' }], 'mobile:p1'],
     ])
     await expect(p.call('engine:deleteSession', 's1')).rejects.toThrow('MOBILE_UNSUPPORTED')
+    await expect(p.call('sendStatus', 's1', 'c1')).rejects.toThrow('MOBILE_UNSUPPORTED')
     await expect(p.call('engine:updateSession', 's1', { permissionMode: 'full' })).rejects.toThrow(
       'MOBILE_BAD_ARGUMENT',
     )
     await expect(p.call('projectTools:gitDiscard', { projectId: 'proj' }, 'all')).rejects.toThrow('MOBILE_UNSUPPORTED')
+  })
+
+  it('sendStatus only checks a local send with current pairing and act access', async () => {
+    const checked: string[][] = []
+    const t = setup({
+      local: {
+        defaultEngine: () => 'codex',
+        search: async () => ({}) as never,
+        sendStatus: (sessionId, queueId) => {
+          checked.push([sessionId, queueId])
+          return sessionId === 's1' ? { queueId, status: 'cancelled' } : null
+        },
+      },
+    })
+    gateways.push(t.gateway)
+    const p = await paired(t)
+    expect(await p.call('hello')).toMatchObject({ sendStatus: true })
+    expect(await p.call('sendStatus', 's1', 'q-1_2')).toEqual({ queueId: 'q-1_2', status: 'cancelled' })
+    expect(await p.call('sendStatus', 's2', 'q-1_2')).toBeNull()
+    expect(await p.call('sendStatus', 'ssh-ab~s1', 'q-1_2')).toBeNull()
+    for (const args of [
+      ['', 'q'],
+      ['s'.repeat(201), 'q'],
+      ['s1'],
+      ['s1', ''],
+      ['s1', 1],
+      ['s1', 'a/b'],
+      ['s1', 'q'.repeat(129)],
+    ])
+      await expect(p.call('sendStatus', ...args)).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    t.devices[0].access = 'view'
+    await expect(p.call('sendStatus', 's1', 'q-1_2')).rejects.toThrow('MOBILE_FORBIDDEN')
+    t.devices.splice(0)
+    await expect(p.call('sendStatus', 's1', 'q-1_2')).rejects.toThrow('MOBILE_REVOKED')
+    expect(checked).toEqual([
+      ['s1', 'q-1_2'],
+      ['s2', 'q-1_2'],
+    ])
+    expect(t.calls).toEqual([])
   })
 
   it('git image diffs: both sides shrunk to half a frame each; unavailable sides pass through (§15.17)', async () => {
@@ -509,6 +556,126 @@ describe('MobileGateway calls', () => {
     await expect(p.call('files:list', ref, '::0\\C:\\')).rejects.toThrow('MOBILE_BAD_ARGUMENT')
     await expect(p.call('files:list', ref, '::0')).rejects.toThrow('MOBILE_BAD_ARGUMENT')
     expect(calls).toHaveLength(10)
+  })
+
+  it('同名文件、分支和 Git 差异只从选中的工作树读取，副本失效不降级', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'pixelsky-mobile-worktrees-'))
+    const project = join(root, 'project')
+    const copy = join(root, 'copy')
+    try {
+      await mkdir(project)
+      await git(project, ['init', '-q', '-b', 'main'])
+      await writeFile(join(project, 'same.txt'), 'initial\n')
+      await git(project, ['add', 'same.txt'])
+      await git(project, [
+        '-c',
+        'user.name=test',
+        '-c',
+        'user.email=test@example.invalid',
+        'commit',
+        '--no-gpg-sign',
+        '-qm',
+        'init',
+      ])
+      await git(project, ['worktree', 'add', '-q', '-b', 'feature', copy])
+      await writeFile(join(project, 'same.txt'), 'primary\n')
+      await writeFile(join(copy, 'same.txt'), 'secondary\n')
+      let session: string | null = copy
+      let deleteDuringRead = false
+      const host: ToolsHost = {
+        resolve: ref => {
+          if (ref.projectId === 'other') return { projectId: 'other', name: '另一项目', path: project }
+          const path = ref.projectId === 'p' ? project : ref.sessionId === 's' ? session : null
+          if (!path) throw new Error('已删除')
+          return { projectId: 'p', name: '项目', path }
+        },
+        sessions: () => [],
+        plans: () => [],
+        create: () => {
+          throw new Error('只读')
+        },
+        withStopped: async (_path, run) => run(),
+      }
+      const tools = new ProjectTools(root, host, () => {})
+      tools.copies.store.data.copies.push({ path: copy, projectId: 'p', id: 'c', name: '副本' } as ProjectCopy)
+      const files = new WorkspaceFiles(ref => ({ ref, ...host.resolve(ref) }))
+      const ops: Record<string, (...args: unknown[]) => unknown> = {
+        ...bindOps(FILE_OPS, { files }),
+        ...bindOps(PROJECT_TOOL_OPS, { tools, host }),
+      }
+      const reads: unknown[] = []
+      const t = setup({
+        workspaces: {
+          resolve: host.resolve,
+          choices: id => listWorkspaces({ tools, host }, id),
+          machine: () => 'Linux',
+        },
+        call: async (method, args) => {
+          if (method !== 'files:kind') reads.push(args[0])
+          const result = await ops[method](...args)
+          if (deleteDuringRead && method === 'files:read') session = null
+          return result
+        },
+      })
+      gateways.push(t.gateway)
+      const p = await paired(t)
+      t.devices[0].access = 'view'
+      expect(await p.call('hello')).toMatchObject({ workspaceRead: true })
+      const main = { projectId: 'p', sessionId: 's' }
+      const tree = { ...main, copyId: 'c' }
+      const read = (target: object, method = 'files:read', arg: unknown = 'same.txt') =>
+        p.call('workspaceRead', target, method, arg)
+      expect(await read(main)).toMatchObject({
+        workspace: { path: project, branch: 'main', copyId: 'c', machine: 'Linux' },
+        result: { content: 'primary\n' },
+      })
+      expect(await read(tree)).toMatchObject({
+        workspace: { path: copy, branch: 'feature' },
+        result: { content: 'secondary\n' },
+      })
+      expect(await read(tree, 'files:list', '')).toMatchObject({ result: { entries: [{ path: 'same.txt' }] } })
+      expect(await read(tree, 'projectTools:gitStatus')).toMatchObject({ result: { branch: 'feature' } })
+      expect(await read(tree, 'projectTools:gitDiff', { path: 'same.txt', area: 'unstaged' })).toMatchObject({
+        result: { diff: expect.stringContaining('+secondary') },
+      })
+      await expect(read({ ...tree, path: project })).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+      await expect(read(tree, 'projectTools:gitStage', ['same.txt'])).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+      await expect(read(tree, 'files:read', '::1/same.txt')).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+      await expect(read({ ...tree, projectId: 'other' })).rejects.toThrow('MOBILE_WORKSPACE_GONE')
+      await expect(read({ ...tree, copyId: 'other' })).rejects.toThrow('MOBILE_WORKSPACE_GONE')
+      await expect(read({ projectId: 'p', copyId: 'c' })).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+      session = project
+      expect(await read(main)).toMatchObject({ workspace: { copyId: null } })
+      await expect(read(tree)).rejects.toThrow('MOBILE_WORKSPACE_GONE')
+      session = copy
+      deleteDuringRead = true
+      await expect(read(tree)).rejects.toThrow('MOBILE_WORKSPACE_GONE')
+      await expect(read(tree)).rejects.toThrow('MOBILE_WORKSPACE_GONE')
+      session = copy
+      await rm(copy, { recursive: true, force: true })
+      await expect(read(tree)).rejects.toThrow('MOBILE_WORKSPACE_GONE')
+      expect(reads).toEqual([
+        { projectId: 'p' },
+        ...Array(4).fill({ sessionId: 's' }),
+        { projectId: 'p' },
+        { sessionId: 's' },
+      ])
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 5 })
+    }
+  }, 20_000)
+
+  it('手机能操作时也不能暂存、提交或推送会话副本', async () => {
+    const t = setup()
+    gateways.push(t.gateway)
+    const p = await paired(t)
+    for (const method of ['gitStage', 'gitUnstage', 'gitCommit', 'gitPush']) {
+      for (const ref of [{ sessionId: 's' }, { projectId: 'p', sessionId: 's' }, { projectId: 'p', copyId: 'c' }]) {
+        await expect(p.call('projectTools:' + method, ref, 'all')).rejects.toThrow('MOBILE_FORBIDDEN')
+      }
+    }
+    await expect(p.call('files:list', { projectId: 'p', sessionId: 's' }, '')).rejects.toThrow('MOBILE_BAD_ARGUMENT')
+    expect(t.calls).toEqual([])
   })
 
   it('lists folders and adds projects on this computer for phones that can act', async () => {
@@ -1353,9 +1520,11 @@ describe('MobileGateway calls', () => {
     await expect(p.call('engine:send', 's1', 'hi')).rejects.toThrow('MOBILE_FORBIDDEN')
     await expect(p.call('engine:answer', 's1', 'r1', { kind: 'allow' })).rejects.toThrow('MOBILE_FORBIDDEN')
     expect(await p.call('engine:openSessionTail', 's1')).toEqual({ snapshot: { items: [] }, seq: 1 })
+    expect(t.gateway.historyReferences('s1')).toBe(1)
     t.devices.splice(0)
     await expect(p.call('engine:sessions')).rejects.toThrow('MOBILE_REVOKED')
     await wait()
+    expect(t.gateway.historyReferences('s1')).toBe(0)
     expect(t.gateway.online('p1')).toBe(false)
   })
 
@@ -1382,6 +1551,7 @@ describe('MobileGateway calls', () => {
     expect(p.events).toHaveLength(2)
     expect(p.events[1]).toMatchObject({ kind: 'sessions', sessions: [{ record: { id: 'a', updatedAt: 4 } }] })
     await p.call('unwatch', 's1')
+    expect(t.gateway.historyReferences('s1')).toBe(0)
     t.gateway.hostEvent('engine:event', [event('s1', 'y')])
     await wait(20)
     expect(p.events).toHaveLength(2)
@@ -1390,6 +1560,25 @@ describe('MobileGateway calls', () => {
     await wait(20)
     expect(p.events).toHaveLength(3)
     expect(p.events[2]).toEqual({ kind: 'tools' })
+  })
+
+  it('把被截断的命令输出标给手机，图片占位单独处理', async () => {
+    const t = setup()
+    gateways.push(t.gateway)
+    const p = await paired(t)
+    await p.call('engine:openSessionTail', 's1')
+    const send = (seq: number, item: unknown) =>
+      t.gateway.hostEvent('engine:event', [
+        { kind: 'session', sessionId: 's1', seq, event: { type: 'item_completed', item } },
+      ])
+    send(2, { kind: 'command', id: 'cmd', output: 'x'.repeat(6000) })
+    send(3, { kind: 'tool', id: 'shot', images: [{ dataBase64: 'y'.repeat(6000), width: 10 }] })
+    await wait(20)
+    expect(p.events).toMatchObject([
+      { event: { truncated: ['cmd'], item: { output: 'x'.repeat(4096) } } },
+      { event: { item: { images: [{ dataBase64: '', width: 10 }] } } },
+    ])
+    expect(p.events[1]).not.toHaveProperty('event.truncated')
   })
 
   it('packs streaming deltas into one frame for phones that can unpack them, keeping order', async () => {
@@ -2055,12 +2244,12 @@ describe('helpers', () => {
     ])
     expect(sanitize('engine:rewind', ['s', 'u1'])).toEqual(['s', 'u1', { conversation: true, code: false }])
     expect(() => sanitize('engine:rewind', ['s', 7])).toThrow()
-    // 旁聊：问题和历史只留文字，历史最多 20 轮
+    // 旁聊：问题和历史只留文字，历史最多 10 轮
     const history = Array.from({ length: 25 }, (_, i) => ({ question: 'q' + i, answer: 'a' + i, extra: 1 }))
     const side = sanitize('engine:sideQuestion', ['s', '懒加载怎么写', history])
     expect(side[1]).toBe('懒加载怎么写')
-    expect(side[2]).toHaveLength(20)
-    expect((side[2] as unknown[])[0]).toEqual({ question: 'q5', answer: 'a5' })
+    expect(side[2]).toHaveLength(10)
+    expect((side[2] as unknown[])[0]).toEqual({ question: 'q15', answer: 'a15' })
     expect(sanitize('engine:sideQuestion', ['s', 'q'])[2]).toEqual([])
     expect(() => sanitize('engine:sideQuestion', ['s', ''])).toThrow('MOBILE_BAD_ARGUMENT')
     expect(() => sanitize('engine:sideQuestion', ['s', 'q', [{ question: 1 }]])).toThrow('MOBILE_BAD_ARGUMENT')

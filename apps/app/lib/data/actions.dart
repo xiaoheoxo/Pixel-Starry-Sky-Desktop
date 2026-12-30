@@ -1,5 +1,7 @@
 // 手机对一个会话能做的操作（照网页版各组件里的 link.call）：发送、停止、作答、队列、改设置、改名、置顶、归档、新建。
 // 只管调用和把电脑回的错误代码换成人话；界面状态（忙、出错）由各组件自己管。
+import 'dart:async';
+
 import '../connection/connections.dart';
 import '../connection/desktop_link.dart';
 import '../i18n/i18n.dart';
@@ -12,6 +14,7 @@ import 'sources.dart';
 
 /// 电脑回的错误代码 → 给人看的话；别的原样
 String actionError(Object e) {
+  if (e is SendProblem) return e.state.message;
   final code = '$e'.replaceFirst(RegExp(r'^Exception: '), '');
   return switch (code) {
     'MOBILE_FORBIDDEN' => L(
@@ -55,17 +58,73 @@ class Rewound {
 /// 旁聊的一轮问答
 typedef SideTurn = ({String question, String answer});
 
+/// accepted 还可能表示队列项被合并或关闭，不能据此推断模型已执行。
+enum SendState {
+  queued,
+  received,
+  cancelled,
+  failed,
+  uncertain,
+  unknown;
+
+  bool get delivered => this == queued || this == received;
+
+  String get message => switch (this) {
+    queued => L('已排队', 'Queued'),
+    received => L('电脑已接收', 'Received by computer'),
+    cancelled => L('这条消息已撤回，内容已保留。', 'Cancelled. Your draft was kept.'),
+    failed => L(
+      '发送失败，请在会话队列中处理。',
+      'Sending failed. Check the conversation queue.',
+    ),
+    uncertain => L(
+      '电脑正在等待核对，请查看会话队列。',
+      'Check the pending item in the conversation queue.',
+    ),
+    unknown => L(
+      '结果待确认，请先检查会话。',
+      'Delivery unconfirmed. Check the conversation first.',
+    ),
+  };
+
+  static SendState parse(Object? status) => switch (status) {
+    'queued' => queued,
+    'dispatching' || 'running' || 'delivering' || 'accepted' => received,
+    'cancelled' => cancelled,
+    'failed' => failed,
+    'uncertain' => uncertain,
+    _ => unknown,
+  };
+}
+
+class SendProblem implements Exception {
+  const SendProblem(this.state);
+  final SendState state;
+}
+
 class SessionActions {
-  SessionActions(this._connections, this.deviceId, this.sessionId);
+  SessionActions(
+    this._connections,
+    this.deviceId,
+    this.sessionId, {
+    this.synchronized,
+    this.snapshot,
+  });
   final Connections _connections;
   final String deviceId;
   final String sessionId;
+
+  /// 会话页弹出的面板也要等新快照。通知快捷操作另有即时核对。
+  final bool Function()? synchronized;
+  final Json? Function()? snapshot;
 
   DesktopLink? get link => _connections.link(deviceId);
 
   /// 这部手机能操作（连上了，而且不是「只看」）
   bool get canAct =>
-      link?.state == LinkState.ready && link?.hello?.access == 'act';
+      link?.state == LinkState.ready &&
+      link?.hello?.access == 'act' &&
+      (synchronized?.call() ?? true);
 
   Future<Object?> _call(
     String method, [
@@ -73,52 +132,128 @@ class SessionActions {
     Duration? timeout,
   ]) {
     final l = link;
-    if (l == null) return Future.error(const LinkNotReady());
+    if (l == null || synchronized?.call() == false) {
+      return Future.error(const LinkNotReady());
+    }
+    if (l.state == LinkState.ready && l.hello?.access != 'act') {
+      return Future.error(Exception('MOBILE_FORBIDDEN'));
+    }
     return l.call(method, [sessionId, ...args], timeout);
   }
 
   // 上次没发成功的内容和它的 ID：原样重发时沿用（retry.dart）
-  SendAttempt? _attempt;
+  final _attempts = SendAttempts();
 
   /// 发一条消息（运行中时由电脑排队）。失败抛出，内容不变再发时沿用同一个 ID
-  Future<void> send(
+  Future<SendState> send(
     String text, [
     List<Attachment> attachments = const [],
+    SendAttempts? draftAttempts,
   ]) async {
-    final current = attemptFor(
-      _attempt,
+    // 旧网关会把超长内容直接截短，不能在收到半条消息的回执后清掉原稿。
+    if (text.length > 100000) {
+      throw Exception(
+        L('内容过长，请拆成几条发送。', 'Message too long. Split it into shorter messages.'),
+      );
+    }
+    final attempts = draftAttempts ?? _attempts;
+    final current = attempts.begin(
       sendKey(sessionId, text, [
         for (final a in attachments) a['id'] as String,
       ]),
-      uuid,
     );
-    _attempt = current;
-    await _call('engine:send', [
-      {
-        'text': text,
-        'clientMessageId': current.id,
-        if (attachments.isNotEmpty) 'attachments': attachments,
-      },
-    ]);
-    if (identical(_attempt, current)) _attempt = null;
+    return _submit(attempts, current, text, attachments);
   }
 
-  SendAttempt? _retry;
+  SendState? _queued(String id) {
+    if (!canAct) return null;
+    for (final row in objList(snapshot?.call()?['queue'])) {
+      if (row['id'] == id) return SendState.parse(row['status']);
+    }
+    return null;
+  }
+
+  SendState _receipt(Object? raw, String id) {
+    final row = obj(raw);
+    return row['queueId'] == id
+        ? SendState.parse(row['status'])
+        : SendState.unknown;
+  }
+
+  /// 只读核对。不依赖消息文字，旧电脑和已经过期的回执都可能查不到。
+  Future<SendState> checkSend(SendAttempt attempt) async {
+    if (!canAct) throw const LinkNotReady();
+    final local = _queued(attempt.id);
+    if (local != null) return local;
+    if (link?.hello?.sendStatus != true) return SendState.unknown;
+    final raw = await _call('sendStatus', [attempt.id]);
+    return _queued(attempt.id) ?? _receipt(raw, attempt.id);
+  }
+
+  Future<SendState> _submit(
+    SendAttempts attempts,
+    SendAttempt current,
+    String text,
+    List<Attachment> attachments,
+  ) async {
+    if (!canAct) {
+      if (link?.state == LinkState.ready && link?.hello?.access != 'act') {
+        throw Exception('MOBILE_FORBIDDEN');
+      }
+      throw const LinkNotReady();
+    }
+    // 同样的消息已在队列里就直接反馈实况，尤其不能把 failed 当成新入队。
+    var state = _queued(current.id);
+    if (state == null) {
+      try {
+        final raw = await _call('engine:send', [
+          {
+            'text': text,
+            'clientMessageId': current.id,
+            if (attachments.isNotEmpty) 'attachments': attachments,
+          },
+        ]);
+        // 旧网关可能只回 RPC 成功，没有回执字段。
+        state =
+            _queued(current.id) ??
+            (raw == null ? SendState.received : _receipt(raw, current.id));
+      } catch (e) {
+        if (e is! TimeoutException &&
+            !linkDropped(e) &&
+            !'$e'.startsWith('RPC_TIMEOUT')) {
+          rethrow;
+        }
+        state = _queued(current.id) ?? SendState.unknown;
+      }
+    }
+    // 等回执时已经从队列撤回，迟到的 queued 不能清稿。
+    if (!attempts.matches(current.id)) {
+      throw const SendProblem(SendState.cancelled);
+    }
+    if (state.delivered || state == SendState.cancelled) {
+      attempts.confirm(current);
+    } else if (state == SendState.unknown) {
+      attempts.unconfirmed(current);
+    } else {
+      attempts.dismiss(current);
+    }
+    if (!state.delivered) throw SendProblem(state);
+    return state;
+  }
+
+  final _retry = SendAttempts();
 
   /// 出错后「重试」：发「继续」；同一条错误再点沿用上次的 ID
   Future<void> retry(String noticeId) async {
     final text = L('继续', 'Continue');
-    final current = attemptFor(
-      _retry,
+    final current = _retry.begin(
       sendKey('$sessionId/$noticeId', text, const []),
-      uuid,
     );
-    _retry = current;
-    await _call('engine:send', [
-      {'text': text, 'clientMessageId': current.id},
-    ]);
-    if (identical(_retry, current)) _retry = null;
+    await _submit(_retry, current, text, const []);
   }
+
+  /// 在当前对话里生成图片，也需要可操作权限和有效的会话快照。
+  Future<void> generateImage(Json input) => _call('imageGenerate', [input]);
 
   Future<void> interrupt() => _call('engine:interrupt');
 
@@ -158,7 +293,10 @@ class SessionActions {
     final r = await _call('engine:sideQuestion', [
       question,
       [
-        for (final t in history) {'question': t.question, 'answer': t.answer},
+        for (final t in history.skip(
+          history.length > 10 ? history.length - 10 : 0,
+        ))
+          {'question': _clipSide(t.question), 'answer': _clipSide(t.answer)},
       ],
     ], const Duration(minutes: 3));
     return r is String ? r : '';
@@ -166,6 +304,12 @@ class SessionActions {
 
   /// 停掉正在问的那一句
   Future<void> cancelSideQuestion() => _call('engine:cancelSideQuestion');
+
+  static String _clipSide(String text) {
+    if (text.length <= 20000) return text;
+    final end = text.codeUnitAt(19999);
+    return text.substring(0, end >= 0xd800 && end <= 0xdbff ? 19999 : 20000);
+  }
 
   /// 改设置：permissionMode / model / effort / fast / thinkingSummaries
   Future<void> update(Json patch) => _call('engine:updateSession', [patch]);
@@ -232,10 +376,6 @@ class DesktopActions {
       error: str(j['error']),
     );
   }
-
-  /// 在这个对话里生成图片：电脑上跑，图作为一张卡片出现在对话里
-  Future<void> generateImage(String sessionId, Json input) =>
-      _call('imageGenerate', [sessionId, input]);
 
   /// 新建会话，返回会话 id
   Future<String> createSession(Json settings) async {

@@ -22,7 +22,7 @@ import { Markdown } from '@/ui/markdown/Markdown'
 import { FullAccessConfirm } from '../FullAccessConfirm'
 import { PERMISSION_INFO } from '@/features/engine'
 import { hasWrapperExtra, shellDisplayName } from './commandWrapper'
-import { alwaysKeyScope, approvalShortcut } from './approvals/cardKeys'
+import { alwaysKeyScope, approvalShortcut, isComposingKey } from './approvals/cardKeys'
 import { PlanReview, usePlanDraft, type PlanActions } from './PlanReview'
 import { noteCount, planEnterAction, refineMessage, splitPlan } from './planReviewModel'
 
@@ -401,7 +401,7 @@ export function ApprovalCard({
 
   // 键盘：提问卡见 QuestionPager；其余卡 Ctrl/⌘+Enter 允许一次、Ctrl/⌘+⌫ 拒绝、Esc 回输入框（和列表卡一致）
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
-    if (sent || confirmingAll || e.defaultPrevented) return
+    if (sent || confirmingAll || e.defaultPrevented || isComposingKey(e.nativeEvent)) return
     const target = e.target as HTMLElement
     const typing = isTypingTarget(target)
     const native = e.nativeEvent
@@ -429,7 +429,7 @@ export function ApprovalCard({
       (e.ctrlKey || e.metaKey) &&
       !e.shiftKey &&
       !e.altKey &&
-      !native.isComposing
+      !native.repeat
     ) {
       e.preventDefault()
       const action = planEnterAction({ notes: planNotes, inPlanInput: !!target.closest('[data-plan-input]') })
@@ -524,6 +524,7 @@ export function ApprovalCard({
 
       {request.kind === 'question' ? (
         <QuestionPager
+          key={JSON.stringify(questions)}
           questions={questions}
           sending={sent}
           mod={mod}

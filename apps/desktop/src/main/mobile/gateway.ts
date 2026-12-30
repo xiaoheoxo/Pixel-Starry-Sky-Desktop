@@ -18,6 +18,7 @@ import {
   ENGINES,
   IPC_CONTRACT,
   SESSION_TITLE_LIMIT,
+  sideHistory,
   type Effort,
   type EngineCaps,
   type EngineCatalog,
@@ -60,6 +61,7 @@ import {
 import type { EngineCall } from '../app/context'
 import type { DirectoryChoices } from '../core/directories'
 import { slimForPhone } from '../core/engine/tail'
+import { machineOf } from '../machines/identity'
 import type { AccountInfo } from '../../shared/types/account'
 import type { PhoneFeedback } from '../../shared/types/feedback'
 import type { MobilePairing } from '../../shared/types/mobile'
@@ -85,6 +87,8 @@ import {
   type SessionStatusState,
 } from '../../shared/types/session-status'
 import type { GitDiff, GitDiffImageSide } from '../../shared/types/project-tools'
+import type { WorkspaceChoice } from '../../shared/types/machines'
+import type { ToolsHost } from '../core/project-tools/common'
 import type { FileDocument, WorkspaceTarget } from '../../shared/types/workspace'
 import { phoneImagePath } from './image-path'
 import { phoneDiff, PHONE_DIFF_LIMIT, type PhoneDiff } from './diff'
@@ -132,6 +136,12 @@ export interface GatewayDeps {
   /** 手机网页版的地址：二维码做成这个地址的链接，手机相机扫了直接打开；null 时二维码是 pixelsky:// */
   web?(): string | null
   call: EngineCall
+  /** 按项目所在机器查已登记的工作树，手机只能指定资源编号。 */
+  workspaces?: {
+    resolve: ToolsHost['resolve']
+    choices(projectId: string): Promise<WorkspaceChoice[]>
+    machine(projectId: string): string | null
+  }
   /** 经中转发一帧给手机 */
   send(phone: string, frame: Uint8Array): void
   codec: Codec
@@ -158,6 +168,8 @@ export interface LocalQueries {
   defaultEngine(): EngineId
   /** 电脑上开了「允许手机开完全放行」（设置 › 手机，默认关）：开着时手机能切 full / auto */
   allowFull?(): boolean
+  /** 核对本机已载入会话的发送编号，不读取对话正文。 */
+  sendStatus?(sessionId: string, queueId: string): { queueId: string; status: string } | null
   search(text: string, projectId: string | null, signal: AbortSignal): Promise<SearchResponse>
   /** 加项目时列这台电脑上的目录（不传时从主目录开始） */
   directories?(path: string | null): Promise<DirectoryChoices>
@@ -289,6 +301,7 @@ export function phoneQuota(q: AccountQuota | null): Record<string, unknown> | nu
 export interface PhoneSearch {
   results: SearchResult[]
   truncated: boolean
+  partial?: boolean
 }
 
 export interface CloudDevices {
@@ -355,7 +368,16 @@ const asString = (v: unknown, max = 200): string => {
 /** 项目或会话（第一个参数）：只认 { projectId } / { sessionId }，跟着它所在的机器走 */
 function workspaceArg(v: unknown): { projectId: string } | { sessionId: string } {
   const o = (v ?? {}) as Record<string, unknown>
+  if (o.copyId !== undefined || (o.sessionId !== undefined && o.projectId !== undefined))
+    throw new Error('MOBILE_BAD_ARGUMENT')
   return typeof o.sessionId === 'string' ? { sessionId: asString(o.sessionId) } : { projectId: asString(o.projectId) }
+}
+
+/** 写操作只接受项目。即使同时给了项目编号也不把副本上的操作改投项目。 */
+function gitWriteArg(v: unknown): { projectId: string } {
+  const o = (v ?? {}) as Record<string, unknown>
+  if (o.sessionId !== undefined || o.copyId !== undefined || o.folder !== undefined) throw new Error('MOBILE_FORBIDDEN')
+  return { projectId: asString(o.projectId) }
 }
 
 /**
@@ -433,18 +455,18 @@ export const PHONE_TOOLS: Readonly<Record<string, PhoneTool>> = {
       return [{ sessionId: asString(o.sessionId), itemId: asString(o.itemId) }]
     },
   },
-  'projectTools:gitStage': { access: 'act', args: a => [workspaceArg(a[0]), pathsArg(a[1])] },
-  'projectTools:gitUnstage': { access: 'act', args: a => [workspaceArg(a[0]), pathsArg(a[1])] },
+  'projectTools:gitStage': { access: 'act', args: a => [gitWriteArg(a[0]), pathsArg(a[1])] },
+  'projectTools:gitUnstage': { access: 'act', args: a => [gitWriteArg(a[0]), pathsArg(a[1])] },
   'projectTools:gitCommit': {
     access: 'act',
     args: a => {
       const o = (a[1] ?? {}) as Record<string, unknown>
-      return [workspaceArg(a[0]), { message: asString(o.message, 20_000), all: o.all === true, push: o.push === true }]
+      return [gitWriteArg(a[0]), { message: asString(o.message, 20_000), all: o.all === true, push: o.push === true }]
     },
   },
   'projectTools:gitPush': {
     access: 'act',
-    args: a => [workspaceArg(a[0]), { publish: (a[1] as { publish?: unknown } | null)?.publish === true }],
+    args: a => [gitWriteArg(a[0]), { publish: (a[1] as { publish?: unknown } | null)?.publish === true }],
   },
   'projectTools:createTask': { access: 'act', args: a => [asString(a[0]), taskArg(a[1])] },
   'projectTools:updateTask': { access: 'act', args: a => [asString(a[0]), taskArg(a[1])] },
@@ -1056,15 +1078,15 @@ export function phoneRewind(r: RewindResult): {
   }
 }
 
-/** 旁聊的历史：只留问答两段文字，最近 20 轮 */
+/** 旁聊的历史：旧客户端发来的最近 20 轮仍校验，按宿主实际使用的范围转发。 */
 function phoneSideHistory(v: unknown): { question: string; answer: string }[] {
   if (v === undefined) return []
   if (!Array.isArray(v)) throw new Error('MOBILE_BAD_ARGUMENT')
-  return v.slice(-20).map(t => {
+  for (const t of v.slice(-20)) {
     const o = (t ?? {}) as Record<string, unknown>
     if (typeof o.question !== 'string' || typeof o.answer !== 'string') throw new Error('MOBILE_BAD_ARGUMENT')
-    return { question: o.question.slice(0, 20_000), answer: o.answer.slice(0, 20_000) }
-  })
+  }
+  return sideHistory(v)
 }
 
 /** 手机传来的参数：只留手机该给的字段，其余由电脑上的设置决定（线路、平台、引擎用电脑上的；权限模式、模型、强度只认 phoneSettings 那几项） */
@@ -1109,7 +1131,7 @@ export function sanitize(method: string, args: unknown[], allowFull = false): un
       return [asString(args[0]), asString(args[1]), { conversation: true, code: false }]
     case 'engine:undoRewind':
       return [asString(args[0])]
-    // 旁聊（docs/mobile-app.md §15.3）：一问一答，历史由手机带，最多 20 轮、每段 2 万字（同电脑 ops.ts 的 sideHistory）
+    // 旁聊（docs/mobile-app.md §15.3）：一问一答，历史由手机带，最多 10 轮、每段 2 万字
     case 'engine:sideQuestion':
       return [asString(args[0]), asString(args[1], 20_000), phoneSideHistory(args[2])]
     case 'engine:cancelSideQuestion':
@@ -1161,6 +1183,12 @@ export class MobileGateway {
 
   online(phone: string): boolean {
     return this.peers.has(phone)
+  }
+
+  historyReferences(id: string): number {
+    let count = 0
+    for (const peer of this.peers.values()) if (peer.watching.includes(id)) count++
+    return count
   }
 
   // -------------------------------------------------------------------------
@@ -1372,6 +1400,8 @@ export class MobileGateway {
         name: this.d.desktopName(),
         access: device.access,
         tools: true,
+        ...(this.d.workspaces ? { workspaceRead: true } : {}),
+        ...(this.d.local?.sendStatus ? { sendStatus: true } : {}),
         queueMoveBefore: true,
       }
     }
@@ -1405,9 +1435,18 @@ export class MobileGateway {
       const { account: _account, ...forPhone } = await this.d.local.sources(asAnyEngine(args[0]))
       return forPhone
     }
+    if (method === 'sendStatus') {
+      if (device.access !== 'act') throw new Error('MOBILE_FORBIDDEN')
+      if (!this.d.local?.sendStatus) throw new Error('MOBILE_UNSUPPORTED')
+      const sessionId = asString(args[0])
+      const queueId = asString(args[1], 128)
+      if (!/^[A-Za-z0-9_-]+$/.test(queueId)) throw new Error('MOBILE_BAD_ARGUMENT')
+      return machineOf(sessionId) === 'local' ? this.d.local.sendStatus(sessionId, queueId) : null
+    }
     if (method === 'search') return this.search(peer, args)
     if (method === 'image') return this.image(peer, args)
     if (method === 'fileImage') return this.fileImage(peer, args)
+    if (method === 'workspaceRead') return this.workspaceRead(peer, args)
     if (method === 'queueImage') return this.queueImage(peer, args)
     if (method === 'directories' || method === 'addProject') return this.project(device.access, method, args)
     if (Object.hasOwn(FEEDBACK_ACCESS, method)) return this.feedback(device.access, method, args)
@@ -1532,6 +1571,65 @@ export class MobileGateway {
   private async catalogIds(engine: EngineId, owner: string, resolved = false): Promise<string[]> {
     const catalog = (await this.d.call('engine:catalog', [engine], owner)) as EngineCatalog | null
     return (catalog?.models ?? []).flatMap(m => (resolved && m.resolved ? [m.id, m.resolved] : [m.id]))
+  }
+
+  /** 文件与 Git 只读切换。旧版没有这个调用，不能让它把缺失的副本当成项目。 */
+  private async workspaceRead(peer: Peer, args: unknown[]): Promise<unknown> {
+    const host = this.d.workspaces
+    if (!host) throw new Error('MOBILE_UNSUPPORTED')
+    const o = (args[0] ?? {}) as Record<string, unknown>
+    const method = asString(args[1])
+    if (
+      !['files:list', 'files:read', 'projectTools:gitStatus', 'projectTools:gitDiff'].includes(method) ||
+      Object.keys(o).some(k => !['projectId', 'sessionId', 'copyId'].includes(k))
+    )
+      throw new Error('MOBILE_BAD_ARGUMENT')
+    const projectId = asString(o.projectId)
+    const sessionId = o.sessionId === undefined ? null : asString(o.sessionId)
+    const copyId = o.copyId === undefined ? null : asString(o.copyId)
+    if (copyId && !sessionId) throw new Error('MOBILE_BAD_ARGUMENT')
+    const ref = copyId ? { sessionId: sessionId! } : { projectId }
+    const clean = PHONE_TOOLS[method].args([ref, args[2]])
+    // 只允许当前根目录内的路径。桌面端的 ::N/ 前缀会切到别的文件夹。
+    if (method.startsWith('files:') && String(clean[1]).startsWith('::')) throw new Error('MOBILE_BAD_ARGUMENT')
+    const owner = 'mobile:' + peer.phone
+    const check = () => {
+      try {
+        const project = host.resolve({ projectId })
+        const session = sessionId ? host.resolve({ sessionId }) : null
+        if (project.projectId === projectId && (!session || session.projectId === projectId))
+          return { project: project.path, session: session?.path }
+      } catch {
+        // 项目或会话已删除。
+      }
+      throw new Error('MOBILE_WORKSPACE_GONE')
+    }
+    const before = check()
+    const verify = () => {
+      const now = check()
+      if (before.project !== now.project || before.session !== now.session) throw new Error('MOBILE_WORKSPACE_GONE')
+    }
+    const choices = await host.choices(projectId)
+    const project = choices.find(c => c.projectId === projectId && !c.copyId && c.path === before.project)
+    let copy = choices.find(
+      c => c.projectId === projectId && c.copyId && !c.error && c.path === before.session && c.path !== before.project,
+    )
+    // git worktree list 也会返回磁盘上已删除、尚未 prune 的登记。副本根必须还有 .git 文件。
+    if (copy && (await this.d.call('files:kind', [{ sessionId }, '.git'], owner)) !== 'file') copy = undefined
+    const selected = copyId ? copy : project
+    if (!selected || selected.copyId !== copyId) throw new Error('MOBILE_WORKSPACE_GONE')
+    verify()
+    const result = await this.d.call(method, clean, owner)
+    verify()
+    return {
+      workspace: {
+        path: selected.path,
+        branch: selected.branch,
+        copyId: copy?.copyId ?? null,
+        machine: host.machine(projectId),
+      },
+      result: this.toolResult(method, result),
+    }
   }
 
   /** 工具的结果放进一帧：Git 改动比成 diff、大文件截断、大图缩小、产物只留最近的 */
@@ -2007,7 +2105,11 @@ export class MobileGateway {
     peer.search = controller
     try {
       const r = await local.search(text, projectId, controller.signal)
-      return { results: r.results.slice(0, MAX_SEARCH), truncated: r.truncated || r.results.length > MAX_SEARCH }
+      return {
+        results: r.results.slice(0, MAX_SEARCH),
+        truncated: r.truncated || r.results.length > MAX_SEARCH,
+        ...(r.partial ? { partial: true } : {}),
+      }
     } finally {
       if (peer.search === controller) peer.search = undefined
     }

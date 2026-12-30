@@ -3,10 +3,12 @@
 // 一轮结束后回复下面一行「复制 … 用时 · 步数 · 用量」，改了文件再接一张改动卡片；出错的那条提示下面有「重试」。
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/reviews.dart';
+import '../../data/session_controller.dart';
 import '../../i18n/i18n.dart';
 import '../../protocol/constants.dart';
 import '../../protocol/json.dart';
@@ -18,6 +20,7 @@ import '../../ui/theme/tokens.dart';
 import '../../ui/theme/type.dart';
 import '../../ui/widgets.dart';
 import 'message_images.dart';
+import 'step_output.dart';
 
 /// 一段时间说成「N 秒」「M 分 S 秒」
 String spanText(num ms) {
@@ -247,16 +250,143 @@ String entryKey(TurnEntry e) => switch (e) {
   ProcessEntry(:final key) => key,
 };
 
+bool entryContains(TurnEntry entry, String itemId) => switch (entry) {
+  ItemEntry(:final item) => item.id == itemId,
+  ProcessEntry(:final items) => items.any((item) => item.id == itemId),
+};
+
+Widget _highlight(BuildContext context, GlobalKey? key, Widget child) =>
+    DecoratedBox(
+      key: key,
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        color: context.colors.accent.withValues(alpha: 0.1),
+        border: Border.all(color: context.colors.accent),
+        borderRadius: BorderRadius.circular(Radii.code),
+      ),
+      child: child,
+    );
+
 class EntryView extends StatelessWidget {
-  const EntryView(this.entry, {super.key, this.context = const TurnContext()});
+  const EntryView(
+    this.entry, {
+    super.key,
+    this.context = const TurnContext(),
+    this.session,
+    this.highlightId,
+    this.highlightKey,
+  });
   final TurnEntry entry;
   final TurnContext context;
+  final SessionController? session;
+  final String? highlightId;
+  final GlobalKey? highlightKey;
 
   @override
-  Widget build(BuildContext _) => switch (entry) {
-    ItemEntry(:final item) => ItemView(item, turn: context),
-    final ProcessEntry p => ProcessBlock(p),
-  };
+  Widget build(BuildContext ctx) {
+    final content = switch (entry) {
+      ItemEntry(:final item) when item.id == highlightId => _highlight(
+        ctx,
+        highlightKey,
+        ItemView(item, turn: context),
+      ),
+      ItemEntry(:final item) => ItemView(item, turn: context),
+      final ProcessEntry p => ProcessBlock(
+        p,
+        highlightId: highlightId,
+        highlightKey: highlightKey,
+      ),
+    };
+    return session == null ? content : _DetailScope(session!, child: content);
+  }
+}
+
+class _DetailScope extends InheritedWidget {
+  const _DetailScope(this.session, {required super.child});
+  final SessionController session;
+  static SessionController? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DetailScope>()?.session;
+
+  @override
+  bool updateShouldNotify(_DetailScope oldWidget) =>
+      oldWidget.session != session;
+}
+
+class _DetailAction extends StatefulWidget {
+  _DetailAction(this.session, this.item, {this.step = false})
+    : super(
+        key: ValueKey((
+          session,
+          session.generation,
+          session.historyRevision,
+          item.id,
+        )),
+      );
+  final SessionController session;
+  final Item item;
+  final bool step;
+
+  @override
+  State<_DetailAction> createState() => _DetailActionState();
+}
+
+class _DetailActionState extends State<_DetailAction> {
+  bool busy = false, failed = false;
+  Item? loaded;
+
+  Future<void> _load() async {
+    final session = widget.session;
+    final id = widget.item.id;
+    if (busy || !session.synchronized) return;
+    setState(() => busy = true);
+    try {
+      if (!await session.detail(id) || !mounted) return;
+      loaded = session.view.items.where((i) => i.id == id).firstOrNull;
+      failed = false;
+    } catch (_) {
+      failed = true;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    if (session.previewing) {
+      return _Small(
+        L('仅显示上次同步的内容，重新连接后可重试。', 'Last synced content. Reconnect to retry.'),
+        icon: Icons.cloud_off_outlined,
+      );
+    }
+    if (session.view.limited.contains(widget.item.id)) {
+      return Text(
+        L(
+          '内容超出手机显示上限，请在电脑上查看全文。',
+          'Content exceeds the mobile limit. Open it on your computer to see the full text.',
+        ),
+        style: TextStyle(fontSize: Fs.meta, color: context.colors.textMuted),
+      );
+    }
+    if (!session.synchronized ||
+        widget.item.status == 'running' ||
+        (mapEquals(loaded, widget.item) &&
+            !session.view.truncated.contains(widget.item.id))) {
+      return const SizedBox.shrink();
+    }
+    return TextButton(
+      onPressed: busy ? null : _load,
+      child: Text(
+        busy
+            ? L('加载中…', 'Loading…')
+            : failed
+            ? L('查看失败，重试', 'Failed, retry')
+            : widget.step
+            ? L('加载详情', 'Load details')
+            : L('查看完整内容', 'View full content'),
+      ),
+    );
+  }
 }
 
 class ItemView extends StatelessWidget {
@@ -266,6 +396,20 @@ class ItemView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final session = _DetailScope.of(context);
+    final content = _content(context);
+    if (session == null ||
+        item.isToolLike ||
+        !session.view.truncated.contains(item.id)) {
+      return content;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [content, _DetailAction(session, item)],
+    );
+  }
+
+  Widget _content(BuildContext context) {
     switch (item.kind) {
       case 'user':
         if (item.containsKey('reconnect')) {
@@ -558,11 +702,13 @@ class _TurnFooter extends StatelessWidget {
                   ).showSnackBar(SnackBar(content: Text(L('已复制', 'Copied'))));
                 },
               ),
-            const Spacer(),
             if (meta.isNotEmpty)
-              Text(
-                meta,
-                style: TextStyle(fontSize: Fs.meta, color: c.textFaint),
+              Expanded(
+                child: Text(
+                  meta,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(fontSize: Fs.meta, color: c.textFaint),
+                ),
               ),
           ],
         ),
@@ -992,7 +1138,16 @@ class StepRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final failed = item.status == 'failed';
-    final body = stepBody(item);
+    final session = _DetailScope.of(context);
+    // 老电脑的实时消息可能没有截断标记。已结束的步骤都可以手动取一次。
+    final canOpen =
+        session != null &&
+            (session.view.truncated.contains(item.id) ||
+                item.isToolLike && item.status != 'running') ||
+        (item.kind == 'command' && (str(item['command']) ?? '').isNotEmpty) ||
+        (str(item['output']) ?? '').isNotEmpty ||
+        (item.kind == 'file_change' && objList(item['changes']).isNotEmpty) ||
+        item.text.isNotEmpty;
     final mono =
         item.kind == 'command' && (str(item['description']) ?? '').isEmpty;
     final shots = item.kind == 'tool'
@@ -1000,9 +1155,41 @@ class StepRow extends StatelessWidget {
         : const <Json>[];
     final row = InkWell(
       borderRadius: BorderRadius.circular(8),
-      onTap: body == null
+      onTap: !canOpen
           ? null
-          : () => showPanel<void>(context, (_) => _StepSheet(item)),
+          : () {
+              // 回退时步骤行可能已被列表移除，面板重建时不能再从它查祖先。
+              final owner = context
+                  .getElementForInheritedWidgetOfExactType<_DetailScope>();
+              showPanel<void>(context, (_) {
+                if (session == null) return _StepSheet(item);
+                // 底部面板是另一条路由，详情、回退或重连后从会话重新取这一项。
+                return ListenableBuilder(
+                  listenable: session,
+                  builder: (_, _) {
+                    final active =
+                        owner != null &&
+                        owner.mounted &&
+                        (owner.widget as _DetailScope).session == session;
+                    final latest = !active
+                        ? null
+                        : session.visibleItems
+                              .where(
+                                (i) => i.id == item.id && i.kind == item.kind,
+                              )
+                              .firstOrNull;
+                    return latest == null
+                        ? Padding(
+                            padding: const EdgeInsets.all(Gap.l),
+                            child: Text(
+                              L('内容已不可用', 'Content is no longer available'),
+                            ),
+                          )
+                        : _StepSheet(latest, session: session);
+                  },
+                );
+              });
+            },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
@@ -1053,7 +1240,7 @@ class StepRow extends StatelessWidget {
                   ),
                 ),
               )
-            else if (body != null)
+            else if (canOpen)
               Icon(Icons.chevron_right, size: 16, color: c.textFaint),
           ],
         ),
@@ -1082,7 +1269,11 @@ String? stepBody(Item item) {
       str(item['output']),
     ].whereType<String>().where((s) => s.isNotEmpty).join('\n\n'),
     'tool' => str(item['output']),
-    'file_change' => objList(item['changes']).isEmpty ? null : 'diff',
+    // 只用该步骤当时记录的差异，不读当前工作区。
+    'file_change' => [
+      for (final ch in objList(item['changes']))
+        '${str(ch['path']) ?? ''}\n${str(ch['diff']) ?? ''}',
+    ].join('\n\n'),
     'reasoning' || 'assistant' => item.text,
     'todo' => [
       for (final s in objList(item['steps']))
@@ -1090,74 +1281,61 @@ String? stepBody(Item item) {
     ].join('\n'),
     _ => null,
   };
-  return body == null || jsTrim(body).isEmpty ? null : body;
+  return body == null || body.isEmpty ? null : body;
 }
 
 class _StepSheet extends StatelessWidget {
-  const _StepSheet(this.item);
+  const _StepSheet(this.item, {this.session});
   final Item item;
+  final SessionController? session;
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final body = stepBody(item) ?? '';
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-      ),
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        children: [
-          Row(
-            children: [
-              Icon(stepIcon(item), size: 18, color: c.textMuted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${stepVerb(item)} · ${stepTitle(item)}',
-                  style: TextStyle(
-                    fontSize: Fs.prose,
-                    fontWeight: FontWeight.w600,
-                    color: c.text,
-                  ),
+    final partial =
+        item['cutChars'] != null ||
+        (session?.view.truncated.contains(item.id) ?? false);
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+          child: StepOutput(
+            text: body,
+            outputLength: str(item['output'])?.length,
+            partial: partial,
+            diff: item.kind == 'file_change',
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(stepIcon(item), size: 18, color: c.textMuted),
+                    const SizedBox(width: Gap.s),
+                    Expanded(
+                      child: Text(
+                        '${stepVerb(item)} · ${stepTitle(item)}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: Fs.prose,
+                          fontWeight: FontWeight.w600,
+                          color: c.text,
+                        ),
+                      ),
+                    ),
+                    const CloseButton(),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (item.kind == 'file_change')
-            for (final ch in objList(item['changes'])) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6, top: 6),
-                child: Text(
-                  str(ch['path']) ?? '',
-                  style: TextStyle(
-                    fontSize: Fs.meta,
-                    fontFamily: 'monospace',
-                    color: c.textMuted,
-                  ),
-                ),
-              ),
-              DiffView(str(ch['diff']) ?? ''),
-            ]
-          else
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.bgSubtle,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: SelectableText(
-                body.length > 20000 ? '${body.substring(0, 20000)}\n…' : body,
-                style: TextStyle(
-                  fontSize: Fs.meta,
-                  height: 1.45,
-                  fontFamily: 'monospace',
-                  color: c.textSecondary,
-                ),
-              ),
+                if (session != null) _DetailAction(session!, item, step: true),
+                const SizedBox(height: Gap.s),
+              ],
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -1166,17 +1344,43 @@ class _StepSheet extends StatelessWidget {
 /// 过程：运行中一步一行列出来（最多露最近 6 步）、下面是最新的计划和正在写的回复；
 /// 做完折成「✓ 已完成 · 摘要 · 用时 ⌄」一行，点开就地展开每一步
 class ProcessBlock extends StatefulWidget {
-  const ProcessBlock(this.entry, {super.key});
+  const ProcessBlock(
+    this.entry, {
+    super.key,
+    this.highlightId,
+    this.highlightKey,
+  });
   final ProcessEntry entry;
+  final String? highlightId;
+  final GlobalKey? highlightKey;
 
   @override
   State<ProcessBlock> createState() => _ProcessBlockState();
 }
 
 class _ProcessBlockState extends State<ProcessBlock> {
-  bool _open = false;
-  bool _all = false;
+  late bool _open = _targeted;
+  late bool _all = _targeted;
   static const _recent = 6;
+
+  bool get _targeted =>
+      widget.highlightId != null &&
+      entryContains(widget.entry, widget.highlightId!);
+
+  @override
+  void didUpdateWidget(ProcessBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_targeted &&
+        (oldWidget.highlightId != widget.highlightId ||
+            oldWidget.highlightKey != widget.highlightKey ||
+            !entryContains(oldWidget.entry, widget.highlightId!))) {
+      _open = _all = true;
+    }
+  }
+
+  Widget _row(Item item, Widget child) => item.id == widget.highlightId
+      ? _highlight(context, widget.highlightKey, child)
+      : child;
 
   /// 运行中 foldTurns 把正在输出的回复留在过程里（同网页版 ItemView）：
   /// 从后往前跳过思考、信息提示、空白文字，最后是回复就单独显示
@@ -1197,6 +1401,9 @@ class _ProcessBlockState extends State<ProcessBlock> {
     final c = context.colors;
     final entry = widget.entry;
     final reply = entry.running ? _streamingReply : null;
+    final todo = entry.items.reversed
+        .where((i) => i.kind == 'todo')
+        .firstOrNull;
     // 列出来的步骤：命令、工具、改文件、思考（有字的）、中途的说明文字；计划单独画
     final steps = [
       for (final i in entry.items)
@@ -1205,16 +1412,13 @@ class _ProcessBlockState extends State<ProcessBlock> {
             (i.kind == 'assistant' &&
                 !jsBlank(i.text) &&
                 !identical(i, reply)) ||
-            i.kind == 'compaction')
+            i.kind == 'compaction' ||
+            // 搜索也能命中平常折掉的信息提示或旧计划。
+            (i.id == widget.highlightId &&
+                !identical(i, todo) &&
+                !identical(i, reply)))
           i,
     ];
-    Item? todo;
-    for (final i in entry.items.reversed) {
-      if (i.kind == 'todo') {
-        todo = i;
-        break;
-      }
-    }
     final duration = entry.durationMs;
     if (entry.running) {
       final hidden = _all ? 0 : (steps.length - _recent).clamp(0, 1 << 30);
@@ -1234,15 +1438,18 @@ class _ProcessBlockState extends State<ProcessBlock> {
                   ),
                 ),
               ),
-            for (final s in steps.skip(hidden)) _ProcessItem(s),
-            if (todo != null) TodoCard(todo),
+            for (final s in steps.skip(hidden)) _row(s, _ProcessItem(s)),
+            if (todo != null) _row(todo, TodoCard(todo)),
             if (reply != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: MarkdownImages.scoped(
-                  context,
-                  reply.id,
-                  child: ReplyMarkdown(reply.text),
+              _row(
+                reply,
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: MarkdownImages.scoped(
+                    context,
+                    reply.id,
+                    child: ReplyMarkdown(reply.text),
+                  ),
                 ),
               ),
           ],
@@ -1304,8 +1511,8 @@ class _ProcessBlockState extends State<ProcessBlock> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final s in steps) _ProcessItem(s),
-                  if (todo != null) TodoCard(todo),
+                  for (final s in steps) _row(s, _ProcessItem(s)),
+                  if (todo != null) _row(todo, TodoCard(todo)),
                 ],
               ),
             ),
@@ -1320,15 +1527,9 @@ class _ProcessItem extends StatelessWidget {
   const _ProcessItem(this.item);
   final Item item;
   @override
-  Widget build(BuildContext context) => item.kind == 'assistant'
-      ? Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: MarkdownImages.scoped(
-            context,
-            item.id,
-            child: ReplyMarkdown(item.text),
-          ),
-        )
+  Widget build(BuildContext context) =>
+      item.kind == 'assistant' || item.kind == 'notice' || item.kind == 'todo'
+      ? ItemView(item)
       : StepRow(item);
 }
 

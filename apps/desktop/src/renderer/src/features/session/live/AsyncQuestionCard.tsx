@@ -3,6 +3,8 @@ import { MessageCircleQuestion } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr, translateMessage } from '../../../i18n/core'
 import { isTypingTarget } from '@/ui/menuDigit'
+import { forgetQuestion } from './questionDrafts'
+import { isComposingKey } from './approvals/cardKeys'
 import { QuestionPager } from './QuestionPager'
 import { formatAsyncAnswer, type ActiveAsyncQuestion } from './asyncQuestionModel'
 
@@ -76,12 +78,14 @@ export function useDismissedAsyncQuestions(sessionId: string | null): ReadonlySe
  * 常驻在输入框上方，不随 turn_completed 消失；复用同步提问卡的推荐项、自由输入和 1–9 / Alt+↑ / Ctrl+Enter 快捷键。
  */
 export function AsyncQuestionCard({
+  sessionId,
   active,
   bounds,
   onSubmit,
   onDismiss,
   onEscape,
 }: {
+  sessionId: string
   active: ActiveAsyncQuestion
   bounds?: RefObject<HTMLElement | null>
   onSubmit: (text: string) => Promise<void>
@@ -90,6 +94,12 @@ export function AsyncQuestionCard({
 }) {
   useI18n()
   const { itemId, questions } = active
+  // 同一条目替换题面、选项、保密标记时也要从新表单开始。
+  const form = JSON.stringify(questions)
+  const dismiss = (): void => {
+    forgetQuestion(sessionId, itemId, form)
+    onDismiss(itemId)
+  }
   const cardRef = useRef<HTMLElement>(null)
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -99,7 +109,13 @@ export function AsyncQuestionCard({
     const root = bounds?.current
     if (!root) return
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (!e.altKey || e.key !== 'ArrowUp' || !(e.target as HTMLElement | null)?.closest?.('.composer-card')) return
+      if (
+        isComposingKey(e) ||
+        !e.altKey ||
+        e.key !== 'ArrowUp' ||
+        !(e.target as HTMLElement | null)?.closest?.('.composer-card')
+      )
+        return
       const target = cardRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)')
       if (!target) return
       e.preventDefault()
@@ -119,7 +135,7 @@ export function AsyncQuestionCard({
     setFailure(null)
     void onSubmit(text)
       .then(() => {
-        onDismiss(itemId)
+        dismiss()
       })
       .catch((err: unknown) => {
         setSending(false)
@@ -128,7 +144,7 @@ export function AsyncQuestionCard({
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
-    if (sending || e.defaultPrevented) return
+    if (sending || e.defaultPrevented || isComposingKey(e.nativeEvent)) return
     const target = e.target as HTMLElement
     const typing = isTypingTarget(target)
     const native = e.nativeEvent
@@ -165,12 +181,14 @@ export function AsyncQuestionCard({
         </header>
 
         <QuestionPager
+          key={JSON.stringify([sessionId, itemId, form])}
+          resume={{ sessionId, itemId, form }}
           questions={questions}
           sending={sending}
           mod={mod}
           onSubmit={sendAnswers}
           onSkipAll={() => {
-            onDismiss(itemId)
+            dismiss()
             onEscape?.()
           }}
           notice={

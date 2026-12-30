@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "像素星空网页版：手机、平板、浏览器（/m/，docs/mobile-remote.md；不出原生 App，D125）",
+  "description": "像素星空手机网页版（/m/，docs/mobile-remote.md），原生 App 见 apps/app",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",

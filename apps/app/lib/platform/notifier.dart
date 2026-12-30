@@ -3,14 +3,17 @@
 // 通知上的「允许 / 拒绝」（§15.7）：按钮在后台 isolate 里回调，经 IsolateNameServer 的端口转给主 isolate
 // （连接在那边）；App 被关掉了就换成一条点开处理的通知。
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' show IsolateNameServer;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../data/notify.dart';
 import '../i18n/i18n.dart';
+
+enum NotifyPermission { allowed, denied, channelBlocked, unknown }
 
 abstract interface class Notifier {
   /// 点了通知（App 开着时）
@@ -26,7 +29,16 @@ abstract interface class Notifier {
   Future<bool> requestPermission();
 
   /// 现在能不能弹通知
-  Future<bool> enabled();
+  Future<NotifyPermission> permission();
+
+  /// 打开本应用的系统通知设置
+  Future<bool> openSettings();
+
+  /// 手机本机的测试通知，不附带会话、配对信息或按钮
+  Future<void> showTest();
+
+  /// 只用配对名称区分提醒，不在标题里显示设备 id
+  void setDevices(Map<String, String> names);
 
   /// unlockFirst：开了面容 / 指纹锁时，通知上的按钮先打开 App 解锁再处理
   Future<void> show(
@@ -36,7 +48,7 @@ abstract interface class Notifier {
   });
 
   /// 处理完通知上的审批后显示的一行结果（几秒后消失）
-  Future<void> showResult(String text);
+  Future<void> showResult(String text, String device);
 
   /// 安卓：前台服务保持连接（通知栏常驻一条）；别的平台什么都不做。返回这次开没开成（关掉、别的平台为 false）
   Future<bool> keepAlive(String? text);
@@ -52,7 +64,13 @@ class NoopNotifier implements Notifier {
   @override
   Future<bool> requestPermission() async => false;
   @override
-  Future<bool> enabled() async => false;
+  Future<NotifyPermission> permission() async => NotifyPermission.denied;
+  @override
+  Future<bool> openSettings() async => false;
+  @override
+  Future<void> showTest() async {}
+  @override
+  void setDevices(Map<String, String> names) {}
   @override
   Future<void> show(
     NotifyPayload payload,
@@ -60,7 +78,7 @@ class NoopNotifier implements Notifier {
     bool unlockFirst = false,
   }) async {}
   @override
-  Future<void> showResult(String text) async {}
+  Future<void> showResult(String text, String device) async {}
   @override
   Future<bool> keepAlive(String? text) async => false;
 }
@@ -68,21 +86,65 @@ class NoopNotifier implements Notifier {
 /// 主 isolate 收通知按钮的端口名
 const _answerPort = 'pixelsky.notify.answer';
 
+/// Android 点击和按钮的 PendingIntent 也靠数字 id 区分，单用 tag 会串电脑。
+/// 设备用稳定编号，碰撞时在已配对设备中顺延。低三位留给种类和答复结果。
+/// 插件给按钮分配 id * 16，整体保持在正的 32 位整数范围，避开旧版的 1~16。
+class NotificationIds {
+  final _slots = <String, int>{};
+  static const test = 17;
+
+  int _allocate(String device) {
+    var hash = 0x811c9dc5;
+    for (final unit in device.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    const limit = 0x1000000 - 4;
+    var slot = 4 + hash % limit;
+    while (_slots.containsValue(slot)) {
+      slot = slot == limit + 3 ? 4 : slot + 1;
+    }
+    return slot;
+  }
+
+  void reserve(Iterable<String> devices) {
+    _slots.removeWhere((id, _) => !devices.contains(id));
+    for (final id in devices) {
+      _slots.putIfAbsent(id, () => _allocate(id));
+    }
+  }
+
+  int id(String device, NotifyKind? kind) {
+    final slot = _slots.putIfAbsent(device, () => _allocate(device));
+    return slot * 8 +
+        switch (kind) {
+          NotifyKind.waiting => 0,
+          NotifyKind.failed => 1,
+          NotifyKind.completed => 2,
+          NotifyKind.team => 3,
+          NotifyKind.channel => 4,
+          null => 5, // 快捷答复的结果
+        };
+  }
+}
+
 /// 通知按钮在后台 isolate 里的回调（不打开界面时）：转给主 isolate；主 isolate 不在了（App 被关掉）
 /// 换成一条点开处理的通知
 @pragma('vm:entry-point')
 void notifyActionInBackground(NotificationResponse r) {
+  if (r.actionId != notifyAllow && r.actionId != notifyDeny) return;
   final port = IsolateNameServer.lookupPortByName(_answerPort);
   if (port != null) {
     port.send([r.actionId, r.payload]);
     return;
   }
+  final target = NotifyTarget.decode(r.payload);
+  if (target == null) return;
   final plugin = FlutterLocalNotificationsPlugin();
   plugin
       .initialize(settings: LocalNotifier._settings)
       .then(
         (_) => plugin.show(
-          id: LocalNotifier._ids[NotifyKind.waiting]!,
+          id: r.id ?? NotificationIds().id(target.device, NotifyKind.waiting),
           title: L('像素星空', 'PixelSky'),
           body: L('App 已经关了，点开处理', 'The app was closed — tap to respond'),
           notificationDetails: NotificationDetails(
@@ -101,20 +163,34 @@ class LocalNotifier implements Notifier {
   ReceivePort? _port;
   bool _ready = false;
   bool _service = false;
+  Future<void> _serviceChange = Future.value();
+  bool _launchRead = false;
+  final _ids = NotificationIds();
+  Map<String, String> _names = const {};
+
+  @override
+  void setDevices(Map<String, String> names) {
+    _ids.reserve(names.keys);
+    _names = names;
+  }
+
+  String _title(String device, [String? session]) {
+    final name = _names[device];
+    return [
+      if (name != null && name.isNotEmpty) name,
+      if (session != null && session.isNotEmpty)
+        session
+      else if (name == null || name.isEmpty)
+        L('像素星空', 'PixelSky'),
+    ].join(' · ');
+  }
 
   static const _alerts = 'alerts';
   static const _connection = 'connection';
+  bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
-  /// 前台服务通知的 id（不能是 0）；提醒按种类各用一个 id，同一种只留最新一条（同网页版 tag）
+  /// 前台服务通知的 id（不能是 0）
   static const _serviceId = 1;
-  static const _resultId = 14;
-  static const _ids = {
-    NotifyKind.waiting: 11,
-    NotifyKind.failed: 12,
-    NotifyKind.completed: 13,
-    NotifyKind.team: 15,
-    NotifyKind.channel: 16,
-  };
 
   static const _settings = InitializationSettings(
     // 白色剪影的小图标（res/drawable/ic_stat_pixelsky.xml）；用应用图标会显示成一块灰方块
@@ -156,20 +232,39 @@ class LocalNotifier implements Notifier {
     _ready = true;
   }
 
-  /// 点了通知本身，或点了要打开界面的按钮（开了锁时）
-  void _onResponse(NotificationResponse r) {
+  /// 冷启动和 App 已打开时走同一条检查。只认系统给的按钮，不从 payload 推断允许或拒绝。
+  NotifyTarget? _readResponse(NotificationResponse r) {
     final t = NotifyTarget.decode(r.payload);
-    if (t == null) return;
-    final id = r.actionId;
-    if (id == notifyAllow || id == notifyDeny) {
-      _answers.add((target: t, allow: id == notifyAllow));
-    } else {
-      _taps.add(t);
+    if (t == null) return null;
+    if (r.notificationResponseType ==
+        NotificationResponseType.selectedNotificationAction) {
+      _answer(t, r.actionId);
+      return null;
     }
+    return t;
+  }
+
+  void _onResponse(NotificationResponse r) {
+    // 新 Intent 已经交给这里，插件读取启动参数时也可能拿到同一个 Intent。
+    _launchRead = true;
+    final target = _readResponse(r);
+    if (target != null) _taps.add(target);
+  }
+
+  void _answer(NotifyTarget t, Object? id) {
+    if (!t.waiting ||
+        t.session == null ||
+        t.request == null ||
+        t.inbox ||
+        t.channel != null ||
+        (id != notifyAllow && id != notifyDeny)) {
+      return;
+    }
+    _answers.add((target: t, allow: id == notifyAllow));
   }
 
   void _listenAnswers() {
-    if (!Platform.isAndroid || _port != null) return;
+    if (!_isAndroid || _port != null) return;
     final port = _port = ReceivePort();
     IsolateNameServer.removePortNameMapping(_answerPort);
     IsolateNameServer.registerPortWithName(port.sendPort, _answerPort);
@@ -177,8 +272,7 @@ class LocalNotifier implements Notifier {
       if (m is! List || m.length != 2) return;
       final id = m[0], raw = m[1];
       final t = NotifyTarget.decode(raw is String ? raw : null);
-      if (t == null || (id != notifyAllow && id != notifyDeny)) return;
-      _answers.add((target: t, allow: id == notifyAllow));
+      if (t != null) _answer(t, id);
     });
   }
 
@@ -196,15 +290,18 @@ class LocalNotifier implements Notifier {
   @override
   Future<NotifyTarget?> launchTarget() async {
     await init();
+    if (_launchRead) return null;
     final d = await _plugin.getNotificationAppLaunchDetails();
-    if (d?.didNotificationLaunchApp != true) return null;
-    return NotifyTarget.decode(d!.notificationResponse?.payload);
+    if (_launchRead || d?.didNotificationLaunchApp != true) return null;
+    _launchRead = true;
+    final r = d!.notificationResponse;
+    return r == null ? null : _readResponse(r);
   }
 
   @override
   Future<bool> requestPermission() async {
     await init();
-    if (Platform.isAndroid) {
+    if (_isAndroid) {
       return await _android?.requestNotificationsPermission() ?? false;
     }
     final ios = _plugin
@@ -215,17 +312,51 @@ class LocalNotifier implements Notifier {
   }
 
   @override
-  Future<bool> enabled() async {
+  Future<NotifyPermission> permission() async {
     await init();
-    if (Platform.isAndroid) {
-      return await _android?.areNotificationsEnabled() ?? false;
+    final bool? enabled;
+    if (_isAndroid) {
+      enabled = await _android?.areNotificationsEnabled();
+      if (enabled == true) {
+        final channels = await _android?.getNotificationChannels();
+        if (channels != null &&
+            channels.any(
+              (c) => c.id == _alerts && c.importance == Importance.none,
+            )) {
+          return NotifyPermission.channelBlocked;
+        }
+      }
+    } else {
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+      final p = await ios?.checkPermissions();
+      enabled = p?.isEnabled;
     }
-    final ios = _plugin
-        .resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin
-        >();
-    final p = await ios?.checkPermissions();
-    return p?.isEnabled ?? false;
+    return switch (enabled) {
+      true => NotifyPermission.allowed,
+      false => NotifyPermission.denied,
+      null => NotifyPermission.unknown,
+    };
+  }
+
+  @override
+  Future<bool> openSettings() async =>
+      await _plugin.openAppNotificationSettings() ?? false;
+
+  @override
+  Future<void> showTest() async {
+    await init();
+    await _plugin.show(
+      id: NotificationIds.test,
+      title: L('像素星空', 'PixelSky'),
+      body: L('这是一条测试通知。', 'This is a test notification.'),
+      notificationDetails: NotificationDetails(
+        android: _alertDetails(),
+        iOS: const DarwinNotificationDetails(),
+      ),
+    );
   }
 
   @override
@@ -236,12 +367,10 @@ class LocalNotifier implements Notifier {
   }) async {
     await init();
     // 审批按钮只在安卓上有（iOS 要注册通知类别，等 A3b 的系统推送一起做）
-    final a = Platform.isAndroid ? payload.approval : null;
+    final a = _isAndroid ? payload.approval : null;
     await _plugin.show(
-      id: _ids[payload.kind]!,
-      title: a == null || a.sessionTitle.isEmpty
-          ? L('像素星空', 'PixelSky')
-          : a.sessionTitle,
+      id: _ids.id(device, payload.kind),
+      title: _title(device, a?.sessionTitle),
       body: a?.text ?? notifyText(payload.kind, payload.count),
       notificationDetails: NotificationDetails(
         android: a == null
@@ -267,7 +396,7 @@ class LocalNotifier implements Notifier {
         device: device,
         session: payload.session,
         waiting: payload.kind == NotifyKind.waiting,
-        request: a?.requestId,
+        request: payload.approval?.requestId,
         inbox: payload.kind == NotifyKind.team,
         channel: payload.kind == NotifyKind.channel
             ? (payload.channel ?? '')
@@ -277,22 +406,32 @@ class LocalNotifier implements Notifier {
   }
 
   @override
-  Future<void> showResult(String text) async {
-    if (!Platform.isAndroid) return;
+  Future<void> showResult(String text, String device) async {
+    if (!_isAndroid) return;
     await init();
     await _plugin.show(
-      id: _resultId,
-      title: L('像素星空', 'PixelSky'),
+      id: _ids.id(device, null),
+      title: _title(device),
       body: text,
       notificationDetails: NotificationDetails(
-        android: _alertDetails(timeoutAfter: const Duration(seconds: 3)),
+        android: _alertDetails(
+          private: true,
+          timeoutAfter: const Duration(seconds: 3),
+        ),
       ),
     );
   }
 
   @override
-  Future<bool> keepAlive(String? text) async {
-    if (!Platform.isAndroid) return false;
+  Future<bool> keepAlive(String? text) {
+    // 刚发出启动请求就回到前台时，先等启动结束再停，不能留下常驻通知。
+    final next = _serviceChange.then((_) => _setService(text));
+    _serviceChange = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  Future<bool> _setService(String? text) async {
+    if (!_isAndroid) return false;
     await init();
     final android = _android;
     if (android == null) {

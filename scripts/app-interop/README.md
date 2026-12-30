@@ -28,7 +28,23 @@ node scripts/app-interop/run.mjs --serve          # 只起中转和电脑，打�
 | `tamper-down`  | 中转改坏发往手机的一个数据帧：手机通道作废，重新握手后恢复                         |
 | `tamper-up`    | 中转改坏发往电脑的一个数据帧：电脑作废通道、不再回复，手机调用超时，重新握手后恢复 |
 
+`ok` 还会按发送编号查询回执，核对搜索命中的条目 ID 和部分结果标志，并对照读取项目目录与会话副本中的同名文件。
+
 确认探针的检查有效：环境变量 `INTEROP_TAMPER=off` 让两个篡改场景不改帧（应该失败）；`INTEROP_TAMPER=phone:3` 或 `desktop:2` 让任何场景改第 n 个数据帧（对应场景应该失败）。
+
+## 单独测后台流量和恢复
+
+在 `apps/app` 下选择一条命令运行。这个实验独立于常规的五个场景。
+
+```sh
+flutter test --no-pub -r expanded tool/background_traffic.dart                                    # 5 分钟
+flutter test --no-pub -r expanded --dart-define=TRAFFIC_MERGED=true tool/background_traffic.dart   # 合并每 4 段增量
+flutter test --no-pub -r expanded --dart-define=TRAFFIC_SMOKE=true tool/background_traffic.dart    # 20 秒快速检查
+```
+
+探针启动 `background.mjs`，让四个客户端同时接收同一份合成记录。它们分别保持订阅、只发一次 `unwatch`、立即释放订阅、按 App 策略在后台满 15 秒后释放订阅。恢复时检查列表和尾页请求次数、条目顺序、末条全文以及审批、失败、完成三类提醒是否到达通知接口。
+
+比较后台阶段的 `up + down`，单位为字节，含压缩和加密开销。文本心跳 `ticks` 单列。实验使用本机 WebSocket，不计网络协议头，不能据此推算真机耗电。
 
 ## 模拟了什么
 

@@ -1,3 +1,4 @@
+import shared from '../../../../../../../../apps/app/test/fixtures/protocol_questions.json'
 import { describe, expect, it } from 'vitest'
 import {
   EMPTY_DRAFT,
@@ -7,6 +8,7 @@ import {
   pagedAnswers,
   isRecommended,
   pickOption,
+  type QuestionDraft,
   recommendedAnswers,
   toggleOther,
 } from './questionModel'
@@ -18,6 +20,10 @@ const q = (question: string, labels: string[], multiSelect = false) => ({
   options: labels.map(label => ({ label, description: '' })),
 })
 
+it.each(shared.cases)('共用答题样例 %#', ({ question, draft, answer, recommended }) => {
+  expect(draftAnswer(question, draft)).toBe(answer)
+  expect(recommendedAnswers([question])).toEqual(recommended)
+})
 describe('提问卡片的推荐项', () => {
   it('认中英文和全角半角括号，显示时去掉记号', () => {
     expect(isRecommended('7 天（推荐）')).toBe(true)
@@ -85,6 +91,21 @@ describe('提问卡片的「其他」自己输入', () => {
         skip,
       ),
     ).toEqual({ [single.question]: '我自己执行', [open.question]: '没有' })
+  })
+
+  it('跳过会覆盖已选和已填的草稿，返回后只提交重新输入的内容', () => {
+    const open = q('要求', [])
+    const questions = [single, open]
+    const drafts: Record<string, QuestionDraft | null> = {
+      [single.question]: pickOption(single, EMPTY_DRAFT, '我自己执行'),
+      [open.question]: { ...EMPTY_DRAFT, text: '草稿' },
+    }
+    drafts[single.question] = null
+    expect(pagedAnswers(questions, drafts, '跳过')).toEqual({ [single.question]: '跳过', 要求: '草稿' })
+    drafts[open.question] = null
+    expect(pagedAnswers(questions, drafts, '跳过')).toBeNull()
+    drafts[open.question] = { ...EMPTY_DRAFT, text: '新答案' }
+    expect(pagedAnswers(questions, drafts, '跳过')).toEqual({ [single.question]: '跳过', 要求: '新答案' })
   })
 
   it('一题都没答：null，等于不回答', () => {

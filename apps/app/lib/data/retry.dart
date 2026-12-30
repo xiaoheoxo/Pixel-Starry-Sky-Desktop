@@ -21,6 +21,38 @@ SendAttempt attemptFor(
   String Function() newId,
 ) => last != null && last.key == key ? last : SendAttempt(key, newId());
 
+/// 未确认的发送和草稿一起保留。快捷回复等其他入口各自记录，互不覆盖。
+class SendAttempts {
+  SendAttempt? _last;
+  SendAttempt? _pending;
+  SendAttempt? get pending => _pending;
+  bool matches(String id) => _last?.id == id;
+
+  SendAttempt begin(String key) {
+    final attempt = _last = attemptFor(_last, key, uuid);
+    if (!identical(_pending, attempt)) _pending = null;
+    return attempt;
+  }
+
+  void unconfirmed(SendAttempt sent) {
+    if (identical(sent, _last)) _pending = sent;
+  }
+
+  /// 只关闭提示，原样重发仍沿用原来的编号。
+  void dismiss(SendAttempt sent) {
+    if (identical(sent, _pending)) _pending = null;
+  }
+
+  void confirm(SendAttempt sent) {
+    if (identical(sent, _last)) clear();
+  }
+
+  void clear() {
+    _last = null;
+    _pending = null;
+  }
+}
+
 final _random = Random.secure();
 
 /// 随机 UUID v4（电脑用它给消息去重）

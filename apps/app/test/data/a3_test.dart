@@ -28,23 +28,18 @@ SessionSummary s(
   'state': state,
 });
 
-class FakeNotifier implements Notifier {
+class FakeNotifier extends NoopNotifier {
   final shown = <(NotifyPayload, String)>[];
   final unlockFirst = <bool>[];
   final results = <String>[];
   final alive = <String?>[];
   @override
-  Stream<NotifyTarget> get taps => const Stream.empty();
-  @override
-  Stream<NotifyAnswer> get answers => const Stream.empty();
-  @override
-  Future<void> showResult(String text) async => results.add(text);
-  @override
-  Future<NotifyTarget?> launchTarget() async => null;
+  Future<void> showResult(String text, String device) async =>
+      results.add(text);
   @override
   Future<bool> requestPermission() async => true;
   @override
-  Future<bool> enabled() async => true;
+  Future<NotifyPermission> permission() async => NotifyPermission.allowed;
   @override
   Future<void> show(
     NotifyPayload payload,
@@ -65,7 +60,7 @@ class FakeNotifier implements Notifier {
 void main() {
   group('提醒规则（同电脑 push.ts）', () {
     test('刚连上（没有上一份）不提醒', () {
-      expect(notifyPayload(notifyChanges(null, [s('a', 'waiting')])), isNull);
+      expect(notifyPayloads(notifyChanges(null, [s('a', 'waiting')])), isEmpty);
     });
 
     test('变成等你处理、跑完、出错；上一份里没有的会话不算等你处理；归档的不算', () {
@@ -88,18 +83,18 @@ void main() {
       expect(c[NotifyKind.failed], {'c'});
     });
 
-    test('合成一条：最要紧的那种；只涉及一个会话才带 id；最多 99', () {
+    test('按类型各合成一条，单会话带 id，最多 99', () {
       final c = emptyNotify()
         ..[NotifyKind.completed]!.addAll({'x', 'y'})
         ..[NotifyKind.failed]!.add('z');
-      final p = notifyPayload(c)!;
-      expect(p.kind, NotifyKind.failed);
-      expect(p.count, 1);
-      expect(p.session, 'z');
+      expect(notifyPayloads(c).map((p) => (p.kind, p.count, p.session)), [
+        (NotifyKind.failed, 1, 'z'),
+        (NotifyKind.completed, 2, null),
+      ]);
       final many = emptyNotify()
         ..[NotifyKind.waiting]!.addAll([for (var i = 0; i < 120; i++) '$i']);
-      expect(notifyPayload(many)!.count, 99);
-      expect(notifyPayload(many)!.session, isNull);
+      expect(notifyPayloads(many).single.count, 99);
+      expect(notifyPayloads(many).single.session, isNull);
     });
 
     test('文字不带标题，同网页版 sw.js', () {
@@ -202,6 +197,73 @@ void main() {
   });
 
   group('后台提醒', () {
+    test('两台电脑同名会话同时等待审批，失败和完成分别汇总', () {
+      fakeAsync((async) {
+        final n = FakeNotifier();
+        final w = BackgroundWatcher(
+          notifier: n,
+          settings: AppSettings(persist: false),
+        );
+        w.setForeground(false);
+        for (final device in ['d1', 'd2']) {
+          w.update(device, [
+            for (final id in ['s', 'a', 'b', 'c']) s(id, 'running'),
+          ]);
+          w.update(device, [
+            s('s', 'waiting'),
+            s('a', 'idle', outcome: 'failed'),
+            s('b', 'idle', outcome: 'completed'),
+            s('c', 'running'),
+          ]);
+          w.update(device, [
+            s('s', 'waiting'),
+            s('a', 'idle', outcome: 'failed'),
+            s('b', 'idle', outcome: 'completed'),
+            s('c', 'idle', outcome: 'failed'),
+          ]);
+        }
+        async.elapse(const Duration(seconds: 2));
+        for (final device in ['d1', 'd2']) {
+          expect(
+            n.shown
+                .where((e) => e.$2 == device)
+                .map((e) => (e.$1.kind, e.$1.count, e.$1.session)),
+            [
+              (NotifyKind.waiting, 1, 's'),
+              (NotifyKind.failed, 2, null),
+              (NotifyKind.completed, 1, 'b'),
+            ],
+          );
+        }
+        w.dispose();
+      });
+    });
+
+    test('跨批次保留还在等的入口，攒批期间都答完就不再提醒', () {
+      fakeAsync((async) {
+        final n = FakeNotifier();
+        final w = BackgroundWatcher(
+          notifier: n,
+          settings: AppSettings(persist: false),
+        )..setForeground(false);
+        void update(String a, String b) =>
+            w.update('dev', [s('a', a), s('b', b)]);
+        update('running', 'running');
+        update('waiting', 'running');
+        async.elapse(const Duration(seconds: 2));
+        expect(n.shown.single.$1.session, 'a');
+        update('waiting', 'waiting');
+        async.elapse(const Duration(seconds: 2));
+        expect(n.shown.last.$1.session, isNull);
+        expect(n.shown.last.$1.count, 2);
+        update('running', 'running');
+        update('waiting', 'waiting');
+        update('idle', 'idle');
+        async.elapse(const Duration(seconds: 2));
+        expect(n.shown, hasLength(2));
+      });
+    });
+
     test('前台不提醒；后台攒 2 秒合成一条；回前台取消攒着的', () {
       fakeAsync((async) {
         final n = FakeNotifier();
@@ -219,10 +281,6 @@ void main() {
         w.update('dev', [
           s('a', 'idle', outcome: 'completed'),
           s('b', 'waiting'),
-        ]);
-        w.update('dev', [
-          s('a', 'idle', outcome: 'completed'),
-          s('b', 'idle', outcome: 'failed'),
         ]);
         async.elapse(const Duration(seconds: 2));
         expect(n.shown.length, 1);

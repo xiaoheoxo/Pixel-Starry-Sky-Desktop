@@ -1,6 +1,6 @@
 // 提问卡的题目和底部按钮（docs/ui/question-pager.md）：一道题时一页铺开；两道以上一题一页，顶上题目标签，最后一页确认。
 // ApprovalCard（轮次里的提问）和 AsyncQuestionCard（Codex 异步提问）共用；它们自己管标题、发送和失败提示。
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Question } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'
@@ -19,12 +19,14 @@ import {
   toggleOther,
   type QuestionDraft,
 } from './questionModel'
-import { questionShortcut } from './approvals/cardKeys'
+import { saveQuestion, savedQuestion } from './questionDrafts'
+import { isComposingKey, questionShortcut } from './approvals/cardKeys'
 
 const FOOTER = 'flex flex-wrap items-center gap-2 rounded-b-xl border-t border-line-subtle bg-wall-tint px-4 py-2.5'
 
 export function QuestionPager({
   questions,
+  resume,
   sending,
   onSubmit,
   onSkipAll,
@@ -32,6 +34,7 @@ export function QuestionPager({
   mod,
 }: {
   questions: Question[]
+  resume?: { sessionId: string; itemId: string; form: string }
   sending: boolean
   /** 提交回答（问题 → 答案；跳过的题已经填好说明） */
   onSubmit: (answers: Record<string, string>) => void
@@ -43,9 +46,14 @@ export function QuestionPager({
   mod: string
 }) {
   useI18n()
-  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({})
-  const [skipped, setSkipped] = useState<ReadonlySet<number>>(() => new Set())
-  const [page, setPage] = useState(0)
+  // null 表示主动跳过，直接替换旧答案。标签、确认页和提交都读同一份草稿。
+  const { sessionId, itemId, form } = resume ?? {}
+  const initial = sessionId && itemId && form ? savedQuestion(sessionId, itemId, form) : undefined
+  const [drafts, setDrafts] = useState<Record<string, QuestionDraft | null>>(() => initial?.drafts ?? {})
+  const [page, setPage] = useState(() => initial?.page ?? 0)
+  useLayoutEffect(() => {
+    if (sessionId && itemId && form && !sending) saveQuestion(sessionId, itemId, form, questions, { drafts, page })
+  }, [sessionId, itemId, form, questions, drafts, page, sending])
   const root = useRef<HTMLDivElement>(null)
   const paged = questions.length > 1
   const review = paged && page === questions.length
@@ -54,7 +62,6 @@ export function QuestionPager({
   const update = (qi: number, next: (d: QuestionDraft) => QuestionDraft): void => {
     const q = questions[qi]
     setDrafts(prev => ({ ...prev, [q.question]: next(prev[q.question] ?? EMPTY_DRAFT) }))
-    setSkipped(prev => (prev.has(qi) ? new Set([...prev].filter(i => i !== qi)) : prev))
   }
   const recommended = recommendedAnswers(questions)
   const skipText = tr('question.skippedAnswer')
@@ -79,12 +86,12 @@ export function QuestionPager({
     setPage(Math.max(0, Math.min(questions.length, to)))
   }
   const skipThis = (): void => {
-    setSkipped(prev => new Set(prev).add(page))
+    setDrafts(prev => ({ ...prev, [questions[page].question]: null }))
     go(page + 1)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (sending || e.defaultPrevented) return
+    if (sending || e.defaultPrevented || isComposingKey(e.nativeEvent) || e.repeat) return
     const target = e.target as HTMLElement
     const typing = isTypingTarget(target)
     const native = e.nativeEvent
@@ -101,7 +108,7 @@ export function QuestionPager({
     const inPage = !!target.closest('[data-question-page]') || target === root.current
     const inFooter = !!target.closest('footer')
     // 输入框里的 Enter 也当「下一步」（以前是直接提交）
-    const enterInInput = typing && e.key === 'Enter' && !e.shiftKey && !e.altKey && !native.isComposing
+    const enterInInput = typing && e.key === 'Enter' && !e.shiftKey && !e.altKey
     const result = enterInInput
       ? ({ type: 'next' } as const)
       : questionShortcut(native, { typing, canAdvance: inPage, canPick: !inFooter && !review })
@@ -276,7 +283,7 @@ export function QuestionPager({
   return (
     <div ref={root} onKeyDown={onKeyDown}>
       <div role="tablist" aria-label={tr('question.tabs')} className="flex flex-wrap gap-1 px-4 pb-2">
-        {questions.map((_, qi) => {
+        {questions.map((q, qi) => {
           const done = answered(qi)
           return (
             <button
@@ -291,7 +298,7 @@ export function QuestionPager({
                 qi === page
                   ? 'border-accent-line bg-accent-soft text-accent-fg'
                   : 'border-transparent bg-subtle text-fg-secondary hover:bg-hover',
-                skipped.has(qi) && !done && qi !== page && 'text-fg-faint',
+                drafts[q.question] === null && qi !== page && 'text-fg-faint',
               )}
             >
               {done && <Check size={12} strokeWidth={2.5} className="shrink-0 text-success" />}

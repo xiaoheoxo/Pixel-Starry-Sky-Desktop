@@ -59,6 +59,7 @@ class FakeDesktop {
   final known = <String>{};
   int handshakes = 0;
   final calls = <String>[];
+  final replies = <String, Object? Function()>{};
   num helloVersion = linkVersion;
 
   /// 不回 Handshake2（测握手超时）
@@ -160,6 +161,8 @@ class FakeDesktop {
       (m) => channel.send(m).catchError((Object _) {}),
       handler: (method, args) {
         calls.add(method);
+        final reply = replies[method];
+        if (reply != null) return reply();
         return switch (method) {
           'hello' => {
             'version': helloVersion,

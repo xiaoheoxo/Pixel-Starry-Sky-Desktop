@@ -31,20 +31,25 @@ String _clock(DateTime t) =>
 /// lists：每台电脑的会话（只算从电脑拿到的，缓存读的不算）；syncedAt：最后一次从电脑拿到列表的时间
 WidgetState widgetState(
   List<List<SessionSummary>> lists, {
-  required DateTime syncedAt,
+  required DateTime? syncedAt,
+  bool unchecked = false,
+  bool limited = false,
 }) {
   final waiting = [
     for (final list in lists)
       for (final s in list)
         if (s.state == 'waiting' && !s.archived) s,
   ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-  final synced = L(
-    '最后同步 ${_clock(syncedAt)}',
-    'Last synced ${_clock(syncedAt)}',
-  );
+  final synced = syncedAt == null
+      ? L('打开以核对待办', 'Open to check tasks')
+      : L('最后同步 ${_clock(syncedAt)}', 'Last synced ${_clock(syncedAt)}');
   if (waiting.isEmpty) {
     return WidgetState(
-      title: L('都处理完了', 'All caught up'),
+      title: unchecked || syncedAt == null
+          ? L('待办还没核对', 'Tasks not verified')
+          : limited
+          ? L('近期会话无待办', 'No recent tasks')
+          : L('都处理完了', 'All caught up'),
       body: synced,
       waiting: false,
     );
@@ -52,8 +57,12 @@ WidgetState widgetState(
   final n = waiting.length;
   return WidgetState(
     // 英文短一些：默认 2×1 放得下（§16.3）
-    title: L('等你处理 $n 件', '$n waiting'),
-    body: '${taskTitle(waiting.first)} · ${_clock(syncedAt)}',
+    title: unchecked || limited
+        ? L('至少 $n 件待处理', '$n+ waiting')
+        : L('等你处理 $n 件', '$n waiting'),
+    body: syncedAt == null
+        ? taskTitle(waiting.first)
+        : '${taskTitle(waiting.first)} · ${_clock(syncedAt)}',
     waiting: true,
   );
 }

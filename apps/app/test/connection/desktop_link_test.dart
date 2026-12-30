@@ -58,6 +58,17 @@ class Harness {
 }
 
 void main() {
+  test('重新启动后，已撤销的配对仍显示已移除，不尝试连接', () {
+    final desktop = FakeDesktop(secret: newPairingSecret());
+    final h = Harness(
+      desktop,
+      pendingPairing(desktop).copyWith(status: PairingStatus.removed),
+    );
+    h.link.start();
+    expect(h.link.state, LinkState.removed);
+    expect(desktop.socket, isNull);
+  });
+
   test('扫码 → 等确认 → 允许 → 握手 → ready，配对记录改成已配对', () {
     fakeAsync((async) {
       final d = FakeDesktop(secret: newPairingSecret())..autoAccept = false;
@@ -394,6 +405,40 @@ void main() {
         async.elapse(const Duration(seconds: 10));
         expect(h.link.state, LinkState.desktopOffline);
         expect(d.sockets, hasLength(1));
+        h.link.stop();
+      });
+    });
+
+    test('电脑改为只看，恢复后使用新权限和回执能力，不采纳上一轮探测', () {
+      fakeAsync((async) {
+        final d = FakeDesktop(secret: newPairingSecret());
+        final h = Harness(d, pendingPairing(d));
+        h.link.start();
+        async.elapse(Duration.zero);
+        expect(h.link.hello!.access, 'act');
+        h.link.away(true);
+        async.elapse(const Duration(seconds: 16));
+        d.replies['hello'] = () => {
+          'version': linkVersion,
+          'access': 'view',
+          'sendStatus': true,
+        };
+        h.link.wake();
+        async.elapse(Duration.zero);
+        expect(h.link.hello!.access, 'view');
+        expect(h.link.hello!.sendStatus, isTrue);
+        final slow = Completer<Object?>();
+        d.replies['hello'] = () => slow.future;
+        h.link.wake();
+        async.elapse(Duration.zero);
+        d.replies.remove('hello');
+        h.link.wake();
+        async.elapse(Duration.zero);
+        expect(h.link.hello!.access, 'act');
+        expect(h.link.hello!.sendStatus, isFalse);
+        slow.complete({'version': linkVersion, 'access': 'view'});
+        async.elapse(Duration.zero);
+        expect(h.link.hello!.access, 'act');
         h.link.stop();
       });
     });

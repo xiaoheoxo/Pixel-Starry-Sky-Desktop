@@ -19,6 +19,7 @@ const render = (active: ActiveAsyncQuestion): string =>
   renderToStaticMarkup(
     <I18nProvider>
       <AsyncQuestionCard
+        sessionId="s1"
         active={active}
         onSubmit={async () => undefined}
         onDismiss={() => undefined}

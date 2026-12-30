@@ -12,7 +12,7 @@ import { CopyButton } from '@/ui/code'
 import { MarkdownText } from '@/ui/Markdown'
 import { Sheet } from '@/ui/sheet'
 import { ProcessSheet } from './ProcessSheet'
-import { MessageImages, TodoCard, type TurnActions } from './steps'
+import { MessageImages, Step, TodoCard, type TurnActions } from './steps'
 
 export type { TurnActions } from './steps'
 
@@ -23,6 +23,7 @@ interface Props {
   /** 在等用户审批 / 回答（不是在思考） */
   waiting: boolean
   truncated: string[]
+  limited: string[]
   onDetail(itemId: string): void
   actions: TurnActions
 }
@@ -44,22 +45,35 @@ export const EntryView = memo(
     a.last === b.last &&
     a.waiting === b.waiting &&
     a.truncated === b.truncated &&
+    a.limited === b.limited &&
     a.onDetail === b.onDetail &&
     a.actions === b.actions,
 )
 
-function EntryViewInner({ entry, last, waiting, truncated, onDetail, actions }: Props) {
+function EntryViewInner({ entry, last, waiting, truncated, limited, onDetail, actions }: Props) {
   const more = (id: string) =>
-    truncated.includes(id) && (
-      <button type="button" onClick={() => onDetail(id)} className="mt-1.5 text-meta font-medium text-accent-fg">
-        {L('内容较长，查看完整 ›', 'Long content, view all ›')}
-      </button>
+    limited.includes(id) ? (
+      <p className="mt-1.5 text-meta text-fg-muted">
+        {L(
+          '内容超出手机显示上限，请在电脑上查看全文。',
+          'Content exceeds the mobile limit. Open it on your computer to see the full text.',
+        )}
+      </p>
+    ) : (
+      truncated.includes(id) && (
+        <button type="button" onClick={() => onDetail(id)} className="mt-1.5 text-meta font-medium text-accent-fg">
+          {L('内容较长，查看完整 ›', 'Long content, view all ›')}
+        </button>
+      )
     )
   if (entry.type === 'process') {
     return <Process entry={entry} waiting={waiting && last} more={more} actions={actions} />
   }
   const item = entry.item
   switch (item.kind) {
+    case 'command':
+    case 'tool':
+      return <Step item={item} more={more(item.id)} actions={actions} />
     case 'user':
       // 断线后电脑自动发的「继续」：一行小字，不当成你说的话
       if (item.reconnect)
@@ -83,7 +97,12 @@ function EntryViewInner({ entry, last, waiting, truncated, onDetail, actions }: 
     case 'assistant':
       return <AssistantCard item={item} more={more(item.id)} truncated={truncated.includes(item.id)} />
     case 'reasoning':
-      return <Thinking item={item} />
+      return (
+        <>
+          <Thinking item={item} />
+          {more(item.id)}
+        </>
+      )
     case 'todo':
       return <PlanRow items={[item]} />
     case 'notice':

@@ -385,6 +385,12 @@ String _grouped(num v) {
 /// 出错时给人看的话
 String toolError(Object e) {
   final message = '$e'.replaceFirst(RegExp(r'^Exception: '), '');
+  if (message.contains('MOBILE_WORKSPACE_GONE')) {
+    return L(
+      '项目、会话或副本已失效，已停止读取。请返回后重新打开工具。',
+      'The project, session or worktree is no longer available. Go back and reopen the tool.',
+    );
+  }
   if (message.contains('MOBILE_UNSUPPORTED')) {
     return L(
       '电脑上的像素星空版本较旧，更新后才能在手机上用这个功能。',
@@ -440,6 +446,41 @@ bool canActOn(Connections connections, String deviceId) {
   return link?.state == LinkState.ready && link?.hello?.access == 'act';
 }
 
+/// 同一工具的各级目录和详情共用一次选择。任一级发现失效，返回上层也不能继续用旧数据。
+class ToolWorkspace extends ChangeNotifier {
+  ToolWorkspace(this.projectId, this.sessionId, this.copyId);
+  final String projectId;
+  final String? sessionId;
+  final String? copyId;
+  bool _expired = false;
+  bool _outsideList = false;
+  Object? _checking;
+
+  ToolWorkspace select(String? copy) =>
+      ToolWorkspace(projectId, sessionId, copy).._outsideList = _outsideList;
+
+  Future<void> _updatePresence(
+    bool outside,
+    Future<void> Function() reload,
+  ) async {
+    if (_outsideList == outside) return;
+    _outsideList = outside;
+    final check = _checking = outside ? Object() : null;
+    notifyListeners();
+    if (!outside) return;
+    await reload();
+    if (_checking != check || _expired) return;
+    _checking = null;
+    notifyListeners();
+  }
+
+  void expire() {
+    if (_expired) return;
+    _expired = true;
+    notifyListeners();
+  }
+}
+
 /// 一份工具数据：连上 / 重连时、reload 时重取；watch 时电脑推 projectTools:changed 也重取（停 300 毫秒合并）
 class ToolData extends ChangeNotifier {
   ToolData(
@@ -448,13 +489,23 @@ class ToolData extends ChangeNotifier {
     this.method,
     this.args, {
     bool watch = false,
+    this.workspace,
   }) {
     _connections.addListener(_onLink);
-    if (watch) {
+    workspace?.addListener(_workspaceChanged);
+    if (expired) {
+      _workspaceChanged();
+      return;
+    }
+    if (watch || workspace != null) {
       _events = _connections.events.listen((e) {
-        if (e.deviceId != deviceId || e.channel != 'projectTools:changed') {
+        if (e.deviceId != deviceId || expired || _state != LinkState.ready) {
           return;
         }
+        if (workspace != null && e.channel == 'engine:event') {
+          _checkWorkspace(obj(e.data));
+        }
+        if (!watch || e.channel != 'projectTools:changed') return;
         _debounce?.cancel();
         _debounce = Timer(const Duration(milliseconds: 300), reload);
       });
@@ -467,6 +518,24 @@ class ToolData extends ChangeNotifier {
   final String method;
   final List<Object?> args;
 
+  /// 只给文件和 Git 读取用。副本编号由电脑返回，选定后这份数据不能改读其他目录。
+  final ToolWorkspace? workspace;
+  Json? workspaceInfo;
+  bool get expired => workspace?._expired == true;
+  bool get outsideList => workspace?._outsideList == true;
+  bool get checking =>
+      !expired && (workspace?._checking != null || outsideList && loading);
+  bool get canWriteGit =>
+      (method == 'projectTools:gitStatus' ||
+          method == 'projectTools:gitDiff') &&
+      workspace != null &&
+      workspace!.copyId == null &&
+      data != null &&
+      !checking &&
+      !_disposed &&
+      !expired &&
+      canActOn(_connections, deviceId);
+
   Object? data;
 
   /// 取到过（data 为 null 也算：电脑说没有）
@@ -477,27 +546,120 @@ class ToolData extends ChangeNotifier {
   StreamSubscription<DesktopEvent>? _events;
   Timer? _debounce;
   LinkState? _state;
+  Hello? _hello;
   int _request = 0;
   bool _disposed = false;
 
-  void _onLink() {
-    final state = _connections.link(deviceId)?.state;
-    if (state == _state) return;
-    _state = state;
-    if (state == LinkState.ready) reload();
+  void _checkWorkspace(Json event) {
+    final w = workspace!;
+    if (event['kind'] == 'projects' &&
+        event['projects'] is List &&
+        !objList(event['projects']).any((p) => p['id'] == w.projectId)) {
+      w.expire();
+    }
+    if (w.sessionId == null ||
+        event['kind'] != 'sessions' ||
+        event['sessions'] is! List) {
+      return;
+    }
+    final rows = objList(event['sessions']);
+    for (final s in rows) {
+      final record = obj(s['record']);
+      if (record['id'] != w.sessionId) continue;
+      if (record['projectId'] != w.projectId) {
+        w.expire();
+      } else {
+        w._updatePresence(false, reload);
+      }
+      return;
+    }
+    // 满 200 条时可能只是翻出了列表。只在首次缺席时向电脑核对，写之前再核对。
+    if (rows.length < 200 || _hello?.workspaceRead != true) {
+      w.expire();
+    } else {
+      w._updatePresence(true, reload);
+    }
   }
 
-  void reload() {
-    if (_disposed || _connections.link(deviceId)?.state != LinkState.ready) {
+  void _workspaceChanged() {
+    if (!expired) {
+      notifyListeners();
+      return;
+    }
+    _debounce?.cancel();
+    _clearWorkspace('MOBILE_WORKSPACE_GONE');
+  }
+
+  void _clearWorkspace(Object e) {
+    _request++;
+    data = null;
+    workspaceInfo = null;
+    loaded = loading = false;
+    error = toolError(e);
+    notifyListeners();
+  }
+
+  void _onLink() {
+    final link = _connections.link(deviceId);
+    final state = link?.state;
+    if (expired || state == _state && identical(_hello, link?.hello)) return;
+    _hello = link?.hello;
+    if (workspace != null && state == LinkState.ready && _state == state) {
+      _clearWorkspace(const LinkNotReady());
+    }
+    _state = state;
+    if (state == LinkState.ready) {
+      reload();
+    } else if (workspace != null) {
+      _clearWorkspace(const LinkNotReady());
+    }
+  }
+
+  Future<void> reload() async {
+    final link = _connections.link(deviceId);
+    if (_disposed || expired || link?.state != LinkState.ready) {
+      return;
+    }
+    final w = workspace;
+    final scoped = w != null && link?.hello?.workspaceRead == true;
+    if ((w?.copyId != null || outsideList) && !scoped) {
+      w!.expire();
       return;
     }
     final id = ++_request;
     loading = true;
     notifyListeners();
-    callTool(_connections, deviceId, method, args).then(
+    final request = scoped
+        ? callTool(_connections, deviceId, 'workspaceRead', [
+            {
+              'projectId': w.projectId,
+              'sessionId': ?w.sessionId,
+              'copyId': ?w.copyId,
+            },
+            method,
+            ...args,
+          ])
+        : callTool(_connections, deviceId, method, [
+            if (w != null) {'projectId': w.projectId},
+            ...args,
+          ]);
+    await request.then(
       (r) {
         if (_disposed || id != _request) return;
-        data = r;
+        if (scoped) {
+          final reply = obj(r);
+          final info = obj(reply['workspace']);
+          if ((str(info['path']) ?? '').isEmpty ||
+              w.copyId != null && info['copyId'] != w.copyId ||
+              reply['result'] is! Map) {
+            w.expire();
+            return;
+          }
+          workspaceInfo = info;
+          data = reply['result'];
+        } else {
+          data = r;
+        }
         loaded = true;
         error = null;
         loading = false;
@@ -505,6 +667,14 @@ class ToolData extends ChangeNotifier {
       },
       onError: (Object e) {
         if (_disposed || id != _request) return;
+        if (w != null) {
+          if ('$e'.contains('MOBILE_WORKSPACE_GONE')) {
+            w.expire();
+          } else {
+            _clearWorkspace(e);
+          }
+          return;
+        }
         error = toolError(e);
         loading = false;
         notifyListeners();
@@ -515,7 +685,7 @@ class ToolData extends ChangeNotifier {
   /// 写操作直接带回了新数据（Git 的结果带最新状态）时用它，不用再取一次。
   /// 写之前发出、还没回来的那次重取作废：它带的是写之前的状态，回来会把新的盖掉
   void set(Object? next) {
-    if (_disposed) return;
+    if (_disposed || expired) return;
     _request++;
     data = next;
     loaded = true;
@@ -527,6 +697,7 @@ class ToolData extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    workspace?.removeListener(_workspaceChanged);
     _connections.removeListener(_onLink);
     _events?.cancel();
     _debounce?.cancel();

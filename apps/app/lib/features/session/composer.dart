@@ -6,11 +6,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/actions.dart';
 import '../../data/images.dart';
+import '../../data/session_drafts.dart';
 import '../../i18n/i18n.dart';
 import '../../ui/theme/theme.dart';
 import '../../ui/theme/tokens.dart';
 import '../../ui/image_attach.dart';
 import '../../ui/theme/type.dart';
+import '../../ui/widgets.dart';
 
 class Composer extends StatefulWidget {
   const Composer({
@@ -27,10 +29,14 @@ class Composer extends StatefulWidget {
     this.top,
     this.trailing,
     this.onGenerate,
+    this.canEdit,
   });
 
   final TextEditingController draft;
   final bool canAct;
+
+  /// 已连接过的会话在重新同步时可以编辑本地草稿，发送仍需 canAct。
+  final bool? canEdit;
 
   /// 会话页算好的「正在跑」（含启动中）
   final bool running;
@@ -80,31 +86,83 @@ class _ComposerState extends State<Composer> {
 
   List<Attachment> get _images => widget.images?.images ?? const [];
 
+  bool get _sending =>
+      _busy ||
+      (widget.draft is SessionDraft && (widget.draft as SessionDraft).sending);
+
   bool get _ready =>
       widget.canAct &&
       (widget.draft.text.trim().isNotEmpty || _images.isNotEmpty) &&
-      !_busy &&
+      !_sending &&
       !(widget.images?.busy ?? false);
 
   Future<void> _send() async {
-    final sent = widget.draft.text;
-    final value = sent.trim();
-    final images = List<Attachment>.of(_images);
-    if (value.isEmpty && images.isEmpty) return;
+    if (!_ready) return;
+    final draft = widget.draft;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await widget.onSend(value, images);
-      // 发送中又输入了新的话：只清掉发出去的那句
-      if (widget.draft.text == sent) widget.draft.clear();
-      widget.images?.discard([for (final i in images) i['id'] as String]);
+      if (draft is SessionDraft) {
+        await draft.send(widget.onSend);
+      } else {
+        final sent = draft.text;
+        final images = List<Attachment>.of(_images);
+        await widget.onSend(sent.trim(), images);
+        if (!mounted) return;
+        if (draft.text == sent) draft.clear();
+        widget.images?.discard([for (final i in images) i['id'] as String]);
+      }
     } catch (e) {
-      if (mounted) setState(() => _error = actionError(e));
+      if (mounted &&
+          !(draft is SessionDraft &&
+              e is SendProblem &&
+              e.state == SendState.unknown)) {
+        setState(() => _error = actionError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _expand() {
+    final draft = widget.draft;
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (context) => AppScreen(
+          title: L('编辑草稿', 'Edit draft'),
+          trailing: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(L('完成编辑', 'Done')),
+            ),
+          ],
+          body: Padding(
+            padding: const EdgeInsets.all(18),
+            child: TextField(
+              controller: draft,
+              autofocus: true,
+              expands: true,
+              maxLines: null,
+              textAlignVertical: TextAlignVertical.top,
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
+              style: TextStyle(
+                fontSize: Fs.prose,
+                height: 1.55,
+                color: context.colors.text,
+              ),
+              decoration: InputDecoration.collapsed(
+                hintText: L('继续写…', 'Keep writing…'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _pick() async {
@@ -122,6 +180,7 @@ class _ComposerState extends State<Composer> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final images = widget.images;
+    final editable = widget.canEdit ?? widget.canAct;
     final stopping =
         widget.running &&
         widget.draft.text.trim().isEmpty &&
@@ -176,7 +235,11 @@ class _ComposerState extends State<Composer> {
                     _Circle(
                       icon: Icons.add,
                       tooltip: L('加图片', 'Add images'),
-                      onTap: images == null || !widget.canAct || _busy
+                      onTap:
+                          images == null ||
+                              !widget.canAct ||
+                              _sending ||
+                              images.busy
                           ? null
                           : _pick,
                       filled: false,
@@ -185,7 +248,7 @@ class _ComposerState extends State<Composer> {
                       child: TextField(
                         controller: widget.draft,
                         autofocus: widget.autofocus,
-                        enabled: widget.canAct,
+                        enabled: editable,
                         minLines: 1,
                         maxLines: 6,
                         keyboardType: TextInputType.multiline,
@@ -215,6 +278,15 @@ class _ComposerState extends State<Composer> {
                         ),
                       ),
                     ),
+                    if (widget.draft is SessionDraft &&
+                        editable &&
+                        widget.draft.text.isNotEmpty)
+                      _Circle(
+                        icon: Icons.open_in_full,
+                        tooltip: L('全屏编辑', 'Expand editor'),
+                        onTap: _expand,
+                        filled: false,
+                      ),
                     ?widget.trailing,
                     if (stopping)
                       _Circle(
@@ -233,7 +305,7 @@ class _ComposerState extends State<Composer> {
                             : L('发送', 'Send'),
                         onTap: _ready ? _send : null,
                         filled: true,
-                        busy: _busy,
+                        busy: _sending,
                       ),
                   ],
                 ),

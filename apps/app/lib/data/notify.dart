@@ -1,5 +1,5 @@
-// 提醒的规则（docs/mobile-app.md §8.2）：比较前后两次会话列表算出要提醒的、合成一条的内容、点开去哪、逐个处理。
-// 算法照电脑 apps/desktop/src/main/mobile/push.ts（pushChanges / pushPayload），文字照网页版 public/sw.js，
+// 提醒的规则（docs/mobile-app.md §30）：比较前后两次会话列表，按电脑和种类分别合并，点开后可逐个处理。
+// 变化照电脑 apps/desktop/src/main/mobile/push.ts（pushChanges），文字照网页版 public/sw.js，
 // 逐个处理照网页版 data/triage.ts。只写种类和数量，不写任务标题（锁屏上别人也看得到）。
 import 'dart:convert';
 
@@ -11,7 +11,7 @@ import 'tasks.dart';
 /// channel：本机频道里有事等你（拟好的计划、流程停下、交付等你确认，docs/ui/im-channel-ease.md §2 C）
 enum NotifyKind { waiting, failed, completed, team, channel }
 
-/// 几种同时有时取最要紧的
+/// 几种同时有时各发一条
 const _order = [NotifyKind.waiting, NotifyKind.failed, NotifyKind.completed];
 
 typedef NotifySessions = Map<NotifyKind, Set<String>>;
@@ -51,7 +51,7 @@ void mergeNotify(NotifySessions into, NotifySessions add) {
   }
 }
 
-/// 一条提醒：最要紧的那种、涉及几个会话、只涉及一个时是哪个
+/// 一条提醒：种类、涉及几个会话、只涉及一个时是哪个
 class NotifyPayload {
   const NotifyPayload(
     this.kind,
@@ -114,17 +114,16 @@ QuickApproval? quickApproval(List<Json> pending, {String sessionTitle = ''}) {
   );
 }
 
-NotifyPayload? notifyPayload(NotifySessions sessions) {
+Iterable<NotifyPayload> notifyPayloads(NotifySessions sessions) sync* {
   for (final k in _order) {
     final ids = sessions[k]!;
     if (ids.isEmpty) continue;
-    return NotifyPayload(
+    yield NotifyPayload(
       k,
       ids.length > 99 ? 99 : ids.length,
       ids.length == 1 ? ids.first : null,
     );
   }
-  return null;
 }
 
 /// 通知里的字（同网页版 sw.js）
@@ -231,13 +230,38 @@ List<String> waitingIds(List<SessionSummary> sessions) {
     for (final s in sessions)
       if (s.state == 'waiting' && !s.archived) s,
   ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-  return [for (final s in list) s.id];
+  return {for (final s in list) s.id}.toList();
 }
 
 /// 打开时记下的这一批
 class Triage {
-  const Triage(this.ids);
+  Triage(this.ids);
   final List<String> ids;
+  final answered = <String>{};
+  final deferred = <String>{};
+
+  /// 一次按会话计数。一条答复之后还可能有第二个请求。
+  String summary(List<SessionSummary> sessions) {
+    final waiting = waitingIds(sessions).toSet();
+    final visible = {for (final s in sessions) s.id};
+    final done = answered.intersection(visible).difference(waiting).length;
+    final later = deferred.intersection(waiting).length;
+    final other = ids
+        .where(
+          (id) =>
+              visible.contains(id) &&
+              !answered.contains(id) &&
+              !waiting.contains(id),
+        )
+        .length;
+    final added = waiting.difference(ids.toSet()).length;
+    return [
+      if (done > 0) L('已答复 $done', 'Answered $done'),
+      if (later > 0) L('稍后处理 $later', 'Deferred $later'),
+      if (other > 0) L('电脑已处理 $other', 'Handled on computer $other'),
+      if (added > 0) L('新增 $added', 'New $added'),
+    ].join(' · ');
+  }
 
   /// 现在等你处理的会话；没有时 null（都在电脑上处理过了）
   static Triage? start(List<SessionSummary> sessions) {

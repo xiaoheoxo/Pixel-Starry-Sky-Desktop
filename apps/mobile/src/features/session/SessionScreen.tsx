@@ -335,6 +335,7 @@ export function SessionScreen({
                     last={i === entries.length - 1}
                     waiting={!!pending}
                     truncated={view.truncated}
+                    limited={view.limited}
                     onDetail={onDetail}
                     actions={actions}
                   />

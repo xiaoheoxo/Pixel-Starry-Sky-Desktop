@@ -49,6 +49,7 @@ import {
   type ApprovalEntry,
   type ApprovalSummary,
 } from './model'
+import { isComposingKey } from './cardKeys'
 import { selectApprovalItem, useApprovalLocate } from './focus'
 
 /** 处理掉的一行留多久（变灰打勾） */
@@ -125,7 +126,13 @@ export function ApprovalStack({
     const root = bounds.current
     if (!root || pending.length === 0) return
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (!e.altKey || e.key !== 'ArrowUp' || !(e.target as HTMLElement | null)?.closest?.('.composer-card')) return
+      if (
+        isComposingKey(e) ||
+        !e.altKey ||
+        e.key !== 'ArrowUp' ||
+        !(e.target as HTMLElement | null)?.closest?.('.composer-card')
+      )
+        return
       const target =
         box.current?.querySelector<HTMLElement>('[data-approval-focus]') ??
         box.current?.querySelector<HTMLElement>('[data-approval-card] button:not(:disabled)')
@@ -473,7 +480,7 @@ export function ApprovalList({
     scrollInPane(listRef.current?.querySelector(`[data-approval-row="${next}"]`), 'nearest')
   }
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.nativeEvent.isComposing) return
+    if (isComposingKey(e.nativeEvent)) return
     const current = selected ? pendingById.get(selected) : undefined
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()

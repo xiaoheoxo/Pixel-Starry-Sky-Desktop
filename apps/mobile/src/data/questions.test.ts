@@ -1,4 +1,5 @@
 // 和桌面端 questionModel.test.ts 同样的用例（规则必须一致，docs/mobile-remote.md §17 第 3 项）
+import shared from '../../../app/test/fixtures/protocol_questions.json'
 import { describe, expect, it } from 'vitest'
 import {
   EMPTY_DRAFT,
@@ -19,6 +20,10 @@ const q = (question: string, labels: string[], multiSelect = false) => ({
   options: labels.map(label => ({ label, description: '' })),
 })
 
+it.each(shared.cases)('共用答题样例 %#', ({ question, draft, answer, recommended }) => {
+  expect(draftAnswer(question, draft)).toBe(answer)
+  expect(recommendedAnswers([question])).toEqual(recommended)
+})
 describe('提问卡片的推荐项', () => {
   it('认中英文和全角半角括号，显示时去掉记号', () => {
     expect(isRecommended('7 天（推荐）')).toBe(true)

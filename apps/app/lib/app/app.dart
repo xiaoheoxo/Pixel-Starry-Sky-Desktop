@@ -5,9 +5,11 @@
 import 'dart:async';
 
 import 'package:app_links/app_links.dart';
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/notify.dart';
+import '../connection/desktop_link.dart';
 import '../data/quick_answer.dart';
 import '../data/tasks.dart';
 import '../features/channels/channels_screen.dart';
@@ -15,6 +17,7 @@ import '../features/home/home_screen.dart';
 import '../features/lock/lock_screen.dart';
 import '../features/pairing/add_computer_screen.dart';
 import '../features/session/session_screen.dart';
+import '../features/session/triage.dart';
 import '../features/share/share_target_screen.dart';
 import '../data/share.dart';
 import '../i18n/i18n.dart';
@@ -50,6 +53,9 @@ class _PixelSkyAppState extends State<PixelSkyApp> with WidgetsBindingObserver {
 
   /// 锁着时点了通知按钮：解锁后再处理
   final _afterUnlock = <VoidCallback>[];
+  final _answering = <(String, String?, String?)>{};
+  int _navigation = 0;
+  bool get _waitForUnlock => _locked || _s.settings.lock && _leftAt != null;
   DateTime? _leftAt;
   static const _relockAfter = Duration(minutes: 1);
 
@@ -100,6 +106,8 @@ class _PixelSkyAppState extends State<PixelSkyApp> with WidgetsBindingObserver {
       s.cancel();
     }
     _widgetSync.dispose();
+    _s.watcher.dispose();
+    _afterUnlock.clear();
     super.dispose();
   }
 
@@ -129,10 +137,11 @@ class _PixelSkyAppState extends State<PixelSkyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final foreground = state == AppLifecycleState.resumed;
+    if (foreground) _s.watcher.setForeground(true);
     _s.connections.setForeground(foreground);
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      _leftAt ??= DateTime.now();
+      _leftAt ??= clock.now();
       _s.lists.flushCache();
       _s.watcher.setForeground(
         false,
@@ -141,25 +150,47 @@ class _PixelSkyAppState extends State<PixelSkyApp> with WidgetsBindingObserver {
             : keepAliveText(_s.connections),
       );
     } else if (foreground) {
-      _s.watcher.setForeground(true);
       final left = _leftAt;
       _leftAt = null;
       if (_s.settings.lock &&
           left != null &&
-          DateTime.now().difference(left) >= _relockAfter) {
+          clock.now().difference(left) >= _relockAfter) {
         setState(() => _locked = true);
       }
+      if (!_locked) _resumeNotices();
     }
   }
 
   /// 点了通知：只涉及一个会话就打开它；「等你处理」涉及几个时逐个处理
   Future<void> _openTarget(NotifyTarget t) async {
+    if (!mounted) return;
+    if (_waitForUnlock) {
+      _afterUnlock.add(() => _openTarget(t));
+      return;
+    }
+    final serial = ++_navigation;
     final c = _s.connections;
-    if (!c.pairings.any((p) => p.deviceId == t.device)) return;
+    if (!c.pairings.any((p) => p.deviceId == t.device) ||
+        c.state(t.device) == LinkState.removed) {
+      _messenger.currentState?.showSnackBar(
+        SnackBar(content: Text(unpairedText)),
+      );
+      return;
+    }
     if (c.active?.deviceId != t.device) await c.select(t.device);
+    if (!mounted || serial != _navigation) return;
+    if (_waitForUnlock) {
+      _afterUnlock.add(() => _openTarget(t));
+      return;
+    }
     final nav = _navigator.currentState;
     final ctx = _navigator.currentContext;
-    if (nav == null || ctx == null || !ctx.mounted) return;
+    if (nav == null ||
+        ctx == null ||
+        !ctx.mounted ||
+        c.active?.deviceId != t.device) {
+      return;
+    }
     nav.popUntil((r) => r.isFirst);
     if (t.inbox) {
       openChannels(ctx, t.device, inbox: true);
@@ -174,46 +205,52 @@ class _PixelSkyAppState extends State<PixelSkyApp> with WidgetsBindingObserver {
       return;
     }
     if (t.session != null) {
-      openSession(ctx, t.device, t.session!, notified: t.waiting);
-      return;
-    }
-    if (!t.waiting) return;
-    final triage = Triage.start(_s.lists.get(t.device).sessions);
-    if (triage == null) {
-      _messenger.currentState?.showSnackBar(
-        SnackBar(
-          content: Text(L('已经在电脑上处理了', 'Already handled on the computer')),
-        ),
+      openSession(
+        ctx,
+        t.device,
+        t.session!,
+        notified: t.waiting,
+        noticeRequest: t.request,
       );
       return;
     }
-    openSession(ctx, t.device, triage.ids.first, triage: triage);
+    if (!t.waiting) return;
+    openTriage(ctx, t.device);
   }
 
   /// 通知上点了允许 / 拒绝：开了锁就等解锁（按钮这时会打开 App），答复后告诉结果
   void _answer(NotifyAnswer a) {
-    if (_locked) {
+    if (!mounted) return;
+    if (_waitForUnlock) {
       _afterUnlock.add(() => _answer(a));
       return;
     }
     final t = a.target;
+    final key = (t.device, t.session, t.request);
+    if (!_answering.add(key)) return;
     final s = _s.lists.get(t.device).sessions.where((s) => s.id == t.session);
     answerFromNotice(
       _s.connections,
       a,
       sessionTitle: s.isEmpty ? '' : taskTitle(s.first),
     ).then((text) {
+      _answering.remove(key);
       if (!mounted) return;
       if (_s.watcher.foreground) {
         _messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
       } else {
-        _s.notifier.showResult(text).catchError((Object _) {});
+        _s.notifier.showResult(text, t.device).catchError((Object _) {});
       }
     });
   }
 
   void _unlocked() {
     setState(() => _locked = false);
+    _resumeNotices();
+  }
+
+  void _resumeNotices() {
+    if (_waitForUnlock) return;
     final list = [..._afterUnlock];
     _afterUnlock.clear();
     for (final f in list) {
@@ -231,17 +268,22 @@ class _PixelSkyAppState extends State<PixelSkyApp> with WidgetsBindingObserver {
     openShareTarget(ctx, content);
   }
 
-  /// 点了桌面小部件：去第一台有任务在等的电脑逐个处理；都没有就回概览
+  /// 小组件汇总所有电脑，不能用启动时的缓存猜测在哪一台。
   void _openWidget(Uri? uri) {
-    if (uri?.toString() != widgetTriageUri) return;
-    final c = _s.connections;
-    for (final p in c.pairings) {
-      if (_s.lists.get(p.deviceId).sessions.any((s) => s.state == 'waiting')) {
-        _openTarget(NotifyTarget(device: p.deviceId, waiting: true));
-        return;
-      }
+    if (!mounted) return;
+    if (_waitForUnlock) {
+      _afterUnlock.add(() => _openWidget(uri));
+      return;
     }
-    _navigator.currentState?.popUntil((r) => r.isFirst);
+    if (uri?.toString() != widgetTriageUri || _s.connections.pairings.isEmpty) {
+      return;
+    }
+    final nav = _navigator.currentState;
+    final ctx = _navigator.currentContext;
+    if (nav == null || ctx == null || !ctx.mounted) return;
+    nav.popUntil((r) => r.isFirst);
+    _navigation++;
+    openTriage(ctx, null);
   }
 
   /// pixelsky:// 链接：配对（小部件的 pixelsky://widget/… 不是配对，app_links 也会收到，跳过）

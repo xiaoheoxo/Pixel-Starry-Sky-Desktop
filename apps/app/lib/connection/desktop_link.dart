@@ -4,10 +4,12 @@
 // 调用超时时探一下 hello，电脑那边悄悄丢了加密会话就马上重新握手（网页版要等回到前台）。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../app/log.dart';
 import '../link/link.dart';
@@ -49,6 +51,76 @@ enum LinkState {
   replaced,
 }
 
+/// 详情页只展示固定的错误类别和关闭码。异常、关闭原因原文可能带路径、地址或令牌。
+enum LinkFailure {
+  relayUnavailable,
+  relayTimeout,
+  relayTls,
+  relayUpgrade,
+  relayClosed,
+  duplicate,
+  rateLimited,
+  slowConsumer,
+  reset,
+  heartbeat,
+  desktopOffline,
+  handshake,
+  handshakeTimeout,
+  probe,
+  unrecognized,
+  incompatible,
+  removed,
+  replaced,
+  requestTimeout,
+  forbidden,
+  request,
+}
+
+enum LinkRoute { cdn, direct, ip, node, custom, unknown }
+
+/// 中转关闭码见 services/cloud/internal/bridge/bridge.go。
+/// 4000 是同一手机重复连入，4010 的席位接管由 _lost 单独处理。
+LinkFailure _disconnect(int? code, String? reason) => switch (code) {
+  4000 => LinkFailure.duplicate,
+  4008 => LinkFailure.rateLimited,
+  4009 => LinkFailure.slowConsumer,
+  _ when reason == 'ping timeout' => LinkFailure.heartbeat,
+  _ when reason == 'Connection reset by peer' => LinkFailure.reset,
+  _ => LinkFailure.relayClosed,
+};
+
+/// 只让正在看的连接详情刷新，不向整个 App 广播每条回复和流式事件。
+class LinkHealth extends ChangeNotifier {
+  LinkRoute? _route;
+  LinkRoute? get route => _route;
+  DateTime? _lastContact;
+  DateTime? get lastContact => _lastContact;
+  ({DateTime at, LinkFailure reason, int? code})? _failure;
+  ({DateTime at, LinkFailure reason, int? code})? get failure => _failure;
+
+  void _setRoute(LinkRoute? route) {
+    if (_route == route) return;
+    _route = route;
+    notifyListeners();
+  }
+
+  void _contact() {
+    final previous = _lastContact;
+    final now = _lastContact = clock.now();
+    // 界面精确到秒。仍记住每次通信的实际时间。
+    if (previous == null ||
+        previous.millisecondsSinceEpoch ~/ 1000 !=
+            now.millisecondsSinceEpoch ~/ 1000) {
+      notifyListeners();
+    }
+  }
+
+  void _failed(LinkFailure reason, [int? code]) {
+    _failure = (at: clock.now(), reason: reason, code: code);
+    notifyListeners();
+  }
+}
+
 /// hello 的回复
 class Hello {
   const Hello({
@@ -56,6 +128,8 @@ class Hello {
     required this.name,
     required this.access,
     this.tools = false,
+    this.workspaceRead = false,
+    this.sendStatus = false,
     this.queueMoveBefore = false,
   });
   final num version;
@@ -67,6 +141,12 @@ class Hello {
   /// 电脑能给手机用 Git / 文件 / 产物 / 任务工具、加项目；旧版电脑没有
   final bool tools;
 
+  /// 电脑能按会话核对工作树，副本只读。
+  final bool workspaceRead;
+
+  /// 可以按会话与发送编号核对本机最近的回执。
+  final bool sendStatus;
+
   /// 电脑认得队列调序的 { before: 消息 id | null }
   final bool queueMoveBefore;
 
@@ -77,6 +157,8 @@ class Hello {
       name: m['name'] is String ? m['name'] as String : '',
       access: m['access'] == 'act' ? 'act' : 'view',
       tools: m['tools'] == true,
+      workspaceRead: m['workspaceRead'] == true,
+      sendStatus: m['sendStatus'] == true,
       queueMoveBefore: m['queueMoveBefore'] == true,
     );
   }
@@ -175,6 +257,7 @@ class DesktopLink {
 
   LinkState state = LinkState.connecting;
   Hello? hello;
+  final health = LinkHealth();
 
   /// 断开后连续重连了几次（连上清零），断线横幅写「第几次」
   int retries = 0;
@@ -195,7 +278,11 @@ class DesktopLink {
   bool _stopped = true;
 
   void start() {
-    if (!_stopped || pairing.status == PairingStatus.removed) return;
+    if (!_stopped) return;
+    if (pairing.status == PairingStatus.removed) {
+      state = LinkState.removed;
+      return;
+    }
     _stopped = false;
     _open();
   }
@@ -213,11 +300,26 @@ class DesktopLink {
 
   /// 被顶掉后用户点「重新连接」：重新连上（会顶掉别的设备）
   void reconnect() {
-    if (pairing.status == PairingStatus.removed || !_stopped) return;
+    if (state != LinkState.replaced || !_stopped) return;
     _timer?.cancel();
     _stopped = false;
     _delay = timings.firstDelay;
     _open();
+  }
+
+  /// 仅供用户点「立即重试」。中转还连着时 wake 不会重试离线电脑或未识别的配对。
+  void retryNow() {
+    if (_stopped) return;
+    switch (state) {
+      case LinkState.offline:
+        wake();
+      case LinkState.desktopOffline:
+        _open();
+      case LinkState.unrecognized:
+        _handshake();
+      default:
+        break;
+    }
   }
 
   bool _rerouteWanted = false;
@@ -273,18 +375,43 @@ class DesktopLink {
 
   /// 进后台的时间：回来时据此判断要不要先探连接
   DateTime? _hiddenAt;
+  int _probeId = 0;
+
+  // 电脑可以在连接保持期间修改访问权限。恢复可操作状态前要采用这次 hello 的结果。
+  bool _acceptHello(Object? raw) {
+    final h = Hello.parse(raw);
+    if (h.version != linkVersion) {
+      _reset();
+      _set(LinkState.incompatible);
+      return false;
+    }
+    final old = hello;
+    if (state != LinkState.ready ||
+        old?.access != h.access ||
+        old?.tools != h.tools ||
+        old?.workspaceRead != h.workspaceRead ||
+        old?.sendStatus != h.sendStatus ||
+        old?.queueMoveBefore != h.queueMoveBefore ||
+        old?.name != h.name) {
+      hello = h;
+      if (state == LinkState.ready) _hooks.onState(state);
+    }
+    return true;
+  }
 
   /// 后台待久了回来：先标成「正在确认」，各页不发请求；探通了回到 ready（各页按连上重新取），不通马上重连
   void _recheck() {
     final rpc = _rpc;
     final ws = _ws;
     if (rpc == null) return;
+    _probeId++;
     _set(LinkState.handshaking);
     rpc
         .call('hello', [_hello], timings.resumeProbe)
         .then(
-          (_) {
+          (raw) {
             if (identical(_rpc, rpc) && state == LinkState.handshaking) {
+              if (!_acceptHello(raw)) return;
               _set(LinkState.ready);
               // 回前台时那条「在前台了」因为没 ready 没发出去：补上，不然电脑还按后台推送
               away(false);
@@ -295,6 +422,7 @@ class DesktopLink {
             if (!identical(_ws, ws) || !identical(_rpc, rpc) || _stopped) {
               return;
             }
+            health._failed(LinkFailure.probe);
             appLog.info(
               '连接',
               '${pairing.desktopName} 回到前台时连接不通（${_brief(e)}），重新连接',
@@ -324,31 +452,61 @@ class DesktopLink {
       return Future.error(const LinkNotReady());
     }
     _lastCall = clock.now();
-    return rpc.call(method, args, timeout ?? timings.callTimeout).catchError((
-      Object e,
-    ) {
-      // 超时可能是电脑那边悄悄丢了加密会话（篡改 / 电脑重启）：探一下，不通就重新握手
-      if (e is LinkException && e.message.startsWith('RPC_TIMEOUT')) {
-        if (identical(_rpc, rpc)) _probe();
-      }
-      // 日志只记方法名和错误码，参数不记（§19）；连接断了的不逐条记，断线那行已经写了
-      if (method != 'away' && !linkDropped(e)) {
-        appLog.warn('调用', '${pairing.desktopName} · $method 失败：${_brief(e)}');
-      }
-      throw e;
-    });
+    return rpc
+        .call(method, args, timeout ?? timings.callTimeout)
+        .then(
+          (value) {
+            if (identical(_rpc, rpc)) health._contact();
+            return value;
+          },
+          onError: (Object e) {
+            // 超时可能是电脑那边悄悄丢了加密会话（篡改 / 电脑重启）：探一下，不通就重新握手
+            if (e is LinkException && e.message.startsWith('RPC_TIMEOUT')) {
+              if (identical(_rpc, rpc)) {
+                health._failed(LinkFailure.requestTimeout);
+                _probe();
+              }
+            } else if (identical(_rpc, rpc) &&
+                method != 'away' &&
+                !linkDropped(e)) {
+              health._failed(
+                e is LinkException && e.message == 'MOBILE_FORBIDDEN'
+                    ? LinkFailure.forbidden
+                    : LinkFailure.request,
+              );
+            }
+            // 日志只记方法名和错误码，参数不记（§19）；连接断了的不逐条记，断线那行已经写了
+            if (method != 'away' && !linkDropped(e)) {
+              appLog.warn(
+                '调用',
+                '${pairing.desktopName} · $method 失败：${_brief(e)}',
+              );
+            }
+            throw e;
+          },
+        );
   }
 
   void _probe() {
     final rpc = _rpc;
     if (rpc == null) return;
+    final probe = ++_probeId;
     rpc
         .call('hello', [_hello], timings.helloTimeout)
         .then(
-          (_) {},
+          (raw) {
+            if (identical(_rpc, rpc) &&
+                probe == _probeId &&
+                _acceptHello(raw)) {
+              health._contact();
+            }
+          },
           onError: (Object _) {
             // 探的期间已经换了加密会话（重新握手）就别动新的
-            if (identical(_rpc, rpc)) _handshake();
+            if (identical(_rpc, rpc) && probe == _probeId) {
+              health._failed(LinkFailure.probe);
+              _handshake();
+            }
           },
         );
   }
@@ -373,7 +531,17 @@ class DesktopLink {
     if (next == LinkState.ready) {
       retries = 0;
       retryAt = null;
+      health._contact();
     }
+    final failure = switch (next) {
+      LinkState.desktopOffline => LinkFailure.desktopOffline,
+      LinkState.removed => LinkFailure.removed,
+      LinkState.replaced => LinkFailure.replaced,
+      LinkState.unrecognized => LinkFailure.unrecognized,
+      LinkState.incompatible => LinkFailure.incompatible,
+      _ => null,
+    };
+    if (failure != null) health._failed(failure);
     state = next;
     _logState(next);
     _hooks.onState(next);
@@ -435,6 +603,7 @@ class DesktopLink {
     _watchdog = null;
     final ws = _ws;
     _ws = null;
+    health._setRoute(null);
     ws?.close();
   }
 
@@ -457,7 +626,13 @@ class DesktopLink {
         _attach(ws);
       },
       onError: (Object e) {
-        if (identical(_attempt, attempt)) _lost(null, 0, _brief(e));
+        if (!identical(_attempt, attempt)) return;
+        _lost(null, 0, _brief(e), switch (e) {
+          TimeoutException() => LinkFailure.relayTimeout,
+          TlsException() => LinkFailure.relayTls,
+          WebSocketException() => LinkFailure.relayUpgrade,
+          _ => LinkFailure.relayUnavailable,
+        });
       },
     );
   }
@@ -466,6 +641,14 @@ class DesktopLink {
 
   void _attach(RelaySocket ws) {
     _ws = ws;
+    health._setRoute(switch (ws) {
+      RoutedRelaySocket(tier: RouteTier.cdn) => LinkRoute.cdn,
+      RoutedRelaySocket(tier: RouteTier.direct) => LinkRoute.direct,
+      RoutedRelaySocket(tier: RouteTier.ip) => LinkRoute.ip,
+      RoutedRelaySocket() when !isOfficialHost(pairing.relayUrl.host) =>
+        pairing.node != null ? LinkRoute.node : LinkRoute.custom,
+      _ => LinkRoute.unknown,
+    });
     _delay = timings.firstDelay;
     // 老版本云端不发心跳：没收到过就不判断。后台被挂起回来时也靠它发现连接早断了
     DateTime? lastSeen;
@@ -473,26 +656,35 @@ class DesktopLink {
       if (!identical(_ws, ws)) return;
       final seen = lastSeen;
       if (seen != null && clock.now().difference(seen) > timings.deadAfter) {
-        _lost(ws, 0, '${timings.deadAfter.inSeconds} 秒没收到中转心跳');
+        _lost(
+          ws,
+          0,
+          '${timings.deadAfter.inSeconds} 秒没收到中转心跳',
+          LinkFailure.heartbeat,
+        );
       }
     });
-    ws.listen((message) {
-      if (!identical(_ws, ws)) return;
-      if (lastSeen != null) lastSeen = clock.now();
-      if (message is String) {
-        if (message == '{"type":"tick"}') {
-          lastSeen = clock.now();
-        } else {
-          _onNotice(message);
+    ws.listen(
+      (message) {
+        if (!identical(_ws, ws)) return;
+        if (lastSeen != null) lastSeen = clock.now();
+        if (message is String) {
+          if (message == '{"type":"tick"}') {
+            lastSeen = clock.now();
+          } else {
+            _onNotice(message);
+          }
+        } else if (message is Uint8List) {
+          _onFrame(message);
         }
-      } else if (message is Uint8List) {
-        _onFrame(message);
-      }
-    }, onDone: (code, reason) => _lost(ws, code ?? 0, reason));
+      },
+      onDone: (code, reason) =>
+          _lost(ws, code ?? 0, reason, _disconnect(code, reason)),
+    );
   }
 
   /// 连接断了（或心跳超时当作断了；死连接上关闭可能很久才回调，不等它）
-  void _lost(RelaySocket? ws, int code, [String? reason]) {
+  void _lost(RelaySocket? ws, int code, String? reason, LinkFailure failure) {
     if (ws != null && !identical(_ws, ws)) return;
     _attempt = null;
     _drop();
@@ -510,6 +702,7 @@ class DesktopLink {
     retries++;
     _lastClose = code;
     _lastReason = reason;
+    health._failed(failure, code == 0 ? null : code);
     retryAt = clock.now().add(wait);
     _set(LinkState.offline);
     _timer?.cancel();
@@ -577,7 +770,7 @@ class DesktopLink {
       _guard = null;
       if (identical(_ws, ws) && state != LinkState.ready) {
         appLog.warn('连接', '${pairing.desktopName} 握手超时，断开重连');
-        _lost(ws, 0, '握手超时');
+        _lost(ws, 0, '握手超时', LinkFailure.handshakeTimeout);
       }
     });
   }
@@ -599,7 +792,7 @@ class DesktopLink {
           _finish(initiator.readMessage2(f.body).result);
         } catch (e) {
           appLog.error('连接', '${pairing.desktopName} 握手失败：$e');
-          _lost(_ws, 0, '握手失败');
+          _lost(_ws, 0, '握手失败', LinkFailure.handshake);
         }
       case FrameType.data:
         _channel?.receive(f.body);
@@ -643,6 +836,7 @@ class DesktopLink {
       _unguard();
       _set(LinkState.incompatible);
     } else if (status == 'unavailable' || status == 'handshake_failed') {
+      health._failed(LinkFailure.handshake);
       appLog.warn('连接', '${pairing.desktopName} 电脑回：$status，稍后重新握手');
       _retryHandshake(timings.retrySoon);
     }
@@ -663,11 +857,16 @@ class DesktopLink {
       onMessage: rpc.receive,
       // 解不开：这条加密会话作废，重新握手
       onError: (_) {
-        if (identical(_rpc, rpc)) _handshake();
+        if (identical(_rpc, rpc)) {
+          health._failed(LinkFailure.handshake);
+          _handshake();
+        }
       },
       codec: deflateRawCodec,
     );
     rpc.onEvent = (name, data) {
+      if (!identical(_rpc, rpc)) return;
+      health._contact();
       for (final event in unbatch(data)) {
         _hooks.onEvent(name, event);
       }
@@ -680,18 +879,13 @@ class DesktopLink {
           (raw) {
             if (!identical(_rpc, rpc)) return;
             _unguard();
-            final h = Hello.parse(raw);
-            if (h.version != linkVersion) {
-              _reset();
-              _set(LinkState.incompatible);
-              return;
-            }
-            hello = h;
-            _set(LinkState.ready);
+            if (_acceptHello(raw)) _set(LinkState.ready);
           },
           // 这条加密会话已经换掉了（重新握手时 reset 关掉旧的 rpc 也会走到这里）：别把正在新握手的连接关掉
           onError: (Object _) {
-            if (identical(_rpc, rpc)) _lost(_ws, 0, '握手后取电脑信息失败');
+            if (identical(_rpc, rpc)) {
+              _lost(_ws, 0, '握手后取电脑信息失败', LinkFailure.probe);
+            }
           },
         );
   }

@@ -3,54 +3,56 @@
 import 'dart:async';
 
 import '../connection/connections.dart';
+import '../connection/desktop_link.dart';
 import '../data/desktop_lists.dart';
-import '../data/tasks.dart';
 import '../data/widget_state.dart';
 import '../platform/home_widget.dart';
 
 class WidgetSync {
-  WidgetSync(
-    this.widget, {
-    this.delay = const Duration(seconds: 2),
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  WidgetSync(this.widget, {this.delay = const Duration(seconds: 2)});
 
   final HomeScreenWidget widget;
   final Duration delay;
-  final DateTime Function() _now;
 
   WidgetState? _shown;
-  DateTime? _syncedAt;
   Timer? _timer;
   void Function()? _detach;
 
   void attach(Connections connections, DesktopLists lists) {
     void changed() {
-      final fresh = [
-        for (final p in connections.pairings)
-          if (lists.get(p.deviceId) case final d when d.loaded && !d.cached)
-            d.sessions,
-      ];
-      if (fresh.isEmpty) return;
-      _syncedAt = _now();
+      if (!connections.loaded) return;
       _timer ??= Timer(delay, () {
         _timer = null;
-        _write([
+        // 写的时候重新看连接。节流的两秒里可能断线、移除配对或收到新待办。
+        final devices = [
           for (final p in connections.pairings)
-            if (lists.get(p.deviceId) case final d when d.loaded) d.sessions,
-        ]);
+            if (connections.state(p.deviceId) != LinkState.removed) p.deviceId,
+        ];
+        final fresh = [
+          for (final id in devices)
+            if (lists.isCurrent(id)) lists.get(id),
+        ];
+        _write(
+          widgetState(
+            [for (final d in fresh) d.sessions],
+            syncedAt: lists.lastSync,
+            unchecked: fresh.length != devices.length,
+            limited: fresh.any((d) => d.limited),
+          ),
+        );
       });
     }
 
     lists.addListener(changed);
-    _detach = () => lists.removeListener(changed);
+    connections.addListener(changed);
+    _detach = () {
+      lists.removeListener(changed);
+      connections.removeListener(changed);
+    };
     changed();
   }
 
-  void _write(List<List<SessionSummary>> lists) {
-    final synced = _syncedAt;
-    if (synced == null) return;
-    final state = widgetState(lists, syncedAt: synced);
+  void _write(WidgetState state) {
     if (state == _shown) return;
     _shown = state;
     widget.show(state).catchError((Object _) {});

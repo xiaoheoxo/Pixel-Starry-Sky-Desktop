@@ -14,6 +14,7 @@ import '../drawer/app_drawer.dart';
 import '../pairing/texts.dart';
 import '../new_session/new_session_screen.dart';
 import '../session/session_screen.dart';
+import '../session/triage.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -88,7 +89,20 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                 if (list.waiting.isNotEmpty) ...[
-                  _GroupTitle(L('等你处理', 'Needs you')),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _GroupTitle(L('等你处理', 'Needs you')),
+                      TextButton(
+                        onPressed: () => openTriage(context, active.deviceId),
+                        child: Text(
+                          L('逐个处理', 'Review one by one'),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                  ),
                   for (final s in list.waiting)
                     SessionRow(
                       session: s,
@@ -134,9 +148,17 @@ class _GroupTitle extends StatelessWidget {
 
 /// 没连上时的状态横幅：断线时带「立即重试」，被顶掉时带「重新连接」（会话页也用）
 class StateBanner extends StatelessWidget {
-  const StateBanner({super.key, required this.deviceId, required this.state});
+  const StateBanner({
+    super.key,
+    required this.deviceId,
+    required this.state,
+    this.suffix = '',
+    this.onDetails,
+  });
   final String deviceId;
   final LinkState? state;
+  final String suffix;
+  final VoidCallback? onDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -176,12 +198,18 @@ class StateBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              '${linkStateText(state)}$attempt',
+              '${linkStateText(state)}$attempt$suffix',
               style: TextStyle(fontSize: Fs.list, color: c.textSecondary),
             ),
           ),
           if (action != null)
             TextButton(onPressed: action.$2, child: Text(action.$1)),
+          if (onDetails != null)
+            IconButton(
+              tooltip: L('连接详情', 'Connection details'),
+              onPressed: onDetails,
+              icon: const Icon(Icons.info_outline, size: 19),
+            ),
         ],
       ),
     );

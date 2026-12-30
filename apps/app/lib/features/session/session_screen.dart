@@ -15,7 +15,9 @@ import '../../data/share.dart';
 import '../../data/mode.dart';
 import '../../data/notify.dart';
 import '../../data/queue.dart';
+import '../../data/reply_prompt.dart';
 import '../../data/session_controller.dart';
+import '../../data/session_drafts.dart';
 import '../../data/tasks.dart';
 import '../../i18n/i18n.dart';
 import '../../protocol/json.dart';
@@ -28,6 +30,7 @@ import '../../ui/widgets.dart';
 import '../drawer/app_drawer.dart';
 import '../home/home_screen.dart';
 import '../new_session/new_session_screen.dart';
+import '../settings/connection_details.dart';
 import 'approval_card.dart';
 import 'side_chat.dart';
 import '../../data/prs.dart';
@@ -45,7 +48,11 @@ import 'mode_sheet.dart';
 import 'background_strip.dart';
 import 'context_ring.dart';
 import 'queue_view.dart';
+import 'reply_card.dart';
+import 'send_status.dart';
+import 'reading_position.dart';
 import 'session_menu.dart';
+import 'triage.dart';
 import 'user_menu.dart';
 import '../tools/common.dart';
 import '../tools/tools.dart';
@@ -60,6 +67,8 @@ void openSession(
   Triage? triage,
   bool notified = false,
   SharedContent? shared,
+  String? focusItem,
+  String? noticeRequest,
 }) {
   final route = MaterialPageRoute<void>(
     builder: (_) => SessionScreen(
@@ -68,6 +77,8 @@ void openSession(
       triage: triage,
       notified: notified,
       shared: shared,
+      focusItem: focusItem,
+      noticeRequest: noticeRequest,
     ),
   );
   final nav = Navigator.of(context);
@@ -82,6 +93,8 @@ class SessionScreen extends StatefulWidget {
     this.triage,
     this.notified = false,
     this.shared,
+    this.focusItem,
+    this.noticeRequest,
   });
   final String deviceId;
   final String sessionId;
@@ -94,12 +107,15 @@ class SessionScreen extends StatefulWidget {
 
   /// 从别的 App 分享进来的（D2）：放进输入框和待发图片，不自动发
   final SharedContent? shared;
+  final String? focusItem;
+  final String? noticeRequest;
 
   @override
   State<SessionScreen> createState() => _SessionScreenState();
 }
 
-class _SessionScreenState extends State<SessionScreen> {
+class _SessionScreenState extends State<SessionScreen>
+    with WidgetsBindingObserver {
   SessionController? _session;
   late SessionActions _actions;
 
@@ -113,10 +129,14 @@ class _SessionScreenState extends State<SessionScreen> {
   SessionReviews? _reviews;
   MessageImages? _messageImages;
   late DesktopActions _desktop;
-  final _scroll = ScrollController();
-  final _draft = TextEditingController();
-  final _images = PendingImages();
+  final _scroll = ScrollController(keepScrollOffset: false);
+  final _promptKey = GlobalKey();
+  late final SessionDrafts _drafts;
+  late final SessionDraft _draft;
+  late final ReadingPosition _reading;
+  PendingImages get _images => _draft.images;
   bool _atBottom = true;
+  bool _canDraft = false;
   bool _retrying = false;
   String? _retryError;
 
@@ -127,12 +147,14 @@ class _SessionScreenState extends State<SessionScreen> {
 
   /// 宽屏时右边栏里开着的工具（栏里有自己的导航，换一个工具就换一个导航）
   Widget? _tool;
+  String? _toolDevice;
   GlobalKey<NavigatorState>? _toolNav;
 
   void _showTool(Widget page) {
     if (!mounted) return;
     setState(() {
       _tool = page;
+      _toolDevice = AppScope.read(context).connections.active?.deviceId;
       _toolNav = GlobalKey<NavigatorState>();
     });
   }
@@ -143,19 +165,44 @@ class _SessionScreenState extends State<SessionScreen> {
 
   /// 这次打开后见过待审批；见过之后又没了 = 答完了（逐个处理时去下一个）
   bool _seenPending = false;
+  bool _advancing = false;
   Timer? _next;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_session == null) {
-      final connections = AppScope.read(context).connections;
+      final services = AppScope.read(context);
+      final connections = services.connections;
+      _drafts = services.lists.drafts;
+      _draft = _drafts.open(widget.deviceId, widget.sessionId);
       _session = SessionController(
         connections,
         widget.deviceId,
         widget.sessionId,
       );
-      _actions = SessionActions(connections, widget.deviceId, widget.sessionId);
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (lifecycle != null) didChangeAppLifecycleState(lifecycle);
+      _reading = ReadingPosition(
+        _scroll,
+        _draft,
+        _session!,
+        focusItem: widget.focusItem,
+      );
+      _actions = SessionActions(
+        connections,
+        widget.deviceId,
+        widget.sessionId,
+        synchronized: () =>
+            mounted && !_draft.removed && _session!.synchronized,
+        snapshot: () => _session!.view.snapshot,
+      );
+      final shared = widget.shared;
+      if (shared != null && !shared.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _appendShare(shared),
+        );
+      }
       _desktop = DesktopActions(connections, widget.deviceId);
       _prs = SessionPrs(connections, widget.deviceId, widget.sessionId);
       _reviews = SessionReviews(connections, widget.deviceId, widget.sessionId);
@@ -167,27 +214,84 @@ class _SessionScreenState extends State<SessionScreen> {
     }
   }
 
+  Future<void> _appendShare(SharedContent shared) async {
+    if (!mounted || _draft.removed) return;
+    if (_draft.hasContent &&
+        !await confirm(
+          context,
+          L(
+            '这个会话有未发送的草稿，要把分享内容追加到草稿吗？',
+            'Append the shared content to your unsent draft?',
+          ),
+          ok: L('追加', 'Append'),
+        )) {
+      return;
+    }
+    if (!mounted || _draft.removed) return;
+    if (shared.text.isNotEmpty) _recall(shared.text);
+    await _images.addPaths(shared.imagePaths);
+  }
+
   @override
   void initState() {
     super.initState();
-    final shared = widget.shared;
-    if (shared != null) {
-      _draft.text = shared.text;
-      _images.addPaths(shared.imagePaths);
-    }
+    WidgetsBinding.instance.addObserver(this);
     // 倒着排的列表：滑到「最后」就是最早的条目，到了就加载更早的
     _scroll.addListener(() {
       final p = _scroll.position;
-      if (p.pixels > p.maxScrollExtent - 400) _session?.loadOlder();
+      if (_session!.synchronized &&
+          _reading.autoPaging &&
+          p.pixels > p.maxScrollExtent - 400) {
+        _session?.loadOlder();
+      }
       final bottom = p.pixels < 80;
       if (bottom != _atBottom) setState(() => _atBottom = bottom);
     });
   }
 
-  /// 逐个处理：去下一个还在等你的；都过完了回概览
-  void _goNext() {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _session?.setVisible(false);
+    } else if (state == AppLifecycleState.resumed) {
+      _session?.setVisible(true);
+    }
+  }
+
+  /// 同步期间的空快照不代表待办消失。正在看的会话有新请求时，留在这里。
+  void _trackPending(bool pending, bool synchronized) {
+    if (synchronized && pending) _seenPending = true;
+    if (widget.triage == null || _advancing) return;
+    if (!synchronized ||
+        pending ||
+        !_seenPending ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      _next?.cancel();
+      _next = null;
+      return;
+    }
+    _next ??= Timer(const Duration(milliseconds: 700), () {
+      _next = null;
+      _goNext(automatic: true);
+    });
+  }
+
+  void _goNext({bool automatic = false}) {
     final triage = widget.triage;
-    if (triage == null || !mounted) return;
+    if (triage == null ||
+        !mounted ||
+        _advancing ||
+        !_session!.synchronized ||
+        _draft.removed ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final pending = objList(_session!.view.snapshot?['pending']).isNotEmpty;
+    if (automatic && pending) return;
+    if (pending) triage.deferred.add(widget.sessionId);
+    _next?.cancel();
+    _advancing = true;
     final lists = AppScope.read(context).lists.get(widget.deviceId);
     final next = triage.next(widget.sessionId, lists.sessions);
     if (next != null) {
@@ -199,30 +303,98 @@ class _SessionScreenState extends State<SessionScreen> {
         triage: triage,
       );
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(L('都处理完了', 'All caught up'))));
-      Navigator.of(context).maybePop();
+      openTriage(context, widget.deviceId, finished: triage);
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _next?.cancel();
     _session?.dispose();
+    _reading.dispose();
     _scroll.dispose();
-    _draft.dispose();
-    _images.dispose();
+    _drafts.close(_draft);
     _side.dispose();
     _prs?.dispose();
     _reviews?.dispose();
     super.dispose();
   }
 
-  void _toBottom() => _scroll.animateTo(
-    0,
-    duration: const Duration(milliseconds: 250),
-    curve: Curves.easeOut,
-  );
+  Future<void> _toBottom() async {
+    _reading.cancel();
+    _draft.reading = null;
+    if (_scroll.hasClients) {
+      await _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  Future<void> _toPrompt(ReplyPrompt prompt) async {
+    await _toBottom();
+    if (!mounted || !_scroll.hasClients || _scroll.offset > 1) return;
+    final session = _session!;
+    final child = _promptKey.currentContext?.findRenderObject();
+    if (child == null ||
+        !child.attached ||
+        !session.synchronized ||
+        findReplyPrompt(
+              session.view.items,
+              session.view.snapshot!,
+              _draft.replies.dismissed,
+            )?.identity !=
+            prompt.identity) {
+      return;
+    }
+    // 倒序列表中长卡片的题干在远端，直接滚到 0 只能看到提交按钮。
+    await _scroll.position.ensureVisible(child, alignment: 1);
+  }
+
+  Future<void> _send(
+    String text,
+    List<Attachment> images, {
+    bool fromDraft = true,
+  }) async {
+    final state = await _actions.send(
+      text,
+      images,
+      fromDraft ? _draft.attempts : _draft.replies.attempts,
+    );
+    _draft.showReceipt(state.message);
+    if (!mounted || _draft.removed) return;
+    // 发了新消息，电脑上的回退不能再撤销。
+    if (_rewound != null) setState(() => _rewound = null);
+    _toBottom();
+  }
+
+  Future<void> _reply(ReplyPrompt prompt, int generation, String text) async {
+    final session = _session!;
+    final memory = _draft.replies;
+    final snapshot = session.view.snapshot;
+    if (!_actions.canAct ||
+        generation != session.generation ||
+        snapshot == null ||
+        memory.sending ||
+        findReplyPrompt(
+              session.view.items,
+              snapshot,
+              memory.dismissed,
+            )?.identity !=
+            prompt.identity) {
+      throw const LinkNotReady();
+    }
+    memory.begin(prompt);
+    var received = false;
+    try {
+      await _send(text, const [], fromDraft: false);
+      received = true;
+    } finally {
+      if (!_draft.removed) memory.finish(received: received);
+    }
+  }
 
   Future<void> _retry(String noticeId) async {
     if (_retrying) return;
@@ -239,8 +411,23 @@ class _SessionScreenState extends State<SessionScreen> {
     }
   }
 
+  void _withdraw(String queueId, String text) {
+    if (!mounted || _draft.removed) return;
+    final original = _draft.attempts.matches(queueId);
+    if (original) _draft.attempts.clear();
+    if (_draft.replies.attempts.matches(queueId)) {
+      _draft.replies.attempts.clear();
+    }
+    // 回执丢失时原文仍在输入框里，不重复追加。
+    if (text.isNotEmpty && !(original && _draft.text.trim() == text)) {
+      _recall(text);
+    }
+    setState(() {});
+  }
+
   /// 撤回的文字放回输入框：输入框里已经有字就接在后面
   void _recall(String text) {
+    if (!mounted || _draft.removed) return;
     final now = _draft.text;
     _draft.text = now.trim().isEmpty ? text : '$now\n$text';
     _draft.selection = TextSelection.collapsed(offset: _draft.text.length);
@@ -270,7 +457,10 @@ class _SessionScreenState extends State<SessionScreen> {
   Future<void> _edit(Item item) async {
     try {
       final r = await _actions.rewind(item.id);
-      if (!mounted) return;
+      if (!mounted || _draft.removed) return;
+      // 回退后再发相同内容也是新的一轮，旧回执不能影响这次编辑或撤销。
+      _draft.attempts.clear();
+      _draft.replies.attempts.clear();
       final before = _draft.text;
       _recall(r.text);
       final images = _images.restore(r.attachments);
@@ -299,6 +489,7 @@ class _SessionScreenState extends State<SessionScreen> {
     setState(() => _undoing = true);
     try {
       await _actions.undoRewind();
+      if (!mounted || _draft.removed) return;
       if (_draft.text == rewound.text) {
         _draft.text = rewound.before;
         _draft.selection = TextSelection.collapsed(offset: _draft.text.length);
@@ -320,15 +511,45 @@ class _SessionScreenState extends State<SessionScreen> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final services = AppScope.of(context);
-    final state = services.connections.state(widget.deviceId);
     final session = _session!;
     // 宽 ≥ 1280：工具放右边栏（窄下来时不显示，再打开的工具整页推进去）
     final wide = sidePanelFits(context);
-    final tool = wide ? _tool : null;
+    // 侧栏销毁后不能用默认的项目目录重建原本只读的会话副本。
+    if (_tool != null &&
+        (!wide || _toolDevice != services.connections.active?.deviceId)) {
+      _tool = null;
+      _toolNav = null;
+    }
+    final tool = _tool;
     final screen = ListenableBuilder(
-      listenable: Listenable.merge([session, services.lists]),
+      listenable: Listenable.merge([
+        session,
+        services.lists,
+        _reading,
+        _draft.replies,
+      ]),
       builder: (context, _) {
-        final snapshot = session.view.snapshot;
+        final state = services.connections.state(widget.deviceId);
+        if (_draft.removed) {
+          return AppScreen(
+            leading: RoundIconButton(
+              icon: Icons.arrow_back,
+              tooltip: L('返回', 'Back'),
+              onPressed: () => Navigator.maybePop(context),
+            ),
+            body: Center(
+              child: Text(L('会话或配对已移除', 'Conversation or pairing removed')),
+            ),
+          );
+        }
+        final snapshot = session.synchronized ? session.view.snapshot : null;
+        final narrow = MediaQuery.sizeOf(context).width < 380;
+        if (state == LinkState.ready) {
+          _canDraft = _actions.link?.hello?.access == 'act';
+        } else if (!session.previewing) {
+          _canDraft = false;
+        }
+        final generation = session.generation;
         final record = obj(snapshot?['record']);
         final lists = services.lists.get(widget.deviceId);
         // 这个会话的项目（工具作用于它；对话类会话不是项目，没有工具）
@@ -346,7 +567,8 @@ class _SessionScreenState extends State<SessionScreen> {
             ? truthy(snapshot['turnId'])
             : summary?.state == 'running' || summary?.state == 'starting';
         // 一轮说完、后台子智能体还在跑（§17）：输入框上面一条，不算「做完了」
-        final agents = backgroundAgents(snapshot);
+        final items = session.visibleItems;
+        final agents = agentTasks(snapshot, items);
         final bgCount = snapshot != null
             ? (snapshot['background'] as num?)?.toInt() ?? 0
             : summary?.background ?? 0;
@@ -354,26 +576,49 @@ class _SessionScreenState extends State<SessionScreen> {
         final pending = pendingList.isEmpty
             ? null
             : Approval(pendingList.first);
-        final canAct = state == LinkState.ready && _actions.canAct;
-        if (pending != null && !_seenPending) _seenPending = true;
-        // 逐个处理：这个会话等你的都答完了，停一下让人看到卡片收起，再去下一个
-        if (widget.triage != null && _seenPending && pending == null) {
-          _next ??= Timer(const Duration(milliseconds: 700), _goNext);
-        }
+        final canAct = _actions.canAct;
+        final notifiedPending = widget.noticeRequest == null
+            ? pending != null
+            : pendingList.any((p) => p['requestId'] == widget.noticeRequest);
+        _trackPending(
+          widget.triage == null ? notifiedPending : pending != null,
+          session.synchronized,
+        );
         final position = widget.triage?.position(widget.sessionId);
         // 点通知进来，但快照到了也没见过待审批：已经在电脑上处理了
         final handledElsewhere =
             (widget.notified || widget.triage != null) &&
-            snapshot != null &&
-            pending == null &&
+            session.synchronized &&
+            !notifiedPending &&
             !_seenPending;
-        final items = session.view.items;
+        final parallel =
+            session.synchronized && (agents.isNotEmpty || bgCount > 0)
+            ? BackgroundStrip(
+                session: session,
+                agents: agents,
+                count: bgCount,
+                compact: running || pending != null,
+                onLocate: _reading.locate,
+              )
+            : null;
+        final prompt = snapshot == null
+            ? null
+            : findReplyPrompt(items, snapshot, _draft.replies.dismissed);
+        if (session.synchronized) _reading.promptChanged(prompt?.identity);
+        _reading.sync();
         // 内容不满一屏时列表滑不动，滑动触发不了「加载更早的」：自己接着取，直到填满或没有更早的
-        if (session.view.before != null &&
+        if (session.synchronized &&
+            _reading.autoPaging &&
+            session.view.before != null &&
             !session.loadingOlder &&
             !session.olderFailed) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || !_scroll.hasClients) return;
+            if (!mounted ||
+                !_scroll.hasClients ||
+                !_reading.autoPaging ||
+                generation != session.generation) {
+              return;
+            }
             final p = _scroll.position;
             if (p.pixels > p.maxScrollExtent - 400) session.loadOlder();
           });
@@ -423,7 +668,11 @@ class _SessionScreenState extends State<SessionScreen> {
         ].join(' · ');
 
         return AppScreen(
-          drawer: AppDrawer(currentSessionId: widget.sessionId),
+          drawer: AppDrawer(
+            currentSessionId: widget.sessionId,
+            currentDeviceId: widget.deviceId,
+          ),
+          title: snapshot == null ? summary?.title : null,
           side: tool == null
               ? null
               : Navigator(
@@ -440,7 +689,7 @@ class _SessionScreenState extends State<SessionScreen> {
             ),
           ),
           center: snapshot == null
-              ? const SizedBox()
+              ? null
               : Row(
                   children: [
                     const SizedBox(width: 4),
@@ -475,6 +724,7 @@ class _SessionScreenState extends State<SessionScreen> {
                                   widget.deviceId,
                                   project,
                                   id,
+                                  sessionId: widget.sessionId,
                                   showSide: wide ? _showTool : null,
                                 ),
                         ),
@@ -526,7 +776,7 @@ class _SessionScreenState extends State<SessionScreen> {
                     ),
                     const SizedBox(width: 6),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 150),
+                      constraints: BoxConstraints(maxWidth: narrow ? 114 : 150),
                       child: _Capsule(
                         fill: false,
                         onTap: () => showPanel<void>(
@@ -546,8 +796,7 @@ class _SessionScreenState extends State<SessionScreen> {
                               color: c.accentText,
                             ),
                             const SizedBox(width: 4),
-                            // 放不下时先截模型名，强度始终露出
-                            ..._modelChip(record, c),
+                            ..._modelChip(record, c, narrow: narrow),
                             if (record['fast'] == true)
                               Icon(Icons.bolt, size: 15, color: c.warn),
                             Icon(
@@ -580,99 +829,138 @@ class _SessionScreenState extends State<SessionScreen> {
               describe: imageError,
               child: Column(
                 children: [
-                  PrBar(
-                    prs: _prs!,
-                    onOpen: (pr) => openPr(
-                      context,
-                      prs: _prs!,
+                  if (!session.synchronized)
+                    _SyncStatus(session: session, state: state),
+                  if (pending == null)
+                    SendStatusBar(
+                      draft: _draft,
                       actions: _actions,
-                      url: pr.url,
-                      running: running,
+                      session: session,
+                      onConfirmed: () {
+                        if (_rewound != null) setState(() => _rewound = null);
+                      },
                     ),
-                  ),
+                  if (session.synchronized && _reading.status != null)
+                    _LocateBar(position: _reading),
+                  if (session.synchronized)
+                    PrBar(
+                      prs: _prs!,
+                      onOpen: (pr) => openPr(
+                        context,
+                        prs: _prs!,
+                        actions: _actions,
+                        url: pr.url,
+                        running: running,
+                      ),
+                    ),
                   Expanded(
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: SelectionArea(
-                            child: CustomScrollView(
-                              controller: _scroll,
-                              reverse: true,
-                              slivers: [
-                                SliverPadding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    12,
-                                    16,
-                                    16,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: _reading.onScroll,
+                            child: SelectionArea(
+                              child: CustomScrollView(
+                                controller: _scroll,
+                                reverse: true,
+                                slivers: [
+                                  SliverPadding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      12,
+                                      16,
+                                      16,
+                                    ),
+                                    sliver: SliverList.list(
+                                      key: _reading.listKey,
+                                      children: [
+                                        if (snapshot != null)
+                                          QueuedMessages(
+                                            snapshot: snapshot,
+                                            actions: _actions,
+                                            canAct: canAct,
+                                            onRecall: _withdraw,
+                                          ),
+                                        if (prompt != null)
+                                          KeyedSubtree(
+                                            key: _promptKey,
+                                            child: ReplyCard(
+                                              key: ValueKey(prompt.identity),
+                                              prompt: prompt,
+                                              memory: _draft.replies,
+                                              canAct: canAct,
+                                              running: running,
+                                              onSkip: () => _draft.replies
+                                                  .dismiss(prompt),
+                                              onSend: (text) => _reply(
+                                                prompt,
+                                                generation,
+                                                text,
+                                              ),
+                                            ),
+                                          ),
+                                        if (running &&
+                                            pending == null &&
+                                            items.isNotEmpty &&
+                                            items.last.kind == 'user')
+                                          const _Thinking(),
+                                        for (final e in entries.reversed)
+                                          // 按条目 id 认：新消息插在前面时，缩略图、展开状态不跑到别的条目上
+                                          EntryView(
+                                            e,
+                                            key: ValueKey(entryKey(e)),
+                                            context: turn,
+                                            session: session,
+                                            highlightId: _reading.highlightId,
+                                            highlightKey:
+                                                _reading.highlightId != null &&
+                                                    entryContains(
+                                                      e,
+                                                      _reading.highlightId!,
+                                                    )
+                                                ? _reading.highlightKey
+                                                : null,
+                                          ),
+                                        if (session.loadingOlder)
+                                          const Padding(
+                                            padding: EdgeInsets.all(16),
+                                            child: Center(
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            ),
+                                          ),
+                                        if ((session.olderFailed ||
+                                                _reading.manualPaging) &&
+                                            _reading.status == null &&
+                                            session.view.before != null &&
+                                            !session.loadingOlder)
+                                          Center(
+                                            child: TextButton(
+                                              onPressed: _reading.loadEarlier,
+                                              child: Text(
+                                                L('加载更早的', 'Load earlier'),
+                                              ),
+                                            ),
+                                          ),
+                                        if (session.synchronized &&
+                                            session.error != null)
+                                          _Banner(session.error!),
+                                        if (_retryError != null)
+                                          _Banner(_retryError!),
+                                      ],
+                                    ),
                                   ),
-                                  sliver: SliverList.list(
-                                    children: [
-                                      if (snapshot != null)
-                                        QueuedMessages(
-                                          snapshot: snapshot,
-                                          actions: _actions,
-                                          canAct: canAct,
-                                          onRecall: _recall,
-                                        ),
-                                      if (running &&
-                                          pending == null &&
-                                          items.isNotEmpty &&
-                                          items.last.kind == 'user')
-                                        const _Thinking(),
-                                      for (final e in entries.reversed)
-                                        // 按条目 id 认：新消息插在前面时，缩略图、展开状态不跑到别的条目上
-                                        EntryView(
-                                          e,
-                                          key: ValueKey(entryKey(e)),
-                                          context: turn,
-                                        ),
-                                      if (session.loadingOlder)
-                                        const Padding(
-                                          padding: EdgeInsets.all(16),
-                                          child: Center(
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          ),
-                                        ),
-                                      if (session.olderFailed &&
-                                          session.view.before != null &&
-                                          !session.loadingOlder)
-                                        Center(
-                                          child: TextButton(
-                                            onPressed: session.loadOlder,
-                                            child: Text(
-                                              L('加载更早的', 'Load earlier'),
-                                            ),
-                                          ),
-                                        ),
-                                      if (snapshot == null &&
-                                          session.error == null &&
-                                          state == LinkState.ready)
-                                        const Padding(
-                                          padding: EdgeInsets.all(48),
-                                          child: Center(
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          ),
-                                        ),
-                                      if (session.error != null)
-                                        _Banner(session.error!),
-                                      if (_retryError != null)
-                                        _Banner(_retryError!),
-                                      if (state != LinkState.ready)
-                                        StateBanner(
-                                          deviceId: widget.deviceId,
-                                          state: state,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
+                        ),
+                        Positioned(
+                          top: 8,
+                          left: 16,
+                          right: 16,
+                          child: SendFeedback(draft: _draft),
                         ),
                         Positioned(
                           right: 16,
@@ -682,11 +970,24 @@ class _SessionScreenState extends State<SessionScreen> {
                             duration: const Duration(milliseconds: 150),
                             child: IgnorePointer(
                               ignoring: _atBottom,
-                              child: RoundIconButton(
-                                icon: Icons.arrow_downward,
-                                tooltip: L('回到最新', 'Jump to latest'),
-                                onPressed: _toBottom,
-                              ),
+                              child: prompt == null
+                                  ? RoundIconButton(
+                                      icon: Icons.arrow_downward,
+                                      tooltip: L('回到最新', 'Jump to latest'),
+                                      onPressed: _toBottom,
+                                    )
+                                  : FilledButton.icon(
+                                      icon: const Icon(
+                                        Icons.arrow_downward,
+                                        size: 18,
+                                      ),
+                                      onPressed: () => _toPrompt(prompt),
+                                      label: Text(
+                                        prompt is NextStep
+                                            ? L('查看下一步', 'View next step')
+                                            : L('查看提问', 'View questions'),
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
@@ -697,7 +998,7 @@ class _SessionScreenState extends State<SessionScreen> {
               ),
             ),
           ),
-          bottom: snapshot == null
+          bottom: snapshot == null && !_canDraft
               ? null
               : Column(
                   mainAxisSize: MainAxisSize.min,
@@ -709,61 +1010,85 @@ class _SessionScreenState extends State<SessionScreen> {
                           'This request was already handled on the computer',
                         ),
                       ),
-                    if (position != null)
+                    if (position != null && session.synchronized)
                       _TriageBar(
                         index: position.index,
                         total: position.total,
+                        pending: pending != null,
                         onNext: _goNext,
                       ),
+                    if (pending != null && parallel != null)
+                      Align(alignment: Alignment.centerRight, child: parallel),
                     if (pending != null)
                       ApprovalCard(
-                        key: ValueKey(pending.requestId),
+                        key: ValueKey((generation, pending.requestId)),
                         request: pending,
                         canAct: canAct,
                         more: pendingList.length - 1,
-                        onAnswer: (d) => _actions.answer(pending.requestId, d),
+                        onAnswer: (d) async {
+                          if (generation != session.generation ||
+                              !_actions.canAct ||
+                              !objList(session.view.snapshot?['pending']).any(
+                                (p) => p['requestId'] == pending.requestId,
+                              )) {
+                            throw const LinkNotReady();
+                          }
+                          final batch = widget.triage;
+                          await _actions.answer(pending.requestId, d);
+                          batch?.answered.add(session.sessionId);
+                        },
                         onStop: running ? () => _actions.interrupt() : null,
                         planNote: pending.kind == 'plan'
                             ? planAfterText(record)
                             : null,
                       )
                     else ...[
-                      if (_rewound != null && !running)
+                      if (_rewound != null && !running && canAct)
                         RewindBar(onUndo: _undoRewind, busy: _undoing),
                       Composer(
-                        trailing: ContextRing(
-                          info: objOrNull(snapshot['context']),
-                          canCompact: canAct && !running,
-                          onCompact: _actions.compact,
-                        ),
-                        top: running
-                            ? RunningStrip(items: items)
-                            : agents.isNotEmpty || bgCount > 0
-                            ? BackgroundStrip(agents: agents, count: bgCount)
-                            : null,
+                        trailing: snapshot == null
+                            ? null
+                            : ContextRing(
+                                info: objOrNull(snapshot['context']),
+                                canCompact: canAct && !running,
+                                onCompact: _actions.compact,
+                              ),
+                        top: !session.synchronized
+                            ? null
+                            : running
+                            ? RunningStrip(items: items, trailing: parallel)
+                            : parallel,
                         draft: _draft,
+                        canEdit: _canDraft,
+                        placeholder: session.synchronized && !canAct
+                            ? L('这部手机只能查看', 'View only on this phone')
+                            : null,
                         canAct: canAct,
                         running: running,
                         engineName: engineName(engine),
                         images: _images,
-                        onSend: (text, images) async {
-                          await _actions.send(text, images);
-                          // 发了新消息：电脑上的回退不能再撤销了
-                          if (mounted) setState(() => _rewound = null);
-                          if (mounted) _toBottom();
-                        },
-                        onStop: _actions.interrupt,
+                        onSend: _send,
+                        onStop: session.synchronized
+                            ? _actions.interrupt
+                            : null,
                         // 输入框里已经写的字拿去当描述，开始生成了就清掉
                         onGenerate: () async {
-                          final text = _draft.text;
-                          if (await showImageGen(
-                                context,
-                                _desktop,
-                                widget.sessionId,
-                                text,
-                              ) &&
+                          final revision = _draft.revision;
+                          if (await showImageGen(context, _desktop, (
+                                input,
+                              ) async {
+                                if (generation != session.generation) {
+                                  throw Exception(
+                                    L(
+                                      '连接已更新，请重新打开生成图片面板。',
+                                      'Reopen the image panel after reconnecting.',
+                                    ),
+                                  );
+                                }
+                                await _actions.generateImage(input);
+                              }, _draft.text) &&
                               mounted &&
-                              _draft.text == text) {
+                              _draft.revision == revision) {
                             _draft.clear();
                           }
                         },
@@ -796,7 +1121,7 @@ class _SessionScreenState extends State<SessionScreen> {
 }
 
 /// 模型胶囊里的字：「模型 · 强度」，窄时模型名截断
-List<Widget> _modelChip(Json record, AppColors c) {
+List<Widget> _modelChip(Json record, AppColors c, {required bool narrow}) {
   final chip = modeChip(record);
   final style = TextStyle(
     fontSize: Fs.meta,
@@ -819,26 +1144,37 @@ List<Widget> _modelChip(Json record, AppColors c) {
       const SizedBox(width: 4),
     ],
   ];
-  if (chip.model == null && chip.effort == null) {
-    return [...plan, Text(modelChipText(record), style: style)];
-  }
-  return [
-    ...plan,
-    if (chip.model != null)
+  if (narrow || chip.model == null || chip.effort == null) {
+    return [
+      ...plan,
       Flexible(
         child: Text(
-          chip.model!,
+          modelChipText(record),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: style,
         ),
       ),
-    if (chip.effort != null)
-      Text(
-        chip.model == null ? chip.effort! : ' · ${chip.effort}',
+    ];
+  }
+  return [
+    ...plan,
+    Flexible(
+      child: Text(
+        chip.model!,
         maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: style,
       ),
+    ),
+    Flexible(
+      child: Text(
+        ' · ${chip.effort}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      ),
+    ),
   ];
 }
 
@@ -860,7 +1196,7 @@ class _Capsule extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          height: 40,
+          height: 44,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: fill ? Alignment.centerLeft : null,
           child: child,
@@ -891,15 +1227,129 @@ class _Banner extends StatelessWidget {
   }
 }
 
-/// 逐个处理的进度：小圆点 +「等你处理 2 / 3」+ 下一个
+class _LocateBar extends StatelessWidget {
+  const _LocateBar({required this.position});
+  final ReadingPosition position;
+  @override
+  Widget build(BuildContext context) {
+    final status = position.status!;
+    final message = switch (status) {
+      LocateStatus.looking => L('正在定位原消息…', 'Finding message…'),
+      LocateStatus.paused => L('已向前查找 5 页', 'Checked 5 earlier pages'),
+      LocateStatus.failed => L('定位未完成', 'Could not locate message'),
+      LocateStatus.missing => L('原消息已不可用', 'Original message is unavailable'),
+      LocateStatus.found => L('已定位原消息', 'Message located'),
+    };
+    return ColoredBox(
+      color: context.colors.accentSoft,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  fontSize: Fs.ui,
+                  color: context.colors.accentText,
+                ),
+              ),
+            ),
+            if (status == LocateStatus.paused || status == LocateStatus.failed)
+              TextButton(
+                onPressed: position.resume,
+                child: Text(
+                  status == LocateStatus.failed
+                      ? L('重试', 'Retry')
+                      : L('继续查找', 'Continue'),
+                ),
+              ),
+            IconButton(
+              tooltip: status == LocateStatus.looking
+                  ? L('取消定位', 'Cancel search')
+                  : L('关闭定位', 'Dismiss'),
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: position.cancel,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 状态放在视口顶部，回看较早内容时也能看见。只有新快照可以恢复操作。
+class _SyncStatus extends StatelessWidget {
+  const _SyncStatus({required this.session, required this.state});
+  final SessionController session;
+  final LinkState? state;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final stamp = session.lastSync;
+    final time = stamp == null
+        ? ''
+        : TimeOfDay.fromDateTime(stamp).format(context);
+    final previous = session.previewing
+        ? L(' · 上次同步 $time，正文只读', ' · Read-only since $time')
+        : '';
+    final failed = session.syncFailed;
+    if (state != LinkState.ready) {
+      return StateBanner(
+        deviceId: session.deviceId,
+        state: state,
+        suffix: previous,
+        onDetails: () => openConnectionDetails(context, session.deviceId),
+      );
+    }
+    return Container(
+      color: c.bgSubtle,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          if (!failed) ...[
+            const SizedBox.square(
+              dimension: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Text(
+              failed
+                  ? L('同步失败，请重试', 'Sync failed. Try again.')
+                  : L('正在同步会话…', 'Syncing conversation…') + previous,
+              style: TextStyle(
+                color: failed ? c.danger : c.textSecondary,
+                fontSize: Fs.meta,
+              ),
+            ),
+          ),
+          if (failed)
+            TextButton(onPressed: session.retry, child: Text(L('重试', 'Retry'))),
+          IconButton(
+            tooltip: L('连接详情', 'Connection details'),
+            onPressed: () => openConnectionDetails(context, session.deviceId),
+            icon: const Icon(Icons.info_outline, size: 19),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 进度表示浏览到第几个，不将跳过的任务标为完成。
 class _TriageBar extends StatelessWidget {
   const _TriageBar({
     required this.index,
     required this.total,
+    required this.pending,
     required this.onNext,
   });
   final int index;
   final int total;
+  final bool pending;
   final VoidCallback onNext;
   @override
   Widget build(BuildContext context) {
@@ -913,27 +1363,15 @@ class _TriageBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(
-            L('等你处理', 'Needs you'),
-            style: TextStyle(fontSize: Fs.meta, color: c.textSecondary),
+          Flexible(
+            child: Text(
+              L('等你处理', 'Needs you'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: Fs.meta, color: c.textSecondary),
+            ),
           ),
-          const SizedBox(width: 10),
-          if (total <= 10)
-            for (var i = 0; i < total; i++)
-              Container(
-                width: 6,
-                height: 6,
-                margin: const EdgeInsets.only(right: 4),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: i < index - 1
-                      ? c.statusOnline
-                      : i == index - 1
-                      ? c.notify
-                      : c.borderCard,
-                ),
-              ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 8),
           Text(
             '$index / $total',
             style: TextStyle(fontSize: Fs.meta, color: c.textSecondary),
@@ -941,7 +1379,13 @@ class _TriageBar extends StatelessWidget {
           const Spacer(),
           TextButton(
             onPressed: onNext,
-            child: Text(index < total ? L('下一个', 'Next') : L('完成', 'Done')),
+            child: Text(
+              index < total
+                  ? L('下一个', 'Next')
+                  : pending
+                  ? L('稍后处理', 'Later')
+                  : L('核对待办', 'Check tasks'),
+            ),
           ),
         ],
       ),
@@ -999,8 +1443,9 @@ class _Thinking extends StatelessWidget {
 /// 输入框上方的运行小条：正在跑的那一步（命令、工具、改文件）和计时；没在跑步骤时写「正在思考」「正在请求模型」。
 /// 计时从这一步出现在手机上时开始数（不用电脑的时间，避免两边时钟差）
 class RunningStrip extends StatefulWidget {
-  const RunningStrip({super.key, required this.items});
+  const RunningStrip({super.key, required this.items, this.trailing});
   final List<Item> items;
+  final Widget? trailing;
   @override
   State<RunningStrip> createState() => _RunningStripState();
 }
@@ -1106,6 +1551,7 @@ class _RunningStripState extends State<RunningStrip> {
             time,
             style: TextStyle(fontSize: Fs.meta, color: c.textFaint),
           ),
+          ?widget.trailing,
         ],
       ),
     );

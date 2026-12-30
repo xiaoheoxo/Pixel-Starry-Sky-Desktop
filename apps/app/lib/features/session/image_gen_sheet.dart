@@ -7,6 +7,7 @@ import '../../data/image_gen.dart';
 import '../../data/mode.dart';
 import '../../data/sources.dart' show rateText;
 import '../../i18n/i18n.dart';
+import '../../protocol/json.dart';
 import '../../ui/theme/tokens.dart';
 import '../../ui/theme/type.dart';
 import '../../ui/widgets.dart';
@@ -16,27 +17,24 @@ import 'mode_sheet.dart';
 Future<bool> showImageGen(
   BuildContext context,
   DesktopActions desktop,
-  String sessionId,
+  Future<void> Function(Json) generate,
   String prompt,
 ) async =>
     await showPanel<bool>(
       context,
-      (_) => _ImageGenSheet(
-        desktop: desktop,
-        sessionId: sessionId,
-        prompt: prompt,
-      ),
+      (_) =>
+          _ImageGenSheet(desktop: desktop, generate: generate, prompt: prompt),
     ) ??
     false;
 
 class _ImageGenSheet extends StatefulWidget {
   const _ImageGenSheet({
     required this.desktop,
-    required this.sessionId,
+    required this.generate,
     required this.prompt,
   });
   final DesktopActions desktop;
-  final String sessionId;
+  final Future<void> Function(Json) generate;
   final String prompt;
 
   @override
@@ -94,7 +92,7 @@ class _ImageGenSheetState extends State<_ImageGenSheet> {
       _error = null;
     });
     try {
-      await widget.desktop.generateImage(widget.sessionId, {
+      await widget.generate({
         'groupId': _route,
         'prompt': _prompt.text.trim(),
         'size': _size,

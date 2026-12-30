@@ -1,6 +1,7 @@
 // 旁聊（docs/ui/rewind-fork-sidechat.md §3）：每个会话一串问答，只在内存里；问的时候带上前面已经答完的几问
 import { useSyncExternalStore } from 'react'
 import {
+  sideHistory,
   validateFiles,
   validateImages,
   type FileAttachment,
@@ -33,11 +34,11 @@ let chats: Record<string, SideEntry[]> = {}
 const listeners = new Set<() => void>()
 const EMPTY: SideEntry[] = []
 
-// 会话删掉、归档了：旁聊也丢掉（只在内存里，原来只增不删，docs/perf-audit-2026-10-18.md D7）；正在答的留着
+// 删除或归档时连正在回答的附件一起释放；迟到的回复由 patch 按条目 id 丢弃。
 if (typeof window !== 'undefined')
   window.addEventListener(SESSION_REMOVED_EVENT, event => {
     const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids ?? []
-    const gone = ids.filter(id => chats[id] && !chats[id].some(e => e.pending))
+    const gone = ids.filter(id => chats[id])
     if (!gone.length) return
     chats = { ...chats }
     for (const id of gone) delete chats[id]
@@ -95,7 +96,7 @@ export async function askSide(
   const entries = sideEntries(sessionId)
   if ((!text && !attached.images.length && !attached.files.length) || entries.some(e => e.pending)) return
   const answered = entries.filter(e => e.answer !== null)
-  const history = answered.map(e => ({ question: e.question, answer: e.answer! }))
+  const history = sideHistory(answered)
   const earlier = answered.toReversed()
   const extra: SideExtra = {
     attachments: fitAttachments(

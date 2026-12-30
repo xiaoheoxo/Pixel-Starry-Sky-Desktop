@@ -107,6 +107,7 @@ import { composerWorkspace, folderWorkspace } from './composerWorkspace'
 import { useResumeCommand } from '@/features/resume/useResumeCommand'
 import { parseResumeCommand } from '@/features/resume/model'
 import { openResumePicker } from '@/features/resume/store'
+import { isComposingKey } from './live/approvals/cardKeys'
 import { enterKind, escapeStops } from './escapeStop'
 import { isMac } from '@/features/layout/keybindings'
 import { compactThenRetry } from './live/errorKind'
@@ -1046,7 +1047,11 @@ export function Composer({
 
   // 输入框是 CodeMirror（composerInput/ComposerInput.tsx），这里拿到的是原生键盘事件，先于编辑器自己的按键处理
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.isComposing) return
+    if (isComposingKey(e)) return
+    if (e.key === 'Enter' && e.repeat && !e.shiftKey) {
+      e.preventDefault()
+      return
+    }
     // 优化提示词（docs/ui/prompt-optimize.md）：Ctrl+Shift+E 开始，改写中 Esc 停下
     if (live && optimizer.enabled && (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyE') {
       e.preventDefault()
@@ -1096,8 +1101,7 @@ export function Composer({
       }
     }
     // 回复进行中按 Esc 停止，和停止按钮一样（docs/ui/conversation-ux.md §2.5）
-    const { isComposing, defaultPrevented } = e
-    if (escapeStops({ key: e.key, isComposing, defaultPrevented }, running)) {
+    if (escapeStops(e, running)) {
       e.preventDefault()
       stop()
       return

@@ -1,0 +1,106 @@
+{
+ "generatedBy": "由 packages/protocol/test/app-fixtures.test.ts 生成（node scripts/export-app-fixtures.mjs），不要手改",
+ "cases": [
+  {
+   "question": {
+    "question": "要求",
+    "header": "",
+    "multiSelect": false,
+    "allowOther": true,
+    "options": [
+     {
+      "label": "短期（推荐）",
+      "description": ""
+     },
+     {
+      "label": "长期 (Recommended)",
+      "description": ""
+     }
+    ]
+   },
+   "draft": {
+    "picks": [
+     "短期（推荐）"
+    ],
+    "other": false,
+    "text": ""
+   },
+   "answer": "短期（推荐）",
+   "recommended": {
+    "要求": "短期（推荐）"
+   }
+  },
+  {
+   "question": {
+    "question": "要求",
+    "header": "",
+    "multiSelect": true,
+    "allowOther": true,
+    "options": [
+     {
+      "label": "日志（推荐）",
+      "description": ""
+     },
+     {
+      "label": "设置 (Recommended)",
+      "description": ""
+     }
+    ]
+   },
+   "draft": {
+    "picks": [
+     "日志（推荐）"
+    ],
+    "other": true,
+    "text": "  其他意见  "
+   },
+   "answer": "日志（推荐）, 其他意见",
+   "recommended": {
+    "要求": "日志（推荐）, 设置 (Recommended)"
+   }
+  },
+  {
+   "question": {
+    "question": "要求",
+    "header": "",
+    "multiSelect": true,
+    "allowOther": true,
+    "options": [
+     {
+      "label": "日志",
+      "description": ""
+     },
+     {
+      "label": "设置",
+      "description": ""
+     }
+    ]
+   },
+   "draft": {
+    "picks": [
+     "设置"
+    ],
+    "other": true,
+    "text": "  "
+   },
+   "answer": null,
+   "recommended": null
+  },
+  {
+   "question": {
+    "question": "要求",
+    "header": "",
+    "multiSelect": false,
+    "allowOther": true,
+    "options": []
+   },
+   "draft": {
+    "picks": [],
+    "other": false,
+    "text": " 中文 "
+   },
+   "answer": "中文",
+   "recommended": null
+  }
+ ]
+}

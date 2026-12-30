@@ -1,7 +1,7 @@
 // 设置（docs/mobile-app.md §8.2、§8.4）：电脑（切换、在手机上删掉、添加）、通用（外观、语言）、
 // 提醒（通知、后台保持连接）、安全（面容 / 指纹锁、电脑和本机指纹）、反馈（问题与建议，有新回复时红点）、页脚版本号。
-import 'dart:io';
-
+import 'alerts_section.dart';
+import 'connection_details.dart';
 import 'update_banner.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -48,7 +48,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen>
     with WidgetsBindingObserver {
-  bool? _notify;
   bool? _canLock;
 
   @override
@@ -64,22 +63,15 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.dispose();
   }
 
-  // 从系统设置回来时重新看一次通知权限
+  // 从系统设置回来时重新看一次手机锁
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
   Future<void> _refresh() async {
-    final s = AppScope.read(context);
-    final notify = await s.notifier.enabled().catchError((Object _) => false);
     final canLock = await canAuthenticate();
-    if (mounted) {
-      setState(() {
-        _notify = notify;
-        _canLock = canLock;
-      });
-    }
+    if (mounted) setState(() => _canLock = canLock);
   }
 
   /// 底部面板里选一项（外观、语言）
@@ -133,19 +125,27 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _computerMenu(Pairing p) {
-    showPanel<void>(context, (context) {
-      final c = context.colors;
-      return Padding(
+    showPanel<void>(context, (panel) {
+      final c = panel.colors;
+      return SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Section(
           title: p.desktopName,
           children: [
             ListRow(
+              title: L('连接详情', 'Connection details'),
+              leading: Icon(Icons.route_outlined, color: c.textMuted),
+              onTap: () {
+                Navigator.of(panel).pop();
+                openConnectionDetails(context, p.deviceId);
+              },
+            ),
+            ListRow(
               title: L('在手机上删掉', 'Remove from this phone'),
               danger: true,
               leading: Icon(Icons.delete_outline, color: c.danger),
               onTap: () {
-                Navigator.of(context).pop();
+                Navigator.of(panel).pop();
                 _forget(p);
               },
             ),
@@ -227,51 +227,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ],
               ),
               const SizedBox(height: 8),
-              Section(
-                title: L('提醒', 'Alerts'),
-                children: [
-                  ListRow(
-                    leading: Icon(
-                      Icons.notifications_outlined,
-                      color: c.textMuted,
-                    ),
-                    title: L('通知', 'Notifications'),
-                    subtitle: _notify == null
-                        ? null
-                        : _notify!
-                        ? L(
-                            '已允许：任务等你处理、完成、出错时提醒',
-                            'On: alerts when a task needs you, finishes, or fails',
-                          )
-                        : L('没有允许，点这里打开', 'Off. Tap to allow'),
-                    trailing: _notify == true
-                        ? Icon(Icons.check, color: c.statusOnline)
-                        : null,
-                    onTap: _notify == true
-                        ? null
-                        : () async {
-                            await s.notifier.requestPermission();
-                            _refresh();
-                          },
-                  ),
-                  if (Platform.isAndroid)
-                    SwitchListTile(
-                      value: s.settings.keepAlive,
-                      onChanged: s.settings.setKeepAlive,
-                      title: Text(
-                        L('切到后台时保持连接', 'Stay connected in the background'),
-                        style: TextStyle(fontSize: Fs.prose, color: c.text),
-                      ),
-                      subtitle: Text(
-                        L(
-                          '通知栏会常驻一条「已连上」。关掉后切到后台一会儿就断开，收不到提醒',
-                          'Shows an ongoing “Connected” notification. When off, the connection drops soon after you leave and alerts stop.',
-                        ),
-                        style: TextStyle(fontSize: Fs.meta, color: c.textMuted),
-                      ),
-                    ),
-                ],
-              ),
+              const AlertsSection(),
               const SizedBox(height: 8),
               Section(
                 title: L('安全', 'Security'),
@@ -367,15 +323,27 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                       onTap: () => openFeedback(context, active.deviceId),
                     ),
-                  // 连接线路（§20）：只显示现在走哪档、最近一次为什么换，不给手动选
-                  ListenableBuilder(
-                    listenable: appRoute,
-                    builder: (context, _) => ListRow(
+                  if (active != null)
+                    ListRow(
                       leading: Icon(Icons.route_outlined, color: c.textMuted),
-                      title: L('线路', 'Route'),
-                      subtitle: routeSummary(appRoute),
+                      title: L('连接详情', 'Connection details'),
+                      subtitle: L(
+                        '${active.desktopName} · 线路与同步',
+                        '${active.desktopName} · Route and sync',
+                      ),
+                      onTap: () =>
+                          openConnectionDetails(context, active.deviceId),
                     ),
-                  ),
+                  // 主站优先线路不适用于自定义地址或跟随的节点，已连上的电脑也可能仍在用旧线路。
+                  if (active != null && isOfficialHost(active.relayUrl.host))
+                    ListenableBuilder(
+                      listenable: appRoute,
+                      builder: (context, _) => ListRow(
+                        leading: Icon(Icons.swap_vert, color: c.textMuted),
+                        title: L('主站优先线路', 'Preferred server route'),
+                        subtitle: routeSummary(appRoute),
+                      ),
+                    ),
                   // 手机日志（§19）：没配对也能看（配对失败也记在这里）
                   ListRow(
                     leading: Icon(
@@ -445,7 +413,7 @@ class _ComputerRow extends StatelessWidget {
   }
 }
 
-/// 设置页「线路」一行的说明：现在走哪档；换过时带上时间和原因（原因是中文日志文字，英文界面只显示档位）
+/// 只显示下一次连接主站的优先线路和切换时间。换档原因见日志，避免展示原始网络错误。
 String routeSummary(RouteState route) {
   final tier = switch (route.current) {
     RouteTier.cdn => L('CDN', 'CDN'),
@@ -453,11 +421,13 @@ String routeSummary(RouteState route) {
     RouteTier.ip => L('IP 直连', 'Direct IP'),
   };
   final at = route.changedAt;
-  final why = route.reason;
-  if (at == null || why == null) {
-    return L('现在走 $tier（自动）', 'Using $tier (automatic)');
+  if (at == null) {
+    return L('$tier（自动）', '$tier (automatic)');
   }
   final hm =
       '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-  return L('现在走 $tier · $hm 换的：$why', 'Using $tier · switched at $hm');
+  return L(
+    '$tier · $hm 自动切换，原因见日志',
+    '$tier · Switched at $hm. See log for details.',
+  );
 }

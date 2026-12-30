@@ -26,6 +26,7 @@ import '../session/session_menu.dart';
 import '../settings/settings_screen.dart';
 import '../tools/tools.dart';
 import '../session/session_screen.dart';
+import 'content_search.dart';
 
 enum DrawerTab { projects, recent }
 
@@ -39,7 +40,8 @@ void closeDrawer(BuildContext context) {
 DrawerTab _tab = DrawerTab.projects;
 
 class AppDrawer extends StatefulWidget {
-  const AppDrawer({super.key, this.currentSessionId});
+  const AppDrawer({super.key, this.currentSessionId, this.currentDeviceId});
+  final String? currentDeviceId;
 
   /// 正在看的会话（高亮）
   final String? currentSessionId;
@@ -58,9 +60,12 @@ class _AppDrawerState extends State<AppDrawer> {
     super.dispose();
   }
 
+  String? _current(String deviceId) =>
+      widget.currentDeviceId == deviceId ? widget.currentSessionId : null;
+
   void _open(String deviceId, SessionSummary s) {
     closeDrawer(context);
-    if (s.id == widget.currentSessionId) return;
+    if (s.id == _current(deviceId)) return;
     // 从一个会话切到另一个：换掉当前页，不一层层叠起来
     openSession(
       context,
@@ -194,6 +199,20 @@ class _AppDrawerState extends State<AppDrawer> {
                         size: 20,
                       ),
                       hintText: L('搜索会话', 'Search sessions'),
+                      suffixIcon: active == null
+                          ? null
+                          : TextButton(
+                              onPressed: () {
+                                FocusScope.of(context).unfocus();
+                                closeDrawer(context);
+                                openContentSearch(
+                                  context,
+                                  active.deviceId,
+                                  _search.text,
+                                );
+                              },
+                              child: Text(L('搜内容', 'Content')),
+                            ),
                       filled: true,
                       fillColor: c.bgSubtle,
                       border: OutlineInputBorder(
@@ -239,7 +258,7 @@ class _AppDrawerState extends State<AppDrawer> {
                       showToolPicker(
                         context,
                         active.deviceId,
-                        openSession: widget.currentSessionId,
+                        openSession: _current(active.deviceId),
                       );
                     },
                   ),
@@ -300,7 +319,7 @@ class _AppDrawerState extends State<AppDrawer> {
           SessionRow(
             session: s,
             projectName: nameOf(s),
-            selected: s.id == widget.currentSessionId,
+            selected: s.id == _current(deviceId),
             onTap: () => _open(deviceId, s),
             onLongPress: () => _menu(deviceId, s),
           ),
@@ -388,7 +407,7 @@ class _AppDrawerState extends State<AppDrawer> {
             for (final s in g.sessions)
               SessionRow(
                 session: s,
-                selected: s.id == widget.currentSessionId,
+                selected: s.id == _current(deviceId),
                 onTap: () => _open(deviceId, s),
                 onLongPress: () => _menu(deviceId, s),
               ),

@@ -1,9 +1,13 @@
 // 在后台时（docs/mobile-app.md §8.2）：安卓起前台服务保持连接；连接还在时自己比较会话列表，有任务等你处理 / 完成 / 出错
-// 就弹本机提醒（规则同电脑推送，每台电脑攒 2 秒合成一条）。回到前台时停掉服务、攒着的不提醒了。
+// 就弹本机提醒（每台电脑攒 2 秒，同类合成一条）。回到前台时停掉服务、攒着的不提醒了。
 // iOS 切到后台后很快被系统挂起，这里基本收不到；锁屏提醒要靠 A3b 的系统推送。
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../connection/connections.dart';
+import '../connection/desktop_link.dart';
+import '../connection/pairing.dart';
 import '../data/channels.dart';
 import '../data/desktop_lists.dart';
 import '../data/notify.dart';
@@ -16,7 +20,10 @@ import '../platform/notifier.dart';
 import 'log.dart';
 import 'settings.dart';
 
-class BackgroundWatcher {
+/// 最近一次离开 App 时的保活请求结果，不能据此推断电脑还在线。
+enum BackgroundStart { none, disabled, unpaired, starting, started, failed }
+
+class BackgroundWatcher extends ChangeNotifier {
   BackgroundWatcher({
     required this.notifier,
     required this.settings,
@@ -34,8 +41,14 @@ class BackgroundWatcher {
   bool _foreground = true;
   final _prev = <String, List<SessionSummary>>{};
   final _pending = <String, ({NotifySessions sessions, Timer timer})>{};
+  final _checking = <String, Object>{};
+  final _lastConnections = <String, LinkState?>{};
+  BackgroundStart _lastStart = BackgroundStart.none;
+  int _attempt = 0;
 
   bool get foreground => _foreground;
+  BackgroundStart get lastStart => _lastStart;
+  LinkState? lastConnection(String id) => _lastConnections[id];
 
   /// 电脑给的新列表（缓存读出来的不算：fromDesktop 为 false 时只记下，不比较）
   void update(
@@ -47,7 +60,8 @@ class BackgroundWatcher {
     _prev[device] = sessions;
     if (!fromDesktop || _foreground) return;
     final changes = notifyChanges(prev, sessions);
-    if (notifyPayload(changes) == null) return;
+    if (changes.values.every((ids) => ids.isEmpty)) return;
+    if (changes[NotifyKind.waiting]!.isNotEmpty) _checking.remove(device);
     final pending = _pending[device];
     if (pending != null) {
       mergeNotify(pending.sessions, changes);
@@ -57,8 +71,19 @@ class BackgroundWatcher {
       sessions: changes,
       timer: Timer(delay, () {
         final p = _pending.remove(device);
-        final payload = p == null ? null : notifyPayload(p.sessions);
-        if (payload != null && !_foreground) _show(payload, device);
+        if (p == null || _foreground) return;
+        // 旧通知会被这条替换。还有新待办时，带上电脑列表里仍在等的旧待办，
+        // 让汇总数量和点开后「逐个处理」的范围一致。攒批期间已处理的跳过。
+        final added = p.sessions[NotifyKind.waiting]!;
+        if (added.isNotEmpty) {
+          final waiting = waitingIds(_prev[device]!);
+          p.sessions[NotifyKind.waiting] = waiting.any(added.contains)
+              ? waiting.toSet()
+              : {};
+        }
+        for (final payload in notifyPayloads(p.sessions)) {
+          unawaited(_show(payload, device));
+        }
       }),
     );
   }
@@ -66,8 +91,15 @@ class BackgroundWatcher {
   Future<void> _show(NotifyPayload payload, String device) async {
     final session = payload.session, find = approvalFor;
     if (payload.kind == NotifyKind.waiting && session != null && find != null) {
+      final check = _checking[device] = Object();
       payload = payload.withApproval(await find(device, session));
-      if (_foreground) return;
+      if (_foreground || _checking[device] != check) return;
+      _checking.remove(device);
+      if (!_prev[device]!.any(
+        (s) => s.id == session && s.state == 'waiting' && !s.archived,
+      )) {
+        return;
+      }
     }
     await notifier
         .show(payload, device, unlockFirst: settings.lock)
@@ -125,6 +157,9 @@ class BackgroundWatcher {
 
   /// 忘掉的电脑
   void forget(String device) {
+    _seen.remove(device);
+    _checking.remove(device);
+    _lastConnections.remove(device);
     _prev.remove(device);
     _inbox.remove(device);
     _needs.remove(device);
@@ -140,25 +175,44 @@ class BackgroundWatcher {
         p.timer.cancel();
       }
       _pending.clear();
+      _checking.clear();
       notifier.keepAlive(null).catchError((Object _) => false);
-    } else if (keepAliveText != null) {
-      // 记下切到后台时保活开没开成：回来时发现断线，据此判断是系统掐的还是保活没开（docs/mobile-app.md §23）
-      if (!settings.keepAlive) {
-        appLog.info('后台', '切到后台；「后台保持连接」关着，系统可能会断开连接');
-        return;
-      }
-      notifier.keepAlive(keepAliveText).then(
-        (on) {
-          if (on) appLog.info('后台', '切到后台，已开保持连接');
-        },
-        onError: (Object e) =>
-            appLog.warn('后台', '切到后台，保持连接没开成：${'$e'.split('\n').first}'),
-      );
+      return;
     }
+    final attempt = ++_attempt;
+    _lastConnections.clear();
+    _rememberConnections?.call();
+    if (keepAliveText == null) {
+      _lastStart = BackgroundStart.unpaired;
+    } else if (!settings.keepAlive) {
+      _lastStart = BackgroundStart.disabled;
+      appLog.info('后台', '切到后台；「后台保持连接」关着，系统可能会断开连接');
+    } else {
+      _lastStart = BackgroundStart.starting;
+      unawaited(_start(attempt, keepAliveText));
+    }
+    notifyListeners();
   }
+
+  Future<void> _start(int attempt, String text) async {
+    var started = false;
+    try {
+      started = await notifier.keepAlive(text);
+      if (started) appLog.info('后台', '切到后台，已开保持连接');
+    } catch (e) {
+      appLog.warn('后台', '切到后台，保持连接没开成：${'$e'.split('\n').first}');
+    }
+    if (attempt != _attempt) return;
+    _lastStart = started ? BackgroundStart.started : BackgroundStart.failed;
+    notifyListeners();
+  }
+
+  VoidCallback? _rememberConnections;
+  VoidCallback? _detach;
 
   /// 接上 App 的连接和列表
   void attach(Connections connections, DesktopLists lists) {
+    _detach?.call();
     approvalFor ??= (device, session) {
       final s = lists.get(device).sessions.where((s) => s.id == session);
       return quickApprovalFor(
@@ -168,12 +222,34 @@ class BackgroundWatcher {
         sessionTitle: s.isEmpty ? '' : taskTitle(s.first),
       );
     };
-    void sync() {
-      final keep = {for (final p in connections.pairings) p.deviceId};
-      for (final id in [..._prev.keys]) {
-        if (!keep.contains(id)) forget(id);
+    Map<String, String> devices = const {};
+    void remember() {
+      if (!_foreground) {
+        for (final id in devices.keys) {
+          _lastConnections[id] = connections.state(id);
+        }
       }
-      for (final id in keep) {
+    }
+
+    _rememberConnections = remember;
+    void syncDevices() {
+      final next = {
+        for (final p in connections.pairings)
+          if (p.status == PairingStatus.paired) p.deviceId: p.desktopName,
+      };
+      if (!mapEquals(next, devices)) {
+        for (final id in devices.keys) {
+          if (!next.containsKey(id)) forget(id);
+        }
+        devices = next;
+        notifier.setDevices(devices);
+      }
+      remember();
+    }
+
+    void sync() {
+      syncDevices();
+      for (final id in devices.keys) {
         final data = lists.get(id);
         if (!data.loaded) continue;
         if (identical(_seen[id], data)) continue;
@@ -183,6 +259,11 @@ class BackgroundWatcher {
     }
 
     lists.addListener(sync);
+    connections.addListener(syncDevices);
+    _detach = () {
+      lists.removeListener(sync);
+      connections.removeListener(syncDevices);
+    };
     sync();
     // 电脑说频道变了（收件箱也在里面）：取一次收件箱和本机频道的「需要你」比较；旧电脑不认就不管
     _channelEvents?.cancel();
@@ -190,15 +271,21 @@ class BackgroundWatcher {
       if (e.channel != 'channels:changed') return;
       final link = connections.link(e.deviceId);
       if (link == null) return;
+      bool current() =>
+          devices.containsKey(e.deviceId) &&
+          connections.link(e.deviceId) == link &&
+          link.state == LinkState.ready;
       try {
         final r = obj(await link.call('channelNeeds'));
+        if (!current()) return;
         channelNeeds(e.deviceId, [
           for (final n in objList(r['needs'])) ChannelNeed(n),
         ]);
       } catch (_) {}
+      if (!current()) return;
       try {
         final r = obj(await link.call('teamInbox'));
-        if (r['supported'] != true) return;
+        if (!current() || r['supported'] != true) return;
         teamInbox(e.deviceId, [
           for (final i in objList(r['items'])) InboxItem(i),
         ]);
@@ -209,16 +296,27 @@ class BackgroundWatcher {
   StreamSubscription<DesktopEvent>? _channelEvents;
 
   final _seen = <String, DesktopData>{};
+
+  @override
+  void dispose() {
+    _attempt++;
+    _detach?.call();
+    _channelEvents?.cancel();
+    setForeground(true);
+    super.dispose();
+  }
 }
 
 /// 前台服务通知上的字：一台电脑写名字，几台写台数
-String keepAliveText(Connections connections) {
-  final list = connections.pairings;
-  if (list.isEmpty) return '';
+String? keepAliveText(Connections connections) {
+  final list = connections.pairings.where(
+    (p) => p.status == PairingStatus.paired,
+  );
+  if (list.isEmpty) return null;
   return list.length == 1
       ? L(
-          '已连上「${list.first.desktopName}」，有任务等你处理时会提醒',
-          'Connected to “${list.first.desktopName}”. You\'ll be alerted when a task needs you.',
+          '在后台保持与「${list.first.desktopName}」的连接',
+          'Keeping the connection to “${list.first.desktopName}” in the background',
         )
       : L(
           '保持和 ${list.length} 台电脑的连接',

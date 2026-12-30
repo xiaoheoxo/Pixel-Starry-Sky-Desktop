@@ -40,4 +40,22 @@ void main() {
     expect(s.waiting, isFalse);
     expect(s, widgetState(const [], syncedAt: at), reason: '字一样就算同一个，不重写');
   });
+
+  test('缺少电脑的当前列表或有电脑到达 200 条上限时不报全部完成', () {
+    expect(widgetState(const [], syncedAt: null).title, '待办还没核对');
+    expect(
+      widgetState(const [], syncedAt: at, unchecked: true).title,
+      '待办还没核对',
+    );
+    expect(widgetState(const [], syncedAt: at, limited: true).title, '近期会话无待办');
+    final partial = widgetState(
+      [
+        [_s('a', 'waiting', 1)],
+      ],
+      syncedAt: at,
+      unchecked: true,
+    );
+    expect(partial.title, '至少 1 件待处理');
+    expect(partial.waiting, isTrue);
+  });
 }

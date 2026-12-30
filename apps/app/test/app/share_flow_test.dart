@@ -118,6 +118,23 @@ void main() {
     );
     final field = tester.widget<TextField>(find.byType(TextField).last);
     expect(field.controller!.text, '帮我看看 https://example.com/err');
+    for (final add in [false, true]) {
+      await tester.pump(const Duration(milliseconds: 500));
+      share.push(const SharedContent(text: '再分享一行'));
+      await until(() => find.text('发到哪个对话').evaluate().isNotEmpty, '选择已有草稿的会话');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text(L10n.title3).hitTestable().last);
+      await until(() => find.text('追加').evaluate().isNotEmpty, '确认是否追加');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text(add ? '追加' : '取消'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final text = tester
+          .widget<TextField>(find.byType(TextField).last)
+          .controller!
+          .text;
+      expect(text, '帮我看看 https://example.com/err${add ? '\n再分享一行' : ''}');
+    }
 
     await tester.pumpWidget(const SizedBox());
     connections.dispose();

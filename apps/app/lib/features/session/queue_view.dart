@@ -40,7 +40,7 @@ class QueuedMessages extends StatefulWidget {
   final bool canAct;
 
   /// 撤回的文字放回输入框
-  final ValueChanged<String> onRecall;
+  final void Function(String queueId, String text) onRecall;
 
   @override
   State<QueuedMessages> createState() => _QueuedMessagesState();
@@ -67,7 +67,7 @@ class _QueuedMessagesState extends State<QueuedMessages> {
 
   Future<void> _withdraw(Queued q) async {
     final text = await widget.actions.cancelQueued(q.id);
-    if (text != null && text.isNotEmpty) widget.onRecall(text);
+    if (text != null && mounted) widget.onRecall(q.id, text);
   }
 
   List<_Action> _actionsFor(Queued q, List<Queued> items, {bool all = false}) {

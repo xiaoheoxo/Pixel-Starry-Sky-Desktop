@@ -5,6 +5,9 @@
 // 样例必须确定：随机序列用固定种子的伪随机数生成。
 import { describe, it } from 'vitest'
 import {
+  draftAnswer,
+  recommendedAnswers,
+  type Question,
   CHAT_PROJECT_ID,
   ENGINES,
   EFFORTS,
@@ -629,6 +632,37 @@ describe('app fixtures: protocol', () => {
     check('protocol_text.json', { generatedBy: GENERATED_BY, errors, codex, citations, diffs })
   })
 
+  it('protocol_questions.json', () => {
+    const inputs = [
+      {
+        labels: ['短期（推荐）', '长期 (Recommended)'],
+        multiSelect: false,
+        picks: ['短期（推荐）'],
+        other: false,
+        text: '',
+      },
+      {
+        labels: ['日志（推荐）', '设置 (Recommended)'],
+        multiSelect: true,
+        picks: ['日志（推荐）'],
+        other: true,
+        text: '  其他意见  ',
+      },
+      { labels: ['日志', '设置'], multiSelect: true, picks: ['设置'], other: true, text: '  ' },
+      { labels: [], multiSelect: false, picks: [], other: false, text: ' 中文 ' },
+    ]
+    const cases = inputs.map(({ labels, multiSelect, ...draft }) => {
+      const question: Question = {
+        question: '要求',
+        header: '',
+        multiSelect,
+        allowOther: true,
+        options: labels.map(label => ({ label, description: '' })),
+      }
+      return { question, draft, answer: draftAnswer(question, draft), recommended: recommendedAnswers([question]) }
+    })
+    check('protocol_questions.json', { generatedBy: GENERATED_BY, cases })
+  })
   it('protocol_constants.json', () => {
     check('protocol_constants.json', {
       generatedBy: GENERATED_BY,
