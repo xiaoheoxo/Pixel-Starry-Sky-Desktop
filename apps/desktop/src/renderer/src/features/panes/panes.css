@@ -91,14 +91,6 @@
   display: none;
 }
 
-/* 窗格头：切换当前窗格时底色、透明度平滑变化 */
-.pane-head {
-  transition: background-color 160ms ease-out;
-}
-.pane-head-content {
-  transition: opacity 160ms ease-out;
-}
-
 /* 新标签：淡入并从窄撑开 */
 @keyframes pane-tab-in {
   from {
@@ -131,14 +123,14 @@
   animation: pane-notice-in 200ms var(--ease-out);
 }
 
-:root[data-motion='off'] :is(.pane-box, .pane-divider, .pane-focus-frame, .pane-head, .pane-head-content) {
+:root[data-motion='off'] :is(.pane-box, .pane-divider, .pane-focus-frame, .pane-tabs [role='tab']) {
   transition: none;
 }
 :root[data-motion='off'] :is(.pane-tab-in, .toast-in, .pane-focus-frame) {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-motion='system'] :is(.pane-box, .pane-divider, .pane-focus-frame, .pane-head, .pane-head-content) {
+  :root[data-motion='system'] :is(.pane-box, .pane-divider, .pane-focus-frame, .pane-tabs [role='tab']) {
     transition: none;
   }
   :root[data-motion='system'] :is(.pane-tab-in, .toast-in, .pane-focus-frame) {
@@ -202,116 +194,16 @@
   display: flex;
 }
 
-/* 对话标签栏（docs/ui/minimal-mode.md §15，样稿 minimal-tabs-fusion-mockup.html 的「融合 B」），正常模式和极简模式一样：
-   整行是一条轨道，当前标签用内容区的底色往下接到内容上，两脚用反向圆角过渡；别的标签留在轨道里。
-   内容区是透明的（.workbench-surface 只在最外层画 --bg-workbench），所以当前标签直接用 --bg-workbench 就和内容同色。
-   不放 @layer，压得过标签上的 Tailwind 工具类（h-7、rounded-md、bg-surface、shadow-sm）。
-   shortcut: 有壁纸 / 毛玻璃时 --bg-workbench 是半透明的，当前标签盖在轨道上只会比轨道浅一点，接不成一块；要接上得改成轨道绕开当前标签 */
-:is([data-tab-bar], .pane-head) {
-  /* 底下那条 1px 的线已经是透明的，留着的话轨道的底色会从当前标签下面透出一条缝 */
-  border-bottom-width: 0;
-  background: color-mix(in srgb, var(--ink) 7%, var(--bg-workbench));
-}
-/* 分屏：当前窗格的轨道深一点（原来靠 bg-selected 区分） */
-[data-pane-id][data-focused] > .pane-head {
-  background: color-mix(in srgb, var(--ink) 11%, var(--bg-workbench));
-}
-/* 分屏的窗格头原来 40 高、标签居中：改成 32 高、标签贴底，右边的按钮照旧居中 */
-.pane-head > div {
-  min-height: 32px;
-  align-items: flex-end;
-}
-.pane-head > div > :not(.pane-head-content) {
-  align-self: center;
-}
-:is([data-tab-bar], .pane-head) [data-tab-strip] {
-  align-items: flex-end;
-  padding-block: 4px 0;
-  /* 标签间距 = 当前标签两脚的宽（8），脚不压到旁边标签上 */
-  column-gap: 8px;
-}
-[data-tab-strip] [role='tab'] {
-  margin-bottom: 4px;
-  border-color: transparent;
-  border-radius: 6px;
-}
-/* 分屏时不是当前的窗格整条变淡（PaneView 的 dim = opacity-55）：透明度加在整条上的话，当前标签的底色也被压淡、和内容接不上，
-   所以只让标签里的字和图标变淡（关闭按钮有自己的显隐，不动） */
-.pane-head-content.opacity-55 {
-  opacity: 1;
-}
-.pane-head-content.opacity-55 :is([role='tab'] > :not(button), [data-tab-new]) {
-  opacity: 0.55;
-}
-[data-tab-strip] [role='tab']:not([aria-selected='true']):hover {
-  background: var(--bg-hover);
-}
-/* 当前标签高 28、贴着内容；下面多的 4px 用内边距垫上，字和别的标签在一条线上 */
-[data-tab-strip] [role='tab'][aria-selected='true'] {
-  position: relative;
-  height: 28px;
-  margin-bottom: 0;
-  padding-bottom: 4px;
-  border-radius: 8px 8px 0 0;
-  background: var(--bg-workbench);
-  box-shadow: none;
-}
-/* 当前标签贴着标签条的底边，焦点环照默认往外画的话下边会被横向滚动的容器裁掉：画在标签里面 */
-[data-tab-strip] [role='tab'][aria-selected='true']:focus-visible {
-  outline-offset: -2px;
-}
-[data-tab-strip] [role='tab'][aria-selected='true']::before,
-[data-tab-strip] [role='tab'][aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  /* 8px 圆弧向内多铺 1px，盖住标签的透明边框，避免小数缩放时边框和偏移量取整不同而露缝 */
-  bottom: -1px;
-  width: 9px;
-  height: 8px;
-  pointer-events: none;
-}
-[data-tab-strip] [role='tab'][aria-selected='true']::before {
-  left: -9px;
-  /* 留 1px 过渡做抗锯齿，0.5px 在 1 倍屏上是锯齿 */
-  background: radial-gradient(circle at 0 0, transparent 7px, var(--bg-workbench) 8px);
-}
-[data-tab-strip] [role='tab'][aria-selected='true']::after {
-  right: -9px;
-  background: radial-gradient(circle at 100% 0, transparent 7px, var(--bg-workbench) 8px);
-}
-
-/* 轨道两端贴边（docs/ui/minimal-mode.md §16）：标签从轨道最左边开始；第一个标签是当前标签时没有左脚、往上长到轨道顶，
-   左上角是方的（两块独立时由面板圆角裁出来），字和别的标签在同一条线上。右边的按钮是整高 32×32 的方格，最后一个贴到右边 */
-:is([data-tab-bar], .pane-head) [data-tab-strip] {
-  /* 定高：第一个当前标签 32 高、伸进上面 4 的内边距里，不把标签条撑高 */
-  height: 32px;
-  padding-left: 0;
-}
-:is([data-tab-bar], .pane-head) .pane-head-content,
-.pane-head > div > :not(.pane-head-content) {
-  padding-right: 0;
-}
-:is([data-tab-bar], .pane-head) [data-tab-new] {
-  align-self: stretch;
-  padding: 0;
-}
-:is([data-tab-bar], .pane-head) [data-tab-new] > button {
-  width: 32px;
-  height: 32px;
-  border-radius: 0;
-}
-[data-tab-strip] > [role='tab'][aria-selected='true']:first-child,
 [data-panel-tabs] [role='tablist'] > [data-panel-tab][data-active]:first-child {
   height: 32px;
   padding-top: 4px;
   border-top-left-radius: 0;
 }
-[data-tab-strip] > [role='tab'][aria-selected='true']:first-child::before,
 [data-panel-tabs] [role='tablist'] > [data-panel-tab][data-active]:first-child::before {
   display: none;
 }
 
-/* 右栏标签栏也是轨道（和对话标签栏同一套）：32 高，当前标签用主区底色、两脚接到内容上，别的标签留在轨道里 */
+/* 右栏工具标签栏：32 高，当前标签用主区底色、两脚接到内容上，别的标签留在轨道里 */
 [data-panel-tabs] {
   background: color-mix(in srgb, var(--ink) 7%, var(--bg-workbench));
 }
@@ -354,45 +246,30 @@
 :root:is([data-glass], [data-wallpaper]) {
   --track-ink: color-mix(in srgb, var(--ink) 7%, transparent);
 }
-:root:is([data-glass], [data-wallpaper]) [data-pane-id][data-focused] > .pane-head {
-  --track-ink: color-mix(in srgb, var(--ink) 11%, transparent);
-}
-:root:is([data-glass], [data-wallpaper])
-  :is([data-tab-bar], .pane-head, [data-pane-id][data-focused] > .pane-head, [data-panel-tabs]) {
+:root:is([data-glass], [data-wallpaper]) [data-panel-tabs] {
   isolation: isolate;
   background: transparent;
 }
-:root:is([data-glass], [data-wallpaper])
-  :is([data-tab-new], .pane-head > div > :not(.pane-head-content), [data-panel-tabs] > :not([role='tablist'])),
+:root:is([data-glass], [data-wallpaper]) [data-panel-tabs] > :not([role='tablist']),
 :root:is([data-glass], [data-wallpaper]) [data-panel-tabs] > [role='tablist']:not(:has([data-active])) {
   background: var(--track-ink);
 }
-:root:is([data-glass], [data-wallpaper])
-  :is([data-tab-strip] [role='tab'][aria-selected='true'], [data-panel-tab][data-active]) {
+:root:is([data-glass], [data-wallpaper]) [data-panel-tab][data-active] {
   background: transparent;
 }
-:root:is([data-glass], [data-wallpaper])
-  :is([data-tab-strip] [role='tab'][aria-selected='true'], [data-panel-tab][data-active])::before,
-:root:is([data-glass], [data-wallpaper])
-  :is([data-tab-strip] [role='tab'][aria-selected='true'], [data-panel-tab][data-active])::after {
+:root:is([data-glass], [data-wallpaper]) [data-panel-tab][data-active]::before,
+:root:is([data-glass], [data-wallpaper]) [data-panel-tab][data-active]::after {
   display: block;
   inset: 0 -8px;
   z-index: -1;
   width: auto;
   height: auto;
 }
-/* 对话标签有 1px 透明边框，伪元素从内边距框算：各往外多 1px */
-:root:is([data-glass], [data-wallpaper]) [data-tab-strip] [role='tab'][aria-selected='true']::before,
-:root:is([data-glass], [data-wallpaper]) [data-tab-strip] [role='tab'][aria-selected='true']::after {
-  inset: -1px -9px;
-}
-:root:is([data-glass], [data-wallpaper])
-  :is([data-tab-strip] [role='tab'][aria-selected='true'], [data-panel-tab][data-active])::before {
+:root:is([data-glass], [data-wallpaper]) [data-panel-tab][data-active]::before {
   background: none;
   box-shadow: 0 0 0 100vmax var(--track-ink);
 }
-:root:is([data-glass], [data-wallpaper])
-  :is([data-tab-strip] [role='tab'][aria-selected='true'], [data-panel-tab][data-active])::after {
+:root:is([data-glass], [data-wallpaper]) [data-panel-tab][data-active]::after {
   background:
     linear-gradient(var(--track-ink), var(--track-ink)) left top / 8px calc(100% - 8px) no-repeat,
     linear-gradient(var(--track-ink), var(--track-ink)) right top / 8px calc(100% - 8px) no-repeat,
@@ -402,10 +279,6 @@
     radial-gradient(circle at 0 100%, transparent 7px, var(--track-ink) 8px) calc(100% - 8px) 0 / 8px 8px no-repeat;
 }
 /* 第一个标签贴边、填满左上角：左边没有脚也没有圆角，只补右边 */
-:root:is([data-glass], [data-wallpaper]) [data-tab-strip] > [role='tab'][aria-selected='true']:first-child::before,
-:root:is([data-glass], [data-wallpaper]) [data-tab-strip] > [role='tab'][aria-selected='true']:first-child::after {
-  left: -1px;
-}
 :root:is([data-glass], [data-wallpaper])
   [data-panel-tabs]
   [role='tablist']
@@ -417,88 +290,105 @@
   left: 0;
 }
 :root:is([data-glass], [data-wallpaper])
-  :is([data-tab-strip] > [role='tab'], [data-panel-tabs] [role='tablist'] > [data-panel-tab]):first-child:is(
-    [aria-selected='true'],
-    [data-active]
-  )::after {
+  [data-panel-tabs]
+  [role='tablist']
+  > [data-panel-tab]:first-child[data-active]::after {
   background:
     linear-gradient(var(--track-ink), var(--track-ink)) right top / 8px calc(100% - 8px) no-repeat,
     radial-gradient(circle at 100% 0, var(--track-ink) 7px, transparent 8px) right bottom / 8px 8px no-repeat,
     radial-gradient(circle at 0 100%, transparent 7px, var(--track-ink) 8px) calc(100% - 8px) 0 / 8px 8px no-repeat;
 }
 
-/* 顶栏里的对话标签（docs/ui/titlebar-tabs.md）：每个窗格一组，圆角块不接内容，去掉轨道的两脚。
-   选择器带 .session-header，压得过上面的轨道规则（含毛玻璃那几条，同分时排在后面的赢） */
-.session-header [data-header-pane] .tab-strip-wrap {
+/* 顶栏使用 40px、内嵌窗格使用 32px 的空间，标签及紧随其后的新建按钮复用同一套尺寸。 */
+.pane-tabs {
+  height: 32px;
+}
+[data-header-pane] .pane-tabs {
+  height: 100%;
+}
+.pane-tabs .tab-strip-wrap {
   flex: 0 1 auto;
 }
-.session-header [data-header-pane] [data-tab-strip] {
+.pane-tabs [data-tab-strip] {
   height: 100%;
-  align-items: center;
-  padding: 0 4px;
-  column-gap: 2px;
+  padding: 0 6px;
+  column-gap: 3px;
 }
-.session-header [data-header-pane] [data-tab-strip] [role='tab'] {
-  flex-shrink: 1;
+.pane-tabs [role='tab'] {
+  position: relative;
   min-width: 72px;
+  max-width: 268px;
   height: 28px;
-  margin-bottom: 0;
-  padding-block: 0;
   border-radius: 6px;
 }
-/* 当前标签不缩，标题看得全（最宽 max-w-52）；别的标签先缩到 72，再放不下就滚动 */
-.session-header [data-header-pane] [data-tab-strip] [role='tab'][aria-selected='true'] {
-  flex-shrink: 0;
+.pane-tabs [role='tab']:focus-visible {
+  anchor-name: --focused-tab;
+  outline-offset: -2px;
+}
+/* 同名项至少给项目和标题各留一段，避免只剩项目名。 */
+.pane-tabs [role='tab']:has(> [data-tab-project]) {
+  min-width: 152px;
+}
+/* 键盘切换时也显示完整路径。顶层提示不受标签滚动容器裁切。 */
+.pane-tab-tip {
+  position: fixed;
+  position-anchor: --focused-tab;
+  position-area: bottom;
+  inset: auto;
+  margin: 4px 0;
+  justify-self: anchor-center;
+  max-width: min(28rem, 95vw);
+  overflow-wrap: anywhere;
+}
+.pane-tabs [role='tab'][aria-selected='true'] {
   border-color: var(--border-card);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
 }
-.session-header [data-header-pane] [data-tab-strip] [role='tab'][aria-selected='true']::before,
-.session-header [data-header-pane] [data-tab-strip] [role='tab'][aria-selected='true']::after {
-  display: none !important;
+/* 多标签时优先保留当前标题，单标签可以跟随极窄的顶栏缩短。 */
+.pane-tabs [role='tab'][aria-selected='true']:not(:only-child) {
+  flex-shrink: 0;
+}
+:is([data-header-pane][data-focused], [data-pane-id][data-focused] > .pane-head) [role='tab'][aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-workbench));
+}
+:is([data-header-pane][data-split]:not([data-focused]), [data-pane-id]:not([data-focused]) > .pane-head)
+  [role='tab'][aria-selected='true'] {
+  color: var(--text-secondary);
 }
 /* 别的标签的叉不占位：悬停时盖在标题右头，标题在那里淡出 */
-.session-header [data-header-pane] [data-tab-strip] [role='tab']:not([aria-selected='true']) {
-  position: relative;
+.pane-tabs [role='tab']:not([aria-selected='true']) {
   padding-right: 8px;
 }
-.session-header [data-header-pane] [data-tab-strip] [role='tab']:not([aria-selected='true']) > button {
+.pane-tabs [role='tab']:not([aria-selected='true']) > button {
   position: absolute;
   right: 4px;
 }
-.session-header
-  [data-header-pane]
-  [data-tab-strip]
-  [role='tab']:not([aria-selected='true']):is(:hover, :focus-within)
-  > .truncate {
+.pane-tabs [data-tab-strip] [role='tab']:not([aria-selected='true']):is(:hover, :focus-within) > .truncate {
   mask-image: linear-gradient(to left, transparent 18px, #000 30px);
 }
 /* 标签图标（header-tab-icons-mockup.html 选 B）：有状态点时标志右下角挖掉一圈，点放在缺口里；
    不是当前的标签标志去色、变淡，悬停时恢复 */
-.session-header [data-header-pane] [data-tab-engine][data-badge] > svg {
+.pane-tabs [data-tab-engine][data-badge] > svg {
   mask-image: radial-gradient(circle 5px at calc(100% - 1px) calc(100% - 1px), transparent 98%, #000);
 }
-.session-header [data-header-pane] [role='tab']:not([aria-selected='true']) [data-tab-engine] > svg {
+.pane-tabs [role='tab']:not([aria-selected='true']) [data-tab-engine] > svg {
   filter: grayscale(1);
   opacity: 0.6;
   transition: opacity 0.12s;
 }
-.session-header [data-header-pane] [role='tab']:not([aria-selected='true']):hover [data-tab-engine] > svg {
+.pane-tabs [role='tab']:not([aria-selected='true']):hover [data-tab-engine] > svg {
   opacity: 0.85;
 }
 /* 叉：12 的图标放在 18 的框里，好点；和「+」「⋯」（15、线宽 1.75）一个分量 */
-.session-header [data-header-pane] [data-tab-strip] [role='tab'] > button {
+.pane-tabs [role='tab'] > button {
   width: 18px;
   height: 18px;
   border-radius: 4px;
 }
-.session-header [data-header-pane] [data-tab-strip] [role='tab'] > button > svg {
+.pane-tabs [role='tab'] > button > svg {
   width: 12px;
   height: 12px;
-}
-/* 不是当前的窗格那组整组变淡；当前标签的底色也跟着淡，顶栏上没有要接的内容 */
-.session-header [data-header-pane][data-dim] > :not([data-pane-more], [data-pane-close]) {
-  opacity: 0.55;
 }
 /* 插槽跟着窗格的位置走：窗格有过渡时一起过渡，拖分隔线时跟手 */
 .header-pane-slot {

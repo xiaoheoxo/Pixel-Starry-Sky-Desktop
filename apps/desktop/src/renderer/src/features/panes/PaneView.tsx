@@ -1,11 +1,11 @@
-import { draftWorkspace } from '@/features/machines/drafts'
+import { useDraftWorkspace } from '@/features/machines/drafts'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '../../i18n/core'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Columns2, Ellipsis, Folder, Maximize2, Minimize2, MousePointerClick, Plus, Rows2, X } from 'lucide-react'
+import { Columns2, Ellipsis, Maximize2, Minimize2, MousePointerClick, Plus, Rows2, X } from 'lucide-react'
 import type { EngineId } from '@pixelsky/protocol'
-import { EngineIcon, IconButton, Popover, PopoverItem, Spinner, cn } from '@/ui'
+import { EngineIcon, IconButton, Popover, PopoverItem, cn } from '@/ui'
 import { ActionMenu, type MenuAction } from '@/ui/ActionMenu'
 import { isLive, useEngineState, useSessionTitle } from '@/features/engine'
 import { busy, orChat } from '@/features/engine/sidebarData'
@@ -20,6 +20,7 @@ import { useSessionActions } from '@/features/sidebar/SessionActions'
 import { openRightTab } from '@/features/panel/workspaceStore'
 import { useBeginTabDrag } from './drag'
 import { useTabStripScroll } from './tabScroll'
+import { watchTabProject } from './tabProjects'
 import { TabStripArrows } from './TabStripArrows'
 import { dropProblem, type DropTarget } from './drop'
 import { FileIcon } from '@/features/files/icons/FileIcon'
@@ -37,24 +38,26 @@ interface TabInfo {
   status: TabStatus
   file?: boolean
   dirty?: boolean
-  /** 会话用的引擎：顶栏的标签用它的标志当图标 */
+  /** 会话用的引擎：标签用它的标志当图标 */
   engine?: EngineId | null
 }
 
 /** 标签的标题、所属项目、状态（运行中 / 待你确认 / 有新回复） */
-function useTabInfo(tab: string | null): TabInfo {
-  const sessionId = tab && !isNewTab(tab) && !isFileTab(tab) ? tab : null
+function useTabInfo(tab: string): TabInfo {
+  const sessionId = !isNewTab(tab) && !isFileTab(tab) ? tab : null
   const files = useFiles(),
     file = files.tabs.find(t => t.id === tab),
-    parsed = tab ? parseFileTab(tab) : null
+    parsed = parseFileTab(tab)
   const title = useSessionTitle(sessionId)
   const summary = useEngineState(s => (sessionId ? s.sessions.find(x => x.record.id === sessionId) : undefined))
+  const engine = useEngineState(s => (sessionId ? s.snapshots[sessionId]?.record.engine : undefined))
+  const draft = useDraftWorkspace(isNewTab(tab) ? tab : undefined)
   const project = useEngineState(s => {
     if (summary)
       return orChat(s.projects.find(p => p.id === summary.record.projectId)?.name, summary.record.projectId) ?? null
     // 新对话标签还没有会话记录：写这个标签绑的项目（和发消息、状态栏一致），没绑时写当前项目
-    if (tab && isNewTab(tab)) {
-      const id = draftWorkspace(tab)?.projectId ?? s.currentProjectId
+    if (isNewTab(tab)) {
+      const id = draft?.projectId ?? s.currentProjectId
       return orChat(s.projects.find(p => p.id === id)?.name, id) ?? null
     }
     return null
@@ -81,19 +84,19 @@ function useTabInfo(tab: string | null): TabInfo {
       dirty: file ? dirtyFile(file) : false,
     }
   return {
-    title: tab === null ? tr('panes.PaneView.emptyPane') : title,
+    title,
     project: project ?? demoProject,
     status,
-    engine: summary?.record.engine ?? null,
+    engine: summary?.record.engine ?? engine ?? null,
   }
 }
 
 /**
- * 顶栏标签的图标（docs/ui/header-tab-icons-mockup.html 选 B）：前面总是引擎标志（不知道引擎时用像素星空的），
+ * 对话标签的图标（docs/ui/header-tab-icons-mockup.html 选 B）：前面总是引擎标志（不知道引擎时用像素星空的），
  * 在跑、等你、新回复是标志右下角的小点，标志在那里挖掉一圈（panes.css），不管底下是什么底色都分得开；
  * 不是当前的标签标志去色、变淡
  */
-function HeaderTabIcon({ info }: { info: TabInfo }) {
+function TabEngineIcon({ info }: { info: TabInfo }) {
   useI18n()
   const badge =
     info.status === 'running'
@@ -118,21 +121,6 @@ function HeaderTabIcon({ info }: { info: TabInfo }) {
   )
 }
 
-function StatusMark({ status }: { status: TabStatus }) {
-  useI18n()
-  if (status === 'running') return <Spinner size={11} className="shrink-0" />
-  if (status === 'waiting')
-    return (
-      <span
-        className="size-1.5 shrink-0 rounded-full bg-warn"
-        aria-label={tr('panes.PaneView.waitingForConfirmation')}
-      />
-    )
-  if (status === 'unread')
-    return <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label={tr('panes.PaneView.newReply')} />
-  return null
-}
-
 export interface PaneViewProps {
   leaf: Leaf
   focused: boolean
@@ -150,7 +138,6 @@ export interface PaneViewProps {
 export const PaneView = memo(function PaneView(props: PaneViewProps) {
   useI18n()
   const { leaf, focused, showHead, maximized } = props
-  const info = useTabInfo(leaf.active)
   const [menuOpen, setMenuOpen] = useState(false)
   // 最上面一排的窗格：标签条画在顶栏上（docs/ui/titlebar-tabs.md），窗格里不再有窗格头和标签行
   const slot = useHeaderSlot(leaf.id)
@@ -163,39 +150,31 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
       // 标签在顶栏上：两块独立时卡片往上长到顶栏那一行，上边给标签行留位（globals.css）
       data-header-row={slot ? '' : undefined}
       data-focused={showHead && focused ? '' : undefined}
-      // 标签在顶栏、分屏时当前窗格：两块独立时卡片顶上那条轨道深一档（globals.css「对话卡片第一行」）
-      data-header-focus={slot && showHead && focused ? '' : undefined}
+      data-split={showHead || undefined}
       onPointerDownCapture={() => paneActions.focus(leaf.id)}
     >
       {slot &&
         createPortal(
-          <HeaderBar
-            leaf={leaf}
-            dim={showHead && !focused}
-            multi={showHead}
-            maximized={maximized}
-            areaSize={props.areaSize}
-          />,
+          <HeaderBar leaf={leaf} focused={focused} multi={showHead} maximized={maximized} areaSize={props.areaSize} />,
           slot,
         )}
       {!slot && showHead && (
         <div
-          className={cn('pane-head relative shrink-0 border-b border-line', focused ? 'bg-selected' : 'bg-app')}
+          className="pane-head relative shrink-0"
           onDoubleClick={e => {
             if ((e.target as HTMLElement).closest('button')) return
             paneActions.toggleMaximize(leaf.id)
           }}
         >
-          {/* 标题只写在标签上（「📁 项目 / 标题」），窗格头就是标签那一行，右边放大 / 更多 / 关闭（docs/ui/tabs-only-mockup.html） */}
-          <div className="flex min-h-10 items-center">
+          <div className="flex h-8 items-center">
             {leaf.tabs.length > 0 ? (
-              <TabStrip leaf={leaf} dim={!focused} areaSize={props.areaSize} />
+              <TabStrip leaf={leaf} areaSize={props.areaSize} />
             ) : (
-              <span className={cn('min-w-0 flex-1 truncate pl-3 text-ui text-fg-muted', !focused && 'opacity-55')}>
-                {info.title}
+              <span className="min-w-0 flex-1 truncate pl-3 text-ui text-fg-muted">
+                {tr('panes.PaneView.emptyPane')}
               </span>
             )}
-            <div className={cn('flex shrink-0 items-center gap-0.5 pr-2', !focused && 'opacity-55')}>
+            <div className="ml-auto flex shrink-0 items-center gap-0.5 pr-1 text-fg-muted">
               <IconButton
                 icon={maximized ? Minimize2 : Maximize2}
                 label={withShortcut(
@@ -274,7 +253,7 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
       )}
       {!slot && !showHead && leaf.tabs.length > 0 && (
         <div data-tab-bar data-tab-count={leaf.tabs.length} className="shrink-0 border-b border-line-layout">
-          <TabStrip leaf={leaf} dim={false} areaSize={props.areaSize} />
+          <TabStrip leaf={leaf} areaSize={props.areaSize} />
         </div>
       )}
 
@@ -291,13 +270,13 @@ export const PaneView = memo(function PaneView(props: PaneViewProps) {
  */
 function HeaderBar({
   leaf,
-  dim,
+  focused,
   multi,
   maximized,
   areaSize,
 }: {
   leaf: Leaf
-  dim: boolean
+  focused: boolean
   multi: boolean
   maximized: boolean
   areaSize: PaneViewProps['areaSize']
@@ -308,9 +287,14 @@ function HeaderBar({
   const toMore = useToolsPane() === leaf.id && moreHost
   const more = <PaneMore leaf={leaf} multi={multi} maximized={maximized} areaSize={areaSize} />
   return (
-    <div data-header-pane={leaf.id} data-dim={dim || undefined} className="flex h-full min-w-0 flex-1 items-center">
+    <div
+      data-header-pane={leaf.id}
+      data-split={multi || undefined}
+      data-focused={multi && focused ? '' : undefined}
+      className="flex h-full min-w-0 flex-1 items-center"
+    >
       {leaf.tabs.length > 0 ? (
-        <TabStrip leaf={leaf} dim={false} areaSize={areaSize} header />
+        <TabStrip leaf={leaf} areaSize={areaSize} header />
       ) : (
         <span className="no-drag min-w-0 shrink truncate pl-3 text-ui text-fg-muted">
           {tr('panes.PaneView.emptyPane')}
@@ -453,15 +437,13 @@ function PaneMoreMenu({
   return <ActionMenu x={at.x} y={at.y} label={label} actions={[...session.actions, ...pane]} onClose={onClose} />
 }
 
-/** 标签条：标签增减、位置变化时其余标签平滑移位（FLIP）；header 时是顶栏上的样子（见 panes.css 末尾） */
+/** 标签增减时其余标签平滑移位（FLIP）。顶栏和内嵌标签共用外观，顶栏需要排除窗口拖动。 */
 function TabStrip({
   leaf,
-  dim,
   areaSize,
   header = false,
 }: {
   leaf: Leaf
-  dim: boolean
   areaSize: PaneViewProps['areaSize']
   header?: boolean
 }) {
@@ -469,7 +451,6 @@ function TabStrip({
   const refs = useRef(new Map<string, HTMLDivElement>())
   const prev = useRef(new Map<string, number>())
   const seen = useRef(new Set(leaf.tabs))
-  const activeProject = useTabInfo(leaf.active).project
   const [menu, setMenu] = useState<{ tab: string; x: number; y: number } | null>(null)
   // 标签栏空白处右键：关闭所有 / 不活跃的标签页（GitHub #32）
   const [blankMenu, setBlankMenu] = useState<{ x: number; y: number } | null>(null)
@@ -496,11 +477,12 @@ function TabStrip({
 
   return (
     <div
-      className={cn(
-        'flex min-w-0 items-center',
-        header ? 'no-drag h-full shrink' : 'pane-head-content flex-1 pr-2',
-        dim && 'opacity-55',
-      )}
+      className={cn('pane-tabs flex min-w-0 items-center', header ? 'no-drag' : 'flex-1')}
+      onContextMenu={e => {
+        if (e.target !== e.currentTarget && e.target !== strip.current) return
+        e.preventDefault()
+        setBlankMenu({ x: e.clientX, y: e.clientY })
+      }}
     >
       <div className="tab-strip-wrap">
         <div
@@ -508,11 +490,7 @@ function TabStrip({
           data-tab-strip
           role="tablist"
           aria-label={tr('panes.PaneView.conversationTabsDragTo')}
-          className="pane-tab-strip relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-2 pt-1 pb-1.5 [scrollbar-width:none]"
-          onContextMenu={e => {
-            e.preventDefault()
-            setBlankMenu({ x: e.clientX, y: e.clientY })
-          }}
+          className="pane-tab-strip relative flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]"
         >
           {leaf.tabs.map(tab => (
             <Tab
@@ -520,9 +498,7 @@ function TabStrip({
               tab={tab}
               leafId={leaf.id}
               active={tab === leaf.active}
-              activeProject={activeProject}
               entering={isNew(tab)}
-              header={header}
               onMenu={(x, y) => setMenu({ tab, x, y })}
               refCb={el => {
                 if (el) refs.current.set(tab, el)
@@ -534,7 +510,7 @@ function TabStrip({
         <TabStripArrows strip={strip} />
       </div>
       {/* 新建按钮固定在标签栏右边，标签多了也不会被挤出去；上下留白和标签栏一样，和标签对齐 */}
-      <span data-tab-new className={cn('flex shrink-0', !header && 'pt-1 pb-1.5')}>
+      <span data-tab-new className="flex shrink-0">
         <button
           type="button"
           aria-label={tr('panes.PaneView.newConversationInThis')}
@@ -545,7 +521,7 @@ function TabStrip({
           }}
           className="press flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
         >
-          <Plus size={header ? 15 : 14} strokeWidth={header ? 1.75 : 1.5} />
+          <Plus size={15} strokeWidth={1.75} />
         </button>
       </span>
       {blankMenu && (
@@ -578,30 +554,25 @@ function Tab({
   tab,
   leafId,
   active,
-  activeProject,
   entering,
-  header,
   refCb,
   onMenu,
 }: {
   tab: string
   leafId: string
   active: boolean
-  /** 当前标签所属项目：别的标签项目不同时才在标题前写项目名 */
-  activeProject: string | null
   entering: boolean
-  /** 顶栏上的标签：不写项目，图标是引擎标志，状态点放在标题后面；悬停写全「项目 / 标题」 */
-  header: boolean
   refCb: (el: HTMLDivElement | null) => void
   onMenu: (x: number, y: number) => void
 }) {
   useI18n()
   const info = useTabInfo(tab)
   const beginDrag = useBeginTabDrag()
-  // 顶栏不写标题了，标题只在标签上：当前标签「📁 项目 / 标题」，别的标签项目和当前不同时写「项目 / 标题」
-  const crumb =
-    header || info.file || !info.project ? null : active ? 'full' : info.project !== activeProject ? 'project' : null
-  const fullTitle = header && info.project && !info.file ? `${info.project} / ${info.title}` : info.title
+  const project = info.file ? null : info.project
+  const [showProject, setShowProject] = useState(false)
+  useLayoutEffect(() => watchTabProject(info.title, project, setShowProject), [info.title, project])
+  const fullTitle = project ? `${project} / ${info.title}` : info.title
+  const focusTip = useRef<HTMLSpanElement>(null)
   return (
     <div
       ref={refCb}
@@ -610,7 +581,14 @@ function Tab({
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       title={tr('panes.PaneView.dragToReorderMove', { p0: fullTitle })}
-      onPointerDown={e => beginDrag(e, tab, info.title)}
+      onFocus={e => {
+        if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible')) focusTip.current?.showPopover()
+      }}
+      onBlur={() => focusTip.current?.hidePopover()}
+      onPointerDown={e => {
+        focusTip.current?.hidePopover()
+        beginDrag(e, tab, info.title)
+      }}
       onContextMenu={e => {
         e.preventDefault()
         e.stopPropagation()
@@ -618,6 +596,7 @@ function Tab({
       }}
       onKeyDown={e => {
         if (e.target !== e.currentTarget) return
+        if (e.key === 'Escape') focusTip.current?.hidePopover()
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
           e.preventDefault()
           const r = e.currentTarget.getBoundingClientRect()
@@ -637,28 +616,30 @@ function Tab({
       onAuxClick={e => e.button === 1 && paneActions.closeTab(leafId, tab)}
       className={cn(
         'group/tab flex h-7 cursor-grab touch-none items-center gap-1.5 rounded-md border pr-1 pl-2 text-meta select-none transition-colors',
-        active
-          ? 'border-line bg-surface text-fg shadow-sm'
-          : 'border-transparent text-fg-muted hover:bg-hover hover:text-fg',
-        header ? 'max-w-52' : cn('shrink-0', crumb === 'full' ? 'max-w-80' : 'max-w-60'),
+        active ? 'border-line bg-surface text-fg' : 'border-transparent text-fg-muted hover:bg-hover hover:text-fg',
         entering && 'pane-tab-in',
       )}
     >
-      {crumb && (
-        <span data-tab-project className="flex shrink-0 items-center gap-1.5 text-fg-faint">
-          {crumb === 'full' && <Folder size={13} strokeWidth={1.5} className="shrink-0" />}
-          <span className={cn('max-w-32 truncate font-mono text-label', active && 'text-fg-muted')}>
-            {info.project}
-          </span>
-          <span>/</span>
+      <span
+        ref={focusTip}
+        popover="manual"
+        aria-hidden
+        className="pane-tab-tip pointer-events-none rounded-md border border-line bg-popover px-2 py-1 text-label text-fg shadow-sm"
+      >
+        {fullTitle}
+      </span>
+      {showProject && project && (
+        <span
+          data-tab-project
+          className="flex min-w-0 max-w-[40%] shrink-0 items-center gap-1 font-mono text-label text-fg-muted"
+        >
+          <span className="truncate">{project}</span> /
         </span>
       )}
       {info.file ? (
         <FileIcon name={info.title.split('/').pop() ?? info.title} kind="file" size={14} />
-      ) : header ? (
-        <HeaderTabIcon info={info} />
       ) : (
-        <StatusMark status={info.status} />
+        <TabEngineIcon info={info} />
       )}
       <span className="min-w-0 truncate">{info.file ? info.title.split('/').pop() : info.title}</span>
       {info.dirty && (
@@ -673,7 +654,7 @@ function Tab({
         }}
         className={cn(
           'flex size-4 shrink-0 items-center justify-center rounded-sm text-fg-faint hover:bg-hover hover:text-fg',
-          active ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100',
+          active ? 'opacity-100' : 'opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100',
         )}
       >
         <X size={11} strokeWidth={1.75} />

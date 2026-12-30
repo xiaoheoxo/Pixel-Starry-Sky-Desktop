@@ -77,7 +77,6 @@ function Slot({
     <div
       ref={ref}
       data-header-slot={id}
-      data-inner-left={inner || undefined}
       data-after-toggle={afterToggle || undefined}
       // 和下面窗格之间的分隔线接上：不在最左的组左边一条竖线
       className={cn(
