@@ -65,8 +65,9 @@
 }
 /* 长会话（docs/ui/conversation-ux.md §2.7）：看不见的块跳过排版和绘制。
    auto 记住渲染过的真实高度；没渲染过的按 LiveTranscript 给的估计（blockHeight.ts），没给的按一行估；
-   它带绘制裁剪，overflow-clip-margin 给块边缘的焦点框、搜索命中的描边留出位置 */
-[data-conversation-stream] > * {
+   它带绘制裁剪，overflow-clip-margin 给块边缘的焦点框、搜索命中的描边留出位置。
+   折叠组在屏幕外展开时也要撑开滚动范围，不能沿用收起时的一行高度。只让组内各条消息按需排版。 */
+:is([data-conversation-stream], [data-auto-fold]) > :not([data-auto-fold]) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 30px;
   overflow-clip-margin: 8px;
@@ -107,7 +108,7 @@
   scroll-padding-bottom: 60px;
 }
 /* 每轮末尾的统计行（TurnStats）是一行小字，约 24px；一轮一条，长对话里按 30 估会一路累积偏差 */
-[data-conversation-stream] > [data-turn-stats] {
+:is([data-conversation-stream], [data-auto-fold]) > [data-turn-stats] {
   contain-intrinsic-block-size: auto 24px;
 }
 /* 执行块里的每一行也一样（docs/ui/view-mode.md §13 B）：展开的一轮几百行，屏幕外的不排版；
