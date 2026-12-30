@@ -254,6 +254,15 @@ export const terminalMessages = {
   'terminal.pills.more': { zh: '还有 {n} 项', en: '{n} more' },
   'terminal.pills.items': { zh: '{n} 项', en: '{n} items' },
   'terminal.pills.browserOpen': { zh: '已打开', en: 'Open' },
+  'terminal.pills.settingTitle': { zh: '显示内置浏览器状态', en: 'Show built-in browser status' },
+  'terminal.pills.settingKeywords': {
+    zh: '浏览器状态 浏览器胶囊 网址 网页报错 页面错误 打不开 输入框 状态栏 端口 localhost 127.0.0.1 ERR_CONNECTION_REFUSED browser status pill page errors',
+    en: 'browser status pill URL page errors failed to load composer status bar port localhost 127.0.0.1 ERR_CONNECTION_REFUSED',
+  },
+  'terminal.pills.settingHint': {
+    zh: '切到其他面板或收起浏览器时，在输入框上方显示当前网址和页面错误。关闭此提示不会关闭网页。',
+    en: 'Show the current URL and page errors above the composer when the browser is out of view. Hiding this status keeps the page open.',
+  },
   'terminal.pills.browserLoading': { zh: '加载中', en: 'Loading' },
   'terminal.pills.browserIssues': { zh: '{n} 个错误', en: '{n} errors' },
   'terminal.pills.browserFailed': { zh: '打不开', en: 'Failed to load' },

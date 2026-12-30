@@ -5,6 +5,7 @@ import { Check, Globe, TriangleAlert } from 'lucide-react'
 import { useAppMode } from '@/features/coding/mode'
 import { OPEN_BROWSER } from '@/features/panel/EnvironmentPanel'
 import { openRightTab, useActivePanelTab } from '@/features/panel/workspaceStore'
+import { useBrowserPillVisible } from '@/features/settings/browserPillVisibility'
 import { portUrl, findPorts } from '@/features/coding/bottom/portsModel'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
@@ -270,10 +271,12 @@ const browserStatus = (pill: BrowserPill): string =>
 
 /** 这个会话所在工作区的内置浏览器状态（主进程按工作区存，变了广播）；演示模式用演示数据 */
 function useBrowserState(ref: WorkspaceRef | null): BrowserState | null {
+  const visible = useBrowserPillVisible()
   const [state, setState] = useState<BrowserState | null>(() => (isDemo ? demoData().projectTools.browser : null))
   useEffect(() => {
+    if (!visible || isDemo || !ref) return
     const api = window.pixelsky?.projectBrowser
-    if (isDemo || !ref || !api) return
+    if (!api) return
     let gone = false,
       scope: string | null = null
     void api.state(ref).then(
@@ -292,8 +295,8 @@ function useBrowserState(ref: WorkspaceRef | null): BrowserState | null {
       off()
       setState(null)
     }
-  }, [ref])
-  return state
+  }, [ref, visible])
+  return visible ? state : null
 }
 
 function BrowserDetail({

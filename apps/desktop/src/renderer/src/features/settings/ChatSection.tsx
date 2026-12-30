@@ -6,6 +6,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { Switch } from '@/ui'
 import { setAutoVisuals, useEngineState } from '@/features/engine/store'
 import { CacheMissSettings } from './CacheMissSettings'
+import { setBrowserPillVisible, useBrowserPillVisible } from './browserPillVisibility'
 import { ChatFileOpenSettings } from './ChatFileOpenSettings'
 import { ComposerAutoHeightSettings } from './ComposerAutoHeightSettings'
 import { ComposerStyleSettings } from './ComposerStyleSettings'
@@ -44,6 +45,19 @@ function AutoVisualsSetting() {
           }}
         />
       }
+    />
+  )
+}
+
+function BrowserPillSetting() {
+  useI18n()
+  const visible = useBrowserPillVisible()
+  const title = tr('terminal.pills.settingTitle')
+  return (
+    <SettingRow
+      title={title}
+      description={tr('terminal.pills.settingHint')}
+      control={<Switch label={title} checked={visible} onChange={setBrowserPillVisible} />}
     />
   )
 }
@@ -109,6 +123,7 @@ export function ChatSection() {
                 <SettingGroup title={tr('settingsChat.tips')}>
                   <CacheMissSettings />
                   <PortTipSettings />
+                  <BrowserPillSetting />
                   <FeatureTipsSettings />
                   <OnboardingGuideSettings />
                 </SettingGroup>

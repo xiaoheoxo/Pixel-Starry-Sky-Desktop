@@ -643,6 +643,15 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   {
     section: 'chat',
     get title() {
+      return tr('terminal.pills.settingTitle')
+    },
+    get keywords() {
+      return tr('terminal.pills.settingKeywords')
+    },
+  },
+  {
+    section: 'chat',
+    get title() {
       return tr('tips.setting.title')
     },
     get keywords() {

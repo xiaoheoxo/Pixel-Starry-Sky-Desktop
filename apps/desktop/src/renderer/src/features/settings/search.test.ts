@@ -53,6 +53,14 @@ describe('设置搜索（plan-search-panes-compact §1）', () => {
     expect(searchSettings('   ', label)).toEqual([])
     expect(searchSettings('完全不存在的设置', label)).toEqual([])
   })
+  it.each(['localhost', '浏览器胶囊', 'ERR_CONNECTION_REFUSED', 'browser status'])(
+    '通过 %s 找到浏览器状态开关',
+    query => {
+      expect(searchSettings(query, label)).toContainEqual(
+        expect.objectContaining({ section: 'chat', title: tr('terminal.pills.settingTitle') }),
+      )
+    },
+  )
   it('「停止时一起停掉后台子智能体」中文、英文关键词都搜得到', () => {
     expect(searchSettings('后台子智能体', label).map(h => h.title)).toContain('停止时一起停掉后台子智能体')
     expect(searchSettings('stop background', label).map(h => h.section)).toContain('chat')
