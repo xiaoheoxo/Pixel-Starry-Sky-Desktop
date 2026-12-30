@@ -56,6 +56,8 @@ pnpm dist          # 打包 Windows 安装包到 apps/desktop/release/
 
 macOS、Linux 的安装包要在对应系统上打：`pnpm --filter @pixelsky/desktop dist:mac`、`pnpm --filter @pixelsky/desktop dist:linux`。
 
+三个打包命令都会先准备本平台和 Linux 远端用的 rg、fd。首次下载需要访问 GitHub，下载的压缩包按 `packages/cli/tools.lock.json` 校验。可设置 `PIXELSKY_TOOLS_MIRROR` 指向镜像。离线打包前，在相同平台运行 `pnpm --filter @pixelsky/cli exec node scripts/tools.mjs --release`，保留生成的 `packages/cli/vendor/`（含许可证）。
+
 **Electron 下载失败（`fetch failed`）**：电脑走代理时，Node 默认不使用系统代理。设置 `NODE_USE_ENV_PROXY=1` 后重装：
 
 ```bash

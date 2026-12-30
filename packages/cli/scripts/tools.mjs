@@ -15,6 +15,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -62,7 +63,7 @@ export function triple(target) {
 
 /**
  * 发版时每个 runner 要下载的目标：本机安装包用的（和 electron-builder.yml 的 target 对应）
- * + linux-x64 / linux-arm64（SSH / WSL 远程机器永远是 Linux，每个平台的安装包都要带，见 after-pack.cjs）
+ * + linux-x64 / linux-arm64（给运行 Linux 的 SSH / WSL 主机使用，见 after-pack.cjs）
  */
 export function releaseTargets(platform = process.platform) {
   const own = platform === 'win32' ? ['win32-x64'] : platform === 'darwin' ? ['darwin-x64', 'darwin-arm64'] : []
@@ -94,13 +95,18 @@ function extract(archive, dir) {
   execFileSync(tar, ['-xf', archive, '-C', dir], { stdio: 'pipe' })
 }
 
+function nonemptyFile(path) {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  return stat !== undefined && stat.isFile() && stat.size > 0
+}
+
 function findFile(dir, name) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name)
     if (e.isDirectory()) {
       const hit = findFile(p, name)
       if (hit) return hit
-    } else if (e.name === name) return p
+    } else if (e.name === name && nonemptyFile(p)) return p
   }
   return null
 }
@@ -130,25 +136,30 @@ async function fetchTool(name, target, { lock, updateLock }) {
     extract(archive, unpacked)
     const bin = findFile(unpacked, name + t.exe)
     if (!bin) throw new Error(`${asset} 里没找到 ${name}${t.exe}`)
+    // 在本次解压的内容里找许可，不能用旧缓存的许可让缺文件的压缩包过关。
+    const licenses = tool.licenses.map(lic => [lic, findFile(unpacked, lic)]).filter(([, file]) => file)
+    if (!licenses.length) throw new Error(`${asset} 里没找到许可文本`)
     const out = vendorDir(target)
     mkdirSync(join(out, 'licenses'), { recursive: true })
+    for (const [lic, file] of licenses) copyFileSync(file, join(out, 'licenses', `${name}-${lic}.txt`))
     copyFileSync(bin, join(out, name + t.exe))
     if (!t.exe) chmodSync(join(out, name), 0o755)
-    for (const lic of tool.licenses) {
-      const f = findFile(unpacked, lic)
-      if (f) copyFileSync(f, join(out, 'licenses', `${name}-${lic}.txt`))
-    }
-    if (!readdirSync(join(out, 'licenses')).some(f => f.startsWith(name + '-')))
-      throw new Error(`${asset} 里没找到许可文本`)
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
 }
 
-/** 某个目标的 vendor 目录里 rg / fd 都在 */
+/** 下载和打包都要求二进制文件及至少一份对应的许可文本齐全。 */
+export function hasTool(target, name) {
+  const dir = vendorDir(target)
+  return (
+    nonemptyFile(join(dir, name + triple(target).exe)) &&
+    TOOLS[name].licenses.some(lic => nonemptyFile(join(dir, 'licenses', `${name}-${lic}.txt`)))
+  )
+}
+
 export function hasTools(target) {
-  const { exe } = triple(target)
-  return Object.keys(TOOLS).every(n => existsSync(join(vendorDir(target), n + exe)))
+  return Object.keys(TOOLS).every(name => hasTool(target, name))
 }
 
 async function main(argv) {
@@ -162,11 +173,20 @@ async function main(argv) {
     (has('--release') ? releaseTargets() : [`${process.platform}-${process.arch}`])
   const lock = readLock()
   for (const target of targets) {
-    if (hasTools(target) && !has('--force')) {
+    const missing = Object.keys(TOOLS).filter(name => has('--force') || !hasTool(target, name))
+    if (!missing.length) {
       console.log(`已有 ${target}：${vendorDir(target)}`)
       continue
     }
-    for (const name of Object.keys(TOOLS)) await fetchTool(name, target, { lock, updateLock: has('--update-lock') })
+    for (const name of missing) {
+      try {
+        await fetchTool(name, target, { lock, updateLock: has('--update-lock') })
+      } catch (error) {
+        throw new Error(
+          `准备 ${target} 的 ${name} 失败（可配置 PIXELSKY_TOOLS_MIRROR 或预先填充 ${vendorDir(target)}）：${error.message}`,
+        )
+      }
+    }
     const sizes = readdirSync(vendorDir(target))
       .filter(f => statSync(join(vendorDir(target), f)).isFile())
       .map(f => `${f} ${(statSync(join(vendorDir(target), f)).size / 1024 / 1024).toFixed(1)} MB`)

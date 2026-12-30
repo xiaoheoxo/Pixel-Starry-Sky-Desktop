@@ -13,9 +13,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "capture": "electron-vite build && node scripts/capture.mjs",
     "capture:demo": "electron-vite build && node scripts/capture.mjs --demo",
-    "dist": "pnpm build && electron-builder --win --publish never",
-    "dist:mac": "pnpm build && electron-builder --mac --publish never",
-    "dist:linux": "pnpm build && electron-builder --linux --publish never",
+    "build:dist": "pnpm --filter @pixelsky/cli exec node scripts/tools.mjs --release && pnpm build",
+    "dist": "pnpm build:dist && electron-builder --win --publish never",
+    "dist:mac": "pnpm build:dist && electron-builder --mac --publish never",
+    "dist:linux": "pnpm build:dist && electron-builder --linux --publish never",
     "test": "vitest run src/renderer/src src/main src/shared src/workers --root ."
   },
   "devDependencies": {

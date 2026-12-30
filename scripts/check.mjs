@@ -78,6 +78,13 @@ const steps = [
   { name: 'test:mobile', group: 'test', ...vitest(mobile) },
   // 官网：node:test，无依赖（apps/website/test/site.test.mjs 直接运行就会跑测试）
   { name: 'test:website', group: 'test', cwd: website, script: join(website, 'test', 'site.test.mjs'), args: [] },
+  {
+    name: 'test:distribution',
+    group: 'test',
+    cwd: root,
+    script: join(root, 'scripts', 'distribution.test.mjs'),
+    args: [],
+  },
   { name: 'docs', group: 'docs', cwd: root, script: join(root, 'scripts', 'check-docs.mjs'), args: [] },
   {
     name: 'eslint',
