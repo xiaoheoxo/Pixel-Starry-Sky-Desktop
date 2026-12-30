@@ -68,6 +68,7 @@ export class ExtensionService {
   private config: Config = { version: 1, revision: 0, entries: [] }
   private readonly secrets: Secrets
   private warnings: string[] = []
+  private readonly missingCli = new WeakSet<ExtensionEntry>()
   private chain: Promise<unknown> = Promise.resolve()
   private readonly retired: string[] = []
   // 按 CLAUDE_CONFIG_DIR + 项目缓存原生扩展扫描；扫描是同步的，同一时刻到的请求依次排队，后面的直接命中缓存
@@ -164,7 +165,14 @@ export class ExtensionService {
     }))
     return {
       entries: redacted,
-      warnings: [...this.warnings, ...(this.secrets.warning ? [this.secrets.warning] : []), ...native.warnings],
+      warnings: [
+        ...this.warnings,
+        ...(this.secrets.warning ? [this.secrets.warning] : []),
+        ...effective(entries, project)
+          .filter(e => this.missingCli.has(e))
+          .map(e => `找不到命令行扩展「${e.name}」的程序，已跳过，请重新检测。`),
+        ...native.warnings,
+      ],
       revision: this.config.revision,
       secretsPersistent: this.secrets.persistent,
     }
@@ -692,7 +700,7 @@ export class ExtensionService {
   }
 
   private async probeMcp(config: McpConfig, project: string | null): Promise<ExtensionCheck> {
-    const env = this.runtimeEnv(project)
+    const { env } = this.runtimeEnv(effective(this.config.entries, project))
     return checkMcp(expandedMcp(config, env), project ?? this.dir, 12000, env)
   }
 
@@ -717,6 +725,7 @@ export class ExtensionService {
         result = { status: 'error', message: (error as Error).message, at: Date.now() }
       }
     } else throw new Error('该类型无需连接检测')
+    this.missingCli.delete(e)
     e.check = result
     this.save()
     return result
@@ -744,7 +753,6 @@ export class ExtensionService {
     packServers: Record<string, McpConfig> = {},
   ): ExtensionLaunch {
     project = realpathSync(project)
-    const env = { ...this.runtimeEnv(project), ...extraEnv }
     // 插件按 Claude 插件的格式装（适用引擎固定是 Claude）：它附带的技能是通用的 SKILL.md，Codex / 像素星空也照样给
     const entries = effective(
         this.config.entries.filter(
@@ -755,7 +763,7 @@ export class ExtensionService {
         project,
       ),
       pluginDirs: string[] = [],
-      pathDirs: string[] = [],
+      { env, pathDirs } = this.runtimeEnv(entries, extraEnv),
       servers: Record<string, McpConfig> = {},
       skillRoots: string[] = []
     if (!only)
@@ -799,15 +807,14 @@ export class ExtensionService {
           console.warn('[extensions] MCP 连接器启动不了', e.name, (error as Error).message)
         }
       }
-      if (e.kind === 'cli' && e.check?.status === 'ready') pathDirs.push(dirname(program(e.command!, this.env())))
-      for (const c of e.components.filter(c => c.kind === 'cli' && c.path)) pathDirs.push(c.path!)
     }
     // 应用自己提供的 MCP 服务器（对话历史等）：不进扩展配置，也不能被同名的扩展盖掉；key 带上地址，变了就换进程（令牌不进 key）
     // oh-my-pi 的走它的扩展（ExtensionLaunch.ownTools，ipc.ts 给），不进这个文件
     if (engine !== 'omp') Object.assign(servers, structuredClone(extraServers))
-    const extraKey = Object.entries(extraServers)
-      .map(([name, c]) => `|${name}:${c.url ?? c.command ?? ''}`)
-      .join('')
+    const extraKey =
+      Object.entries(extraServers)
+        .map(([name, c]) => `|${name}:${c.url ?? c.command ?? ''}`)
+        .join('') + (pathDirs.length ? '|path:' + JSON.stringify(pathDirs) : '')
     let file: string | undefined
     // Antigravity：只接 MCP，走 ACP 会话参数（docs/antigravity-engine.md §12）；技能、插件目录没有可指定的地方
     if (engine === 'antigravity')
@@ -816,7 +823,7 @@ export class ExtensionService {
           JSON.stringify(entries.filter(e => e.kind === 'mcp').map(e => [e.id, e.revision, e.enabled, e.mcp])) +
           extraKey,
         pluginDirs: [],
-        pathDirs: [...new Set(pathDirs)],
+        pathDirs,
         acpMcp: Object.entries(servers).map(([name, c]) => ({
           ...c,
           name,
@@ -835,7 +842,7 @@ export class ExtensionService {
           JSON.stringify(entries.map(e => [e.id, e.revision, e.digest, e.enabled, e.mcp, e.command, e.args])) +
           extraKey,
         pluginDirs: [],
-        pathDirs: [...new Set(pathDirs)],
+        pathDirs,
         skillRoots,
         codexConfig,
         env: secretEnv,
@@ -860,7 +867,7 @@ export class ExtensionService {
           ]),
         ) + extraKey,
       pluginDirs,
-      pathDirs: [...new Set(pathDirs)],
+      pathDirs,
       // 像素星空：MCP 也走这个文件（命令行的 MCP 扩展注册），技能每个目录一个 --skill；oh-my-pi 把两样拼成插件目录（omp/plugin-dir.ts）
       ...(engine === 'pixel' || engine === 'omp' ? { skillRoots: [...new Set(skillRoots)] } : {}),
       mcpFile: file,
@@ -874,14 +881,23 @@ export class ExtensionService {
     if (!e) throw new Error('配置已不存在')
     return e.path ?? this.dir
   }
-  private runtimeEnv(project: string | null): NodeJS.ProcessEnv {
-    const env = this.env(),
-      dirs: string[] = []
-    for (const entry of effective(this.config.entries, project)) {
-      if (entry.kind === 'cli' && entry.check?.status === 'ready') dirs.push(dirname(program(entry.command!, env)))
-      for (const component of entry.components.filter(c => c.kind === 'cli' && c.path)) dirs.push(component.path!)
+  private runtimeEnv(entries: ExtensionEntry[], extraEnv: NodeJS.ProcessEnv = {}) {
+    const env = { ...this.env(), ...extraEnv },
+      dirs = new Set<string>()
+    for (const entry of entries) {
+      if (entry.kind === 'cli' && entry.check?.status === 'ready') {
+        // 检测后程序仍可能被移走。保留已存的检测结果，下次准备重新解析，恢复后自动带上。
+        try {
+          dirs.add(dirname(program(entry.command!, env)))
+          this.missingCli.delete(entry)
+        } catch {
+          this.missingCli.add(entry)
+        }
+      }
+      for (const component of entry.components) if (component.kind === 'cli' && component.path) dirs.add(component.path)
     }
-    return { ...env, PATH: [...new Set(dirs), env.PATH ?? env.Path ?? ''].join(delimiter) }
+    const pathDirs = [...dirs]
+    return { env: { ...env, PATH: [...pathDirs, env.PATH ?? env.Path ?? ''].join(delimiter) }, pathDirs }
   }
   close(): void {
     // 退出时（will-quit）调用：Windows 上旧包被占用删不掉时不抛，后面的旧包照样删

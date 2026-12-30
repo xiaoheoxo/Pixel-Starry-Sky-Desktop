@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { dirname, join, resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as checks from './check'
 import { codexMcp, ExtensionService } from './service'
 import { MASKED_SECRET } from '@pixelsky/engine'
 import type { ExtensionScope } from '@pixelsky/protocol'
@@ -23,10 +24,42 @@ beforeEach(() => {
   }))
 })
 afterEach(() => {
+  vi.restoreAllMocks()
   service.close()
   rmSync(root, { recursive: true, force: true })
 })
 describe('管理配置与凭据', () => {
+  it('已检测的命令行被移走：只查当前引擎生效项一次，跳过缺项并提示重检，恢复后再带上', async () => {
+    vi.spyOn(checks, 'runProgram').mockResolvedValue('ok')
+    const command = join(root, 'cli.exe')
+    const cli = { kind: 'cli', name: 'optional', scope: global, command, args: [] }
+    writeFileSync(command, 'ok')
+    await service.check(service.upsert(cli).id, project)
+    const other = service.upsert({ ...cli, name: 'working', command: process.execPath })
+    await service.check(other.id, project)
+    const program = vi.spyOn(checks, 'program')
+    rmSync(command)
+    for (const engine of ['codex', 'pixel'] as const) expect(service.launch(project, engine).pathDirs).toEqual([])
+    expect(program).not.toHaveBeenCalled()
+    const missing = service.launch(project)
+    expect(program).toHaveBeenCalledTimes(2)
+    expect(missing.pathDirs).toEqual([dirname(process.execPath)])
+    expect(service.state(project).warnings.join('')).toMatch(/optional.*重新检测/)
+    writeFileSync(command, 'ok')
+    const restored = service.launch(project)
+    expect(restored.key).not.toBe(missing.key)
+    expect(restored.pathDirs).toContain(root)
+    expect(service.state(project).warnings.join('')).not.toContain('optional')
+    // 同名的项目级配置盖过全局。它不可用时不能把全局的再带回来。
+    const scoped = service.upsert({
+      ...cli,
+      command: join(root, 'gone.exe'),
+      scope: { kind: 'project', path: project },
+    })
+    await service.check(scoped.id, project)
+    expect(service.launch(project).pathDirs).toEqual([dirname(process.execPath)])
+    expect(service.launch(root).pathDirs).toContain(root)
+  })
   it('编辑已有项没传开关：沿用已存的（表单开着时列表里关掉的不会被重新启用）；新建默认启用', () => {
     const cli = { kind: 'cli' as const, name: 'my-cli', scope: global, command: process.execPath, args: [] }
     const e = service.upsert(cli)
