@@ -35,6 +35,7 @@ import { reviewChanges } from '../core/ai/review'
 import { workspaceRef } from '../core/workspace-files'
 import * as ipc from '../ipc/guard'
 import { platformCharges } from '../platform/billing'
+import { predictionLimiter, predictionOptions, predictionRoute, predictionRow } from './prediction'
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 /** 查实际扣费：Sub2api 记账有延迟，隔一会儿再查 */
@@ -90,9 +91,11 @@ export function aiCommitRequest(input: unknown): AiCommitRequest {
 export function aiPromptRequest(input: unknown): AiPromptRequest {
   const v = (input ?? {}) as Record<string, unknown>
   const channel = aiChannelRequest(v)
-  if (typeof v.text !== 'string' || !v.text.trim() || v.text.length > PROMPT_TEXT_LIMIT) throw new Error('参数不正确')
+  if (typeof v.text !== 'string' || (!v.prediction && !v.text.trim()) || v.text.length > PROMPT_TEXT_LIMIT)
+    throw new Error('参数不正确')
   if (typeof v.context !== 'string' || v.context.length > PROMPT_CONTEXT_LIMIT) throw new Error('参数不正确')
-  return { ...channel, text: v.text, context: v.context }
+  const req = { ...channel, text: v.text, context: v.context }
+  return v.prediction === undefined ? req : { ...req, prediction: predictionOptions(v.prediction, req) }
 }
 
 const lineCount = (s: string): number => s.split('\n').length
@@ -137,6 +140,8 @@ export function aiReviewRequest(input: unknown): AiReviewRequest {
 }
 
 export function initAi(ctx: AppContext): void {
+  const allowPrediction = predictionLimiter()
+  const predictedTurns = new Set<string>()
   const running = new Map<string, AbortController>()
   /** 渲染层的 requestId → 这次云端请求的结算信息 */
   const settlements = new Map<string, PlatformSettlement>()
@@ -157,7 +162,7 @@ export function initAi(ctx: AppContext): void {
 
   /** 问一次模型：可以按 requestId 停止；云端请求记下计费 ID，之后 ai:commitCharge 按它查实际扣费 */
   const run = async <R extends AiCommitResult | AiMemberDraftResult | AiReviewResult>(
-    req: AiChannelRequest,
+    req: AiChannelRequest & Pick<AiPromptRequest, 'prediction'>,
     task: (deps: ModelDeps, signal: AbortSignal) => Promise<R & { chargeId?: string }>,
   ): Promise<R> => {
     running.get(req.requestId)?.abort()
@@ -165,18 +170,24 @@ export function initAi(ctx: AppContext): void {
     running.set(req.requestId, abort)
     const account = signedInEmail()
     const startedAt = Date.now()
+    const codex =
+      req.prediction && req.source === 'codex' ? ctx.engine?.predictionAccount(req.prediction.account) : undefined
+    const provider =
+      req.prediction && req.source === 'custom' && req.providerId
+        ? (ctx.providers?.resolve(req.providerId) ?? null)
+        : null
     let sent: { id: string; groupId: string } | null = null
     try {
       const outcome = await task(
         {
-          platform: (body, groupId, signal) => {
+          platform: (body, groupId, signal, protocol) => {
             sent = { id: `pixelsky-${randomUUID()}`, groupId }
-            return platformFetch('/v1/platform/messages', {
+            return platformFetch(protocol === 'responses' ? '/v1/platform/responses' : '/v1/platform/messages', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
                 Accept: 'application/json',
-                'anthropic-version': '2023-06-01',
+                ...(protocol === 'responses' ? {} : { 'anthropic-version': '2023-06-01' }),
                 'X-PixelSky-Group': groupId,
                 'X-Client-Request-ID': sent.id,
               },
@@ -184,15 +195,38 @@ export function initAi(ctx: AppContext): void {
               signal,
             })
           },
-          provider: id => ctx.providers?.resolve(id) ?? null,
+          provider: id => provider ?? ctx.providers?.resolve(id) ?? null,
           fetch: (url, init) => fetch(url, init),
           engine: (engine, request, signal) =>
             ctx.engine
-              ? ctx.engine.oneShot(engine, request, signal)
+              ? ctx.engine.oneShot(
+                  engine,
+                  codex && engine === 'codex' ? { ...request, codexPrediction: codex.selection } : request,
+                  signal,
+                )
               : Promise.reject(new OneShotError('failed', '引擎还没准备好')),
         },
         abort.signal,
       )
+      if (req.prediction) {
+        // 包括已发出后才取消的请求，平台仍可能扣费。只按本次请求 ID 查询。
+        const request = sent as { id: string; groupId: string } | null
+        const settlement =
+          request && account
+            ? {
+                account,
+                startedAt,
+                complete: false,
+                requests: [{ ...request, model: req.model, chargeId: outcome.chargeId }],
+              }
+            : undefined
+        if (req.source !== 'platform' || settlement) {
+          const row = predictionRow(req, outcome, startedAt, provider, settlement, codex?.name)
+          ctx.engine?.recordPrediction(row, settlement)
+        }
+        const { chargeId: _charge, ...prediction } = outcome
+        return (prediction.ok ? { ...prediction, chargeable: false } : prediction) as R
+      }
       if (!outcome.ok) return outcome
       const { chargeId, ...result } = outcome
       const request = sent as { id: string; groupId: string } | null
@@ -225,6 +259,19 @@ export function initAi(ctx: AppContext): void {
 
   ipc.handle('ai:optimizePrompt', (_e, input: unknown) => {
     const req = aiPromptRequest(input)
+    const p = req.prediction
+    if (p) {
+      const record = p.sessionId ? (ctx.engine?.record(p.sessionId) ?? null) : null
+      if (!predictionRoute(req, record, signedInEmail())) return { ok: false, problem: 'cancelled', detail: '' }
+      // 多个窗格同时看到同一轮结束也只付一次。
+      if (p.turnId) {
+        if (predictedTurns.has(p.turnId)) return { ok: false, problem: 'cancelled', detail: '' }
+        predictedTurns.add(p.turnId)
+        if (predictedTurns.size > 500) predictedTurns.delete(predictedTurns.values().next().value!)
+      }
+      if (p.kind === 'inline' && !allowPrediction(p.perMinute, Date.now()))
+        return { ok: false, problem: 'rateLimit', detail: '' }
+    }
     return run(req, (deps, signal) => optimizePrompt(deps, req, signal))
   })
 
@@ -240,6 +287,7 @@ export function initAi(ctx: AppContext): void {
 
   ipc.handle('ai:memberDraft', (_e, input: unknown) => {
     const req = aiPromptRequest(input)
+    if (req.prediction) throw new Error('参数不正确')
     if (req.text.length > MEMBER_DRAFT_TEXT_LIMIT) throw new Error('参数不正确')
     return run(req, (deps, signal) => memberDraft(deps, req, signal))
   })

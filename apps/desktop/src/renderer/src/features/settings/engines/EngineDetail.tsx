@@ -25,6 +25,8 @@ import { CodexSubagentCard } from '../CodexSubagentCard'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { useUnmountFlush } from '@/ui/useUnmountFlush'
 import { platformModels, usePlatform } from '@/features/account/platform'
+import { providersFor, useProviders } from '@/features/account/providers'
+import { delays, limits, minimums, setPrediction, usePredictionSettings } from '../prediction'
 import { platformModelsFor } from '@/features/channels/agentSource'
 import { EFFORT_LABEL, PERMISSION_INFO, bridge, isLive, redetectEngines } from '@/features/engine'
 import { envLines, parseEnvLines } from './envLines'
@@ -412,6 +414,7 @@ export function EngineDetail({
               )}
             </Row>
           )}
+          {e.id === 'codex' && <PredictionRows />}
           {(e.id === 'claude' || e.id === 'antigravity') && (
             <Row
               title={tr('settings.engines.EngineDetail.autoPlan')}
@@ -1042,6 +1045,73 @@ function Group({ title, note, children }: { title: string; note?: string; childr
       {note && <p className="-mt-1 mb-3 text-meta text-fg-faint">{note}</p>}
       <div className="rounded-xl bg-surface px-5 shadow-sm">{children}</div>
     </div>
+  )
+}
+
+function PredictionRows() {
+  const prefs = usePredictionSettings()
+  const platform = usePlatform('codex')
+  const providers = providersFor(useProviders().providers, 'codex')
+  const catalog = useEngineCatalog('codex', prefs.inline)
+  const models = new Set([
+    ...platformModels(platform.groups),
+    ...providers.flatMap(p => p.models.map(m => m.id)),
+    ...(catalog?.models ?? []).map(m => m.id),
+  ])
+  if (prefs.model && prefs.model !== 'same') models.add(prefs.model)
+  return (
+    <>
+      {(['next', 'inline'] as const).map(key => (
+        <Row
+          key={key}
+          title={tr(`prediction.${key}`)}
+          description={tr(`prediction.${key}Hint`)}
+          control={
+            <Switch
+              label={tr(`prediction.${key}`)}
+              checked={prefs[key]}
+              onChange={on => setPrediction({ [key]: on })}
+            />
+          }
+        >
+          {key === 'inline' && prefs.inline && (
+            <div className="flex flex-wrap gap-3">
+              {(
+                [
+                  ['delay', delays, 'prediction.ms', 'prediction.delay'],
+                  ['minimum', minimums, 'prediction.chars', 'prediction.minimum'],
+                  ['perMinute', limits, 'prediction.count', 'prediction.limit'],
+                ] as const
+              ).map(([field, values, unit, title]) => (
+                <div key={field} className="min-w-28 flex-1">
+                  <div className="mb-1 text-meta text-fg-muted">{tr(title)}</div>
+                  <Select
+                    label={tr(title)}
+                    value={String(prefs[field])}
+                    onChange={v => setPrediction({ [field]: Number(v) })}
+                    options={values.map(n => ({ value: String(n), label: tr(unit, { n }) }))}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </Row>
+      ))}
+      {(prefs.next || prefs.inline) && (
+        <Row title={tr('prediction.model')} description={tr('prediction.modelHint')}>
+          <Select
+            label={tr('prediction.model')}
+            value={prefs.model}
+            onChange={model => setPrediction({ model })}
+            options={[
+              { value: '', label: tr('prediction.auto') },
+              { value: 'same', label: tr('settings.engines.EngineDetail.inputPredictionSame') },
+              ...[...models].map(m => ({ value: m, label: m })),
+            ]}
+          />
+        </Row>
+      )}
+    </>
   )
 }
 

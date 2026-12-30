@@ -2680,8 +2680,7 @@ export class CodexSession implements EngineSession {
   private async predict(): Promise<void> {
     const mode = this.options.inputPrediction ?? 'off'
     const proc = this.proc
-    // 只给自己的 ChatGPT / API Key 登录：经网关（平台线路、自定义接口）的请求在这一轮之外，记不进会话的花费
-    // shortcut: 平台和自定义接口不预测，要开得先让网关把轮次外的请求记到会话的「其他调用」
+    // 平台和自定义接口由桌面输入框发独立请求并单独结算，这里只处理自有登录的分叉。
     if (mode === 'off' || this.procViaGateway || !proc?.alive || !this.threadId || this.closed) return
     const gen = ++this.predictionGen
     const current = { thread: null as string | null, turn: null as string | null, gen, text: '' }

@@ -277,8 +277,8 @@ export class CodexAdapter implements EngineAdapter {
   }
 
   /** 跟随全局选择的托管账号也要直连。原生目录仍尊重用户自己的 API Key 和 provider。 */
-  private currentLaunch(launcher: Launcher) {
-    const dir = this.opts.account?.()
+  private currentLaunch(launcher: Launcher, account?: string) {
+    const dir = this.opts.account?.(account)
     return {
       args: dir ? this.subscriptionArgs() : this.launchArgs(),
       env: toolEnvironment(launcher, dir ? this.subscriptionEnv(dir) : this.env(null)),
@@ -467,9 +467,20 @@ export class CodexAdapter implements EngineAdapter {
     const launcher = this.cached?.launcher
     if (!launcher || info.status === 'missing' || info.status === 'outdated' || info.status === 'unsupported')
       throw new OneShotError('notInstalled', info.message ?? 'Codex 没有安装')
+    if (req.codexPrediction?.pinned && (info.status === 'ready' || info.status === 'unauthenticated')) {
+      const dir = this.opts.account?.(req.codexPrediction.account)
+      if (dir === undefined) throw new OneShotError('notAuthorized', 'Codex 账号不可用')
+      return codexOneShot(
+        launcher,
+        this.subscriptionArgs(),
+        toolEnvironment(launcher, this.subscriptionEnv(dir)),
+        req,
+        signal,
+      )
+    }
     if (info.status === 'unauthenticated') throw new OneShotError('notAuthorized', info.message ?? 'Codex 没有登录')
     if (info.status !== 'ready') throw new OneShotError('failed', info.message ?? 'Codex 不可用')
-    const { args, env } = this.currentLaunch(launcher)
+    const { args, env } = this.currentLaunch(launcher, req.codexPrediction?.account)
     return codexOneShot(launcher, args, env, req, signal)
   }
 

@@ -18,6 +18,8 @@ import { tr } from '@/i18n/core'
 import './composerInput.css'
 import { addPaste, nextPasteId, pasteField, resetPastes, restoreEffects, shouldFold, trimBlankLines } from './pasteFold'
 import { pasteDecorations } from './pasteView'
+import { inlinePrediction } from './inlinePrediction'
+import type { Completion } from '../usePrediction'
 import { overflowState } from './overflowHint'
 import { loadPastes, savePastes } from './pasteStore'
 import { composerMenuActions } from '../contextMenu/composerMenu'
@@ -48,6 +50,7 @@ interface Props {
   /** 粘贴里有文件 / 文件夹时交给外面，返回是否拿走了（文字部分仍由这里插入） */
   onPasteFiles(data: DataTransfer): boolean
   placeholder: string
+  completion?: Completion | null
   autoFocus?: boolean
   /** 编辑器高度（px）；内容高度通过 onContentHeight 报给外面，由外面算 */
   height: number
@@ -165,6 +168,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
   /** 按了 Ctrl+Shift+V：接下来的粘贴不折 */
   const plainPaste = useRef(0)
   const placeholderSlot = useRef(new Compartment())
+  const completionSlot = useRef(new Compartment())
   /** 右下角的「第几行 / 共几行」：直接改 DOM，不走 React，滚动和打字时不重渲染整个输入框 */
   const counter = useRef<HTMLSpanElement | null>(null)
   // 内容超过高度上限时的提示（overflowHint.ts）：哪一边还有内容、光标在第几行
@@ -277,6 +281,7 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
             },
           }),
         ),
+        completionSlot.current.of([]),
         keymap.of([{ key: 'Enter', run: insertNewline, shift: insertNewline }, ...historyKeymap, ...standardKeymap]),
         EditorView.updateListener.of(update => {
           const p = latest.current
@@ -366,6 +371,12 @@ export const ComposerInput = forwardRef<ComposerInputHandle, Props>(function Com
       effects: placeholderSlot.current.reconfigure(placeholderExt(props.placeholder)),
     })
   }, [props.placeholder])
+
+  useLayoutEffect(() => {
+    view.current?.dispatch({
+      effects: completionSlot.current.reconfigure(props.completion ? inlinePrediction(props.completion) : []),
+    })
+  }, [props.completion, props.composerKey])
 
   // aria-controls / aria-activedescendant 跟着菜单变
   useEffect(() => {

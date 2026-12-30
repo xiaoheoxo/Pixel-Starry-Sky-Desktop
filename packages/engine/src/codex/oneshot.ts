@@ -256,7 +256,8 @@ export async function codexOneShot(
         ? codexSideConfig((await proc.request('config/read', { includeLayers: false, cwd: fork.cwd })).config)
         : null
       // 临时分叉必须 excludeTurns（0.166 起），不然报错；分叉做不到就不问，不留一份记录在用户的 Codex 历史里
-      // 不留记录（ephemeral）：旧版 Codex 不认这个字段时不带它再开一次
+      // 未发送的草稿和评估内容必须确认临时线程。只有普通单次任务兼容旧版。
+      const temporaryOnly = req.requireEphemeral || !!req.codexPrediction
       const thread = fork
         ? await proc.request('thread/fork', {
             ...params,
@@ -268,11 +269,13 @@ export async function codexOneShot(
             excludeTurns: true,
           })
         : await proc.request('thread/start', { ...params, ephemeral: true }).catch((error: Error) => {
-            if (!req.requireEphemeral && /ephemeral|unknown field|invalid params/i.test(error.message))
+            if (!temporaryOnly && /ephemeral|unknown field|invalid params/i.test(error.message))
               return proc.request('thread/start', params)
             throw error
           })
       const opened = object(thread.thread)
+      if (req.codexPrediction && opened.ephemeral !== true)
+        throw new OneShotError('failed', 'Codex 未确认临时线程，已跳过补全')
       if (req.requireEphemeral) {
         if (opened.ephemeral !== true)
           throw new AdvisorIsolationError('thread', 'Evaluator thread is not confirmed ephemeral')

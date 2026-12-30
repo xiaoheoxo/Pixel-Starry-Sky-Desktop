@@ -27,7 +27,7 @@ const DETAIL_LIMIT = 300
 /** 四条通道怎么发（AI 写提交信息、优化提示词共用） */
 export interface ModelDeps {
   /** 云端：POST /v1/platform/messages；没登录时抛错（code AUTH_EXPIRED 或「请先登录」） */
-  platform(body: string, groupId: string, signal: AbortSignal): Promise<Response>
+  platform(body: string, groupId: string, signal: AbortSignal, protocol?: 'responses'): Promise<Response>
   provider(id: string): ResolvedProvider | null
   fetch: Fetch
   /** Claude / ChatGPT 授权：本机引擎单独问一次；出错抛带 kind 的错误（OneShotError） */
@@ -204,13 +204,13 @@ export type Asked =
       chargeable: boolean
       chargeId?: string
     }
-  | { ok: false; problem: AiProblem; detail: string }
+  | { ok: false; problem: AiProblem; detail: string; chargeId?: string }
 
 /** 按 req 的通道问一次模型。cancel 是用户的停止，signal 另带总超时 */
 export async function askModel(
   deps: ModelDeps,
   req: AiChannelRequest,
-  ask: { system: string; prompt: string; maxTokens: number },
+  ask: { system: string; prompt: string; maxTokens: number; responses?: boolean },
   cancel: AbortSignal,
   signal: AbortSignal,
 ): Promise<Asked> {
@@ -218,15 +218,17 @@ export async function askModel(
   const failed = (problem: AiProblem, detail = ''): Asked => ({ ok: false, problem, detail })
 
   const finish = async (res: Response, protocol: OneShotProtocol, groupId: string | null): Promise<Asked> => {
+    // 上游响应头里的计费编号和本机请求编号不同。读正文时被取消也要保留。
+    const chargeId = res.headers.get('x-client-request-id')
     let body: unknown
     try {
       body = await res.json()
     } catch (error) {
       const t = thrown(error, cancel)
-      return failed(t.problem === 'network' ? 'failed' : t.problem, t.detail)
+      const failure = failed(t.problem === 'network' ? 'failed' : t.problem, t.detail)
+      return ask.responses && groupId && chargeId ? { ...failure, chargeId } : failure
     }
     const reply = parseReply(protocol, body)
-    const chargeId = res.headers.get('x-client-request-id')
     return {
       ok: true,
       text: reply.text,
@@ -265,20 +267,25 @@ export async function askModel(
   }
 
   if (req.source === 'platform') {
-    const body = JSON.stringify(oneShotBody({ protocol: 'anthropic', model: req.model, system, prompt, maxTokens }))
+    const protocol = ask.responses ? 'responses' : 'anthropic'
+    const body = JSON.stringify(oneShotBody({ protocol, model: req.model, system, prompt, maxTokens }))
     if (!req.groups.length) return failed('model')
     let last: Asked = failed('route')
     for (const groupId of req.groups) {
       let res: Response
       try {
-        res = await deps.platform(body, groupId, signal)
+        res = ask.responses
+          ? await deps.platform(body, groupId, signal, 'responses')
+          : await deps.platform(body, groupId, signal)
       } catch (error) {
         const t = thrown(error, cancel)
         return failed(t.problem, t.detail)
       }
-      if (res.ok) return finish(res, 'anthropic', groupId)
+      if (res.ok) return finish(res, protocol, groupId)
+      const chargeId = ask.responses && res.headers.get('x-client-request-id')
       const problem = platformProblem(res.status, await res.text().catch(() => ''))
       last = failed(problem.problem, problem.detail)
+      if (chargeId) last = { ...last, chargeId }
       // 线路拒绝（例如只允许 Claude Code 客户端）、这条线路没有这个模型：换下一条
       if (problem.problem !== 'route' && problem.problem !== 'model') break
     }

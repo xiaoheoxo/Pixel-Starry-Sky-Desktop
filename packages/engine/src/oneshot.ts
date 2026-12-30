@@ -3,6 +3,8 @@
 
 /** model 为 null 时跟随引擎自己的设置 */
 export interface OneShotRequest {
+  /** 未发送的草稿只交给已确认的临时线程。账号在发起时确定，原生登录保留用户的 API 配置。 */
+  codexPrediction?: { account: string; pinned: boolean }
   prompt: string
   model: string | null
   requireEphemeral?: true

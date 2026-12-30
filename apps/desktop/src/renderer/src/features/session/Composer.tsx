@@ -116,6 +116,8 @@ import { ImageAttachments } from '@/features/session/attachments/ImageAttachment
 import { FileAttachments, type AudioNote } from '@/features/session/attachments/FileAttachments'
 import { audioInfo, audioUrls, hearsAudio, isAudioFile } from '@/features/session/attachments/audio'
 import { useProviders } from '@/features/account/providers'
+import { usePrediction } from './usePrediction'
+import { predictionQueueReady } from './prediction'
 import { readImage } from '@/features/session/attachments/images'
 import { needsConversion } from '@/features/session/attachments/convertImage'
 import {
@@ -1042,7 +1044,21 @@ export function Composer({
     }
   }
 
-  const suggestion = live && !running && text === '' ? live.suggestion : null
+  const prediction = usePrediction(
+    live,
+    !isDemo &&
+      !cloudImage &&
+      !optimizer.running &&
+      !live?.awaitingApproval &&
+      !images.length &&
+      !textFiles.length &&
+      !annotationDraft &&
+      !!live &&
+      predictionQueueReady(live.queue) &&
+      machineOf(resumeWorkspace?.sessionId ?? resumeWorkspace?.projectId) === 'local',
+    text === '',
+  )
+  const suggestion = live && !running && text === '' ? live.suggestion || prediction.suggestion : null
   const stop = (): void => void live?.stop().catch((err: Error) => setError(err.message))
 
   // 输入框是 CodeMirror（composerInput/ComposerInput.tsx），这里拿到的是原生键盘事件，先于编辑器自己的按键处理
@@ -1107,6 +1123,12 @@ export function Composer({
       return
     }
     // 输入建议：输入框为空时按 Tab 填入（docs/engines.md §15.5）
+    if (e.key === 'Escape' && prediction.suggestion) {
+      e.preventDefault()
+      e.stopPropagation()
+      prediction.dismiss()
+      return
+    }
     if (e.key === 'Tab' && !e.shiftKey && suggestion) {
       e.preventDefault()
       setText(suggestion)
@@ -1577,6 +1599,9 @@ export function Composer({
               }
               value={text}
               autoFocus={autoFocus}
+              completion={
+                busy || mention || commandQuery !== undefined || menuOpen || addMenu ? null : prediction.inline
+              }
               onChange={value => {
                 setText(value)
                 if (error) setError(null)

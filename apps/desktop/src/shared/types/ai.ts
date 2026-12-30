@@ -41,6 +41,14 @@ export interface AiCommitRequest extends AiChannelRequest {
 
 /** 优化提示词（docs/ui/prompt-optimize.md）：把输入框里的话改写得更清楚，结果的 message 是改写后的全文 */
 export interface AiPromptRequest extends AiChannelRequest {
+  /** 在同一条单次文本通道上请求输入建议。省略时仍是优化提示词。 */
+  prediction?: {
+    kind: 'next' | 'inline'
+    turnId?: string
+    sessionId: string | null
+    account: string | null
+    perMinute: number
+  }
   /** 输入框里的原文（最多 PROMPT_TEXT_LIMIT 字） */
   text: string
   /** 项目名、对话标题、最近几轮对话的摘录；新对话为空（最多 PROMPT_CONTEXT_LIMIT 字） */

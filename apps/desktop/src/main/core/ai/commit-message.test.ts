@@ -350,6 +350,81 @@ describe('writeCommitMessage', () => {
 })
 
 describe('optimizePrompt', () => {
+  it('响应头已到、读取正文时取消，仍返回上游计费编号供主进程结算', async () => {
+    const controller = new AbortController()
+    const result = await optimizePrompt(
+      deps({
+        platform: async () => {
+          const body = new ReadableStream(
+            {
+              pull(stream) {
+                controller.abort()
+                stream.error(new DOMException('cancelled', 'AbortError'))
+              },
+            },
+            { highWaterMark: 0 },
+          )
+          return new Response(body, { headers: { 'x-client-request-id': 'upstream-id' } })
+        },
+      }),
+      {
+        ...request,
+        groups: ['7'],
+        text: '继续测试',
+        context: '',
+        prediction: { kind: 'inline', account: 'alice', perMinute: 10, sessionId: null },
+      },
+      controller.signal,
+    )
+    expect(result).toMatchObject({ ok: false, problem: 'cancelled', chargeId: 'upstream-id' })
+  })
+  it('预测走平台 Responses，保留用量和扣费编号，普通优化的协议不变', async () => {
+    const result = await optimizePrompt(
+      deps({
+        platform: async (body, group, _signal, protocol) => {
+          expect(protocol).toBe('responses')
+          expect(group).toBe('7')
+          expect(JSON.parse(body)).toMatchObject({ store: false, model: 'x-mini' })
+          return Response.json(
+            { output_text: '改一下颜色', usage: { input_tokens: 50, output_tokens: 5 } },
+            { headers: { 'x-client-request-id': 'bill' } },
+          )
+        },
+      }),
+      {
+        ...request,
+        model: 'x-mini',
+        text: '改一下',
+        context: '',
+        prediction: { kind: 'inline', sessionId: null, account: 'alice', perMinute: 10 },
+      },
+      new AbortController().signal,
+    )
+    expect(result).toMatchObject({ ok: true, message: '颜色', usage: { input: 50, output: 5 }, chargeId: 'bill' })
+  })
+  it('下一句只访问指定的自定义接口', async () => {
+    const result = await optimizePrompt(
+      deps({
+        provider: id => (id === 'my' ? provider : null),
+        fetch: async (url, init) => {
+          expect(url).toBe('https://api.example.test/v1/responses')
+          expect(JSON.parse(String(init?.body)).input).toContain('对话')
+          return Response.json({ output_text: '继续' })
+        },
+      }),
+      {
+        ...request,
+        source: 'custom',
+        providerId: 'my',
+        model: 'gpt-x',
+        text: '',
+        context: '对话',
+        prediction: { kind: 'next', sessionId: 's', account: null, perMinute: 10 },
+      },
+      new AbortController().signal,
+    )
+    expect(result).toMatchObject({ ok: true, message: '继续', chargeable: false })
+  })
   const never = new AbortController().signal
   const req = {
     requestId: 'r2',

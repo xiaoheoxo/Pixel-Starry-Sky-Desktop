@@ -128,6 +128,33 @@ describe('Codex 单独问一次', () => {
     })
   })
 
+  it.each(['reject', 'missing', 'confirmed'])('草稿补全必须确认临时线程：%s', async state => {
+    const tmp = makeTmp('codex-prediction')
+    const log = join(tmp, 'rpc.log')
+    try {
+      const reply = codexOneShot(
+        launcher,
+        [],
+        {
+          ...process.env,
+          FAKE_CODEX_LOG: log,
+          FAKE_CODEX_THREAD_MODEL: 'gpt-mini',
+          FAKE_CODEX_PREDICTION_THREAD: state,
+        },
+        { prompt: 'unsent draft', model: 'gpt-mini', codexPrediction: { account: 'default', pinned: false } },
+        new AbortController().signal,
+      )
+      if (state === 'confirmed') expect((await reply).text).toContain('unsent draft')
+      else {
+        await expect(reply).rejects.toBeInstanceOf(OneShotError)
+        expect(readFileSync(log, 'utf8')).not.toMatch(/turn\/start|unsent draft/)
+      }
+      expect(readFileSync(log, 'utf8').match(/"method":"thread\/start"/g)).toHaveLength(1)
+    } finally {
+      removeTmp(tmp)
+    }
+  })
+
   it('requires an explicit ephemeral result for Agnes before sending user text', async () => {
     const run = (state: string) =>
       codexOneShot(

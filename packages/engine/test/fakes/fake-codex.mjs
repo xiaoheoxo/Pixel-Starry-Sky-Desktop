@@ -550,6 +550,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     }
     case 'thread/start':
     case 'thread/resume':
+      if (p.ephemeral && process.env.FAKE_CODEX_PREDICTION_THREAD === 'reject') {
+        rpcError(m, 'unknown field ephemeral')
+        break
+      }
       // FAKE_CODEX_ROUTING_FAIL_FILE：文件里的数字是还要报几次路由超时，新进程也接着数
       if (m.method === 'thread/start' && Number(readEnvFile('FAKE_CODEX_ROUTING_FAIL_FILE')) > 0) {
         writeFileSync(
@@ -596,7 +600,9 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         thread: {
           id: thread,
           turns: [],
-          ...(p.ephemeral && process.env.FAKE_CODEX_ADVISOR && process.env.FAKE_CODEX_ADVISOR !== 'missing'
+          ...(p.ephemeral &&
+          (process.env.FAKE_CODEX_PREDICTION_THREAD === 'confirmed' ||
+            (process.env.FAKE_CODEX_ADVISOR && process.env.FAKE_CODEX_ADVISOR !== 'missing'))
             ? { ephemeral: true }
             : {}),
         },

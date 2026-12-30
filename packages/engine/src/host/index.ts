@@ -400,6 +400,15 @@ export class EngineHost {
     return this.m.accounts.currentId(engine)
   }
 
+  /** 预测发起前固定账号，启动进程和记录用量使用同一份选择。 */
+  predictionAccount(pinned: string | null) {
+    const account = pinned ?? this.currentAccountId('codex')
+    return {
+      selection: { account, pinned: pinned !== null },
+      name: this.m.accounts.usageName('codex', account) ?? account,
+    }
+  }
+
   accounts(engine: EngineId): Promise<EngineAccounts> {
     return this.m.accounts.list(engine)
   }
@@ -1261,6 +1270,10 @@ export class EngineHost {
 
   // -------------------------------------------------------------------------
   // 用量与调用记录（docs/ui/usage.md §6.2）
+  recordPrediction(...args: Parameters<HostUsage['recordPrediction']>): void {
+    this.m.usage.recordPrediction(...args)
+  }
+
   // -------------------------------------------------------------------------
 
   usageSummary(q: UsageQuery): UsageSummary {

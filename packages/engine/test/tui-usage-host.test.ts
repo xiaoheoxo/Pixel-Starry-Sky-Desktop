@@ -1,5 +1,5 @@
 // 终端模式里聊的用量记进本机用量（docs/ui/tui-toggle.md §14）
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -73,6 +73,131 @@ function setup(opts: Partial<EngineHostOptions> = {}) {
   return { fake, host, rec }
 }
 const stats = (host: EngineHost, id: string) => host.open(id).items.filter(i => i.kind === 'turn_stats')
+
+it('预测用量按发起时选择的全局账号或固定账号归属', () => {
+  const dataDir = join(root, 'data')
+  mkdirSync(dataDir)
+  writeFileSync(
+    join(dataDir, 'engine-accounts.json'),
+    JSON.stringify({
+      codex: {
+        current: 'a_111111111111',
+        accounts: [
+          { id: 'a_111111111111', email: 'alice@example.com' },
+          { id: 'a_222222222222', label: 'Bob' },
+        ],
+      },
+    }),
+  )
+  const { host } = setup()
+  expect(host.predictionAccount(null)).toEqual({
+    selection: { account: 'a_111111111111', pinned: false },
+    name: 'alice@example.com',
+  })
+  expect(host.predictionAccount('a_222222222222')).toEqual({
+    selection: { account: 'a_222222222222', pinned: true },
+    name: 'Bob',
+  })
+})
+
+it.each(['normal', 'restart', 'clear', 'signIn'])(
+  '只按预测请求自身编号结算，保留取消状态且不改主对话：%s',
+  async mode => {
+    const requests: string[] = []
+    const options: Partial<EngineHostOptions> = {
+      settlementDelays: [5],
+      platformCharges: async s => {
+        requests.push(s.requests[0].chargeId ?? '')
+        return s.requests.map(
+          r =>
+            ({
+              requestId: r.chargeId,
+              model: r.model,
+              groupId: r.groupId,
+              costUsd: 0.02,
+              billing: 'balance',
+              rateMultiplier: 1,
+              input: 150,
+              output: 15,
+              cacheRead: 0,
+              cacheWrite: 0,
+            }) as PlatformCharge,
+        )
+      },
+    }
+    const { host, rec } = setup(mode === 'normal' ? options : { settlementDelays: [60000] })
+    await host.update(rec.id, { platform: { account: 'alice', groupId: '7' } })
+    host.open(rec.id)
+    const startedAt = Date.now()
+    host.recordPrediction(
+      {
+        v: 1,
+        id: rec.id + ':prediction-x:alpha',
+        sessionId: rec.id,
+        turnId: 'prediction-x',
+        startedAt,
+        endedAt: startedAt,
+        durationMs: 0,
+        sessionTitle: '预测',
+        project: null,
+        engine: 'codex',
+        model: 'alpha',
+        route: 'pixelsky',
+        account: 'alice',
+        requests: 1,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        costUsd: null,
+        outcome: 'interrupted',
+      },
+      {
+        account: 'alice',
+        startedAt,
+        complete: false,
+        requests: [{ id: 'req-p', chargeId: 'upstream', model: 'alpha', groupId: '7' }],
+      },
+    )
+    const pending = join(root, 'data', 'prediction-requests.json')
+    expect(readFileSync(pending, 'utf8')).toContain('upstream')
+    let current = host
+    const rows = () =>
+      current.usageList({ range: 'today', now: Date.now() + 10, filter: {}, offset: 0, limit: 10 }).records
+    if (mode !== 'normal') {
+      if (mode === 'clear') host.usageClear()
+      await host.shutdown()
+      let signedIn = mode !== 'signIn'
+      current = new EngineHost({
+        dataDir: join(root, 'data'),
+        emit: () => {},
+        ...options,
+        platformCharges: async (s, signal) => {
+          if (!signedIn) throw new Error('账号未登录')
+          return options.platformCharges!(s, signal)
+        },
+      })
+      hosts.push(current)
+      if (mode === 'clear') {
+        await new Promise(r => setTimeout(r, 30))
+        expect(rows()).toEqual([])
+        expect(requests).toEqual([])
+        expect(existsSync(pending)).toBe(false)
+        return
+      }
+      if (mode === 'signIn') {
+        await until(() => rows()[0]?.costSource === 'unavailable')
+        signedIn = true
+        await current.backfillPlatformCosts('alice', new AbortController().signal)
+      }
+    }
+    await until(() => rows()[0]?.costSource === 'platform')
+    expect(requests).toEqual(['upstream'])
+    expect(existsSync(pending)).toBe(false)
+    expect(rows()).toMatchObject([{ costUsd: 0.02, input: 150, output: 15, outcome: 'interrupted' }])
+    expect(stats(current, rec.id)).toEqual([])
+  },
+)
 
 describe('终端模式的用量', () => {
   it('平台线路：终端里经网关的请求在切回时记一行，按实扣结算，排在补上的轮次后面', async () => {

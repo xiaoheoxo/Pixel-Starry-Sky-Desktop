@@ -282,6 +282,17 @@ export class Store {
     writeJson(join(this.dir, 'engine-accounts.json'), data)
   }
 
+  /** 输入预测没有 turn_stats。此处只保存用量行 ID 和待核对的请求编号。 */
+  loadPredictionRequests(): unknown {
+    return readJson(join(this.dir, 'prediction-requests.json'))
+  }
+
+  savePredictionRequests(entries: unknown[]): void {
+    const file = join(this.dir, 'prediction-requests.json')
+    if (entries.length) writeJson(file, entries)
+    else rmSync(file, { force: true })
+  }
+
   /** 「始终允许」的规则（docs/ui/always-allow-scopes.md）：用户可改的 JSON，读的一方再校验 */
   loadApprovalRules(): unknown {
     return readJson<unknown>(join(this.dir, 'approval-rules.json'))

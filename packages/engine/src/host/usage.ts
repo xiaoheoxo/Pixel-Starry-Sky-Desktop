@@ -3,6 +3,7 @@ import type {
   Item,
   PlatformCharge,
   PlatformRequest,
+  PlatformSettlement,
   SessionRecord,
   TurnOutcome,
   TurnUsage,
@@ -38,6 +39,70 @@ const DAY = 24 * 60 * 60 * 1000
 const lateKey = (id: string, account: string): string => `${id}:~late:${account}`
 
 export class HostUsage {
+  private readonly predictionRequests = new Map<string, PlatformSettlement>()
+
+  private savePredictionRequests(): void {
+    try {
+      this.ctx.store.savePredictionRequests([...this.predictionRequests])
+    } catch {
+      // 和用量记录一样，磁盘写入失败不影响当前输入或内存中的结算。
+    }
+  }
+
+  /** 只给仍存在且尚未结算的预测行恢复查询。清空用量或已结算后，即使旧索引残留也不重建行。 */
+  private resumePredictions(account?: string): void {
+    if (!this.predictionRequests.size || this.ctx.closing) return
+    const stale = new Set<string>()
+    let since = Date.now()
+    for (const [id, s] of this.predictionRequests) {
+      if (account && s.account !== account) continue
+      stale.add(id)
+      since = Math.min(since, s.startedAt)
+    }
+    if (!stale.size) return
+    for (const row of this.ctx.usage.load(since)) {
+      const settlement = this.predictionRequests.get(row.id)
+      if (!settlement || (account && settlement.account !== account)) continue
+      if (
+        row.route !== 'pixelsky' ||
+        typeof row.turnId !== 'string' ||
+        !row.turnId.startsWith('prediction-') ||
+        row.costSource === 'platform' ||
+        row.account !== settlement.account ||
+        row.model !== settlement.requests[0].model ||
+        row.startedAt !== settlement.startedAt
+      )
+        continue
+      stale.delete(row.id)
+      this.settlePrediction(row, settlement)
+    }
+    for (const id of stale) this.predictionRequests.delete(id)
+    if (stale.size) this.savePredictionRequests()
+  }
+
+  private settlePrediction(row: UsageRecord, settlement: PlatformSettlement): void {
+    const { input, output, cacheRead, cacheWrite, durationMs, model, sessionId, turnId } = row
+    const usage = {
+      durationMs,
+      settlement,
+      models: { [model]: { input, output, cacheRead, cacheWrite, costUsd: null } },
+    }
+    this.startSettlement(sessionId, turnId, 'completed', usage, [row])
+  }
+
+  /** 独立的单次预测不改变会话状态，也不消耗主对话等待结算的请求。 */
+  recordPrediction(row: UsageRecord, settlement?: TurnUsage['settlement']): void {
+    if (this.ctx.closing) return
+    const saved: UsageRecord = settlement ? { ...row, costSource: 'pending', costUsd: null } : row
+    this.ctx.usage.append([saved])
+    if (settlement) {
+      this.predictionRequests.set(row.id, settlement)
+      this.savePredictionRequests()
+      this.settlePrediction(saved, settlement)
+    }
+    this.ctx.opts.emit({ kind: 'usage_recorded' })
+  }
+
   private readonly platformRequests = new Map<string, PlatformRequest[]>()
   /** 最近记过的平台请求 id：响应回来补报 chargeId 时那一轮已经结算了，不再当成新请求记一次 */
   private readonly seenRequests = new Set<string>()
@@ -49,6 +114,27 @@ export class HostUsage {
 
   constructor(private readonly ctx: HostContext) {
     this.loadLate()
+    const saved = ctx.store.loadPredictionRequests()
+    if (!Array.isArray(saved)) return
+    for (const entry of saved) {
+      if (!Array.isArray(entry)) continue
+      const [id, s] = entry
+      const request = s?.requests?.[0]
+      if (
+        typeof id !== 'string' ||
+        typeof s?.account !== 'string' ||
+        !Number.isFinite(s.startedAt) ||
+        !Array.isArray(s.requests) ||
+        s.requests.length !== 1 ||
+        typeof request?.id !== 'string' ||
+        typeof request.groupId !== 'string' ||
+        typeof request.model !== 'string' ||
+        (request.chargeId !== undefined && typeof request.chargeId !== 'string')
+      )
+        continue
+      this.predictionRequests.set(id, s)
+    }
+    this.resumePredictions()
   }
 
   /** 关应用时还没并进哪一轮的平台请求存这里，下次启动读回来（docs/ui/tui-toggle.md §14） */
@@ -341,7 +427,13 @@ export class HostUsage {
         this.startSettlement(id, item.turnId, item.outcome, item.usage)
   }
 
-  private startSettlement(id: string, turnId: string, outcome: TurnOutcome, original: TurnUsage): void {
+  private startSettlement(
+    id: string,
+    turnId: string,
+    outcome: TurnOutcome,
+    original: TurnUsage,
+    prediction?: UsageRecord[],
+  ): void {
     const { ctx } = this
     const key = `${id}:${turnId}`
     if (ctx.closing || this.settlements.has(key) || !original.settlement?.requests.length) return
@@ -349,7 +441,9 @@ export class HostUsage {
       epoch = this.epoch
     this.settlements.set(key, controller)
     const charges = new Map<string, PlatformCharge>()
-    let rows: UsageRecord[] | undefined
+    let rows: UsageRecord[] | undefined = prediction
+    const stopped = () =>
+      controller.signal.aborted || ctx.closing || (prediction ? epoch !== this.epoch : !ctx.records.has(id))
     const delays = ctx.opts.settlementDelays ?? [1000, 3000, 10000, 30000, 60000]
     void (async () => {
       for (let attempt = 0; attempt < delays.length; attempt++) {
@@ -363,18 +457,20 @@ export class HostUsage {
           timer.unref()
           controller.signal.addEventListener('abort', done, { once: true })
         })
-        if (controller.signal.aborted || ctx.closing || !ctx.records.has(id)) return
+        if (stopped()) return
+        let queried = false
         try {
           const result = await ctx.opts.platformCharges?.(original.settlement!, controller.signal)
+          queried = result !== undefined
           for (const charge of result ?? []) charges.set(charge.requestId, charge)
         } catch {
           /* asynchronous billing or expired authentication: keep pending until the final attempt */
         }
-        if (controller.signal.aborted || ctx.closing || !ctx.records.has(id)) return
+        if (stopped()) return
         const usage = settleUsage(original, [...charges.values()], attempt === delays.length - 1)
         // Update only existing statistics. A rewind must not resurrect discarded messages.
         const rt = ctx.runtimes.get(id)
-        if (rt?.snapshot.items.some(item => item.id === `stats-${turnId}`)) {
+        if (!prediction && rt?.snapshot.items.some(item => item.id === `stats-${turnId}`)) {
           ctx.m.events.apply(id, {
             type: 'item_completed',
             item: { kind: 'turn_stats', id: `stats-${turnId}`, turnId, outcome, usage },
@@ -399,7 +495,12 @@ export class HostUsage {
             ctx.opts.emit({ kind: 'usage_recorded' })
           }
         }
-        if (usage.settlement!.complete) return
+        const complete = usage.settlement!.complete
+        if (prediction && epoch === this.epoch && (complete || (queried && attempt === delays.length - 1))) {
+          this.predictionRequests.delete(prediction[0].id)
+          this.savePredictionRequests()
+        }
+        if (complete) return
       }
     })()
       .catch(() => undefined)
@@ -415,6 +516,7 @@ export class HostUsage {
    */
   async backfillPlatformCosts(account: string, signal: AbortSignal): Promise<number> {
     const { ctx } = this
+    this.resumePredictions(account)
     if (!ctx.opts.platformCalls) return 0
     const now = Date.now()
     const turns = new Map<string, BackfillTurn>()
@@ -424,6 +526,7 @@ export class HostUsage {
         row.route !== 'pixelsky' ||
         (row.account && row.account !== USAGE_ACCOUNT_PIXELSKY && row.account !== account) ||
         row.costSource === 'platform' ||
+        this.predictionRequests.has(row.id) ||
         row.costMatch ||
         row.endedAt > now - 10 * 60_000 ||
         this.settlements.has(key)
@@ -548,6 +651,8 @@ export class HostUsage {
   usageClear(): void {
     this.epoch++
     this.ctx.usage.clear()
+    this.predictionRequests.clear()
+    this.savePredictionRequests()
     this.ctx.opts.emit({ kind: 'usage_recorded' })
   }
 }
