@@ -3,94 +3,275 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title data-i="title.home">像素星空 · Claude Code / Codex 的桌面工作台</title>
+    <title data-i="title.home">像素星空下载 · 桌面版与手机版</title>
     <meta
       name="description"
-      content="像素星空：在一个桌面应用里同时跑多个 Claude Code、Codex 会话，看板管理任务，随时换模型和账号。"
+      content="下载像素星空 Windows、macOS、Linux 和 Android 客户端。用手机跟进电脑上的 Claude Code 和 Codex 会话，查看进度、审批命令、回答问题。"
     />
     <!-- @head -->
   </head>
   <body data-page="home">
     <!-- @nav -->
     <main>
-      <div class="hero">
-        <canvas class="stars" data-density="5200"></canvas>
-        <div class="wrap">
-          <a class="badge enter" style="--d: 0" href="{{base}}changelog/"
-            ><b data-ver>{{tag}}</b><span id="badge-text">{{headline}}</span
-            ><svg class="ico arrow"><use href="#right" /></svg
-          ></a>
-          <h1 class="enter" style="--d: 1" data-i-html="hero.title">
-            把 <span class="hl">Claude Code</span> 和 <span class="hl">Codex</span><br />装进一个桌面工作台
-          </h1>
-          <p class="lead enter" style="--d: 2" data-i="hero.lead">
-            同时跑多个会话，看板管理任务，随时换模型和账号。改了哪些文件、跑了哪些命令，一眼看清，一键撤销。
-          </p>
-          <div class="dl enter" style="--d: 3">
-            <div class="chan" id="chan" role="group" aria-label="release channel" hidden>
-              <span class="chan-ind"></span>
-              <button type="button" data-chan="stable" aria-pressed="true">
-                <span data-i="chan.stable">正式版</span><small data-chan-ver="stable"></small>
-              </button>
-              <button type="button" data-chan="beta" aria-pressed="false">
-                <span data-i="chan.beta">测试版</span><small data-chan-ver="beta"></small>
-              </button>
+      <div class="summit" id="download">
+        <div class="panorama" aria-hidden="true"></div>
+        <div class="wrap intro">
+          <div class="intro-copy">
+            <div class="intro-kicker enter">
+              <svg aria-hidden="true"><use href="#spark" /></svg><span data-i="hero.k">像素星空 · AI 编程工作台</span>
             </div>
-            <div class="dl-row">
-              <a class="btn-main dl-btn" id="dl-main" href="#"
-                ><svg><use href="#win" /></svg><span class="lbl">下载 Windows 版</span
-                ><svg class="ico go"><use href="#dlarrow" /></svg
-              ></a>
+            <h1 class="enter" style="--d: 1" data-i-html="hero.title">电脑上写代码<br /><span>手机上接着聊</span></h1>
+            <p class="lead enter" style="--d: 2" data-i="hero.lead">
+              在电脑上同时运行 Claude Code 和 Codex。用手机查看进度、审批命令，随时回答提问。
+            </p>
+            <div class="download-choices enter" style="--d: 3">
+              <div class="desktop-choice" id="desktop-choice">
+                <a
+                  class="btn-main dl-btn"
+                  id="dl-main"
+                  href="https://github.com/xiaoheoxo/Pixel-Starry-Sky-Desktop/releases/latest"
+                >
+                  <svg><use href="#win" /></svg><span class="lbl">下载桌面版</span>
+                </a>
+                <button
+                  type="button"
+                  class="btn-more"
+                  id="dl-more"
+                  aria-label="其他系统"
+                  aria-expanded="false"
+                  aria-controls="dl-menu"
+                >
+                  <svg class="ico"><use href="#down" /></svg>
+                </button>
+                <div class="menu" id="dl-menu">
+                  <div class="chan" id="chan" role="group" aria-label="版本通道" hidden>
+                    <span class="chan-ind"></span>
+                    <button type="button" data-chan="stable" aria-pressed="true">
+                      <span data-i="chan.stable">正式版</span><small data-chan-ver="stable"></small>
+                    </button>
+                    <button type="button" data-chan="beta" aria-pressed="false">
+                      <span data-i="chan.beta">测试版</span><small data-chan-ver="beta"></small>
+                    </button>
+                  </div>
+                  <div id="dl-files"></div>
+                  <p class="chan-note" id="chan-note" hidden></p>
+                </div>
+              </div>
+              <a class="phone-link alt-button" href="#mobile">
+                <svg class="ico"><use href="#phone" /></svg><span data-i="mobile.button">下载手机版</span>
+              </a>
+              <a class="btn-main" data-handset data-android href="#mobile" hidden>
+                <svg><use href="#android" /></svg><span data-i="mobile.apk">下载安卓版</span>
+              </a>
+              <a class="btn-main" data-ios href="/m/" hidden>
+                <svg class="ico"><use href="#globe" /></svg><span data-i="mobile.open">打开手机网页版</span>
+              </a>
               <button
-                class="btn-more"
-                id="dl-more"
-                aria-haspopup="menu"
+                type="button"
+                id="computer-menu"
+                class="alt-button"
                 aria-expanded="false"
-                aria-label="other platforms"
+                aria-controls="dl-menu"
+                hidden
               >
+                <svg class="ico"><use href="#monitor" /></svg><span data-i="mobile.computer">电脑版</span>
                 <svg class="ico"><use href="#down" /></svg>
               </button>
-              <div class="menu" id="dl-menu" role="menu"></div>
             </div>
-            <div class="dl-meta" id="dl-meta">{{tag}} · {{date}}</div>
-            <p class="chan-note" id="chan-note" hidden></p>
-            <div class="plats">
-              <span data-i="dl.for">适用于</span><svg data-plat="win"><use href="#win" /></svg
-              ><svg data-plat="apple"><use href="#apple" /></svg><svg data-plat="linux"><use href="#linux" /></svg>
+            <div class="intro-meta enter" style="--d: 4">
+              <div id="desktop-meta">
+                <a href="{{base}}changelog/" id="dl-meta">{{tag}} · {{date}}</a>
+                <button id="dl-other" type="button" aria-expanded="false" aria-controls="dl-menu" data-i="hero.other">
+                  其他系统
+                </button>
+              </div>
+              <div id="phone-meta" hidden>
+                <span data-android-meta></span><a href="#mobile" data-i="mobile.more">功能与配对</a>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="stage enter" style="--d: 5">
-          <div class="shot" id="shot">
-            <div class="frame">
+          <div class="devices enter" style="--d: 2">
+            <button type="button" class="desktop-shot" data-enlarge aria-label="放大桌面界面">
               <img
-                src="{{base}}assets/home.jpg"
-                data-dark="{{base}}assets/home.jpg"
-                data-light="{{base}}assets/home-light.jpg"
-                alt="像素星空主界面"
+                src="{{base}}assets/workspace-dark.webp"
+                width="1650"
+                height="1103"
+                fetchpriority="high"
+                alt="桌面工作台的代码编辑器、终端和 AI 对话"
               />
+            </button>
+            <a class="handset hero-phone" href="#mobile" aria-label="了解手机版">
+              <img
+                src="{{base}}assets/mobile-approve-light.webp"
+                width="720"
+                height="1460"
+                alt="在手机上查看并审批命令"
+              />
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <section class="mobile-zone" id="mobile" aria-labelledby="mobile-title">
+        <div class="wrap">
+          <div class="tour">
+            <div class="tour-copy">
+              <div class="section-label">
+                <svg class="ico"><use href="#phone" /></svg><span data-i="mobile.k">像素星空手机版</span>
+              </div>
+              <h2 id="mobile-title" data-i="mobile.title">离开电脑，也能跟进任务</h2>
+              <p class="tour-lead" data-i="mobile.lead">
+                项目和运行环境留在电脑上。配对后，手机和电脑之间的会话内容全程端到端加密。
+              </p>
             </div>
-            <div class="float f-a">
-              <span class="dot"></span><span data-i-html="fl.a">已允许 <b>npm test</b></span>
+            <div class="mobile-install" id="mobile-install">
+              <div class="install-line">
+                <div class="install-main">
+                  <a id="app-android" class="btn-main" data-android href="#mobile-install">
+                    <svg><use href="#android" /></svg><span data-i="mobile.apk">下载安卓版</span
+                    ><svg class="ico go"><use href="#dlarrow" /></svg>
+                  </a>
+                  <small id="app-android-meta" data-android-meta aria-live="polite">Android 7.0+</small>
+                  <button type="button" data-retry hidden data-i="mobile.retry">重新加载</button>
+                  <a class="web-link" href="/m/">
+                    <svg class="ico"><use href="#globe" /></svg><span data-i="mobile.web">手机网页版</span
+                    ><svg class="ico"><use href="#out" /></svg>
+                  </a>
+                </div>
+                <div class="scan">
+                  <img src="{{base}}assets/download-qr.svg" width="108" height="108" alt="手机版官方下载页二维码" />
+                  <span data-i="mobile.scan">扫码打开下载页</span>
+                </div>
+              </div>
+              <p class="install-note">
+                <span data-i="mobile.ios">iPhone 和 iPad 可直接使用网页版。</span
+                ><a class="pair-link" href="#pairing"
+                  ><span data-i="pair.guide">连接指南</span><svg class="ico"><use href="#down" /></svg
+                ></a>
+              </p>
             </div>
-            <div class="float f-b">
-              <span data-i-html="fl.b"><b>ChatGPT</b> · 5 小时额度</span><span class="bar"><i></i></span
-              ><span>68%</span>
+            <div class="tour-picker">
+              <div class="tour-options" role="group" aria-label="手机功能预览">
+                <button type="button" aria-pressed="true" data-view="sessions">
+                  <svg class="ico"><use href="#list" /></svg><span data-i="mobile.status">查看进度</span>
+                </button>
+                <button type="button" aria-pressed="false" data-view="approve">
+                  <svg class="ico"><use href="#terminal" /></svg><span data-i="mobile.approve">审批命令</span>
+                </button>
+                <button type="button" aria-pressed="false" data-view="reply">
+                  <svg class="ico"><use href="#chat" /></svg><span data-i="mobile.reply">回答提问</span>
+                </button>
+              </div>
+              <div aria-live="polite" class="tour-caption">
+                <p data-text="sessions" data-i="mobile.status.d">
+                  打开会话列表，优先处理正在等你的任务。点进对话就能看执行记录，补充要求或发送下一条消息。
+                </p>
+                <p data-text="approve" data-i="mobile.approve.d" hidden>
+                  先看准备执行的命令和用途，再决定允许或拒绝。选择允许后，电脑会接着执行。
+                </p>
+                <p data-text="reply" data-i="mobile.reply.d" hidden>
+                  模型需要你做决定时，在手机上选择推荐项、多选或自己填写答案。回答会回到原来的对话里。
+                </p>
+              </div>
             </div>
-            <div class="float f-c">
-              <span class="dot run"></span><span data-i-html="fl.c"><b>3</b> 个会话正在运行</span>
+            <div class="phone-scene">
+              <div class="orbit" aria-hidden="true"><i></i><i></i><i></i></div>
+              <button class="handset tour-screen" type="button" data-enlarge aria-label="放大手机界面">
+                <img
+                  src="{{base}}assets/mobile-sessions-light.webp"
+                  data-light="{{base}}assets/mobile-sessions-light.webp"
+                  data-dark="{{base}}assets/mobile-sessions-dark.webp"
+                  width="720"
+                  height="1460"
+                  loading="lazy"
+                  alt="手机会话列表"
+                />
+              </button>
+              <span class="zoom-hint"
+                ><svg class="ico"><use href="#zoom" /></svg><span data-i="mobile.zoom">点击放大</span></span
+              >
+            </div>
+          </div>
+          <div class="setup" id="pairing">
+            <h3 data-i="pair.title">第一次连接电脑</h3>
+            <ol>
+              <li>
+                <svg class="ico"><use href="#monitor" /></svg>
+                <div>
+                  <h4 data-i="pair.1">电脑开启远程连接</h4>
+                  <p data-i="pair.1.d">
+                    在电脑版登录像素星空账号，进入「设置 › 手机」，打开「允许手机远程连接」，点击「添加手机」。
+                  </p>
+                </div>
+              </li>
+              <li>
+                <svg class="ico"><use href="#scan" /></svg>
+                <div>
+                  <h4 data-i="pair.2">手机扫描配对码</h4>
+                  <p data-i="pair.2.d">
+                    用 App 扫描电脑刚生成的配对码。使用网页版时，点「添加电脑」，粘贴从电脑复制的配对链接。
+                  </p>
+                </div>
+              </li>
+              <li>
+                <svg class="ico"><use href="#shield" /></svg>
+                <div>
+                  <h4 data-i="pair.3">核对指纹并允许</h4>
+                  <p data-i="pair.3.d">
+                    确认两端显示的指纹一致，再在电脑上点「允许」。你可以随时改为「只看」或移除这台设备。
+                  </p>
+                </div>
+              </li>
+            </ol>
+            <div class="setup-faq">
+              <details>
+                <summary>
+                  <span data-i="pair.install">安卓安装和更新需要注意什么？</span
+                  ><svg class="ico"><use href="#plus" /></svg>
+                </summary>
+                <div>
+                  <p data-i="pair.install.d">
+                    支持 Android 7.0 及以上。下载后打开 APK，按系统提示允许当前浏览器安装应用。之后打开 App
+                    就能检查更新。想使用最新的手机功能，请同时更新电脑版。
+                  </p>
+                </div>
+              </details>
+              <details>
+                <summary>
+                  <span data-i="pair.power">离开电脑后，需要一直开机吗？</span
+                  ><svg class="ico"><use href="#plus" /></svg>
+                </summary>
+                <div>
+                  <p data-i="pair.power.d">
+                    需要。任务在电脑上执行，请保持电脑联网、处于唤醒状态，并让像素星空继续运行。手机可以使用移动网络，无需与电脑连接同一个
+                    Wi-Fi。
+                  </p>
+                </div>
+              </details>
+              <details id="app-changes" hidden>
+                <summary>
+                  <span data-i="pair.notes">安卓版更新说明</span><span id="app-tag"></span
+                  ><svg class="ico"><use href="#plus" /></svg>
+                </summary>
+                <div><ul id="app-notes"></ul></div>
+              </details>
             </div>
           </div>
         </div>
-        <div class="fade"></div>
-      </div>
+      </section>
+      <dialog class="picture-view" aria-label="界面预览">
+        <button type="button" aria-label="关闭">
+          <svg class="ico"><use href="#plus" /></svg>
+        </button>
+        <img alt="" />
+      </dialog>
 
       <section class="lanes-sec">
         <div class="wrap">
           <div class="sec-h rv">
             <span class="eyebrow" data-i="lanes.eyebrow">同时进行</span>
-            <h2 data-i="lanes.title">一个窗口，几个会话各干各的</h2>
-            <p data-i="lanes.lead">不同引擎、不同模型的会话同时在跑；要你点头的那一个，会停下来等你。</p>
+            <h2 data-i="lanes.title">用一张看板管理并行会话</h2>
+            <p data-i="lanes.lead">一个会话等你审批时，其他任务继续运行。你可以逐个查看改动和结果。</p>
           </div>
           <div class="lanes rv" id="lanes" aria-hidden="true">
             <div class="lane" data-state="run" style="--i: 0">
@@ -131,8 +312,8 @@
         <div class="wrap">
           <div class="sec-h rv">
             <span class="eyebrow" data-i="feat.eyebrow">为什么用像素星空</span>
-            <h2 data-i="feat.title">终端里能做的，这里都能做，而且看得更清楚</h2>
-            <p data-i="feat.lead">用你自己的 Claude / ChatGPT 订阅，或者像素星空的额度，或者自己填接口。</p>
+            <h2 data-i="feat.title">对话、代码和终端，都在一个窗口</h2>
+            <p data-i="feat.lead">可以使用自己的 Claude 或 ChatGPT 订阅、像素星空额度，也可以接入自定义 API。</p>
           </div>
           <div class="bento stagger">
             <a class="card wide glow" style="--i: 0" href="{{base}}features/#f1">
@@ -150,7 +331,7 @@
               <div class="ct">
                 <div class="k"><i>02</i><span data-i="f2.k">模型菜单</span></div>
                 <h3 data-i="f2.t">一个菜单换模型、换线路</h3>
-                <p data-i="f2.d">Claude Code、Codex、像素星空三种引擎，模型菜单里随时切换，对话接着聊。</p>
+                <p data-i="f2.d">在 Claude Code、Codex 等引擎之间切换，沿用当前对话继续工作。</p>
                 <span class="more"
                   ><span data-i="more">了解更多</span><svg class="ico"><use href="#right" /></svg
                 ></span>
@@ -202,13 +383,16 @@
         <div class="wrap">
           <div class="cta-card glow rv zoom">
             <canvas class="stars" data-density="7000"></canvas>
-            <h2 data-i="cta.title">现在就试试</h2>
-            <p data-i="cta.lead">免费下载，用你已有的订阅就能开始。</p>
-            <a class="btn-main dl-btn" href="#"
+            <h2 data-i="cta.title">开始你的第一个会话</h2>
+            <p data-i="cta.lead">安装后打开项目文件夹，告诉 AI 你想改什么。</p>
+            <a class="btn-main dl-btn" href="https://github.com/xiaoheoxo/Pixel-Starry-Sky-Desktop/releases/latest"
               ><svg><use href="#win" /></svg><span class="lbl">下载 Windows 版</span
               ><svg class="ico go"><use href="#dlarrow" /></svg
             ></a>
             <div class="dl-meta dl-meta-link"></div>
+            <a class="more" href="#mobile"
+              ><span data-i="mobile.button">下载手机版</span><svg class="ico"><use href="#right" /></svg
+            ></a>
           </div>
         </div>
       </section>

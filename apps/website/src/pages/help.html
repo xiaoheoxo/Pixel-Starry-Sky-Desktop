@@ -33,7 +33,9 @@
                 <svg class="ico"><use href="#box" /></svg>
               </div>
               <h4 data-i="s1.t">下载安装</h4>
-              <p data-i="s1.d">Windows、macOS（Apple 芯片 / Intel）、Linux 都有安装包，装好后自动更新。</p>
+              <p data-i="s1.d">
+                支持 Windows、macOS（Apple 芯片 / Intel）和 Linux。macOS 和便携版会检查更新，收到提示后请手动下载新版。
+              </p>
             </div>
             <div class="step glow" style="--i: 1">
               <div class="n">
@@ -72,21 +74,29 @@
             </p>
           </div>
           <div class="contact stagger">
-            <a class="glow" style="--i: 0" id="app-android" href="#app-android"
+            <a class="glow" style="--i: 0" id="app-android" data-android href="{{base}}#mobile"
               ><div class="n">
                 <svg class="ico"><use href="#phone" /></svg>
               </div>
               <div>
                 <b data-i="app.a.t">安卓版</b
                 ><span data-i="app.a.d">下载安装包（第一次要允许「安装未知应用」），之后在 App 里就能更新。</span
-                ><small id="app-android-meta"></small></div
+                ><small id="app-android-meta" data-android-meta></small></div
             ></a>
-            <div class="glow" style="--i: 1">
+            <a class="glow" style="--i: 1" href="/m/">
               <div class="n">
                 <svg class="ico"><use href="#apple" /></svg>
               </div>
-              <div><b data-i="app.i.t">iPhone 版</b><span data-i="app.i.d">即将推出。</span></div>
-            </div>
+              <div>
+                <b data-i="app.i.t">iPhone 和 iPad</b
+                ><span data-i="app.i.d">用 Safari 打开手机网页版，也可以添加到主屏幕。</span>
+              </div>
+            </a>
+          </div>
+          <div class="center">
+            <a class="more" href="{{base}}#pairing"
+              ><span data-i="pair.title">第一次连接电脑</span><svg class="ico"><use href="#right" /></svg
+            ></a>
           </div>
         </div>
       </section>

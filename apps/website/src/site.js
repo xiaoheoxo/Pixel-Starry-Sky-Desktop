@@ -1,7 +1,7 @@
 // 官网的页面脚本（四个页面共用）：中英切换、深浅色、下载按钮、版本列表、动效。
 // 构建时和 lib.js、i18n.js 拼在一起；顶栏、页脚、图标、兜底版本数据由构建写进 HTML（scripts/build.mjs）。
 ;(() => {
-  const { PLATFORMS, detect, fileOf, mb, fromGitHub, channels, headline, md } = globalThis.PSLib
+  const { PLATFORMS, mobileOS, androidRelease, detect, fileOf, mb, fromGitHub, channels, md } = globalThis.PSLib
   const { EN, FAQ } = globalThis.PSText
   const REPO = 'xiaoheoxo/Pixel-Starry-Sky-Desktop'
   const GH = `https://github.com/${REPO}`
@@ -30,7 +30,102 @@
   }
   const ua = navigator.userAgent
   const platform = navigator.userAgentData?.platform || navigator.platform || ''
-  const mine = detect({ userAgent: ua, platform, renderer: /Mac/i.test(platform + ua) ? renderer() : '' })
+  const mobile = mobileOS({ platform, userAgent: ua, maxTouchPoints: navigator.maxTouchPoints })
+  const mine = mobile
+    ? null
+    : detect({ userAgent: ua, platform, renderer: /Mac/i.test(platform + ua) ? renderer() : '' })
+
+  // 手机版使用官网更新清单，和桌面正式版、测试版互不影响。
+  let android = null
+  let appState = 'loading'
+  if (mobile && PAGE === 'home') {
+    document.body.dataset.handset = mobile
+    $('#computer-menu').hidden = false
+    $('#desktop-meta').hidden = true
+    $('#phone-meta').hidden = false
+    $('.phone-link').hidden = true
+    $('[data-ios]').hidden = mobile !== 'ios'
+    $('[data-handset][data-android]').hidden = mobile !== 'android'
+  }
+
+  function renderPhone() {
+    const en = lang === 'en'
+    const words = (zh, english) => (en ? english : zh)
+    const target = mobile === 'ios' ? '/m/' : BASE + '#mobile'
+    if (mobile) {
+      for (const a of $$('.nav-dl, .cta-card .dl-btn')) {
+        a.href = target
+        a.querySelector('use').setAttribute('href', mobile === 'ios' ? '#globe' : '#android')
+        a.querySelector('svg').classList.toggle('ico', mobile === 'ios')
+        a.querySelector('.lbl').textContent = mobile === 'ios' ? words('网页版', 'Web app') : words('安卓版', 'Android')
+        if (mobile === 'android' && (PAGE === 'home' || PAGE === 'help')) a.dataset.android = ''
+      }
+      if ($('.cta-card .dl-meta-link')) $('.cta-card .dl-meta-link').textContent = ''
+      if ($('.cta-card .more')) {
+        $('.cta-card .more').href = '#pairing'
+        $('.cta-card .more span').textContent = t('pair.title')
+      }
+    }
+    const failed = appState === 'error'
+    const pending = words('正在获取版本…', 'Loading version…')
+    const error = words('暂时无法获取安卓版，请稍后重试', 'Android download unavailable. Please try again.')
+    const info = android
+      ? 'v' + android.version + ' · ' + mb(android.size) + ' · Android 7.0+'
+      : failed
+        ? error
+        : pending
+    for (const a of $$('[data-android]')) {
+      // 主域名的 CDN 有时要求网页验证。APK 走与 App 更新器相同的官方直连站点。
+      const host = location.hostname === 'pixelstarrysky.xyz' ? 'https://direct.pixelstarrysky.xyz' : ''
+      a.href = android ? host + BASE + 'app/' + android.file : BASE + '#mobile'
+      if (a.id === 'app-android' && PAGE === 'home' && !android) {
+        a.removeAttribute('href')
+        a.setAttribute('aria-disabled', 'true')
+      } else a.removeAttribute('aria-disabled')
+    }
+    for (const label of $$('[data-android-meta]')) label.textContent = info
+    for (const button of $$('[data-retry]')) button.hidden = !failed
+    if ($('.hero-phone img'))
+      $('.hero-phone img').alt = words('在手机上查看并审批命令', 'Review a command on your phone')
+    if (mobile === 'ios' && $('#phone-meta'))
+      $('#phone-meta span').textContent = words('iPhone / iPad · 无需安装', 'iPhone / iPad · No installation')
+    if ($('#app-changes')) {
+      $('#app-changes').hidden = !android?.notes
+      if (android?.notes) {
+        $('#app-tag').textContent = 'v' + android.version + (android.date ? ' · ' + android.date : '')
+        $('#app-notes').replaceChildren(
+          ...android.notes
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map(line => {
+              const li = document.createElement('li')
+              li.textContent = line.replace(/^[-*]\s+/, '')
+              return li
+            }),
+        )
+      }
+    }
+    if ($('#dl-more')) {
+      $('#dl-more').setAttribute('aria-label', t('hero.other'))
+      $('#chan').setAttribute('aria-label', words('桌面版通道', 'Desktop release channel'))
+      $('.tour-options').setAttribute('aria-label', words('手机功能预览', 'Mobile features'))
+      $('.hero-phone').setAttribute('aria-label', t('mobile.more'))
+      $('.desktop-shot').setAttribute('aria-label', words('放大桌面界面', 'Enlarge desktop screenshot'))
+      $('.desktop-shot img').alt = words(
+        '桌面工作台的代码编辑器、终端和 AI 对话',
+        'The desktop editor, terminal and chat',
+      )
+      $('.tour-screen').setAttribute('aria-label', words('放大手机界面', 'Enlarge mobile screenshot'))
+      $('.tour-screen img').alt = $('.tour-options [aria-pressed="true"]').textContent.trim()
+      $('.picture-view').setAttribute('aria-label', words('界面预览', 'App screenshots'))
+      $('.picture-view button').setAttribute('aria-label', words('关闭', 'Close'))
+      $('.scan img').alt = words('手机版官方下载页二维码', 'QR code for the mobile download page')
+    }
+    $('#lang').setAttribute('aria-label', en ? '中文' : 'English')
+    $('#theme').setAttribute('aria-label', words('切换深浅色', 'Toggle color theme'))
+    $('#burger').setAttribute('aria-label', words('菜单', 'Menu'))
+    $('#totop').setAttribute('aria-label', words('回到顶部', 'Back to top'))
+  }
 
   // ---------- 版本：先用构建时写进页面的，再读 GitHub ----------
   let releases = []
@@ -64,7 +159,7 @@
     const rel = chan === 'beta' ? beta : stable
     // 这一版没有访问者系统的安装包（测试版常常只有 Windows）：按钮给它有的第一个，说明里写清楚
     const have = rel ? Object.keys(PLATFORMS).filter(k => fileOf(rel, k)) : []
-    const key = have.includes(mine) ? mine : have[0] || mine
+    const key = have.includes(mine) ? mine : have[0] || mine || 'win'
     const f = rel && fileOf(rel, key)
     // 更新说明页最上面那一版：列表里最新的（可能是测试版）
     const top = PAGE === 'changelog' ? releases[0] : rel
@@ -74,14 +169,18 @@
       $('#chan').dataset.chan = chan
       $$('#chan button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.chan === chan)))
       $$('[data-chan-ver]').forEach(e => (e.textContent = (e.dataset.chanVer === 'beta' ? beta : stable)?.tag || ''))
-      const os = k => PLATFORMS[k][lang].split(' · ')[0]
+      const os = k => PLATFORMS[k || 'win'][lang].split(' · ')[0]
       const names = have
         .map(os)
         .filter((n, i, a) => a.indexOf(n) === i)
         .join(' / ')
       // 缺安装包时说清楚：访问者的系统没有 → 点名；只是别的系统没有 → 说只有哪些
       const gap =
-        !have.length || have.length === Object.keys(PLATFORMS).length ? '' : have.includes(mine) ? 'some' : 'mine'
+        !have.length || have.length === Object.keys(PLATFORMS).length
+          ? ''
+          : !mine || have.includes(mine)
+            ? 'some'
+            : 'mine'
       const zh = { some: `这一版只有 ${names} 安装包。`, mine: `这一版没有 ${os(mine)} 安装包，只有 ${names}。` }
       const en = {
         some: ` This build is ${names} only.`,
@@ -95,14 +194,8 @@
             ? `Beta gets new features first and may have more bugs.${en[gap] || ''} It installs over the stable version and keeps your settings and chats.`
             : `测试版先拿到新功能，问题也可能更多。${zh[gap] || ''}覆盖安装在正式版上，设置和对话都保留。`
     }
-    // 首页小标签：中文取更新说明第一条要点（说明只有中文），英文写「vX 更新了什么」
-    $$('.plats [data-plat]').forEach(e =>
-      e.classList.toggle('off', !!rel && !have.some(k => PLATFORMS[k].icon === e.dataset.plat)),
-    )
-    if ($('#badge-text') && rel)
-      $('#badge-text').textContent =
-        lang === 'en' ? `What's new in ${rel.tag}` : headline(rel.body) || `${rel.tag} 更新了什么`
     // 下载按钮（顶栏的只写「下载」）
+    const [system, architecture] = PLATFORMS[key][lang].split(' · ')
     for (const a of $$('.dl-btn')) {
       a.href = f ? url(rel.tag, f[0]) : `${GH}/releases/latest`
       a.querySelector('use').setAttribute('href', '#' + PLATFORMS[key].icon)
@@ -111,26 +204,31 @@
           ? lang === 'en'
             ? 'Download'
             : '下载'
-          : (lang === 'en' ? 'Download for ' : '下载 ') + PLATFORMS[key][lang] + (lang === 'en' ? '' : ' 版')
+          : lang === 'en'
+            ? 'Get ' + system + ' app'
+            : '下载 ' + system + ' 版'
     }
     const other = lang === 'en' ? 'Other platforms' : '其他系统'
     const meta = rel ? `${rel.tag} · ${f ? mb(f[1]) + ' · ' : ''}${rel.date}` : ''
     if ($('#dl-meta')) {
-      $('#dl-meta').innerHTML = `${meta}${meta ? ' · ' : ''}<a href="#" id="dl-other">${other}</a>`
-      $('#dl-other').onclick = e => (e.preventDefault(), e.stopPropagation(), toggleMenu())
+      const edition = architecture ? architecture + ' · ' : (chan === 'beta' ? t('chan.beta') : t('chan.stable')) + ' '
+      $('#dl-meta').textContent = edition + (rel ? rel.tag : '') + (f ? ' · ' + mb(f[1]) : '')
+      $('#dl-meta').title = (lang === 'en' ? 'Release notes' : '查看更新说明') + (rel ? ' · ' + rel.date : '')
+      $('#dl-other').textContent = beta && stable ? (lang === 'en' ? 'Platforms & beta' : '其他系统与测试版') : other
+      $('#dl-main').classList.toggle('beta-release', chan === 'beta')
     }
     $$('.dl-meta-link').forEach(
       e => (e.innerHTML = `${meta}${meta ? ' · ' : ''}<a href="${BASE}changelog/">${other}</a>`),
     )
-    if ($('#dl-menu') && rel)
-      $('#dl-menu').innerHTML =
+    if ($('#dl-files') && rel)
+      $('#dl-files').innerHTML =
         `<div class="h">${rel.tag}${betaTag(rel)}</div>` +
         Object.entries(PLATFORMS)
           .map(([k, p], i) => {
             const x = fileOf(rel, k)
             const tag = k === mine ? `<em>${lang === 'en' ? 'Your system' : '你的系统'}</em>` : ''
             return x
-              ? `<a role="menuitem" style="--i:${i}" href="${url(rel.tag, x[0])}"><svg class="ico"><use href="#${p.icon}"/></svg><span>${p[lang]}</span>${tag}<small>${mb(x[1])}</small></a>`
+              ? `<a style="--i:${i}" href="${url(rel.tag, x[0])}"><svg class="ico"><use href="#${p.icon}"/></svg><span>${p[lang]}</span>${tag}<small>${mb(x[1])}</small></a>`
               : ''
           })
           .join('')
@@ -166,23 +264,50 @@
             `<details style="--i:${i}"><summary>${q}<svg class="ico"><use href="#plus"/></svg></summary><div class="a"><div>${a}</div></div></details>`,
         )
         .join('')
+    renderPhone()
     requestAnimationFrame(() => moveInd(current))
   }
 
   // ---------- 其他系统菜单（首页） ----------
+  const menu = $('#dl-menu')
+  const triggers = $$('[aria-controls="dl-menu"]')
+  let opener
   function toggleMenu(force) {
-    const m = $('#dl-menu')
-    if (!m) return
-    const open = force === undefined ? !m.classList.contains('open') : force
-    m.classList.toggle('open', open)
-    $('#dl-more').setAttribute('aria-expanded', String(open))
+    if (!menu) return
+    const open = force ?? !menu.classList.contains('open')
+    menu.classList.toggle('open', open)
+    triggers.forEach(b => b.setAttribute('aria-expanded', String(open)))
+    if (open) {
+      const link = menu.querySelector('button[aria-pressed="true"]:not([hidden]), a')
+      if (!$('#chan').hidden) link?.focus({ preventScroll: true })
+      else menu.querySelector('a')?.focus({ preventScroll: true })
+      const bottom = menu.getBoundingClientRect().bottom
+      if (bottom > innerHeight - 12)
+        window.scrollBy({ top: Math.min(bottom - innerHeight + 24, menu.getBoundingClientRect().top - 112) })
+    }
   }
-  if ($('#dl-more')) $('#dl-more').onclick = e => (e.stopPropagation(), toggleMenu())
-  document.addEventListener('click', e => !e.target.closest('#dl-menu') && toggleMenu(false))
-  document.addEventListener(
-    'keydown',
-    e => e.key === 'Escape' && (toggleMenu(false), $('#nav').classList.remove('open')),
-  )
+  for (const b of triggers)
+    b.onclick = () => {
+      opener = b
+      toggleMenu()
+    }
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#dl-menu,[aria-controls="dl-menu"]') || e.target.closest('#dl-files a')) toggleMenu(false)
+  })
+  document.addEventListener('focusin', e => {
+    if (menu?.classList.contains('open') && !e.target.closest('#dl-menu,[aria-controls="dl-menu"]')) toggleMenu(false)
+  })
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return
+    if (menu?.classList.contains('open')) {
+      toggleMenu(false)
+      opener?.focus()
+    }
+    if ($('#nav').classList.contains('open')) {
+      showNav(false)
+      $('#burger').focus()
+    }
+  })
 
   // ---------- 版本通道 ----------
   $$('#chan button').forEach(
@@ -195,9 +320,14 @@
   )
 
   // ---------- 手机上的导航 ----------
-  $('#burger').onclick = e => (e.stopPropagation(), $('#nav').classList.toggle('open'))
-  document.addEventListener('click', e => !e.target.closest('#nav') && $('#nav').classList.remove('open'))
-
+  function showNav(open) {
+    $('#nav').classList.toggle('open', open)
+    $('#burger').setAttribute('aria-expanded', String(open))
+  }
+  $('#burger').onclick = () => showNav(!$('#nav').classList.contains('open'))
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#nav') || e.target.closest('#nav a')) showNav(false)
+  })
   // ---------- 展开收起：高度动画 ----------
   document.addEventListener('click', e => {
     const s = e.target.closest('details > summary')
@@ -418,7 +548,7 @@
 
   // ---------- 滚动：进度条、顶栏、大图放平、顶栏下载按钮、回到顶部 ----------
   let ticking = false
-  const heroDl = $('#dl-main')
+  const heroDl = $('.download-choices')
   function onScroll() {
     ticking = false
     const y = scrollY,
@@ -426,9 +556,14 @@
     $('#progress').style.setProperty('--p', max > 0 ? (y / max).toFixed(4) : 0)
     $('#nav').classList.toggle('scrolled', y > 8)
     $('#totop').classList.toggle('show', y > innerHeight * 1.2)
-    if (heroDl) $('.nav-dl').classList.toggle('show', heroDl.getBoundingClientRect().bottom < 64)
-    if ($('#shot') && !reduce)
-      $('#shot').style.setProperty('--tilt', (14 * (1 - Math.min(1, y / (innerHeight * 0.55)))).toFixed(2))
+    if (heroDl) {
+      const past = heroDl.getBoundingClientRect().bottom < 64
+      $('.nav-dl').classList.toggle('show', past)
+      $('.nav-dl').tabIndex = past ? 0 : -1
+      const bounds = $('#mobile').getBoundingClientRect()
+      const edge = Math.min(innerHeight * 0.4, 270)
+      markNav(bounds.top <= edge && bounds.bottom > edge ? 'mobile' : PAGE)
+    }
   }
   addEventListener('scroll', () => !ticking && ((ticking = true), requestAnimationFrame(onScroll)), { passive: true })
   addEventListener('resize', onScroll)
@@ -437,9 +572,19 @@
   // ---------- 顶栏：当前页高亮，悬停时滑过去 ----------
   const links = $$('#links a'),
     ind = $('#links .ind')
-  const current = links.find(a => a.dataset.to === PAGE) || null
-  current?.classList.add('on')
-  current?.setAttribute('aria-current', 'page')
+  let current
+  function markNav(page) {
+    const selected = links.find(a => a.dataset.to === page)
+    if (current === selected) return
+    current?.classList.remove('on')
+    current?.removeAttribute('aria-current')
+    current = selected
+    current?.classList.add('on')
+    current?.setAttribute('aria-current', page === PAGE ? 'page' : 'location')
+    moveInd(current)
+  }
+  markNav(PAGE)
+  addEventListener('resize', () => moveInd(current))
   function moveInd(a) {
     if (!a) return (ind.style.opacity = 0)
     ind.style.opacity = 1
@@ -490,23 +635,72 @@
   render()
   onScroll()
 
-  // ---------- 手机 App 安卓版：读下载目录里的 latest.json（scripts/publish-app.mjs 写的），按钮指向那个安装包 ----------
-  if ($('#app-android'))
-    fetch(`${BASE}app/latest.json`, { cache: 'no-cache' })
-      .then(r => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then(m => {
-        if (!/^[\w.-]+\.apk$/.test(m.file) || typeof m.version !== 'string') return Promise.reject('bad')
-        $('#app-android').href = `${BASE}app/${m.file}`
-        $('#app-android-meta').textContent = `v${m.version}${m.size ? ' · ' + mb(m.size) : ''}`
-      })
-      .catch(() => {
-        $('#app-android').removeAttribute('href')
-        $('#app-android-meta').textContent = lang === 'en' ? 'Not available yet' : '暂时还没有可下载的版本'
-      })
+  async function loadAndroid() {
+    appState = 'loading'
+    renderPhone()
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 12000)
+    try {
+      const response = await fetch(BASE + 'app/latest.json', { cache: 'no-cache', signal: controller.signal })
+      if (!response.ok) throw new Error('manifest')
+      android = androidRelease(await response.json())
+      appState = android ? 'ready' : 'error'
+    } catch {
+      appState = 'error'
+    } finally {
+      clearTimeout(timeout)
+      renderPhone()
+    }
+  }
+  if ($('[data-android]')) loadAndroid()
+  for (const b of $$('[data-retry]')) b.onclick = loadAndroid
+
+  const previews = $$('[data-view]')
+  for (const btn of previews)
+    btn.onclick = () => {
+      const view = btn.dataset.view
+      const phone = $('.tour-screen img')
+      for (const b of previews) b.setAttribute('aria-pressed', String(b === btn))
+      for (const desc of $$('[data-text]')) desc.hidden = desc.dataset.text !== view
+      for (const theme of ['light', 'dark'])
+        phone.dataset[theme] = BASE + 'assets/mobile-' + view + '-' + theme + '.webp'
+      phone.alt = btn.textContent.trim()
+      phone.src = phone.dataset[document.documentElement.dataset.theme]
+      if (!reduce)
+        phone.animate(
+          [
+            { opacity: 0.55, transform: 'translateY(5px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 260, easing: EASE },
+        )
+    }
+  const picture = $('.picture-view')
+  if (picture) {
+    for (const button of $$('[data-enlarge]'))
+      button.onclick = () => {
+        const img = button.querySelector('img')
+        const selected = picture.querySelector('img')
+        selected.src = img.currentSrc || img.src
+        selected.alt = img.alt
+        if (typeof picture.showModal === 'function') picture.showModal()
+        else location.assign(selected.src)
+      }
+    picture.onclick = e => {
+      if (e.target === picture || e.target.closest('button')) picture.close()
+    }
+  }
 
   // ---------- 读 GitHub（同一会话里缓存 10 分钟，翻页不重复请求） ----------
   const CACHE = 'ps-releases'
-  const use = list => list.length && ((releases = list), render())
+  const use = list => {
+    if (!Array.isArray(list) || !list.length) return false
+    const stable = channels(releases).stable
+    if (stable && !channels(list).stable) list = [...list, stable]
+    releases = list
+    render()
+    return true
+  }
   try {
     const c = JSON.parse(sessionStorage.getItem(CACHE) || 'null')
     if (c && Date.now() - c.at < 600000) return use(c.list)

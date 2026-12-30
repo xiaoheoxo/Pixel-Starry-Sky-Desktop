@@ -17,7 +17,7 @@ const read = p => readFileSync(join(src, p), 'utf8')
 
 const ctx = {}
 vm.runInNewContext(read('lib.js') + '\n' + read('i18n.js'), ctx)
-const { PLATFORMS, channels, detect, fileOf, fromGitHub, headline, md } = ctx.PSLib
+const { PLATFORMS, channels, mobileOS, androidRelease, detect, fileOf, fromGitHub, headline, md } = ctx.PSLib
 const { EN, FAQ } = ctx.PSText
 
 describe('lib', () => {
@@ -53,8 +53,43 @@ describe('lib', () => {
     )
     assert.equal(detect({ userAgent: mac, platform: 'MacIntel' }), 'mac-arm')
     assert.equal(detect({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', platform: 'Linux x86_64' }), 'appimage')
-    // 手机先不放安装包，按钮给 Windows 版（页面上还有其他系统）
-    assert.equal(detect({ userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l' }), 'win')
+  })
+
+  test('Android、iPhone 和 iPadOS 桌面模式都与桌面安装包分开', () => {
+    const android = { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l' }
+    assert.equal(mobileOS(android), 'android')
+    assert.equal(detect(android), null)
+    assert.equal(mobileOS({ platform: 'Android' }), 'android')
+    assert.equal(mobileOS({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)' }), 'ios')
+    assert.equal(mobileOS({ platform: 'MacIntel', maxTouchPoints: 5 }), 'ios')
+    assert.equal(mobileOS({ platform: 'MacIntel', maxTouchPoints: 0 }), null)
+    assert.equal(mobileOS({ platform: 'Windows', maxTouchPoints: 10 }), null)
+    assert.equal(mobileOS({ platform: 'macOS', maxTouchPoints: 10 }), null)
+  })
+
+  test('手机清单的安装包名、版本、大小要匹配，不跟随外部链接', () => {
+    const ok = {
+      file: 'pixelsky-0.1.11.apk',
+      version: '0.1.11',
+      size: 95484129,
+      notes: '  - 更新说明  ',
+      date: '2026-12-29',
+    }
+    assert.equal(androidRelease(ok).file, ok.file)
+    assert.equal(androidRelease(ok).notes, '- 更新说明')
+    assert.equal(androidRelease({ ...ok, notes: undefined, date: '?' }).date, '')
+    for (const value of [
+      undefined,
+      null,
+      {},
+      ...['../a.apk', 'pixelsky-0.1.9.apk', 'https://other.test/test.apk', 'a.apk#', ''].map(file => ({ ...ok, file })),
+      { ...ok, version: '../x' },
+      { ...ok, version: 12 },
+      { ...ok, size: 0 },
+      { ...ok, size: 1.5 },
+    ]) {
+      assert.equal(androidRelease(value), null)
+    }
   })
 
   test('fileOf：认得 electron-builder 的五种安装包名，blockmap / yml 在 fromGitHub 里去掉', () => {
@@ -136,6 +171,18 @@ describe('文案', () => {
   })
 
   test('常见问题中英条数一样', () => assert.equal(FAQ.zh.length, FAQ.en.length))
+  test('帮助、更新说明和问答都说明 macOS 与便携版需要手动下载', () => {
+    for (const text of [
+      read('pages/help.html'),
+      read('pages/changelog.html'),
+      FAQ.zh.find(([q]) => q === '怎么更新？')[1],
+    ]) {
+      assert.match(text, /macOS.*便携版.*手动下载/)
+    }
+    for (const text of [EN['s1.d'], EN['pc.lead'], FAQ.en.find(([q]) => q === 'How do updates work?')[1]]) {
+      assert.match(text, /macOS.*portable.*download.*manually/i)
+    }
+  })
 })
 
 describe('构建', () => {
@@ -174,6 +221,20 @@ describe('构建', () => {
         assert.ok(scripts.includes(`'sha256-${digest}'`), `${p} 有一段内联脚本没被放行`)
       }
     }
+    const home = readFileSync(join(out, 'index.html'), 'utf8')
+    for (const id of ['mobile', 'pairing', 'dl-menu', 'dl-main', 'app-android', 'computer-menu', 'app-changes'])
+      assert.equal(home.split('id="' + id + '"').length, 2, id)
+    for (const f of ['sessions', 'approve', 'reply']) {
+      assert.ok(home.includes('data-view="' + f + '"') && home.includes('data-text="' + f + '"'))
+      for (const theme of ['dark', 'light'])
+        assert.ok(existsSync(join(out, 'assets', 'mobile-' + f + '-' + theme + '.webp')))
+    }
+    assert.ok(home.includes('href="/m/"'))
+    assert.ok(!home.includes('href="/download/app/pixelsky-'))
+    const cssFile = readdirSync(join(out, 'assets')).find(f => f.endsWith('.css'))
+    const css = readFileSync(join(out, 'assets', cssFile), 'utf8')
+    for (const [, url] of css.matchAll(/url\(['"]?(\.\/[^'"\s)]+)/g))
+      if (!existsSync(join(out, 'assets', url))) broken.push(cssFile + ' → ' + url)
     assert.deepEqual(broken, [])
   })
 })

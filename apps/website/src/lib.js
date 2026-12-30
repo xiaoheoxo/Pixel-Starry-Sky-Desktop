@@ -10,6 +10,27 @@
     deb: { icon: 'linux', zh: 'Linux · deb（Ubuntu / Debian）', en: 'Linux · deb (Ubuntu / Debian)', match: /\.deb$/ },
   }
 
+  /** 手机端和桌面安装包使用不同的版本通道。iPad 的桌面模式可能报告 MacIntel。 */
+  function mobileOS({ platform = '', userAgent = '', maxTouchPoints = 0 }) {
+    if (/Android/i.test(userAgent + platform)) return 'android'
+    if (/iPhone|iPad|iPod|iOS/i.test(userAgent + platform) || (/^MacIntel$/i.test(platform) && maxTouchPoints > 1))
+      return 'ios'
+    return null
+  }
+
+  /** 安卓清单只接受项目发布脚本生成的版本和对应文件。 */
+  function androidRelease(m) {
+    if (!m || typeof m.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(m.version)) return null
+    if (m.file !== 'pixelsky-' + m.version + '.apk' || !Number.isSafeInteger(m.size) || m.size < 1) return null
+    return {
+      file: m.file,
+      version: m.version,
+      size: m.size,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(m.date) ? m.date : '',
+      notes: typeof m.notes === 'string' ? m.notes.trim() : '',
+    }
+  }
+
   /**
    * 访问者的系统。浏览器不直接告诉 Mac 的芯片：看显卡名字，Intel / AMD 的是 Intel Mac，其余（Apple、看不出来）按 Apple 芯片。
    * @param {{ platform?: string, userAgent?: string, renderer?: string }} env
@@ -17,8 +38,8 @@
   function detect(env) {
     const ua = env.userAgent || '',
       p = env.platform || ''
+    if (mobileOS(env)) return null
     if (/Win/i.test(p) || /Windows/i.test(ua)) return 'win'
-    if (/Android|iPhone|iPad/i.test(ua)) return 'win'
     if (/Mac/i.test(p) || /Mac OS X/.test(ua))
       return env.renderer && /Intel|AMD|Radeon/i.test(env.renderer) ? 'mac-x64' : 'mac-arm'
     if (/Linux|X11/i.test(p + ua)) return 'appimage'
@@ -79,5 +100,5 @@
     return html
   }
 
-  root.PSLib = { PLATFORMS, detect, fileOf, mb, fromGitHub, channels, headline, md }
+  root.PSLib = { PLATFORMS, mobileOS, androidRelease, detect, fileOf, mb, fromGitHub, channels, headline, md }
 })(globalThis)

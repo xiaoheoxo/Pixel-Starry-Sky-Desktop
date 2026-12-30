@@ -3,7 +3,7 @@
 ;(root => {
   const EN = {
     brand: 'PixelSky',
-    'title.home': 'PixelSky · A desktop workspace for Claude Code and Codex',
+    'title.home': 'Download PixelSky · Desktop and mobile',
     'title.features': 'Features · PixelSky',
     'title.changelog': "What's new · PixelSky",
     'title.help': 'Help · PixelSky',
@@ -11,31 +11,70 @@
     'nav.features': 'Features',
     'nav.changelog': "What's new",
     'nav.help': 'Help',
-    'hero.title': 'Claude Code and Codex,<br />in one <span class="hl">desktop workspace</span>',
-    'hero.lead':
-      'Run many sessions side by side, track them on a board, switch models and accounts any time. See every file changed and command run — and undo in one click.',
-    'dl.for': 'Available for',
-    'fl.a': 'Approved <b>npm test</b>',
-    'fl.b': '<b>ChatGPT</b> · 5-hour limit',
-    'fl.c': '<b>3</b> sessions running',
+    'nav.mobile': 'Mobile',
+    'hero.k': 'PixelSky · AI coding workspace',
+    'hero.title': 'Code at your desk.<br /><span>Chat on the go.</span>',
+    'hero.lead': 'Run Claude Code and Codex in parallel. Check progress, approve commands and reply from your phone.',
+    'hero.other': 'Other platforms',
+    'mobile.k': 'PixelSky for mobile',
+    'mobile.button': 'Mobile app',
+    'mobile.computer': 'Desktop',
+    'mobile.apk': 'Android APK',
+    'mobile.open': 'Open web app',
+    'mobile.more': 'Features and pairing',
+    'mobile.title': 'Stay with your tasks on the go',
+    'mobile.lead':
+      'Your projects and tools stay on your computer. Once paired, conversations are encrypted end to end between your devices.',
+    'mobile.retry': 'Try again',
+    'mobile.web': 'Mobile web app',
+    'mobile.scan': 'Scan to open this page',
+    'mobile.ios': 'Use the web app on iPhone and iPad.',
+    'mobile.status': 'Progress',
+    'mobile.approve': 'Approvals',
+    'mobile.reply': 'Questions',
+    'mobile.status.d':
+      'See sessions that need you first. Open any conversation to check the activity log, clarify a request or send the next message.',
+    'mobile.approve.d':
+      'Read the command and why it needs to run. Approve or deny it from your phone. If you approve, your computer resumes the task.',
+    'mobile.reply.d':
+      'Pick a suggested answer, select several options or type your own reply. Your answer goes back to the same conversation.',
+    'mobile.zoom': 'Click to enlarge',
+    'pair.guide': 'Pairing guide',
+    'pair.title': 'Pair your phone for the first time',
+    'pair.1': 'Enable phone access',
+    'pair.1.d':
+      'Sign in to PixelSky on your computer. Go to Settings › Phone, turn on Allow phone connections and select Add phone.',
+    'pair.2': 'Scan the pairing code',
+    'pair.2.d':
+      'In the app, scan the code on your computer. In the web app, select Add computer and paste the pairing link copied from your computer.',
+    'pair.3': 'Check and confirm',
+    'pair.3.d':
+      'Make sure the fingerprints match, then click Allow on your computer. You can switch to View only or remove a paired device at any time.',
+    'pair.install': 'How do I install and update the Android app?',
+    'pair.install.d':
+      'Use Android 7.0 or newer. Open the APK and allow your browser to install apps if prompted. The app checks for updates. Keep the desktop app updated for the latest mobile features.',
+    'pair.power': 'Does my computer need to stay on?',
+    'pair.power.d':
+      'Yes. Tasks run on your computer, so keep it awake and online with PixelSky running. Your phone can use cellular data or another Wi-Fi network.',
+    'pair.notes': 'Android release notes (Chinese)',
     'chan.stable': 'Stable',
     'chan.beta': 'Beta',
     'lanes.eyebrow': 'In parallel',
-    'lanes.title': 'One window, several sessions each doing their own job',
+    'lanes.title': 'Track parallel sessions on one board',
     'lanes.lead':
-      'Sessions on different engines and models run at the same time. The one that needs your approval stops and waits.',
+      'Other sessions keep running while one waits for approval. Review commands, code and results when you get back to your desk.',
     'lanes.cap': 'Illustrative animation, not live data.',
     'lane.px': 'PixelSky',
-    'lane.1': 'Refactor form validation on the login page',
+    'lane.1': 'Refactor login validation',
     'lane.2': 'Upgrade dependencies and rebuild',
-    'lane.3': 'Find out why the home page loads slowly',
+    'lane.3': 'Diagnose slow page loads',
     'lane.4': 'Update install steps in the README',
     'lane.run': 'Running',
     'lane.wait': 'Waiting for you to allow <code>npm install</code>',
     'lane.ok': 'Allowed · build passed',
     'lane.done': 'Done · 2 files changed',
     'feat.eyebrow': 'Why PixelSky',
-    'feat.title': 'Everything the terminal does — just easier to see',
+    'feat.title': 'Chat, code and terminal in one window',
     'feat.lead': 'Use your own Claude / ChatGPT subscription, PixelSky credits, or your own API endpoint.',
     more: 'Learn more',
     'more.all': 'See all features',
@@ -47,7 +86,7 @@
     'f1.c': 'System notifications when work is done',
     'f2.k': 'Model menu',
     'f2.t': 'One menu for models and routes',
-    'f2.d': 'Claude Code, Codex and the PixelSky engine — switch any time and keep the conversation.',
+    'f2.d': 'Switch between engines like Claude Code and Codex while keeping your conversation.',
     'f2.a': 'PixelSky credits, your subscription, or a custom API',
     'f2.b': 'Quota and context usage shown live under the input',
     'f2.c': 'Conversation handed over when you switch engines',
@@ -75,7 +114,7 @@
     'pc.k': 'Changelog',
     'pc.title': "What's new",
     'pc.lead':
-      'Release notes and installers for every version. The app updates itself — you only need this page for older versions.',
+      'Release notes and installers for every version. On macOS and portable editions, download updates manually when prompted.',
     'pc.latest': 'Latest',
     'pc.old': 'Earlier versions',
     'ph.k': 'Help',
@@ -85,7 +124,8 @@
     'start.title': 'Start in three steps',
     'start.lead': 'No Node.js, Claude Code or Codex yet? Install them from inside the app.',
     's1.t': 'Download and install',
-    's1.d': 'Installers for Windows, macOS (Apple silicon / Intel) and Linux, with automatic updates.',
+    's1.d':
+      'Available for Windows, macOS (Apple silicon / Intel) and Linux. On macOS and portable editions, download updates manually when prompted.',
     's2.t': 'Pick a channel',
     's2.d': 'Sign in to PixelSky for credits, authorize your own Claude / ChatGPT subscription, or add your own API.',
     's3.t': 'Open a project and chat',
@@ -105,10 +145,10 @@
     'app.a.t': 'Android',
     'app.a.d':
       'Download the APK (allow “Install unknown apps” the first time); after that it updates from inside the app.',
-    'app.i.t': 'iPhone',
-    'app.i.d': 'Coming soon.',
-    'cta.title': 'Try it now',
-    'cta.lead': 'Free to download — start with the subscription you already have.',
+    'app.i.t': 'iPhone and iPad',
+    'app.i.d': 'Open the mobile web app in Safari or add it to your Home Screen.',
+    'cta.title': 'Start your first conversation',
+    'cta.lead': 'Install PixelSky, open a project folder and tell the AI what you want to change.',
     'foot.hint': 'Or use Settings › Feedback in the app',
   }
 
@@ -136,7 +176,7 @@
       ],
       [
         '怎么更新？',
-        '安装版会自动检查更新，下载好后提示重启。也可以在「更新说明」页下载新版覆盖安装，设置和对话都会保留。',
+        'macOS 和便携版会自动检查更新，收到提示后请手动下载新版。其他安装版会在后台下载，准备好后提示你重启安装。更新会保留设置和对话。',
       ],
     ],
     en: [
@@ -162,7 +202,7 @@
       ],
       [
         'How do updates work?',
-        "The installed app checks for updates and asks you to restart when ready. You can also download a newer version from the What's new page and install over it — settings and chats are kept.",
+        'On macOS and portable editions, the app checks for updates and prompts you to download them manually. Other installed editions download updates in the background and ask you to restart. Your settings and chats are kept.',
       ],
     ],
   }

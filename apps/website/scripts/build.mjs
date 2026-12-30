@@ -1,8 +1,10 @@
 // 官网构建（无依赖）：把顶栏、页脚、图标写进四个页面，样式和脚本带内容哈希，嵌入兜底的版本数据。
-// 用法：node apps/website/scripts/build.mjs [--out <目录>] [--base /download/] [--offline] [--update-fallback]
+// 用法：node apps/website/scripts/build.mjs [--out <目录>] [--base /download/] [--offline | --gh] [--update-fallback]
 //   --offline          不读 GitHub，直接用 src/fallback.json
+//   --gh               用已登录的 GitHub CLI 读取公开发行版，命令失败时终止构建
 //   --update-fallback  读到 GitHub 后，把两个通道各自的最新一版写回 src/fallback.json（发版后顺手更新，提交进仓库）
 // 走代理时加 NODE_USE_ENV_PROXY=1（和 packages/cli/scripts/tools.mjs 一样）；匿名请求被限流时设 GITHUB_TOKEN。
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -71,25 +73,44 @@ const latestOf = list => {
 async function releases() {
   const fallback = JSON.parse(read('fallback.json'))
   if (args.includes('--offline')) return { list: fallback, from: 'src/fallback.json' }
-  try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'pixelsky-website-build',
-        ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
-      },
-      signal: AbortSignal.timeout(20000),
+  const endpoint = `repos/${REPO}/releases?per_page=30`
+  let raw
+  if (args.includes('--gh')) {
+    const result = execFileSync('gh', ['api', '--hostname', 'github.com', endpoint], {
+      encoding: 'utf8',
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: 30000,
+      windowsHide: true,
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const list = lib().fromGitHub(await res.json())
-    if (!list.length) throw new Error('没有已发布的版本')
-    if (args.includes('--update-fallback'))
-      writeFileSync(join(src, 'fallback.json'), JSON.stringify(latestOf(list), null, 2) + '\n')
-    return { list, from: 'GitHub' }
-  } catch (e) {
-    console.warn(`[website] 读 GitHub 失败（${e.message}），用 src/fallback.json`)
-    return { list: fallback, from: 'src/fallback.json' }
+    raw = JSON.parse(result).filter(r => r.published_at && !r.draft)
+  } else {
+    try {
+      const res = await fetch(`https://api.github.com/${endpoint}`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'pixelsky-website-build',
+          ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+        },
+        signal: AbortSignal.timeout(20000),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      raw = await res.json()
+      if (!Array.isArray(raw) || !raw.some(r => !r.draft)) throw new Error('没有已发布的版本')
+    } catch (e) {
+      console.warn(`[website] 读 GitHub 失败（${e.message}），用 src/fallback.json`)
+      return { list: fallback, from: 'src/fallback.json' }
+    }
   }
+  const list = lib().fromGitHub(raw)
+  if (!list.length) throw new Error('没有已发布的版本')
+  // 连续预发布超过一页时保留正式通道。
+  if (!lib().channels(list).stable) {
+    const stable = lib().channels(fallback).stable
+    if (stable) list.push(stable)
+  }
+  if (args.includes('--update-fallback'))
+    writeFileSync(join(src, 'fallback.json'), JSON.stringify(latestOf(list), null, 2) + '\n')
+  return { list, from: 'GitHub' }
 }
 
 /** 写进 <script type="application/json">：转义 <，防止正文里的 </script> 提前结束标签 */
