@@ -59,8 +59,8 @@ class AddComputerScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 L(
-                  '在电脑上打开像素星空 › 设置 › 手机 › 添加手机，扫屏幕上的二维码。代码和账号都留在电脑上，手机只是遥控器。',
-                  'On your computer, open PixelSky › Settings › Phone › Add a phone and scan the QR code. Your code and accounts stay on the computer; the phone is just a remote.',
+                  '在电脑上打开「设置 → 手机」。同一网络可选择电脑地址，点「添加局域网手机」扫码。需要在外网使用时，开启云端中转并点「添加手机」。',
+                  'On your computer, open Settings → Phone. Select a local address and choose Pair on LAN to scan without internet. For remote access, enable Cloud relay and choose Add a phone.',
                 ),
                 style: TextStyle(
                   fontSize: Fs.ui,

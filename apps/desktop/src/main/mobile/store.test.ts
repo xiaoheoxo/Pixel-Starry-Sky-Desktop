@@ -21,6 +21,19 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }))
 
 describe('MobileStore', () => {
+  it('保存仅局域网设备和所选网卡，重启和关闭监听不改变云开关', () => {
+    const store = new MobileStore(dir, cipher(), defaults)
+    store.keypair()
+    store.setPrefs({ lanAddress: '192.168.1.3' })
+    store.addDevice({ ...device('lan-1'), lanOnly: true })
+    const restored = new MobileStore(dir, cipher(), defaults)
+    expect(restored.prefs).toMatchObject({ enabled: false, lanAddress: '192.168.1.3' })
+    expect(restored.device('lan-1')?.lanOnly).toBe(true)
+    restored.setPrefs({ lanAddress: '' })
+    expect(restored.prefs.enabled).toBe(false)
+    expect(restored.device('lan-1')).toBeDefined()
+  })
+
   it('keeps the desktop id, key, prefs and devices across restarts', async () => {
     const a = new MobileStore(dir, cipher(), defaults)
     const key = a.keypair()!

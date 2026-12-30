@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>在同一局域网内直接连接已配对的电脑，查看会话并处理任务。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>扫电脑上的配对二维码、拍照发给 AI</string>
 	<key>NSFaceIDUsageDescription</key>

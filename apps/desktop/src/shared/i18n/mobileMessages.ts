@@ -5,15 +5,40 @@ export const mobileMessages = {
     zh: '离开电脑时用手机看任务、审批、回答提问、发消息。内容端到端加密，中转服务器看不到。',
     en: 'Use your phone to follow tasks, approve, answer questions and send messages while away. Everything is end-to-end encrypted; the relay cannot read it.',
   },
-  'mobile.enable': { zh: '允许手机远程连接', en: 'Allow phone connections' },
+  'mobile.enable': { zh: '云端中转', en: 'Cloud relay' },
+  'mobile.lan': { zh: '局域网直连', en: 'Local network' },
+  'mobile.lanOnly': { zh: '仅局域网', en: 'LAN only' },
+  'mobile.lanHint': {
+    zh: '同一局域网内可用手机 App 扫码连接，无需登录。只在可信网络开启，防火墙只允许专用网络。',
+    en: 'Pair in the app on the same local network without signing in. Use trusted networks only and allow private networks in your firewall.',
+  },
+  'mobile.lanAddress': { zh: '电脑局域网地址', en: 'Computer LAN address' },
+  'mobile.lanOff': { zh: '关闭直连', en: 'Off' },
+  'mobile.lanAdd': { zh: '添加局域网手机', en: 'Pair on LAN' },
+  'mobile.lanReady': {
+    zh: '已监听 {p0}。已有云配对可在手机「设置 → 连接详情」开启局域网优先。',
+    en: 'Listening on {p0}. For existing pairings, enable Prefer LAN in Settings → Connection details on your phone.',
+  },
+  'mobile.lanQr': {
+    zh: '在同一网络用手机 App 扫码。此配对仅限局域网，不会自动转中转。',
+    en: 'Scan in the app on the same network. This pairing only works on the LAN and never uses the relay.',
+  },
+  'mobile.error.MOBILE_LAN_ADDRESS': {
+    zh: '没有可用的局域网地址，请连接 Wi-Fi 或以太网并重新选择地址。',
+    en: 'No LAN address available. Connect to Wi-Fi or Ethernet and select an address.',
+  },
+  'mobile.error.MOBILE_LAN_LISTEN': {
+    zh: '无法监听局域网端口 47836，请检查端口是否被占用。',
+    en: 'Unable to listen on LAN port 47836. Check whether it is in use.',
+  },
   'mobile.allowFull': { zh: '允许手机开完全放行', en: 'Let phones turn on full access' },
   'mobile.allowFullDesc': {
     zh: '打开后，手机能把对话切成「完全放行」或「自动审核」，之后的操作不再逐个问你。手机每次切换都要确认，对话里会留一条记录。',
     en: 'When on, a phone can switch a conversation to Full access or Auto review, so actions stop asking one by one. The phone confirms each switch and the conversation keeps a note.',
   },
   'mobile.enableDesc': {
-    zh: '关掉后手机连不上，已配对的手机保留。',
-    en: 'Phones cannot connect while this is off. Paired phones are kept.',
+    zh: '登录后可通过中转在外网连接。关闭后仅局域网配对仍可用。',
+    en: 'Sign in for remote access. LAN-only pairings still work when this is off.',
   },
   'mobile.accountVisible': {
     zh: '开启期间，这台电脑的名字会显示在你的账号下，方便网页版找到它。',

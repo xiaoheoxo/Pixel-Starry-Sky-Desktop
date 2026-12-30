@@ -64,6 +64,7 @@ import { slimForPhone } from '../core/engine/tail'
 import { machineOf } from '../machines/identity'
 import type { AccountInfo } from '../../shared/types/account'
 import type { PhoneFeedback } from '../../shared/types/feedback'
+import type { LanConnection } from './lan'
 import type { MobilePairing } from '../../shared/types/mobile'
 import type { CheckoutOrder, StoreCatalog } from '../../shared/types/account'
 import { reviewFixRequest, type ReviewStatus, type SessionReviews } from '../../shared/types/ai'
@@ -130,6 +131,8 @@ export const PHONE_TEXT_LIMIT = 500_000
 const MAX_ARTIFACTS = 100
 
 export interface GatewayDeps {
+  lanEndpoint?(): string | null
+  allowLan?(id: string): boolean
   store: Pick<MobileStore, 'desktopId' | 'device' | 'devices' | 'addDevice' | 'touch' | 'keypair'>
   desktopName(): string
   relay(): string
@@ -313,6 +316,7 @@ export interface CloudDevices {
 }
 
 interface Peer {
+  lan?: LanConnection
   phone: string
   channel: SecureChannel
   rpc: RpcCore
@@ -340,6 +344,8 @@ interface Peer {
 type SessionEvent = Extract<HostEvent, { kind: 'session' }>
 
 interface Pairing {
+  lan?: boolean
+  socket?: LanConnection
   secret: string
   offer: string
   expires: number
@@ -1153,6 +1159,9 @@ export function sanitize(method: string, args: unknown[], allowFull = false): un
 export class MobileGateway {
   private readonly peers = new Map<string, Peer>()
   private pairing: Pairing | null = null
+  private pairingEpoch = 0
+  // 直连握手先绑定到当前连接。收到第一条通过加密校验的消息后才能替换旧连接。
+  private candidates = new Map<LanConnection, Peer>()
   private sessionsTimer: ReturnType<typeof setTimeout> | null = null
   private latestSessions: SessionSummary[] | null = null
   /** PR 变了：攒着最新的一份，节流后推给开着那个会话的手机 */
@@ -1198,8 +1207,10 @@ export class MobileGateway {
   pairingState(): MobilePairing | null {
     const p = this.pairing
     if (!p) return null
-    const status = p.status === 'waiting' && this.now() > p.expires ? 'expired' : p.status
+    const expirable = p.status === 'waiting' || (p.lan && p.status === 'confirm')
+    const status = expirable && this.now() > p.expires ? 'expired' : p.status
     return {
+      ...(p.lan ? { lan: true } : {}),
       offer: p.offer,
       expires: p.expires,
       status,
@@ -1207,13 +1218,16 @@ export class MobileGateway {
     }
   }
 
-  async startPairing(): Promise<MobilePairing> {
+  async startPairing(lan = false): Promise<MobilePairing> {
+    this.cancelPairing()
+    const epoch = this.pairingEpoch
     const key = this.d.store.keypair()
     if (!key) throw new Error('MOBILE_NO_CIPHER')
-    const relay = this.d.relay()
+    const relay = lan ? this.d.lanEndpoint?.() : this.d.relay()
     if (!relay) throw new Error('MOBILE_BAD_RELAY')
     // 云端的配对码：手机拿它换设备令牌；二维码和配对码同时过期
-    const cloud = this.d.cloud ? await this.d.cloud.pairing() : null
+    const cloud = !lan && this.d.cloud ? await this.d.cloud.pairing() : null
+    if (epoch !== this.pairingEpoch) throw new Error('MOBILE_NO_PAIRING')
     const secret = newPairingSecret(),
       expires = cloud ? Math.min(cloud.expiresAt, this.now() + PAIRING_TTL) : this.now() + PAIRING_TTL
     const offer = encodeOffer(
@@ -1227,20 +1241,22 @@ export class MobileGateway {
         expires,
         ...(cloud ? { code: cloud.code } : {}),
       },
-      this.d.web?.() ?? undefined,
+      lan ? undefined : (this.d.web?.() ?? undefined),
     )
-    this.pairing = { secret, offer, expires, status: 'waiting', request: null }
+    this.pairing = { lan, secret, offer, expires, status: 'waiting', request: null }
     return this.pairingState()!
   }
 
   cancelPairing(): void {
+    this.pairingEpoch++
     const request = this.pairing?.request
-    if (request && this.pairing?.status === 'confirm') this.reject(request.phone)
+    if (request && this.pairing?.status === 'confirm') this.reject(request.phone, this.pairing.socket)
     this.pairing = null
   }
 
   /** 拒绝一部扫了码的手机：告诉它，并让云端作废它的设备令牌（尽力而为，云端的待确认设备 10 分钟后也会过期） */
-  private reject(phone: string): void {
+  private reject(phone: string, socket?: LanConnection): void {
+    if (socket) return this.pairResult(phone, 'rejected', socket)
     this.pairResult(phone, 'rejected')
     void this.d.cloud?.remove(phone).catch(() => {})
   }
@@ -1250,18 +1266,19 @@ export class MobileGateway {
     const p = this.pairing
     if (!p?.request || p.status !== 'confirm') throw new Error('MOBILE_NO_PAIRING')
     const { phone, publicKey, name } = p.request
-    if (!accept) {
+    if (!accept || (p.lan && this.now() > p.expires)) {
       p.status = 'rejected'
-      this.reject(phone)
+      this.reject(phone, p.socket)
       this.d.changed()
       return
     }
     // 先让云端放行（待确认的手机只能发配对请求），再记下来、告诉手机
-    await this.d.cloud?.confirm(phone)
+    if (!p.lan) await this.d.cloud?.confirm(phone)
     if (this.pairing !== p) return
     {
       this.d.store.addDevice({
         id: phone,
+        ...(p.lan ? { lanOnly: true } : {}),
         name,
         publicKey: toBase64Url(publicKey),
         access: 'act',
@@ -1269,23 +1286,22 @@ export class MobileGateway {
       })
       p.status = 'accepted'
     }
-    this.pairResult(phone, 'accepted')
+    this.pairResult(phone, 'accepted', p.socket)
     this.d.changed()
   }
 
-  private pairResult(phone: string, status: PairStatus): void {
+  private pairResult(phone: string, status: PairStatus, socket?: LanConnection): void {
     try {
-      this.d.send(
-        phone,
-        encodeFrame(
-          FrameType.PairResult,
-          encodeJson(status === 'handshake_failed' ? { status, v: LINK_VERSION } : { status }),
-        ),
+      const frame = encodeFrame(
+        FrameType.PairResult,
+        encodeJson(status === 'handshake_failed' ? { status, v: LINK_VERSION } : { status }),
       )
+      if (socket) socket.send(frame)
+      else this.d.send(phone, frame)
     } catch {}
   }
 
-  private onPair(phone: string, body: Uint8Array): void {
+  private onPair(phone: string, body: Uint8Array, socket?: LanConnection): void {
     const p = this.pairing,
       key = this.d.store.keypair()
     let request: unknown
@@ -1297,17 +1313,35 @@ export class MobileGateway {
     // 已经允许过的手机又发来配对请求：「允许」结果帧只发一次，手机当时不在线（锁屏、切走、中转在重连）就没收到，
     // 重连后会重发请求。公钥和记下的一致就再回一次（审查报告 2026-10-14）；不一致照常走下面的配对流程
     const known = this.d.store.device(phone)
+    if (known && !!known.lanOnly !== !!socket) return
     if (known && (request as { key?: unknown } | null)?.key === known.publicKey) {
-      this.pairResult(phone, 'accepted')
+      this.pairResult(phone, 'accepted', socket)
       return
     }
-    // 没在配对、过期、已经有一部在等确认：不理（不回结果，免得被拿来探测）
-    if (!p || !key || p.status !== 'waiting' || this.now() > p.expires) return
+    // 手机切到后台可能断线。有效期内只有同一部手机可以继续等待确认。
+    const resume = socket && p?.lan && p.status === 'confirm' && p.request?.phone === phone
+    if (!p || !!p.lan !== !!socket || !key || (p.status !== 'waiting' && !resume) || this.now() > p.expires) {
+      if (socket) this.pairResult(phone, 'expired', socket)
+      return
+    }
     const verified = verifyPairRequest(request, p.secret, key.publicKey)
-    if (!verified) return
+    if (!verified) {
+      if (socket) this.pairResult(phone, 'rejected', socket)
+      return
+    }
+    if (socket) {
+      if (known || phone !== 'lan-' + fingerprint(verified.publicKey).replaceAll('·', '')) return socket.close()
+      if (resume && p.request) {
+        if (p.request.name !== verified.name || toBase64Url(p.request.publicKey) !== toBase64Url(verified.publicKey))
+          return socket.close()
+        if (p.socket !== socket) p.socket?.close()
+      }
+      p.socket = socket
+      socket.waitForApproval(p.expires - this.now())
+    }
     p.request = { phone, ...verified }
     p.status = 'confirm'
-    this.pairResult(phone, 'pending')
+    this.pairResult(phone, 'pending', socket)
     this.d.changed()
   }
 
@@ -1315,29 +1349,33 @@ export class MobileGateway {
   // 帧、握手、调用
   // -------------------------------------------------------------------------
 
-  receive(phone: string, frame: Uint8Array): void {
+  receive(phone: string, frame: Uint8Array, socket?: LanConnection): void {
+    const device = this.d.store.device(phone)
+    if (socket) {
+      if (!this.d.lanEndpoint?.() || (device && !device.lanOnly && !this.d.allowLan?.(phone))) return socket.close()
+    } else if (device?.lanOnly) return
     let decoded: ReturnType<typeof decodeFrame>
     try {
       decoded = decodeFrame(frame)
     } catch {
       return
     }
-    if (decoded.type === FrameType.Pair) this.onPair(phone, decoded.body)
-    else if (decoded.type === FrameType.Handshake1) this.onHandshake(phone, decoded.body)
+    if (decoded.type === FrameType.Pair) this.onPair(phone, decoded.body, socket)
+    else if (decoded.type === FrameType.Handshake1) this.onHandshake(phone, decoded.body, socket)
     else if (decoded.type === FrameType.Data) {
-      const peer = this.peers.get(phone)
-      if (!peer) return
+      const peer = (socket && this.candidates.get(socket)) || this.peers.get(phone)
+      if (!peer || peer.lan !== socket || peer.phone !== phone) return
       peer.heardAt = this.now()
       peer.channel.receive(decoded.body)
     }
   }
 
-  private onHandshake(phone: string, body: Uint8Array): void {
+  private onHandshake(phone: string, body: Uint8Array, socket?: LanConnection): void {
     const device = this.d.store.device(phone),
       key = this.d.store.keypair()
     // 只是提示：结果帧不加密，手机不会因此删掉配对
-    if (!key) return this.pairResult(phone, 'unavailable')
-    if (!device) return this.pairResult(phone, 'unknown')
+    if (!key) return this.pairResult(phone, 'unavailable', socket)
+    if (!device) return this.pairResult(phone, 'unknown', socket)
     let message: Uint8Array, keys
     try {
       const responder = new Responder({ local: key, remote: fromBase64Url(device.publicKey), prologue: PROLOGUE })
@@ -1345,14 +1383,36 @@ export class MobileGateway {
       ;({ message, result: keys } = responder.writeMessage2())
     } catch {
       // 解不开（密钥对不上或版本不一致）：回一声，手机不用干等
-      return this.pairResult(phone, 'handshake_failed')
+      return this.pairResult(phone, 'handshake_failed', socket)
     }
-    this.drop(phone)
+    if (!socket) this.drop(phone)
+    else if (this.candidates.has(socket)) return socket.close()
+    const send = (frame: Uint8Array) => (socket ? socket.send(frame) : this.d.send(phone, frame))
     let rpc: RpcCore | null = null
     const channel = new SecureChannel(
       keys,
-      f => this.d.send(phone, f),
-      value => rpc?.receive(value),
+      send,
+      value => {
+        if (socket && this.candidates.get(socket) === peer) {
+          this.candidates.delete(socket)
+          const current = this.d.store.device(phone)
+          if (
+            !current ||
+            current.publicKey !== device.publicKey ||
+            !this.d.lanEndpoint?.() ||
+            (!current.lanOnly && !this.d.allowLan?.(phone))
+          )
+            return socket.close()
+          const old = this.peers.get(phone)
+          if (old?.lan === socket) old.lan = undefined
+          this.drop(phone)
+          this.peers.set(phone, peer)
+          socket.authenticated()
+          this.d.store.touch(phone, this.now())
+          this.d.changed()
+        }
+        if (this.peers.get(phone) === peer) rpc?.receive(value)
+      },
       () => this.drop(phone, peer),
       this.d.codec,
     )
@@ -1370,15 +1430,17 @@ export class MobileGateway {
       },
       (method, args) => this.handle(peer, method, args),
     )
-    const peer: Peer = { phone, channel, rpc, watching: [], heardAt: this.now() }
+    const peer: Peer = { lan: socket, phone, channel, rpc, watching: [], heardAt: this.now() }
     rpc.onClose = () => this.drop(phone, peer)
-    this.peers.set(phone, peer)
+    if (socket) this.candidates.set(socket, peer)
+    else this.peers.set(phone, peer)
     try {
-      this.d.send(phone, encodeFrame(FrameType.Handshake2, message))
+      send(encodeFrame(FrameType.Handshake2, message))
     } catch {
       this.drop(phone, peer)
       return
     }
+    if (socket) return
     this.d.store.touch(phone, this.now())
     this.d.changed()
   }
@@ -1397,6 +1459,9 @@ export class MobileGateway {
       this.pushes.cancel(peer.phone)
       return {
         version: LINK_VERSION,
+        ...((args[0] as { lan?: unknown } | undefined)?.lan === true && this.d.lanEndpoint
+          ? { lanEndpoint: this.d.lanEndpoint() }
+          : {}),
         name: this.d.desktopName(),
         access: device.access,
         tools: true,
@@ -1409,7 +1474,8 @@ export class MobileGateway {
     if (method === 'away') {
       peer.away = args[0] === true
       if (!peer.away) this.pushes.cancel(peer.phone)
-      return null
+      // 已配对的 App 在前台心跳里索取地址，桌面中途开启直连也不用重启。
+      return !peer.away && args[1] === true && this.d.lanEndpoint ? { lanEndpoint: this.d.lanEndpoint() } : null
     }
     if (method === 'unwatch') {
       peer.watching = peer.watching.filter(id => id !== args[0])
@@ -2277,14 +2343,38 @@ export class MobileGateway {
     const changes = pushChanges(this.pushPrev, sessions)
     this.pushPrev = sessions
     for (const device of this.d.store.devices) {
+      if (device.lanOnly) continue
       const peer = this.peers.get(device.id)
       if (!peer || peer.away || this.now() - (peer.heardAt ?? 0) > SILENT_AFTER) this.pushes.add(device.id, changes)
     }
   }
 
   /** 中转说这部手机断开了 */
-  phoneLeft(phone: string): void {
-    this.drop(phone)
+  phoneLeft(phone: string, socket?: LanConnection): void {
+    if (socket) {
+      const candidate = this.candidates.get(socket)
+      if (candidate) this.drop(phone, candidate)
+    }
+    if (this.peers.get(phone)?.lan === socket) this.drop(phone)
+  }
+
+  viaLan(id: string): boolean {
+    return !!this.peers.get(id)?.lan
+  }
+
+  dropRelay(): void {
+    for (const [id, peer] of this.peers) if (!peer.lan) this.drop(id)
+    if (!this.pairing?.lan) this.cancelPairing()
+  }
+
+  refreshLan(): void {
+    const endpoint = this.d.lanEndpoint?.() ?? null
+    for (const [id, peer] of this.peers) {
+      if (peer.lan) {
+        if (!endpoint || (!this.d.store.device(id)?.lanOnly && !this.d.allowLan?.(id))) this.drop(id)
+      }
+    }
+    if (!endpoint && this.pairing?.lan) this.cancelPairing()
   }
 
   /** 到中转的连接断了：所有加密会话作废，手机重连后重新握手 */
@@ -2294,16 +2384,32 @@ export class MobileGateway {
   }
 
   /** 电脑上移除了这部手机：告诉它（手机显示「已被电脑移除」、不再自动重连），再断开 */
-  revoke(phone: string): void {
-    this.reject(phone)
+  revoke(phone: string, lanOnly = false): void {
+    const peer = this.peers.get(phone)
+    if (lanOnly && peer?.lan) {
+      // 只通过现有加密通道通知。等最后一帧写入后再正常关闭 WebSocket。
+      void peer.channel.send({ event: 'pairingRevoked', data: phone }).then(
+        () => this.drop(phone, peer, true),
+        () => this.drop(phone, peer),
+      )
+      return
+    }
+    if (!lanOnly) this.reject(phone)
     this.drop(phone)
   }
 
   /** 断开这部手机的加密会话（手机可以重新握手） */
-  drop(phone: string, only?: Peer): void {
+  drop(phone: string, only?: Peer, flush = false): void {
+    if (only?.lan && this.candidates.get(only.lan) === only) {
+      this.candidates.delete(only.lan)
+      only.lan.close()
+      only.rpc.close()
+      return
+    }
     const peer = this.peers.get(phone)
     if (!peer || (only && peer !== only)) return
     this.peers.delete(phone)
+    peer.lan?.close(flush)
     if (peer.flushTimer) clearTimeout(peer.flushTimer)
     peer.search?.abort()
     peer.channel.fail(new Error('MOBILE_DISCONNECTED'))
@@ -2319,6 +2425,7 @@ export class MobileGateway {
     if (this.channelsTimer) clearTimeout(this.channelsTimer)
     this.channelsTimer = null
     this.pushes.close()
+    for (const c of this.candidates.values()) this.drop(c.phone, c)
     this.dropAll()
     this.pairing = null
   }

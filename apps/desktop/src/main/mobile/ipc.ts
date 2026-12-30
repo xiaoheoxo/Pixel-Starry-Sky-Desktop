@@ -43,6 +43,7 @@ import { parseRelay, parseSeats, pickRelay } from './cloud-devices'
 import { MobileGateway, phoneAccount, type CloudDevices } from './gateway'
 import { RelayLink, relayHost } from './relay'
 import type { WsTarget } from '../core/ws-tiers'
+import { LanListener, lanNetworks } from './lan'
 import { MobileStore } from './store'
 import { generateCloudImage, phoneImageRoutes } from '../image/ipc'
 import { enginePlatformRoutes } from '../platform/platform'
@@ -109,13 +110,32 @@ export function initMobile(ctx: AppContext): void {
   let link: RelayLink | null = null,
     linkUrl = ''
 
+  let networks = lanNetworks()
+  let grants = new Set<string>()
+  let grantsUntil = 0
+  let generation = 0
+  let expiry: NodeJS.Timeout | undefined
+  let stopped = false
+  const lan = new LanListener({
+    changed: () => {
+      gateway.refreshLan()
+      changed()
+    },
+    frame: (id, frame, socket) => gateway.receive(id, frame, socket),
+    left: (id, socket) => gateway.phoneLeft(id, socket),
+  })
   const state = (): MobileState => ({
+    lan: {
+      addresses: networks.map(n => n.address),
+      endpoint: lan.endpoint,
+      error: lan.error ?? (store.prefs.lanAddress && !store.keypair() ? 'MOBILE_NO_CIPHER' : null),
+    },
     prefs: store.prefs,
     status,
     error,
     desktopName: hostname(),
     relayDefault: defaultRelay(wsBaseUrl()),
-    fingerprint: store.prefs.enabled ? store.fingerprint() : null,
+    fingerprint: store.prefs.enabled || store.prefs.lanAddress ? store.fingerprint() : null,
     devices: store.devices.map(d => ({
       id: d.id,
       name: d.name,
@@ -124,6 +144,8 @@ export function initMobile(ctx: AppContext): void {
       pairedAt: d.pairedAt,
       lastSeenAt: d.lastSeenAt,
       online: gateway.online(d.id),
+      lanOnly: d.lanOnly,
+      viaLan: gateway.viaLan(d.id),
     })),
     pairing: gateway.pairingState(),
   })
@@ -189,12 +211,15 @@ export function initMobile(ctx: AppContext): void {
     confirm: async phone => void (await cloudCall('POST', `/v1/bridge/devices/${encodeURIComponent(phone)}/confirm`)),
     remove: async phone => void (await cloudCall('DELETE', `/v1/bridge/devices/${encodeURIComponent(phone)}`)),
     push: async (phone, payload) => {
-      if (store.prefs.enabled) await cloudCall('POST', `/v1/bridge/devices/${encodeURIComponent(phone)}/push`, payload)
+      if (store.prefs.enabled && !store.device(phone)?.lanOnly)
+        await cloudCall('POST', `/v1/bridge/devices/${encodeURIComponent(phone)}/push`, payload)
     },
   }
 
   let searchSeq = 0
-  const gateway = new MobileGateway({
+  const gateway: MobileGateway = new MobileGateway({
+    lanEndpoint: () => lan.endpoint,
+    allowLan: id => !!store.prefs.enabled && !!signedInEmail() && Date.now() < grantsUntil && grants.has(id),
     store,
     desktopName: () => hostname(),
     workspaces: {
@@ -316,17 +341,67 @@ export function initMobile(ctx: AppContext): void {
     updateAwake()
   })
 
+  // 云配对的直连复用云端授权。仅局域网设备无需账号、设备令牌或在线查询。
+  const refreshGrants = async () => {
+    const epoch = ++generation
+    const email = signedInEmail()
+    if (!store.prefs.lanAddress || !store.prefs.enabled || !email || !store.devices.some(d => !d.lanOnly)) {
+      grants.clear()
+      gateway.refreshLan()
+      return
+    }
+    const seats = parseSeats(await cloudGet('/v1/bridge/devices').catch(() => null), store.desktopId)
+    if (stopped || epoch !== generation || signedInEmail() !== email) return
+    if (seats?.available) {
+      grants = new Set(seats.devices.filter(d => d.local && !d.pending).map(d => d.id))
+      grantsUntil = Date.now() + 120000
+      clearTimeout(expiry)
+      expiry = setTimeout(() => {
+        grants.clear()
+        gateway.refreshLan()
+      }, 120000)
+    }
+    gateway.refreshLan()
+  }
+  const bindLan = () => {
+    const address = store.prefs.lanAddress
+    const before = lan.endpoint
+    lan.bind(address && store.keypair() ? address : '', networks)
+    if (before !== lan.endpoint) gateway.refreshLan()
+  }
+  const monitor = setInterval(() => {
+    const next = lanNetworks()
+    const different =
+      JSON.stringify(next.map(n => [n.address, n.netmask])) !==
+      JSON.stringify(networks.map(n => [n.address, n.netmask]))
+    if (!different && !lan.error) return
+    networks = next
+    bindLan()
+    gateway.refreshLan()
+    changed()
+  }, 10000)
+  const renew = setInterval(() => {
+    if (store.prefs.lanAddress) void refreshGrants()
+  }, 60000)
+
   const stopLink = (): void => {
     link?.stop()
     link = null
     linkUrl = ''
-    gateway.dropAll()
+    gateway.dropRelay()
   }
   const apply = (): void => {
+    if (stopped) return
     const { enabled } = store.prefs
     // 换了账号：这台电脑在云端归原来的账号，换一个电脑 ID，原来配对的手机作废
     const email = signedInEmail()
-    if (email && store.bindAccount(email)) stopLink()
+    if (email && store.bindAccount(email)) {
+      gateway.cancelPairing()
+      gateway.dropAll()
+      stopLink()
+    }
+    bindLan()
+    void refreshGrants()
     const key = enabled ? store.keypair() : null
     const want = enabled && !!email && !!key
     // 没手填中转：先问云端连哪个节点。已连着的先不断，取到的地址变了下面再换
@@ -368,7 +443,7 @@ export function initMobile(ctx: AppContext): void {
           status = next
           error = reason
           if (next === 'online') void registrar.sync()
-          if (next !== 'online') gateway.dropAll()
+          if (next !== 'online') gateway.dropRelay()
           changed()
         },
       })
@@ -380,7 +455,7 @@ export function initMobile(ctx: AppContext): void {
       // 开着却连不了（没登录、没有密钥）：原因变了才记
       if (why && why !== error) log.warn('手机远程开着但没连', { reason: why })
       error = why
-      gateway.cancelPairing()
+      if (!gateway.pairingState()?.lan) gateway.cancelPairing()
     }
     keepAwake()
     changed()
@@ -398,8 +473,10 @@ export function initMobile(ctx: AppContext): void {
     apply()
     return state()
   })
-  ipc.handle('mobile:pairStart', async () => {
-    await gateway.startPairing()
+  ipc.handle('mobile:pairStart', async (_e, direct?: unknown) => {
+    if (direct === true ? !lan.endpoint : status !== 'online')
+      throw new Error(direct === true ? 'MOBILE_LAN_LISTEN' : 'MOBILE_RELAY_OFFLINE')
+    await gateway.startPairing(direct === true)
     changed()
     return state()
   })
@@ -409,11 +486,16 @@ export function initMobile(ctx: AppContext): void {
     return state()
   })
   ipc.handle('mobile:pairDecide', async (_e, accept: unknown) => {
+    const local = gateway.pairingState()?.lan
     await gateway.decide(accept === true)
+    if (!local && accept === true) void refreshGrants()
     return state()
   })
   ipc.handle('mobile:revoke', (_e, id: unknown) => {
-    if (typeof id === 'string' && store.removeDevice(id)) gateway.revoke(id)
+    if (typeof id === 'string') {
+      const device = store.device(id)
+      if (device && store.removeDevice(id)) gateway.revoke(id, device.lanOnly)
+    }
     changed()
     return state()
   })
@@ -434,9 +516,10 @@ export function initMobile(ctx: AppContext): void {
   // 移除账号下其它桌面配对的网页设备（云端按账号核对归属）；本机配对的走 mobile:revoke
   ipc.handle('mobile:removeCloudDevice', async (_e, id: unknown) => {
     if (typeof id !== 'string' || !id || id.length > 64) throw new Error('MOBILE_NOT_FOUND')
-    if (store.device(id)) {
+    const device = store.device(id)
+    if (device) {
       store.removeDevice(id)
-      gateway.revoke(id)
+      gateway.revoke(id, device.lanOnly)
       changed()
       return
     }
@@ -456,11 +539,18 @@ export function initMobile(ctx: AppContext): void {
     const now = signedInEmail()
     if (now === signedIn) return
     signedIn = now
+    grants.clear()
+    gateway.refreshLan()
     assigned = assignedFor = lastPremium = null
     stopLink()
     apply()
   })
   ctx.lifecycle.onShutdown(() => {
+    stopped = true
+    clearInterval(monitor)
+    clearInterval(renew)
+    clearTimeout(expiry)
+    lan.close()
     stopLink()
     gateway.close()
     clearTimeout(awakeRecheck)

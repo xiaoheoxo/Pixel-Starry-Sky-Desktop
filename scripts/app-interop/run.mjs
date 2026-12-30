@@ -116,6 +116,25 @@ function probe(scenario, offer) {
 
 /** 返回退出码：0 全部通过 */
 async function main() {
+  // flutter test 的局域网互通用例通过 stdin 控制生命周期。此处不启动中转。
+  if (process.argv.includes('--lan')) {
+    const { startDesktop } = await loadDesktop()
+    const desktop = await startDesktop({
+      lanOnly: true,
+      interruptPairing: process.argv.includes('--interrupt-pairing'),
+      log: () => {},
+    })
+    try {
+      process.stdout.write(JSON.stringify({ offer: desktop.offer, endpoint: desktop.endpoint }) + '\n')
+      process.stdin.once('data', data => {
+        if (data.toString().trim() === 'revoke') desktop.revoke()
+      })
+      await new Promise(resolve => process.stdin.once('end', resolve))
+      return 0
+    } finally {
+      desktop.stop()
+    }
+  }
   const relay = await startRelay({ log: logger('中转'), ping: 500 })
   try {
     const { startDesktop } = await loadDesktop()

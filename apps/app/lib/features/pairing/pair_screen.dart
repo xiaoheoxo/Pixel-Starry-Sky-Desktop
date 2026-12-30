@@ -5,6 +5,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/scope.dart';
+import '../../connection/connections.dart';
 import '../../connection/desktop_link.dart';
 import '../../connection/offer.dart';
 import '../../connection/pair.dart';
@@ -14,6 +15,7 @@ import '../../ui/theme/theme.dart';
 import '../../ui/theme/tokens.dart';
 import '../../ui/theme/type.dart';
 import '../../ui/widgets.dart';
+import '../session/approval_card.dart' show confirm;
 import 'texts.dart';
 
 /// 手机名的默认值：机型（Pixel 8、iPhone15,2…）
@@ -45,6 +47,7 @@ class _PairScreenState extends State<PairScreen> {
 
   /// 换到令牌之后的配对记录：之后看它的连接状态
   Pairing? _pairing;
+  Connections? _connections;
 
   @override
   void initState() {
@@ -56,6 +59,8 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   void dispose() {
+    final p = _pairing;
+    if (p != null) _connections?.cancelReplacement(p);
     _name.dispose();
     super.dispose();
   }
@@ -70,9 +75,33 @@ class _PairScreenState extends State<PairScreen> {
       final name = _name.text.trim().isEmpty
           ? L('我的手机', 'My phone')
           : _name.text.trim();
+      final lan = widget.offer.raw.code == null;
+      if (services.connections.pairings.any(
+        (p) =>
+            p.desktopId == widget.offer.raw.desktop &&
+            p.status == PairingStatus.paired,
+      )) {
+        final replace = await confirm(
+          context,
+          (lan
+                  ? L(
+                      '新配对仅支持局域网。已有云配对可取消并在「设置 → 连接详情」开启局域网优先。',
+                      'The new pairing is LAN only. To keep cloud access, cancel and enable Prefer LAN in Settings → Connection details.',
+                    )
+                  : '') +
+              L(
+                '连接成功后将替换原配对并清除原配对的未发送草稿。请先保存草稿。',
+                ' Once connected, this will replace the old pairing and clear its unsent drafts. Save them first.',
+              ),
+          ok: L('替换配对', 'Replace pairing'),
+        );
+        if (!mounted || !replace) return;
+      }
       final p = await pairWithOffer(widget.offer, name, services.api);
+      if (!mounted) return;
+      _connections = services.connections;
+      _pairing = p;
       await services.connections.add(p);
-      if (mounted) setState(() => _pairing = p);
     } on PairException catch (e) {
       if (mounted) setState(() => _error = pairErrorText(e.error));
     } finally {
@@ -126,6 +155,14 @@ class _PairScreenState extends State<PairScreen> {
                       widget.offer.fingerprint,
                   leading: Icon(Icons.computer, color: c.textSecondary),
                 ),
+                if (widget.offer.raw.code == null)
+                  ListRow(
+                    title: L('仅局域网', 'LAN only'),
+                    subtitle: L(
+                      '手机与电脑需在同一局域网。离开后不会使用云端中转。',
+                      'Keep both devices on the same LAN. This pairing will not use the cloud relay.',
+                    ),
+                  ),
                 if (pairing != null)
                   ListRow(
                     title: L('这部手机的指纹', 'This phone’s fingerprint'),

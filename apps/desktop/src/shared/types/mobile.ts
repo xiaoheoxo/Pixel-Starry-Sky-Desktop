@@ -5,6 +5,8 @@ import type { Item, SessionSnapshot } from '@pixelsky/protocol'
 export type MobileAccess = 'view' | 'act'
 
 export interface MobileDevice {
+  lanOnly?: boolean
+  viaLan?: boolean
   /** 手机在中转上的 ID，配对时由手机生成 */
   id: string
   name: string
@@ -18,6 +20,8 @@ export interface MobileDevice {
 }
 
 export interface MobilePrefs {
+  /** 仅绑定用户选定的私网地址，空表示关闭 */
+  lanAddress?: string
   /** 允许手机远程连接（默认关） */
   enabled: boolean
   /** 中转地址；空的时候用云端服务（MobileState.relayDefault） */
@@ -32,6 +36,7 @@ export interface MobilePrefs {
 export type MobileLinkStatus = 'off' | 'connecting' | 'online' | 'error'
 
 export interface MobilePairing {
+  lan?: boolean
   /** 二维码里的文本 */
   offer: string
   expires: number
@@ -41,6 +46,7 @@ export interface MobilePairing {
 }
 
 export interface MobileState {
+  lan?: { addresses: string[]; endpoint: string | null; error: string | null }
   prefs: MobilePrefs
   status: MobileLinkStatus
   /** 连不上中转时的原因（错误代码） */

@@ -37,6 +37,8 @@ class Connections extends ChangeNotifier {
   List<Pairing> _pairings = const [];
   String? _active;
   final _links = <String, DesktopLink>{};
+  // 重新扫码时只在内存里试连。电脑确认且加密 hello 成功之前保留原配对、连接和草稿。
+  final _replacements = <String, String>{};
   final _events = StreamController<DesktopEvent>.broadcast();
   Timer? _heartbeat;
   bool _foreground = true;
@@ -81,10 +83,19 @@ class Connections extends ChangeNotifier {
     final link = DesktopLink(
       p,
       LinkHooks(
-        onState: (_) => notifyListeners(),
+        onState: (state) {
+          if (state == LinkState.ready &&
+              _replacements[p.desktopId] == p.deviceId) {
+            _replacements.remove(p.desktopId);
+            unawaited(_install(_links[p.deviceId]!.pairing));
+            return;
+          }
+          notifyListeners();
+        },
         onEvent: (channel, data) =>
             _events.add((deviceId: p.deviceId, channel: channel, data: data)),
         onPairing: (next) {
+          if (_replacements[next.desktopId] == next.deviceId) return;
           _pairings = [
             for (final x in _pairings) x.deviceId == next.deviceId ? next : x,
           ];
@@ -100,8 +111,30 @@ class Connections extends ChangeNotifier {
     return link;
   }
 
-  /// 配对成功（等电脑上确认）：同一台电脑重新配对时旧记录换成新的，不留两条
+  void cancelReplacement(Pairing p) {
+    if (_replacements[p.desktopId] != p.deviceId) return;
+    _replacements.remove(p.desktopId);
+    _links.remove(p.deviceId)?.stop();
+  }
+
   Future<void> add(Pairing p) async {
+    final previous = _replacements.remove(p.desktopId);
+    if (previous != null) _links.remove(previous)?.stop();
+    if (p.status == PairingStatus.pending &&
+        _pairings.any(
+          (old) =>
+              old.desktopId == p.desktopId &&
+              old.deviceId != p.deviceId &&
+              old.status == PairingStatus.paired,
+        )) {
+      _replacements[p.desktopId] = p.deviceId;
+      _linkOf(p);
+      return;
+    }
+    await _install(p);
+  }
+
+  Future<void> _install(Pairing p) async {
     for (final old in _pairings.where(
       (x) => x.desktopId == p.desktopId && x.deviceId != p.deviceId,
     )) {
@@ -109,14 +142,18 @@ class Connections extends ChangeNotifier {
     }
     _pairings = [..._pairings.where((x) => x.desktopId != p.desktopId), p];
     _active = p.deviceId;
-    await _store.save(_pairings);
-    await _store.setActiveDevice(p.deviceId);
+    final saved = _store.save(_pairings);
     _linkOf(p);
     notifyListeners();
+    await saved;
+    if (_active == p.deviceId) await _store.setActiveDevice(p.deviceId);
   }
 
   /// 在手机上忘掉这台电脑（电脑那边的记录要在电脑上移除）
   Future<void> forget(String deviceId) async {
+    final desktop = _links[deviceId]?.pairing.desktopId;
+    final pending = _replacements.remove(desktop);
+    if (pending != null) _links.remove(pending)?.stop();
     _links.remove(deviceId)?.stop();
     _pairings = [
       for (final p in _pairings)
@@ -156,6 +193,7 @@ class Connections extends ChangeNotifier {
 
   @override
   void dispose() {
+    _replacements.clear();
     _heartbeat?.cancel();
     _rerouted?.cancel();
     for (final l in _links.values) {

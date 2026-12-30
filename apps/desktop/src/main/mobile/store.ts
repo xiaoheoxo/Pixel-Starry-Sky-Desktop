@@ -9,6 +9,7 @@ import { SecureStore, type Cipher } from '../core/secure-store'
 import type { MobileAccess, MobilePrefs } from '../../shared/types/mobile'
 
 export interface StoredDevice {
+  lanOnly?: boolean
   id: string
   name: string
   /** 手机长期公钥（base64url） */
@@ -77,6 +78,7 @@ export class MobileStore {
     this.desktopId = typeof saved.desktopId === 'string' && saved.desktopId ? saved.desktopId : randomUUID()
     this.account = typeof saved.account === 'string' ? saved.account : null
     this.prefs = {
+      ...(typeof p.lanAddress === 'string' && p.lanAddress ? { lanAddress: p.lanAddress } : {}),
       enabled: typeof p.enabled === 'boolean' ? p.enabled : defaults.enabled,
       relay: typeof p.relay === 'string' && p.relay ? p.relay : defaults.relay,
       keepAwake: typeof p.keepAwake === 'boolean' ? p.keepAwake : defaults.keepAwake,
@@ -136,6 +138,7 @@ export class MobileStore {
 
   setPrefs(patch: Partial<MobilePrefs>): MobilePrefs {
     const next = { ...this.prefs }
+    if (typeof patch.lanAddress === 'string') next.lanAddress = patch.lanAddress
     if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled
     if (typeof patch.keepAwake === 'boolean') next.keepAwake = patch.keepAwake
     if (typeof patch.allowFull === 'boolean') next.allowFull = patch.allowFull

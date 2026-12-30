@@ -79,7 +79,31 @@ Future<Pairing> pairWithOffer(
   DateTime? now,
 }) async {
   final code = offer.raw.code;
-  if (code == null) throw const PairException(PairError.notCloud);
+  if (code == null) {
+    final endpoint = lanEndpoint(offer.raw.relay);
+    if (endpoint == null || !offer.text.startsWith('pixelsky://pair?d=')) {
+      throw const PairException(PairError.notCloud);
+    }
+    if ((now ?? DateTime.now()).millisecondsSinceEpoch > offer.raw.expires) {
+      throw const PairException(PairError.invalidCode);
+    }
+    final key = generateKeypair();
+    return Pairing(
+      deviceId: 'lan-${fingerprint(key.publicKey).replaceAll('·', '')}',
+      token: '',
+      origin: '',
+      lanOnly: true,
+      lan: endpoint.toString(),
+      desktopId: offer.raw.desktop,
+      desktopName: offer.desktopName,
+      desktopKey: offer.raw.key,
+      fingerprint: offer.fingerprint,
+      phoneKey: toBase64Url(key.privateKey),
+      pairedAt: (now ?? DateTime.now()).millisecondsSinceEpoch,
+      status: PairingStatus.pending,
+      request: pairRequest(offer.raw, key.publicKey, phoneName),
+    );
+  }
   final origin = offer.origin;
   final key = generateKeypair();
   String? node;

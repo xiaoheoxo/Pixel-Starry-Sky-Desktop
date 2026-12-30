@@ -25,8 +25,8 @@ String offerErrorText(OfferError e) => switch (e) {
 
 String pairErrorText(PairError e) => switch (e) {
   PairError.notCloud => L(
-    '这个二维码不是经云端配对的，手机连不上。',
-    'This QR code isn’t for cloud pairing, so the phone can’t connect.',
+    '二维码不含可用的局域网地址或云端配对码。',
+    'No valid LAN address or cloud pairing code in this QR code.',
   ),
   PairError.network => L(
     '连不上云端，检查一下网络。',
@@ -61,8 +61,8 @@ String? linkStateText(LinkState? s) => switch (s) {
     'This phone was removed by the computer. Pair again.',
   ),
   LinkState.unrecognized => L(
-    '电脑上找不到这部手机的配对，稍后自动重试',
-    'The computer doesn’t recognize this phone. Retrying shortly.',
+    '电脑上找不到这部手机的配对，请核对电脑或重新配对',
+    'Pairing not found. Check the computer or pair again.',
   ),
   LinkState.incompatible => L(
     '电脑版和 App 的版本不兼容，请更新',

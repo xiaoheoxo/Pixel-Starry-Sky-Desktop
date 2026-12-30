@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../app/log.dart';
 import '../link/link.dart';
+import 'lan.dart';
 import 'pairing.dart';
 import 'route.dart';
 import 'socket.dart';
@@ -53,6 +54,9 @@ enum LinkState {
 
 /// 详情页只展示固定的错误类别和关闭码。异常、关闭原因原文可能带路径、地址或令牌。
 enum LinkFailure {
+  lanUnavailable,
+  lanTimeout,
+  lanClosed,
   relayUnavailable,
   relayTimeout,
   relayTls,
@@ -76,7 +80,7 @@ enum LinkFailure {
   request,
 }
 
-enum LinkRoute { cdn, direct, ip, node, custom, unknown }
+enum LinkRoute { lan, cdn, direct, ip, node, custom, unknown }
 
 /// 中转关闭码见 services/cloud/internal/bridge/bridge.go。
 /// 4000 是同一手机重复连入，4010 的席位接管由 _lost 单独处理。
@@ -170,9 +174,6 @@ List<Object?> unbatch(Object? data) =>
     ? data['events'] as List<Object?>
     : [data];
 
-/// 握手时告诉电脑：能拆开打包成一帧的多个事件
-const _hello = {'batch': true};
-
 /// 中转关闭码（services/cloud/internal/bridge）：令牌失效
 const closeUnauthorized = 4001;
 
@@ -250,6 +251,10 @@ class DesktopLink {
   }) : _random = random ?? Random();
 
   Pairing pairing;
+  Map<String, bool> get _hello => {
+    'batch': true,
+    if (pairing.preferLan) 'lan': true,
+  };
   final LinkHooks _hooks;
   final SocketFactory _connect;
   final LinkTimings timings;
@@ -276,6 +281,112 @@ class DesktopLink {
   Timer? _watchdog;
   late Duration _delay = timings.firstDelay;
   bool _stopped = true;
+  bool _direct = false;
+  bool _trial = false;
+  int _unknownLanRetries = 0;
+  Timer? _lanTimer;
+
+  bool get _canTryLan =>
+      !pairing.lanOnly &&
+      pairing.preferLan &&
+      pairing.directUrl != null &&
+      pairing.status == PairingStatus.paired;
+
+  void setPreferLan(bool enabled) {
+    if (pairing.lanOnly || pairing.preferLan == enabled) return;
+    pairing = pairing.copyWith(preferLan: enabled);
+    _hooks.onPairing(pairing);
+    if (!enabled && _direct) {
+      _rerouteWanted = true;
+      _maybeReroute();
+    } else if (enabled && _ws == null && !_stopped) {
+      wake();
+    } else {
+      if (enabled && state == LinkState.ready && pairing.lan == null) _probe();
+      _scheduleLan(immediate: enabled);
+    }
+  }
+
+  void _endpoint(Object? raw) {
+    if (pairing.lanOnly) return;
+    final endpoint = lanEndpoint(raw)?.toString();
+    if (pairing.lan == endpoint) return;
+    pairing = pairing.copyWith(lan: endpoint, clearLan: endpoint == null);
+    _hooks.onPairing(pairing);
+    _scheduleLan(immediate: true);
+  }
+
+  bool changeLanAddress(String ip) {
+    final value = lanEndpoint('ws://$ip:47836/lan');
+    if (!pairing.lanOnly || value == null) return false;
+    pairing = pairing.copyWith(lan: value.toString());
+    _hooks.onPairing(pairing);
+    if (!_stopped) {
+      _rerouteWanted = true;
+      if (_ws == null) {
+        _timer?.cancel();
+        _open();
+      } else {
+        _maybeReroute();
+      }
+    }
+    return true;
+  }
+
+  bool get _busy =>
+      (_rpc?.pending ?? 0) > 0 ||
+      clock.now().difference(_lastCall) < const Duration(seconds: 3);
+
+  void _scheduleLan({bool immediate = false}) {
+    _lanTimer?.cancel();
+    if (_stopped ||
+        _direct ||
+        !_canTryLan ||
+        _hiddenAt != null ||
+        (state != LinkState.ready && state != LinkState.desktopOffline)) {
+      return;
+    }
+    _lanTimer = Timer(
+      immediate ? Duration.zero : const Duration(seconds: 45),
+      _upgrade,
+    );
+  }
+
+  Future<void> _upgrade() async {
+    if (_trial || _stopped || _direct || !_canTryLan || _hiddenAt != null) {
+      return;
+    }
+    if (_busy) {
+      _lanTimer = Timer(const Duration(seconds: 4), _upgrade);
+      return;
+    }
+    final current = _ws;
+    final url = pairing.directUrl;
+    _trial = true;
+    try {
+      final candidate = await LanTrial.open(pairing, _connect);
+      if (!identical(current, _ws) ||
+          _stopped ||
+          !_canTryLan ||
+          _hiddenAt != null ||
+          pairing.directUrl != url ||
+          candidate.closed ||
+          _busy ||
+          (state != LinkState.ready && state != LinkState.desktopOffline)) {
+        candidate.close();
+        return;
+      }
+      _unguard();
+      _drop();
+      _reset();
+      _attach(candidate, direct: true);
+    } catch (_) {
+      // 离开局域网或路由器隔离设备时继续使用原中转。
+    } finally {
+      _trial = false;
+      _scheduleLan();
+    }
+  }
 
   void start() {
     if (!_stopped) return;
@@ -316,7 +427,11 @@ class DesktopLink {
       case LinkState.desktopOffline:
         _open();
       case LinkState.unrecognized:
-        _handshake();
+        if (_ws == null) {
+          wake();
+        } else {
+          _handshake();
+        }
       default:
         break;
     }
@@ -329,7 +444,12 @@ class DesktopLink {
   /// 线路后台试探通了（docs/mobile-app.md §20）：空闲时（没有等回复的调用、3 秒内没新调用）断开重连到新线路。
   /// 跟随优质节点、非正式站的连接不受线路影响，不用换
   void rerouteWhenIdle() {
-    if (_stopped || !isOfficialHost(pairing.relayUrl.host)) return;
+    if (_stopped ||
+        _direct ||
+        pairing.lanOnly ||
+        !isOfficialHost(pairing.relayUrl.host)) {
+      return;
+    }
     _rerouteWanted = true;
     _maybeReroute();
   }
@@ -341,10 +461,7 @@ class DesktopLink {
       _rerouteWanted = false;
       return;
     }
-    final busy =
-        (_rpc?.pending ?? 0) > 0 ||
-        clock.now().difference(_lastCall) < const Duration(seconds: 3);
-    if (busy) {
+    if (_busy) {
       _rerouteTimer ??= Timer(const Duration(seconds: 5), () {
         _rerouteTimer = null;
         _maybeReroute();
@@ -362,6 +479,7 @@ class DesktopLink {
     if (_stopped) return;
     final hidden = _hiddenAt;
     _hiddenAt = null;
+    _scheduleLan(immediate: true);
     if (_ws == null) {
       _timer?.cancel();
       _delay = timings.firstDelay;
@@ -384,6 +502,9 @@ class DesktopLink {
       _reset();
       _set(LinkState.incompatible);
       return false;
+    }
+    if (raw is Map && raw.containsKey('lanEndpoint')) {
+      _endpoint(raw['lanEndpoint']);
     }
     final old = hello;
     if (state != LinkState.ready ||
@@ -437,7 +558,16 @@ class DesktopLink {
   void away(bool hidden) {
     if (hidden) _hiddenAt ??= clock.now();
     if (state == LinkState.ready) {
-      call('away', [hidden]).catchError((Object _) => null);
+      final rpc = _rpc;
+      final requestLan = !hidden && pairing.preferLan && !_direct;
+      call('away', [hidden, if (requestLan) true]).then<void>((reply) {
+        if (requestLan &&
+            identical(rpc, _rpc) &&
+            reply is Map &&
+            reply.containsKey('lanEndpoint')) {
+          _endpoint(reply['lanEndpoint']);
+        }
+      }, onError: (Object _) {});
     }
   }
 
@@ -529,6 +659,7 @@ class DesktopLink {
   void _set(LinkState next) {
     if (state == next) return;
     if (next == LinkState.ready) {
+      _unknownLanRetries = 0;
       retries = 0;
       retryAt = null;
       health._contact();
@@ -543,6 +674,7 @@ class DesktopLink {
     };
     if (failure != null) health._failed(failure);
     state = next;
+    _scheduleLan();
     _logState(next);
     _hooks.onState(next);
   }
@@ -559,13 +691,13 @@ class DesktopLink {
       case LinkState.offline when retries <= 3 || retries % 10 == 0:
         appLog.warn(
           '连接',
-          '$name 连不上中转（第 $retries 次，${_closeText()}），'
+          '$name 连接失败（第 $retries 次，${_closeText()}），'
               '${retryAt == null ? '' : '${retryAt!.difference(clock.now()).inSeconds} 秒后重试'}',
         );
       case LinkState.removed:
         appLog.warn('连接', '$name 已在电脑上移除这部手机，或配对被拒绝');
       case LinkState.unrecognized:
-        appLog.warn('连接', '$name 不认识这部手机的配对，稍后再试');
+        appLog.warn('连接', '$name 不认识这部手机的配对');
       case LinkState.incompatible:
         appLog.error('连接', '$name 的连接协议版本和手机不一致');
       case LinkState.replaced:
@@ -599,6 +731,8 @@ class DesktopLink {
   }
 
   void _drop() {
+    _direct = false;
+    _lanTimer?.cancel();
     _watchdog?.cancel();
     _watchdog = null;
     final ws = _ws;
@@ -607,13 +741,20 @@ class DesktopLink {
     ws?.close();
   }
 
-  void _open() {
+  void _open({bool relayOnly = false}) {
+    _timer?.cancel();
+    _rerouteWanted = false;
     retryAt = null;
     _unguard();
     _reset();
     _drop();
     _set(LinkState.connecting);
-    final pending = _connect(pairing.relayUrl, bridgeProtocols(pairing.token));
+    final direct = pairing.lanOnly || (!relayOnly && _canTryLan);
+    final pending = pairing.lanOnly
+        ? _connect(pairing.directUrl!, const [])
+        : direct
+        ? LanTrial.open(pairing, _connect)
+        : _connect(pairing.relayUrl, bridgeProtocols(pairing.token));
     // 用一个占位记下「正在连的这一次」：连上之前又 stop / open 了就丢掉
     final attempt = Object();
     _attempt = attempt;
@@ -623,11 +764,24 @@ class DesktopLink {
           ws.close();
           return;
         }
-        _attach(ws);
+        if (direct &&
+            !pairing.lanOnly &&
+            (!pairing.preferLan || (ws is LanTrial && ws.closed))) {
+          ws.close();
+          _open(relayOnly: true);
+          return;
+        }
+        _attach(ws, direct: direct);
       },
       onError: (Object e) {
         if (!identical(_attempt, attempt)) return;
+        if (direct && !pairing.lanOnly && !_stopped) {
+          _open(relayOnly: true);
+          return;
+        }
         _lost(null, 0, _brief(e), switch (e) {
+          TimeoutException() when direct => LinkFailure.lanTimeout,
+          _ when direct => LinkFailure.lanUnavailable,
           TimeoutException() => LinkFailure.relayTimeout,
           TlsException() => LinkFailure.relayTls,
           WebSocketException() => LinkFailure.relayUpgrade,
@@ -639,16 +793,21 @@ class DesktopLink {
 
   Object? _attempt;
 
-  void _attach(RelaySocket ws) {
+  void _attach(RelaySocket ws, {required bool direct}) {
     _ws = ws;
-    health._setRoute(switch (ws) {
-      RoutedRelaySocket(tier: RouteTier.cdn) => LinkRoute.cdn,
-      RoutedRelaySocket(tier: RouteTier.direct) => LinkRoute.direct,
-      RoutedRelaySocket(tier: RouteTier.ip) => LinkRoute.ip,
-      RoutedRelaySocket() when !isOfficialHost(pairing.relayUrl.host) =>
-        pairing.node != null ? LinkRoute.node : LinkRoute.custom,
-      _ => LinkRoute.unknown,
-    });
+    _direct = direct;
+    health._setRoute(
+      direct
+          ? LinkRoute.lan
+          : switch (ws) {
+              RoutedRelaySocket(tier: RouteTier.cdn) => LinkRoute.cdn,
+              RoutedRelaySocket(tier: RouteTier.direct) => LinkRoute.direct,
+              RoutedRelaySocket(tier: RouteTier.ip) => LinkRoute.ip,
+              RoutedRelaySocket() when !isOfficialHost(pairing.relayUrl.host) =>
+                pairing.node != null ? LinkRoute.node : LinkRoute.custom,
+              _ => LinkRoute.unknown,
+            },
+    );
     _delay = timings.firstDelay;
     // 老版本云端不发心跳：没收到过就不判断。后台被挂起回来时也靠它发现连接早断了
     DateTime? lastSeen;
@@ -659,8 +818,8 @@ class DesktopLink {
         _lost(
           ws,
           0,
-          '${timings.deadAfter.inSeconds} 秒没收到中转心跳',
-          LinkFailure.heartbeat,
+          '${timings.deadAfter.inSeconds} 秒没收到心跳',
+          direct ? LinkFailure.lanTimeout : LinkFailure.heartbeat,
         );
       }
     });
@@ -671,25 +830,40 @@ class DesktopLink {
         if (message is String) {
           if (message == '{"type":"tick"}') {
             lastSeen = clock.now();
-          } else {
+          } else if (!direct) {
             _onNotice(message);
           }
         } else if (message is Uint8List) {
           _onFrame(message);
         }
       },
-      onDone: (code, reason) =>
-          _lost(ws, code ?? 0, reason, _disconnect(code, reason)),
+      onDone: (code, reason) => _lost(
+        ws,
+        direct ? 0 : code ?? 0,
+        direct ? null : reason,
+        direct ? LinkFailure.lanClosed : _disconnect(code, reason),
+      ),
     );
+    if (ws is LanTrial) {
+      _set(LinkState.handshaking);
+      _finish(ws.keys);
+    } else if (direct) {
+      _onNotice('{"type":"desktop_online"}');
+    }
   }
 
   /// 连接断了（或心跳超时当作断了；死连接上关闭可能很久才回调，不等它）
   void _lost(RelaySocket? ws, int code, String? reason, LinkFailure failure) {
     if (ws != null && !identical(_ws, ws)) return;
+    final fallback = _direct && !pairing.lanOnly && !_stopped;
     _attempt = null;
     _drop();
     _unguard();
     _reset();
+    if (fallback) {
+      _open(relayOnly: true);
+      return;
+    }
     if (code == closeUnauthorized) return _removed();
     if (_stopped) return;
     if (code == closeReplaced) {
@@ -713,6 +887,8 @@ class DesktopLink {
 
   void _removed() {
     _stopped = true;
+    _timer?.cancel();
+    _unguard();
     _reset();
     _drop();
     pairing = pairing.copyWith(status: PairingStatus.removed);
@@ -815,7 +991,7 @@ class DesktopLink {
       // 还在等确认：rejected 就是电脑上点了「拒绝」
       if (status == 'pending') {
         _set(LinkState.waitingConfirm);
-      } else if (status == 'rejected') {
+      } else if (status == 'rejected' || status == 'expired') {
         _removed();
       } else if (status == 'accepted') {
         pairing = pairing.copyWith(
@@ -827,6 +1003,20 @@ class DesktopLink {
       }
     } else if (status == 'unknown') {
       _reset();
+      if (pairing.lanOnly) {
+        // 离线时可能被移除，也可能是原地址分给了别的电脑。未认证的提示不能清掉配对。
+        // 主动断开，避免桌面 10 秒握手超时触发快速重连。
+        _unguard();
+        _drop();
+        retries++;
+        _timer?.cancel();
+        retryAt = ++_unknownLanRetries <= 3
+            ? clock.now().add(timings.retryLater)
+            : null;
+        if (retryAt != null) _timer = Timer(timings.retryLater, _open);
+        _set(LinkState.unrecognized);
+        return;
+      }
       _set(LinkState.unrecognized);
       _retryHandshake(timings.retryLater);
     } else if (status == 'handshake_failed' &&
@@ -866,6 +1056,12 @@ class DesktopLink {
     );
     rpc.onEvent = (name, data) {
       if (!identical(_rpc, rpc)) return;
+      if (name == 'pairingRevoked' &&
+          pairing.lanOnly &&
+          data == pairing.deviceId) {
+        _removed();
+        return;
+      }
       health._contact();
       for (final event in unbatch(data)) {
         _hooks.onEvent(name, event);

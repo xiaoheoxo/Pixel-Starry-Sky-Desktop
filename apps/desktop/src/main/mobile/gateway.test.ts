@@ -12,6 +12,7 @@ import {
   decodeOffer,
   encodeFrame,
   encodeJson,
+  fingerprint,
   fromBase64Url,
   generateKeypair,
   pairRequest,
@@ -53,6 +54,7 @@ import {
   type GatewayDeps,
   type PhoneSearch,
 } from './gateway'
+import { sameLan, type LanConnection } from './lan'
 import type { StoredDevice } from './store'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -72,13 +74,14 @@ const summary = (id: string, updatedAt: number, archivedAt: number | null = null
 
 class Phone {
   readonly key: Keypair = generateKeypair()
+  lan?: LanConnection
   readonly results: unknown[] = []
   readonly events: unknown[] = []
   rpc: RpcCore | null = null
   private channel: SecureChannel | null = null
   private handshake: ((body: Uint8Array) => void) | null = null
   constructor(
-    readonly id: string,
+    public id: string,
     private readonly gateway: () => MobileGateway,
   ) {}
   deliver(frame: Uint8Array): void {
@@ -92,6 +95,7 @@ class Phone {
     this.gateway().receive(
       this.id,
       encodeFrame(FrameType.Pair, encodeJson(pairRequest(offer, this.key.publicKey, name))),
+      this.lan,
     )
   }
   async connect(desktop: Uint8Array): Promise<boolean> {
@@ -102,7 +106,7 @@ class Phone {
         let rpc: RpcCore | null = null
         const channel = new SecureChannel(
           result,
-          f => this.gateway().receive(this.id, f),
+          f => this.gateway().receive(this.id, f, this.lan),
           v => rpc?.receive(v),
           () => rpc?.close(),
           codec,
@@ -115,7 +119,7 @@ class Phone {
       }
       setTimeout(() => resolve(false), 50)
     })
-    this.gateway().receive(this.id, encodeFrame(FrameType.Handshake1, initiator.writeMessage1()))
+    this.gateway().receive(this.id, encodeFrame(FrameType.Handshake1, initiator.writeMessage1()), this.lan)
     return done
   }
   call(method: string, ...args: unknown[]): Promise<unknown> {
@@ -203,6 +207,126 @@ async function paired(t: ReturnType<typeof setup>, id = 'p1') {
 
 const gateways: MobileGateway[] = []
 afterEach(() => gateways.splice(0).forEach(g => g.close()))
+
+describe('局域网直连', () => {
+  const endpoint = 'ws://192.168.1.2:47836/lan'
+  function direct(p: Phone) {
+    let closed = false
+    const socket: LanConnection = {
+      send: f => p.deliver(f),
+      close: () => {
+        closed = true
+      },
+      waitForApproval() {},
+      authenticated() {},
+    }
+    p.lan = socket
+    return { socket, closed: () => closed }
+  }
+  it('按所选网卡的真实掩码限定私网来源', () => {
+    expect(sameLan('10.1.2.3', '255.255.0.0', '10.1.100.5')).toBe(true)
+    expect(sameLan('192.168.1.1', '255.255.255.128', '192.168.1.254')).toBe(false)
+    for (const ip of ['8.8.8.8', '127.0.0.1', '::1', '172.32.0.1', '10.1.2.3'])
+      expect(sameLan('172.31.1.2', '255.255.255.0', ip)).toBe(false)
+  })
+  it('直连不调用云配对和推送，中转断开不影响手机，撤销时关闭连接', async () => {
+    const t = setup({ lanEndpoint: () => endpoint })
+    const g = t.gateway
+    gateways.push(g)
+    const p = t.phone('temp')
+    p.id = 'lan-' + fingerprint(p.key.publicKey).replaceAll('·', '')
+    const route = direct(p)
+    const offer = await g.startPairing(true)
+    expect(decodeOffer(offer.offer).code).toBeUndefined()
+    p.pair(offer.offer)
+    expect(g.pairingState()?.status).toBe('confirm')
+    g.dropRelay()
+    await g.decide(true)
+    expect(t.devices[0]?.lanOnly).toBe(true)
+    expect(await p.connect(t.desktop.publicKey)).toBe(true)
+    expect(g.online(p.id)).toBe(false)
+    expect(await p.call('hello', { lan: true })).toMatchObject({ lanEndpoint: endpoint })
+    expect(await p.call('away', false, true)).toEqual({ lanEndpoint: endpoint })
+    expect(await p.call('away', false)).toBeNull()
+    expect(g.viaLan(p.id)).toBe(true)
+    g.phoneLeft(p.id)
+    g.dropRelay()
+    t.devices[0].access = 'view'
+    await expect(p.call('engine:send', 's', { text: 'x' })).rejects.toThrow('MOBILE_FORBIDDEN')
+    // 新连接只知道设备号，不能影响已有加密连接。
+    const impostor = t.phone(p.id)
+    const other = direct(impostor)
+    g.receive(p.id, encodeFrame(FrameType.Data, new Uint8Array([1])), other.socket)
+    g.phoneLeft(p.id, other.socket)
+    expect(await p.call('hello')).toMatchObject({ access: 'view' })
+    expect(route.closed()).toBe(false)
+    g.revoke(p.id, true)
+    await wait()
+    expect(p.events).toContain(p.id)
+    expect(route.closed()).toBe(true)
+    expect(t.cloudCalls).toEqual([])
+  })
+  it('等待确认时允许原手机重连，别的手机和迟到的关闭事件不替换请求', async () => {
+    const t = setup({ lanEndpoint: () => endpoint })
+    const g = t.gateway
+    gateways.push(g)
+    const p = t.phone('temp')
+    p.id = 'lan-' + fingerprint(p.key.publicKey).replaceAll('·', '')
+    const original = direct(p)
+    const { offer } = await g.startPairing(true)
+    p.pair(offer)
+    g.phoneLeft(p.id, original.socket)
+    expect(g.pairingState()?.status).toBe('confirm')
+    const other = t.phone('other')
+    other.id = 'lan-' + fingerprint(other.key.publicKey).replaceAll('·', '')
+    direct(other)
+    other.pair(offer)
+    expect(other.results).toEqual([{ status: 'expired' }])
+    direct(p)
+    p.pair(offer)
+    g.phoneLeft(p.id, original.socket)
+    await g.decide(true)
+    expect(p.results).toEqual([{ status: 'pending' }, { status: 'pending' }, { status: 'accepted' }])
+    expect(t.devices.map(d => d.id)).toEqual([p.id])
+    expect(t.cloudCalls).toEqual([])
+  })
+  it('未获云设备授权时不接管中转连接，授权收回后直连失效', async () => {
+    let allowed = false
+    const t = setup({ lanEndpoint: () => endpoint, allowLan: () => allowed })
+    gateways.push(t.gateway)
+    const phone = await paired(t)
+    const blocked = direct(phone)
+    t.gateway.receive(phone.id, encodeFrame(FrameType.Handshake1, new Uint8Array()), blocked.socket)
+    expect(blocked.closed()).toBe(true)
+    expect(t.gateway.online(phone.id)).toBe(true)
+    allowed = true
+    const route = direct(phone)
+    expect(await phone.connect(t.desktop.publicKey)).toBe(true)
+    await phone.call('hello')
+    t.gateway.phoneLeft(phone.id)
+    expect(t.gateway.viaLan(phone.id)).toBe(true)
+    allowed = false
+    t.gateway.refreshLan()
+    expect(route.closed()).toBe(true)
+    expect(t.gateway.online(phone.id)).toBe(false)
+  })
+  it('过期或已取消的配对不能批准，拒绝不调用云端移除', async () => {
+    const t = setup({ lanEndpoint: () => endpoint })
+    gateways.push(t.gateway)
+    const p = t.phone('temp')
+    p.id = 'lan-' + fingerprint(p.key.publicKey).replaceAll('·', '')
+    direct(p)
+    p.pair((await t.gateway.startPairing(true)).offer)
+    t.tick(PAIRING_TTL + 1)
+    expect(t.gateway.pairingState()?.status).toBe('expired')
+    await t.gateway.decide(true)
+    expect(t.devices).toEqual([])
+    p.pair((await t.gateway.startPairing(true)).offer)
+    t.gateway.cancelPairing()
+    await expect(t.gateway.decide(true)).rejects.toThrow('MOBILE_NO_PAIRING')
+    expect(t.cloudCalls).toEqual([])
+  })
+})
 
 describe('MobileGateway pairing', () => {
   it('pairs a phone that scanned the QR code after the user confirms', async () => {

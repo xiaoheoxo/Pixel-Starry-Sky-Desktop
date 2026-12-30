@@ -5,7 +5,7 @@ export interface MobileBridge {
   state(): Promise<MobileState>
   setPrefs(patch: Partial<MobilePrefs>): Promise<MobileState>
   /** 生成配对二维码（5 分钟有效） */
-  pairStart(): Promise<MobileState>
+  pairStart(lan?: boolean): Promise<MobileState>
   pairCancel(): Promise<MobileState>
   /** 确认或拒绝扫码的手机 */
   pairDecide(accept: boolean): Promise<MobileState>

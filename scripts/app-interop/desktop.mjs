@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { fingerprint, generateKeypair } from '../../packages/link/src/index.ts'
 import { MobileGateway } from '../../apps/desktop/src/main/mobile/gateway.ts'
+import { LanListener } from '../../apps/desktop/src/main/mobile/lan.ts'
 import { RelayLink } from '../../apps/desktop/src/main/mobile/relay.ts'
 
 export const DESKTOP_ID = 'desktop-interop-a0'
@@ -90,7 +91,7 @@ function tail(now) {
   }
 }
 
-export async function startDesktop({ relayUrl, relay, log }) {
+export async function startDesktop({ relayUrl, relay, log, lanOnly = false, interruptPairing = false }) {
   const key = generateKeypair()
   const devices = []
   const store = {
@@ -123,7 +124,7 @@ export async function startDesktop({ relayUrl, relay, log }) {
 
   const changed = () => {
     const p = gateway.pairingState()
-    if (p?.status === 'confirm' && p.request && !deciding) {
+    if (p?.status === 'confirm' && p.request && !deciding && !interruptPairing) {
       deciding = true
       log(`设置 › 手机：「${p.request.name}」请求配对，指纹 ${p.request.fingerprint}，模拟用户点「允许」`)
       setTimeout(() => {
@@ -209,6 +210,7 @@ export async function startDesktop({ relayUrl, relay, log }) {
   const project = { projectId: 'proj-a0', path: '/demo/main', copyId: null, branch: 'main' }
   const copy = { ...project, path: '/demo/copy', copyId: 'copy-a0', branch: 'feature' }
   gateway = new MobileGateway({
+    ...(lanOnly ? { lanEndpoint: () => 'ws://192.168.1.15:47836/lan' } : {}),
     store,
     desktopName: () => 'A0 模拟电脑',
     relay: () => relayUrl,
@@ -239,6 +241,40 @@ export async function startDesktop({ relayUrl, relay, log }) {
     },
     changed: () => changed(),
   })
+
+  if (lanOnly) {
+    let resolve
+    const ready = new Promise(r => {
+      resolve = r
+    })
+    const listener = new LanListener({
+      changed: () => resolve(),
+      frame: (id, bytes, socket) => {
+        gateway.receive(id, bytes, socket)
+        if (interruptPairing && gateway.pairingState()?.status === 'confirm') {
+          interruptPairing = false
+          socket.close()
+        }
+      },
+      left: (id, socket) => gateway.phoneLeft(id, socket),
+    })
+    listener.bind('127.0.0.1', [{ address: '127.0.0.1', netmask: '255.0.0.0' }], 0)
+    await ready
+    if (!listener.endpoint) throw new Error('LAN listener failed')
+    const { offer } = await gateway.startPairing(true)
+    return {
+      offer,
+      endpoint: listener.endpoint,
+      revoke() {
+        const phone = devices.shift()
+        if (phone) gateway.revoke(phone.id, true)
+      },
+      stop() {
+        listener.close()
+        gateway.close()
+      },
+    }
+  }
 
   let resolveOnline
   const ready = new Promise(r => (resolveOnline = r))

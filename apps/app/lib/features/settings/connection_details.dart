@@ -1,4 +1,4 @@
-// 连接详情（docs/mobile-app.md §30）：固定到打开时选的电脑，只读本次启动以来的实测记录。
+// 连接详情（docs/mobile-app.md §30、§32）：查看所选电脑的本次连接记录，设置局域网线路。
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/log.dart';
@@ -6,7 +6,9 @@ import '../../app/scope.dart';
 import '../../connection/desktop_link.dart';
 import '../../i18n/i18n.dart';
 import '../../ui/theme/tokens.dart';
+import '../../ui/theme/type.dart';
 import '../../ui/widgets.dart';
+import '../channels/channels_screen.dart' show askText;
 import '../pairing/texts.dart';
 import '../session/approval_card.dart' show confirm;
 
@@ -17,15 +19,22 @@ void openConnectionDetails(BuildContext context, String deviceId) =>
 
 String connectionRouteText(LinkRoute? route) => switch (route) {
   null => L('未连接中转', 'Not connected to a relay'),
-  LinkRoute.cdn => 'CDN',
-  LinkRoute.direct => L('直连', 'Direct'),
-  LinkRoute.ip => L('IP 直连', 'Direct IP'),
+  LinkRoute.lan => L('局域网直连', 'Local network'),
+  LinkRoute.cdn => L('云端中转 · CDN', 'Cloud relay · CDN'),
+  LinkRoute.direct => L('云端中转 · 源站', 'Cloud relay · Origin'),
+  LinkRoute.ip => L('云端中转 · IP', 'Cloud relay · IP'),
   LinkRoute.node => L('配对指定的中转节点', 'Paired relay node'),
   LinkRoute.custom => L('自定义中转地址', 'Custom relay address'),
   LinkRoute.unknown => L('无法确认', 'Unknown'),
 };
 
 String _reason(LinkFailure reason) => switch (reason) {
+  LinkFailure.lanUnavailable => L(
+    '无法连接局域网内的电脑',
+    'Computer unreachable on the local network',
+  ),
+  LinkFailure.lanTimeout => L('局域网连接超时', 'Local network connection timed out'),
+  LinkFailure.lanClosed => L('局域网连接已断开', 'Local network connection closed'),
   LinkFailure.relayUnavailable => L('连不上中转', 'Could not reach the relay'),
   LinkFailure.relayTimeout => L('连接中转超时', 'Relay connection timed out'),
   LinkFailure.relayTls => L('中转的 TLS 握手失败', 'Relay TLS handshake failed'),
@@ -71,6 +80,32 @@ class _ConnectionDetails extends StatefulWidget {
 
 class _ConnectionDetailsState extends State<_ConnectionDetails> {
   bool _syncing = false;
+
+  Future<void> _address(DesktopLink link) async {
+    final ip = await askText(
+      context,
+      title: L('更新电脑局域网地址', 'Update computer LAN address'),
+      hint: link.pairing.directUrl!.host,
+      confirm: L('连接', 'Connect'),
+    );
+    if (!mounted ||
+        ip == null ||
+        AppScope.read(context).connections.link(widget.deviceId) != link) {
+      return;
+    }
+    if (!link.changeLanAddress(ip.trim())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            L(
+              '请输入电脑「设置 → 手机」中的私网 IPv4 地址',
+              'Enter the private IPv4 address shown in Settings → Phone on the computer.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _sync(DesktopLink link) async {
     final s = AppScope.read(context);
@@ -170,9 +205,58 @@ class _ConnectionDetailsState extends State<_ConnectionDetails> {
                             Icons.route_outlined,
                             color: c.textMuted,
                           ),
-                          subtitle: connectionRouteText(link.health.route),
+                          subtitle:
+                              link.pairing.lanOnly && link.health.route == null
+                              ? L('局域网未连接', 'LAN disconnected')
+                              : connectionRouteText(link.health.route),
                         ),
-                        if (state == LinkState.offline && link.retryAt != null)
+                        if (link.pairing.lanOnly)
+                          ListRow(
+                            title: L('仅局域网 · 更新地址', 'LAN only · Edit address'),
+                            subtitle: link.pairing.directUrl!.host,
+                            leading: Icon(
+                              Icons.edit_outlined,
+                              color: c.textMuted,
+                            ),
+                            onTap: () => _address(link),
+                          )
+                        else
+                          SwitchListTile(
+                            value: link.pairing.preferLan,
+                            onChanged: link.setPreferLan,
+                            title: Text(
+                              L('局域网优先', 'Prefer LAN'),
+                              style: TextStyle(
+                                fontSize: Fs.prose,
+                                color: c.text,
+                              ),
+                            ),
+                            subtitle: Text(
+                              link.pairing.lan == null
+                                  ? L(
+                                      '在电脑「设置 → 手机」开启局域网直连。未获取地址时使用云端中转。',
+                                      'Enable LAN in Settings → Phone on your computer. Until an address is available, the relay is used.',
+                                    )
+                                  : L(
+                                      '同一网络空闲时切换到直连，离开后自动使用云端中转。',
+                                      'Switch to LAN when idle on the same network. Fall back to the cloud relay when away.',
+                                    ),
+                            ),
+                          ),
+                        if (link.pairing.lanOnly && state == LinkState.offline)
+                          ListRow(
+                            title: L(
+                              '检查 Wi-Fi、局域网权限和电脑防火墙',
+                              'Check Wi-Fi, local network permissions and your firewall',
+                            ),
+                            subtitle: L(
+                              '确认两端在同一子网，路由器未开启设备隔离。',
+                              'Both devices need the same subnet with client isolation disabled.',
+                            ),
+                          ),
+                        if ((state == LinkState.offline ||
+                                state == LinkState.unrecognized) &&
+                            link.retryAt != null)
                           ListRow(
                             title: L('下次自动重试', 'Next automatic retry'),
                             subtitle: L(

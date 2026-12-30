@@ -36,7 +36,7 @@ Future<RelaySocket> connectRelay(
 }) async {
   final ws = await WebSocket.connect(
     url.toString(),
-    protocols: protocols,
+    protocols: protocols.isEmpty ? null : protocols,
     compression: CompressionOptions.compressionOff,
     customClient: client,
   ).timeout(timeout);
@@ -98,12 +98,38 @@ String socketError(Object e) {
   return line.isEmpty ? '${e.runtimeType}' : line;
 }
 
+// 直连绕过系统代理，超时时关闭尚未升级的连接。
+Future<RelaySocket> _connectLan(Uri url) async {
+  const limit = Duration(milliseconds: 1600);
+  final client = HttpClient()..connectionTimeout = limit;
+  client.findProxy = (_) => 'DIRECT';
+  var opened = false;
+  client.connectionFactory = (uri, _, _) async {
+    if (opened ||
+        uri.host != url.host ||
+        uri.port != url.port ||
+        uri.scheme != 'http') {
+      throw const HttpException('Unexpected LAN redirect');
+    }
+    opened = true;
+    return Socket.startConnect(InternetAddress(url.host), url.port);
+  };
+  try {
+    return await connectRelay(url, const [], client: client, timeout: limit);
+  } finally {
+    client.close(force: true);
+  }
+}
+
 /// 按线路连中转（docs/mobile-app.md §20）：正式站按 CDN → 直连 → IP 依次试，每档最多等 8 秒；别的地址直接连
 Future<RelaySocket> connectRouted(
   Uri url,
   List<String> protocols, {
   RouteState? route,
 }) {
+  if (protocols.isEmpty && url.path.startsWith('/lan/')) {
+    return _connectLan(url);
+  }
   if (!isOfficialHost(url.host)) return connectRelay(url, protocols);
   return (route ?? appRoute).run((tier) async {
     final client = clientFor(tier)..connectionTimeout = tierTimeout;

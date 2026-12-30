@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { RefreshCw, ShoppingCart, Smartphone, X, Zap } from 'lucide-react'
 import { useI18n } from '@/i18n/I18nProvider'
 import { allMessages, tr, type TranslationKey } from '../../../i18n/core'
-import { Button, IconButton, Segmented, cn } from '@/ui'
+import { Button, IconButton, Segmented, Select, cn } from '@/ui'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { useAccount } from '@/features/account'
 import type { MobileAccess, MobilePairing, MobileSeats, MobileState } from '../../../../../shared/types/mobile'
@@ -54,7 +54,7 @@ export function MobileSection() {
   }, [bridge])
 
   const loadSeats = useCallback(() => {
-    if (!bridge?.seats) return
+    if (!bridge?.seats || (state?.prefs.lanAddress && !state.prefs.enabled)) return
     setSeatsLoading(true)
     void bridge.seats().then(
       s => {
@@ -67,7 +67,7 @@ export function MobileSection() {
         setSeatsLoading(false)
       },
     )
-  }, [bridge])
+  }, [bridge, state?.prefs.lanAddress, state?.prefs.enabled])
 
   // 席位和在线状态：打开时、连上中转时、本机配对的手机变了时重读，开着时每 30 秒一次
   const linkStatus = state?.status
@@ -83,7 +83,7 @@ export function MobileSection() {
   }, [loadSeats])
 
   // 二维码倒计时
-  const waiting = state?.pairing?.status === 'waiting'
+  const waiting = state?.pairing?.status === 'waiting' || (state?.pairing?.lan && state.pairing.status === 'confirm')
   useEffect(() => {
     if (!waiting) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -99,6 +99,7 @@ export function MobileSection() {
     const key = `mobile.error.${code}`
     return Object.hasOwn(allMessages, key) ? t(key as TranslationKey) : code
   }
+  const lan = state.lan
   const shown = errorText(error) ?? (state.prefs.enabled ? errorText(state.error) : null)
   const time = (at: number) =>
     new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(at)
@@ -123,6 +124,52 @@ export function MobileSection() {
       <p className="mb-5 text-meta text-fg-muted">{t('mobile.intro')}</p>
 
       <SettingGroup>
+        {lan && (
+          <SettingRow
+            title={t('mobile.lan')}
+            description={t('mobile.lanHint')}
+            control={
+              <Select
+                label={t('mobile.lanAddress')}
+                mono
+                fitContent
+                value={state.prefs.lanAddress ?? ''}
+                placeholder={state.prefs.lanAddress}
+                options={[
+                  { value: '', label: t('mobile.lanOff') },
+                  ...lan.addresses.map(value => ({ value, label: value })),
+                ]}
+                onChange={lanAddress => {
+                  setError(null)
+                  run(bridge.setPrefs({ lanAddress }))
+                }}
+              />
+            }
+          >
+            {lan.endpoint && (
+              <div className="flex flex-wrap items-center gap-2 text-meta text-fg-muted">
+                <span>{t('mobile.lanReady', { p0: new URL(lan.endpoint).host })}</span>
+                {state.fingerprint && <span>{t('mobile.fingerprint', { p0: state.fingerprint })}</span>}
+                {!state.pairing && (
+                  <Button
+                    icon={Smartphone}
+                    className="h-7 px-2.5 text-meta"
+                    disabled={state.devices.length >= MAX_PAIRED}
+                    onClick={() => {
+                      setError(null)
+                      run(bridge.pairStart(true))
+                    }}
+                  >
+                    {t('mobile.lanAdd')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {(lan.error || !lan.addresses.length) && (
+              <p className="text-meta text-fg-muted">{errorText(lan.error ?? 'MOBILE_LAN_ADDRESS')}</p>
+            )}
+          </SettingRow>
+        )}
         <SettingRow
           title={tr('mobile.enable')}
           description={tr('mobile.enableDesc')}
@@ -156,7 +203,7 @@ export function MobileSection() {
             <p className="mt-1 text-meta text-fg-faint">{t('mobile.accountVisible')}</p>
           )}
         </SettingRow>
-        {state.prefs.enabled && (
+        {(state.prefs.enabled || !!state.prefs.lanAddress) && (
           <SettingRow
             title={tr('mobile.allowFull')}
             description={tr('mobile.allowFullDesc')}
@@ -221,7 +268,7 @@ export function MobileSection() {
         <Pairing
           pairing={state.pairing}
           now={now}
-          onRetry={() => run(bridge.pairStart())}
+          onRetry={() => run(bridge.pairStart(state.pairing?.lan))}
           onCancel={() => run(bridge.pairCancel())}
           onDecide={accept => run(bridge.pairDecide(accept))}
         />
@@ -260,6 +307,11 @@ export function MobileSection() {
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span data-private="account" className="truncate text-ui text-fg">
                     {row.name}
+                    {(row.device?.lanOnly || row.device?.viaLan) && (
+                      <span className="ml-2 text-meta text-fg-muted">
+                        {t(row.device.lanOnly ? 'mobile.lanOnly' : 'mobile.lan')}
+                      </span>
+                    )}
                   </span>
                   {seats?.available && (
                     <Tag tone={row.local ? 'accent' : 'muted'}>
@@ -496,10 +548,10 @@ function Pairing({
     scrollInPane(box.current, 'nearest', { behavior: 'smooth' })
   }, [pairing.status])
   const left = Math.max(0, Math.ceil((pairing.expires - now) / 1000))
-  const expired = pairing.status === 'expired' || (pairing.status === 'waiting' && left === 0)
+  const expired = pairing.status === 'expired' || ((pairing.status === 'waiting' || pairing.lan) && left === 0)
   return (
     <div ref={box} className="mt-3 mb-5 rounded-xl bg-surface p-5 shadow-sm">
-      {pairing.status === 'confirm' && pairing.request ? (
+      {pairing.status === 'confirm' && pairing.request && !expired ? (
         <div>
           <div className="text-ui font-medium text-fg">{t('mobile.pairConfirm', { p0: pairing.request.name })}</div>
           <p className="mt-1 mb-4 text-meta text-fg-muted">
@@ -543,7 +595,7 @@ function Pairing({
                 {t('mobile.pairCancel')}
               </Button>
             </div>
-            <p className="mt-2 text-meta text-fg-muted">{t('mobile.pairCopyHint')}</p>
+            <p className="mt-2 text-meta text-fg-muted">{t(pairing.lan ? 'mobile.lanQr' : 'mobile.pairCopyHint')}</p>
           </div>
         </div>
       )}
