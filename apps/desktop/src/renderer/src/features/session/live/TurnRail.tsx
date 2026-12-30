@@ -63,22 +63,19 @@ export function TurnRail({
   onGrab,
   hiddenTurns = 0,
   onShowEarlier,
-  onJumpFolded,
 }: {
   turns: Turn[]
   scroller: RefObject<HTMLDivElement | null>
   /** 设置里的「滚动条上显示轮次」 */
   showTurns: boolean
-  /** 跳转前：暂停「贴底跟随」，不然新内容会把视口拉回底部 */
-  onBeforeJump: () => void
+  /** 跳转前先暂停贴底跟随，展开目标轮所在的折叠组 */
+  onBeforeJump: (turnId: string) => void
   /** 在滑块 / 滑轨上按下（拖动、点轨道、点刻度）：滚动权在用户手里了，打断「回到最新」的滑动 */
   onGrab?: () => void
   /** 上面还有几轮没显示（docs/ui/turn-rail.md §9）：滑轨顶部的小标记、列表第一行；turns 只含显示出来的轮 */
   hiddenTurns?: number
   /** 点标记或列表第一行：显示更早的一批 */
   onShowEarlier?: () => void
-  /** 要跳到的那一轮收在一行里、不在页面上（docs/ui/auto-fold.md §8）：展开并定位 */
-  onJumpFolded?: (turnId: string) => void
 }) {
   useI18n()
   const rail = useRef<HTMLElement>(null)
@@ -89,13 +86,12 @@ export function TurnRail({
   // 量到的位置连同它们对应的轮 id 一起存：turns 缩短 / 换批（回退）后，渲染时按 id 对回当前的轮，不会越界
   const [measured, setMeasured] = useState<{ ids: string[]; tops: number[] }>({ ids: [], tops: [] })
   const [rawCurrent, setCurrent] = useState(0)
+  const [jumpTarget, setJumpTarget] = useState<{ id: string } | null>(null)
+  const aligning = useRef(false)
   const current = clampIndex(rawCurrent, turns.length)
   const [open, setOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
   const withTurns = showTurns && turns.length >= 2
-
-  const elementOf = (id: string): HTMLElement | null =>
-    scroller.current?.querySelector<HTMLElement>(`[data-search-item="${CSS.escape(id)}"]`) ?? null
 
   // 尺寸和每一轮的位置：内容高度变了（排版出真实高度、新消息）、窗格大小变了时重量
   useLayoutEffect(() => {
@@ -138,7 +134,8 @@ export function TurnRail({
     const update = (): void => {
       frame = 0
       setMetrics(m => patchMetrics(m, { scrollTop: el.scrollTop, view: el.clientHeight, content: el.scrollHeight }))
-      if (!withTurns) return
+      // 末尾几轮可能同屏，跳转时已选定当前轮，不能因为滚到了底就改选最后一轮。
+      if (!withTurns || aligning.current) return
       const rows = rowTops(el, turns)
       // 滚到底时最后一轮可能很短、顶部还没到视口顶部：也算最后一轮
       const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4
@@ -166,37 +163,48 @@ export function TurnRail({
   }, [scroller, turns, withTurns])
 
   const jump = (index: number): void => {
+    const i = clampIndex(index, turns.length)
+    const turn = turns[i]
+    if (!turn) return
+    onBeforeJump(turn.id)
+    setCurrent(i)
+    setJumpTarget({ id: turn.id })
+  }
+
+  // 和父级展开折叠组的更新一起提交，等目标行挂上后再量位置。连续跳转时只校准最后一次。
+  useLayoutEffect(() => {
     const el = scroller.current
-    const turn = turns[clampIndex(index, turns.length)]
-    const row = turn && elementOf(turn.id)
-    if (turn && !row) onJumpFolded?.(turn.id)
-    if (!el || !row) return
-    onBeforeJump()
-    setCurrent(clampIndex(index, turns.length))
+    if (!el || !jumpTarget) return
+    const row = el.querySelector<HTMLElement>(`[data-search-item="${CSS.escape(jumpTarget.id)}"]`)
+    if (!row) return
     const targetTop = (): number => row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12
+    const controller = new AbortController()
+    const { signal } = controller
+    aligning.current = true
+    const stop = (): void => {
+      controller.abort()
+      aligning.current = false
+    }
+    // 滚动条和「回到最新」也能接管滚动，和正文一起监听。
+    const host = el.parentElement ?? el
+    for (const type of ['wheel', 'pointerdown', 'keydown']) host.addEventListener(type, stop, { passive: true, signal })
     // 上面没排版过的块高度是估的，滚到后才算出真实高度、把目标顶走：之后 0.8 秒内每帧对齐一次，用户自己滚动就停
     const settle = (): void => {
       const until = performance.now() + 800
-      let stopped = false
-      const stop = (): void => {
-        stopped = true
-      }
-      el.addEventListener('wheel', stop, { once: true, passive: true })
-      el.addEventListener('pointerdown', stop, { once: true })
       const step = (): void => {
-        if (stopped) return
-        const want = targetTop()
+        if (signal.aborted) return
+        if (!el.contains(row)) return stop()
+        const want = Math.min(targetTop(), el.scrollHeight - el.clientHeight)
         if (Math.abs(want - el.scrollTop) > 2) el.scrollTop = want
         if (performance.now() < until) requestAnimationFrame(step)
-        else {
-          el.removeEventListener('wheel', stop)
-          el.removeEventListener('pointerdown', stop)
-        }
+        else stop()
       }
       requestAnimationFrame(step)
     }
-    scrollToward(el, targetTop(), settle)
-  }
+    if (scrollToward(el, targetTop())) el.addEventListener('scrollend', settle, { once: true, signal })
+    else settle()
+    return stop
+  }, [jumpTarget, scroller])
 
   const thumb = thumbOf(metrics.scrollTop, metrics.view, metrics.content, metrics.track)
   if (!thumb) return null
@@ -383,18 +391,17 @@ export function TurnRail({
   )
 }
 
-/** 离得近平滑滚，离得远直接跳（平滑滚过一长段既慢，又要把沿途内容都排版一遍）；动画关了也直接跳 */
-function scrollToward(el: HTMLElement, top: number, after?: () => void): void {
+/** 离得近平滑滚，离得远或动画关了直接跳。返回是否要等平滑滚动结束。 */
+function scrollToward(el: HTMLElement, top: number): boolean {
   const target = Math.max(0, Math.min(top, el.scrollHeight - el.clientHeight))
   const dist = Math.abs(target - el.scrollTop)
   // 已经在目标位置时不会有 scrollend，直接收尾
   if (!motionEnabled() || dist < 1 || dist > el.clientHeight * 3) {
     el.scrollTop = target
-    after?.()
-    return
+    return false
   }
   el.scrollTo({ top: target, behavior: 'smooth' })
-  if (after) el.addEventListener('scrollend', after, { once: true })
+  return true
 }
 
 function TurnList({

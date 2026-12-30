@@ -59,7 +59,7 @@ import { isRateLimited, platformNoticeText, rateLimitNotice, rateLimitSource } f
 import { useProviders } from '@/features/account/providers'
 import { useItemLocation } from '@/features/search/useItemLocation'
 import { ExpandScope } from '@/features/search/expand'
-import { DETACH_EVENT, navigateToItem, useItemNavigation } from '@/features/search/navigation'
+import { DETACH_EVENT, useItemNavigation } from '@/features/search/navigation'
 import { JumpToLatest } from './JumpToLatest'
 import {
   afterGlideCancel,
@@ -592,6 +592,11 @@ function TranscriptContent({
     () => entries.flatMap(e => (e.type === 'fold' && !folds[foldKeyOf(sessionId, e)] ? [e] : [])),
     [entries, folds, sessionId],
   )
+  const beforeTurnJump = (id: string): void => {
+    detachForSearch()
+    const fold = closedFolds.find(e => e.turns.some(turn => turn.id === id))
+    if (fold) setFold(foldKeyOf(sessionId, fold), true)
+  }
   const liveBlock = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i--) {
       const b = blocks[i]
@@ -1307,11 +1312,10 @@ function TranscriptContent({
                   turns={turns}
                   scroller={scroller}
                   showTurns={showTurns}
-                  onBeforeJump={detachForSearch}
+                  onBeforeJump={beforeTurnJump}
                   onGrab={cancelGlide}
                   hiddenTurns={hiddenTurns}
                   onShowEarlier={windowSize !== null ? () => showEarlier(windowSize) : undefined}
-                  onJumpFolded={id => sessionId && navigateToItem(sessionId, id)}
                 />
               )}
             </div>
