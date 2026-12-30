@@ -34,6 +34,8 @@ type SelectProps<V extends string> = {
   icon?: ReactNode
   /** Menus launched by compact icon buttons may need more width than their trigger. */
   fitContent?: boolean
+  /** 长选项占满容器，菜单里的附加信息另起一行，给名称留足空间。 */
+  stacked?: boolean
 } & (
   | { multiple?: false; value: V; onChange: (value: V) => void }
   | {
@@ -68,7 +70,8 @@ export function Select<V extends string>(props: SelectProps<V>) {
         .join(', ')
     : (current?.label ?? placeholder)
   // 带说明的选项会折成两行：行高按内容撑开、按实际高度算菜单位置（不然说明会叠到下一项上）
-  const tall = fitContent || options.some(o => o.description)
+  const stacked = props.stacked === true
+  const tall = stacked || fitContent || options.some(o => o.description)
 
   const show = (): void => {
     if (disabled || options.length === 0) return
@@ -132,8 +135,8 @@ export function Select<V extends string>(props: SelectProps<V>) {
         }
       }
       const width = Math.min(
-        Math.max(r.width, fitContent ? Math.ceil(contentWidth) + 64 : 180),
-        fitContent ? 520 : 360,
+        Math.max(r.width, stacked ? 360 : 180, fitContent ? Math.ceil(contentWidth) + 64 : 0),
+        stacked || fitContent ? 520 : 360,
         window.innerWidth - 16,
       )
       // Measure wrapped rows at their final width before deciding whether to flip.
@@ -161,7 +164,7 @@ export function Select<V extends string>(props: SelectProps<V>) {
       window.removeEventListener('resize', place)
       observer.disconnect()
     }
-  }, [open, options, fitContent, tall])
+  }, [open, options, fitContent, stacked, tall])
 
   useEffect(() => {
     if (open) scrollInPane(menu.current?.querySelector(`[data-index="${activeIndex}"]`), 'nearest')
@@ -251,7 +254,8 @@ export function Select<V extends string>(props: SelectProps<V>) {
           if (next && !menu.current?.contains(next)) setOpen(false)
         }}
         className={cn(
-          'flex h-8 w-56 max-w-full min-w-0 items-center gap-2 rounded-md border bg-surface px-2.5 text-left text-ui text-fg outline-none',
+          'flex h-8 max-w-full min-w-0 items-center gap-2 rounded-md border bg-surface px-2.5 text-left text-ui text-fg outline-none',
+          stacked ? 'w-full' : 'w-56',
           'focus-visible:border-line-strong disabled:cursor-default disabled:opacity-50',
           open ? 'border-line-strong' : 'border-line hover:border-line-strong',
           className,
@@ -288,7 +292,7 @@ export function Select<V extends string>(props: SelectProps<V>) {
                 aria-selected={isSelected(o)}
                 aria-disabled={o.disabled || undefined}
                 data-index={i}
-                title={o.description ? `${o.label} — ${o.description}` : o.label}
+                title={[o.label, stacked && o.hint, o.description].filter(Boolean).join(' — ')}
                 onPointerMove={() => !o.disabled && setActive(i)}
                 onClick={() => choose(i)}
                 className={cn(
@@ -315,19 +319,27 @@ export function Select<V extends string>(props: SelectProps<V>) {
                     data-select-label
                     className={cn(
                       'block',
-                      fitContent ? 'whitespace-normal break-words' : 'truncate',
+                      stacked
+                        ? 'whitespace-normal [overflow-wrap:anywhere]'
+                        : fitContent
+                          ? 'whitespace-normal break-words'
+                          : 'truncate',
+                      stacked && !o.disabled && 'font-medium text-fg',
                       mono && 'font-mono text-meta',
                     )}
                   >
                     {o.label}
                   </span>
+                  {stacked && o.hint && (
+                    <span className="mt-0.5 block truncate text-label text-fg-muted">{o.hint}</span>
+                  )}
                   {o.description && (
                     <span className="line-clamp-2 whitespace-normal break-words text-label text-fg-muted">
                       {o.description}
                     </span>
                   )}
                 </span>
-                {o.hint && <span className="shrink-0 text-meta text-fg-faint">{o.hint}</span>}
+                {!stacked && o.hint && <span className="shrink-0 text-meta text-fg-faint">{o.hint}</span>}
                 {!props.multiple && (
                   <Check
                     size={14}

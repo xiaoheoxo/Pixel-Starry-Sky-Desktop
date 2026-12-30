@@ -5,7 +5,7 @@ import { bridge, useEngineState } from '@/features/engine'
 import { channelModelDetail, modelRoleGuide } from '@/features/model-channels/modelRoleGuide'
 import { useI18n } from '@/i18n/I18nProvider'
 import { tr } from '@/i18n/core'
-import { Segmented, Select, Switch } from '@/ui'
+import { cn, Segmented, Select, Switch } from '@/ui'
 import { sourceReach } from './codexSources'
 import { sourcesHint, useCodexModels } from './CodexSubagentCard'
 import { SourceReachList } from './SourceReachList'
@@ -24,7 +24,7 @@ const TIER_SUB_KEYS = {
  * 设置 › 子智能体右侧栏的 Agnes 子智能体模型建议卡（docs/ui/agnes-model-guide-plan.md §2）：
  * - 方案 1 无边框色阶卡片（bg-surface + shadow-sm）；
  * - 去掉历史旧版「发消息前评估」，只留「建议 / 强制」两档 Segmented；
- * - 4 档难度模型 2×2 紧凑网格；进阶选型与额外候选池折叠收纳。
+ * - 4 档难度模型按可用宽度分列；进阶选型与额外候选池折叠收纳。
  */
 export function AgnesAdvisorCard() {
   useI18n()
@@ -53,7 +53,10 @@ export function AgnesAdvisorCard() {
   const extraCandidates = ownModels.filter(m => !configuredTierModels.has(m.id) && !extraModels.includes(m.id))
 
   return (
-    <section className="rounded-xl bg-surface shadow-sm" data-setting-title={tr('subagentRoute.advisor.title')}>
+    <section
+      className="@container rounded-xl bg-surface shadow-sm"
+      data-setting-title={tr('subagentRoute.advisor.title')}
+    >
       <div className="divide-y divide-line-subtle/60">
         {/* 总开关 */}
         <div className="flex items-start justify-between gap-4 px-4 py-3.5">
@@ -79,8 +82,8 @@ export function AgnesAdvisorCard() {
             {/* 最近一次有没有用上（docs/ui/codex-subagent-model.md §11.5） */}
             {advisor.dispatchMode && <AgnesStatusRow advisor={advisor} onError={setError} />}
             {/* 派遣执行方式：建议 / 强制 两档 */}
-            <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1 basis-60">
                 <div className="text-meta font-medium text-fg">{tr('subagentRoute.advisor.dispatchMode')}</div>
                 <p className="mt-0.5 text-label text-fg-muted">
                   {tr(
@@ -106,11 +109,19 @@ export function AgnesAdvisorCard() {
             </div>
 
             {/* 难度评估方式 */}
-            <div className="space-y-2 px-4 py-3">
-              <div className="text-meta font-medium text-fg">{tr('subagentRoute.advisor.evaluator')}</div>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1 basis-60">
+                <div className="text-meta font-medium text-fg">{tr('subagentRoute.advisor.evaluator')}</div>
+                <p className="mt-0.5 text-label text-fg-muted">
+                  {tr(advisor.evaluator ? 'subagentRoute.advisor.remoteHint' : 'subagentRoute.advisor.localHint')}
+                </p>
+              </div>
               <Select
                 label={tr('subagentRoute.advisor.evaluator')}
+                stacked
+                className="@2xl:w-80"
                 value={advisor.evaluator ?? ''}
+                placeholder={advisor.evaluator ?? undefined}
                 onChange={id =>
                   save({
                     subagentAdvisor: {
@@ -130,24 +141,34 @@ export function AgnesAdvisorCard() {
                   })),
                 ]}
               />
-              <p className="text-label text-fg-muted">
-                {tr(advisor.evaluator ? 'subagentRoute.advisor.remoteHint' : 'subagentRoute.advisor.localHint')}
-              </p>
             </div>
 
-            {/* 2×2 四档难度模型网格 */}
+            {/* 四档难度模型 */}
             <div className="px-4 py-3">
-              <div className="grid grid-cols-1 gap-2 @md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2 @6xl:grid-cols-4">
                 {ADVISOR_DIFFICULTIES.map((tier, index) => {
                   const value = advisor.models[index] ?? ''
                   return (
-                    <div key={tier} className="rounded-lg bg-app p-2.5">
-                      <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                        <span className="text-label font-medium text-fg">{tr(`subagentRoute.advisor.${tier}`)}</span>
-                        <span className="truncate text-label text-fg-faint">{tr(TIER_SUB_KEYS[tier])}</span>
+                    <div key={tier} className="min-w-0 rounded-lg bg-app p-3">
+                      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span aria-hidden className="flex h-3.5 items-end gap-0.5">
+                          {['h-1', 'h-1.5', 'h-2.5', 'h-3.5'].map((height, level) => (
+                            <span
+                              key={height}
+                              className={cn(
+                                'w-0.5 rounded-full',
+                                height,
+                                level <= index ? 'bg-accent' : 'bg-line-strong',
+                              )}
+                            />
+                          ))}
+                        </span>
+                        <span className="text-meta font-medium text-fg">{tr(`subagentRoute.advisor.${tier}`)}</span>
+                        <span className="text-label text-fg-muted">{tr(TIER_SUB_KEYS[tier])}</span>
                       </div>
                       <Select
                         label={tr(`subagentRoute.advisor.${tier}`)}
+                        stacked
                         mono
                         value={value}
                         placeholder={value}
@@ -255,9 +276,9 @@ export function AgnesAdvisorCard() {
                               {extraModels.map(id => (
                                 <span
                                   key={id}
-                                  className="inline-flex items-center gap-1 rounded-md bg-surface px-2 py-0.5 font-mono text-label text-fg-secondary shadow-xs"
+                                  className="inline-flex max-w-full items-center gap-1 rounded-md bg-surface px-2 py-0.5 font-mono text-label text-fg-secondary shadow-xs"
                                 >
-                                  {id}
+                                  <span className="min-w-0 [overflow-wrap:anywhere]">{id}</span>
                                   <button
                                     type="button"
                                     aria-label={tr('subagentRoute.advisor.removeModel', { id })}
@@ -282,6 +303,7 @@ export function AgnesAdvisorCard() {
                           {extraModels.length < MAX_ADVISOR_EXTRA_MODELS && extraCandidates.length > 0 && (
                             <Select
                               label={tr('subagentRoute.advisor.addModel')}
+                              stacked
                               mono
                               value=""
                               placeholder={tr('subagentRoute.advisor.addModel')}

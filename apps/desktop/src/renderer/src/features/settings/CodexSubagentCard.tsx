@@ -17,7 +17,7 @@ import { SourceReachList } from './SourceReachList'
 
 const FOLLOW_ADVISOR = '@agnes'
 
-/** 下拉右边的灰字：在哪些来源里有（docs/ui/codex-subagent-model.md §10） */
+/** 模型名下方的可用来源（docs/ui/codex-subagent-model.md §10） */
 export const sourcesHint = (m: MergedModel): string =>
   m.in
     .map(tag =>
@@ -63,55 +63,64 @@ export function CodexSubagentCard({ onError }: { onError: (message: string | nul
       .catch((e: Error) => onError(tr('subagentRoute.saveFailed', { error: e.message })))
   }
   return (
-    <div className="rounded-xl bg-surface shadow-sm">
-      <h4 data-setting-title={tr('subagentRoute.codex.title')} className="px-4 pt-3 text-ui font-semibold text-fg">
-        {tr('subagentRoute.codex.title')}
-      </h4>
-      <p className="px-4 pt-1 text-label text-fg-muted">{tr('subagentRoute.codex.hint')}</p>
-      <div className="flex flex-wrap gap-2 px-4 py-3">
-        <Select
-          label={tr('subagentRoute.codex.model')}
-          className="min-w-0 flex-1"
-          mono
-          value={followsAdvisor ? FOLLOW_ADVISOR : model}
-          placeholder={model}
-          onChange={id => {
-            if (id === FOLLOW_ADVISOR) {
-              save({ subagentFollowAdvisor: true })
-            } else {
-              const effort = config?.subagentEffort
-              const keepEffort = effort && own.find(m => m.id === id)?.efforts.includes(effort)
-              save({
-                subagentFollowAdvisor: false,
-                subagentModel: id || null,
-                ...(keepEffort ? {} : { subagentEffort: null }),
-              })
-            }
-          }}
-          options={[
-            { value: '', label: tr('subagentRoute.codex.follow') },
-            { value: FOLLOW_ADVISOR, label: tr('subagentRoute.codex.followAdvisor') },
-            ...models.map(m => ({ value: m.id, label: m.label, hint: sourcesHint(m) })),
-          ]}
-        />
-        {model && !followsAdvisor && (
-          <Select<Effort | ''>
-            label={tr('subagentRoute.effort.title')}
-            className="min-w-0 flex-1"
-            value={config?.subagentEffort ?? ''}
-            disabled={!efforts.length}
-            onChange={e => save({ subagentEffort: e || null })}
+    <div className="@container rounded-xl bg-surface shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <h4 data-setting-title={tr('subagentRoute.codex.title')} className="text-ui font-semibold text-fg">
+            {tr('subagentRoute.codex.title')}
+          </h4>
+          <p className="mt-1 text-label text-fg-muted">{tr('subagentRoute.codex.hint')}</p>
+        </div>
+        <div
+          className={cn(
+            'grid w-full gap-2',
+            model && !followsAdvisor ? '@md:grid-cols-[minmax(0,1fr)_10rem] @4xl:w-[28rem]' : '@2xl:w-80',
+          )}
+        >
+          <Select
+            label={tr('subagentRoute.codex.model')}
+            stacked
+            mono
+            value={followsAdvisor ? FOLLOW_ADVISOR : model}
+            placeholder={model}
+            onChange={id => {
+              if (id === FOLLOW_ADVISOR) {
+                save({ subagentFollowAdvisor: true })
+              } else {
+                const effort = config?.subagentEffort
+                const keepEffort = effort && own.find(m => m.id === id)?.efforts.includes(effort)
+                save({
+                  subagentFollowAdvisor: false,
+                  subagentModel: id || null,
+                  ...(keepEffort ? {} : { subagentEffort: null }),
+                })
+              }
+            }}
             options={[
               { value: '', label: tr('subagentRoute.codex.follow') },
-              ...efforts.map(e => ({ value: e, label: effortLabel(e) })),
+              { value: FOLLOW_ADVISOR, label: tr('subagentRoute.codex.followAdvisor') },
+              ...models.map(m => ({ value: m.id, label: m.label, hint: sourcesHint(m) })),
             ]}
           />
-        )}
+          {model && !followsAdvisor && (
+            <Select<Effort | ''>
+              label={tr('subagentRoute.effort.title')}
+              className="w-full!"
+              value={config?.subagentEffort ?? ''}
+              disabled={!efforts.length}
+              onChange={e => save({ subagentEffort: e || null })}
+              options={[
+                { value: '', label: tr('subagentRoute.codex.follow') },
+                ...efforts.map(e => ({ value: e, label: effortLabel(e) })),
+              ]}
+            />
+          )}
+        </div>
       </div>
       <label className="mx-4 flex items-center justify-between gap-3 border-t border-line-subtle py-3">
         <span>
-          <span className="block text-label font-medium text-fg">{tr('subagentRoute.codex.limit')}</span>
-          <span className={cn('block text-meta', invalid ? 'text-danger' : 'text-fg-muted')}>
+          <span className="block text-meta font-medium text-fg">{tr('subagentRoute.codex.limit')}</span>
+          <span className={cn('mt-0.5 block text-label', invalid ? 'text-danger' : 'text-fg-muted')}>
             {tr(invalid ? 'subagentRoute.codex.invalidLimit' : 'subagentRoute.codex.limitHint')}
           </span>
         </span>
@@ -119,7 +128,7 @@ export function CodexSubagentCard({ onError }: { onError: (message: string | nul
           aria-label={tr('subagentRoute.codex.limit')}
           aria-invalid={invalid}
           className={cn(
-            'h-7 w-28 shrink-0 rounded-md border bg-subtle px-2 text-right text-label text-fg tabular-nums outline-none placeholder:text-fg-faint',
+            'h-8 w-36 shrink-0 rounded-md border bg-surface px-2.5 text-right text-meta text-fg tabular-nums outline-none placeholder:text-fg-muted',
             invalid ? 'border-danger' : 'border-line focus:border-line-strong',
           )}
           inputMode="numeric"
