@@ -206,6 +206,7 @@ export function RightPanel({ maximized = false, visible = true }: { maximized?: 
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {parsed && layout.active && (
           <FileEditor
+            movableToolbar
             key={layout.active}
             id={layout.active}
             active={visible}
