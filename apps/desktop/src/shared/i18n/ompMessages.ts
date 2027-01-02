@@ -16,7 +16,7 @@ export const ompMessages = {
     zh: 'oh-my-pi 会跳过所有权限检查',
     en: 'oh-my-pi skips every permission check',
   },
-  // 引擎（packages/engine/src/omp、pixel/session.ts 的 omp 分支）发的中文原文，英文界面按这里翻
+  // 引擎（packages/engine/src/omp、pi/session.ts）发的中文原文，英文界面按这里翻
   'engine.omp.subagentModel': {
     zh: '子智能体「{p0}」指定的模型用不了（{p1}），这次跟随对话的模型',
     en: 'The model chosen for subagent “{p0}” is unavailable ({p1}); using the model of the conversation this time',
@@ -53,6 +53,22 @@ export const ompMessages = {
   'engine.omp.fastStuck': {
     zh: 'oh-my-pi 的 Fast 档关不掉，为免按 Fast 加价扣费，这条消息没有发出',
     en: 'oh-my-pi could not turn off its Fast tier, so this message was not sent to avoid Fast-rate charges',
+  },
+  'engine.omp.error.processExited': {
+    zh: '引擎进程已退出',
+    en: 'The engine process has exited',
+  },
+  'engine.omp.error.responseTimeout': {
+    zh: '等命令行回应超时',
+    en: 'Timed out waiting for the CLI to respond',
+  },
+  'engine.omp.side.noSessionFile': {
+    zh: '找不到这个对话的会话文件，先在主对话里发一条消息',
+    en: 'Could not find the session file for this conversation. Send a message in the main conversation first.',
+  },
+  'engine.omp.side.copyFailed': {
+    zh: '复制会话文件失败：{p0}',
+    en: 'Could not copy the session file: {p0}',
   },
   'engine.omp.notice.promptStall': {
     zh: 'oh-my-pi {p0} 秒没有开始处理这条消息，已让它停下',

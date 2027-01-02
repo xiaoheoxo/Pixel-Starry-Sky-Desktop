@@ -8,7 +8,7 @@ import { join } from 'node:path'
 /** JSON：[{ name, url, token }]。扩展读到后马上从进程环境里拿掉，模型跑的命令看不到令牌 */
 export const OMP_TOOLS_ENV = 'PIXELSKY_OMP_TOOLS'
 
-/** 频道工具按会话认人，派活和任务控制只属于主会话：子智能体调了就算主智能体交付、提问，只留给主智能体（同 packages/cli/src/tools/subagent.ts） */
+/** 频道工具按会话认人，派活和任务控制只属于主会话：子智能体调了就算主智能体交付、提问，只留给主智能体 */
 const PARENT_ONLY = [
   'task_done',
   'member_ask',

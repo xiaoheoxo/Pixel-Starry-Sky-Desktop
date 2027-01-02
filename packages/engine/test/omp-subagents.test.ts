@@ -115,7 +115,7 @@ describe('扩展', () => {
   ) => {
     delete (globalThis as Record<string, unknown>).__pixelskyOmpSub
     process.env[OMP_SUBAGENTS_ENV] = snapshot(efforts, maxEffort)
-    process.env.PIXELSKY_PIXEL_SUB_BASE_URL = 'http://127.0.0.1:9'
+    process.env.PIXELSKY_OMP_SUB_BASE_URL = 'http://127.0.0.1:9'
     process.env.PIXELSKY_SUBAGENT_OPTIONS_TOKEN = 'opt'
     vi.stubGlobal('fetch', async (_u: string, init: { body: string }) => {
       if (!reply) throw new Error('offline')
@@ -125,7 +125,7 @@ describe('扩展', () => {
   }
   afterEach(() => {
     delete (globalThis as Record<string, unknown>).__pixelskyOmpSub
-    for (const k of [OMP_SUBAGENTS_ENV, 'PIXELSKY_PIXEL_SUB_BASE_URL', 'PIXELSKY_SUBAGENT_OPTIONS_TOKEN'])
+    for (const k of [OMP_SUBAGENTS_ENV, 'PIXELSKY_OMP_SUB_BASE_URL', 'PIXELSKY_SUBAGENT_OPTIONS_TOKEN'])
       delete process.env[k]
   })
 

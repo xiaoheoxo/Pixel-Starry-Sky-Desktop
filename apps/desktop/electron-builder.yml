@@ -30,10 +30,6 @@ extraResources:
   # 预装扩展（预装主题、毛玻璃）
   - from: ../../extensions/builtin
     to: builtin-extensions
-  # 像素星空命令行（packages/cli/scripts/bundle.mjs 生成）：Electron 自带 node 直接跑磁盘上的文件，wasm / worker 按路径读，不能进 asar
-  - from: ../../packages/cli/dist/pixel-cli
-    to: pixel-cli
-    filter: ['**/*']
 # node-pty 用自带的 N-API 预编译文件（win32-x64、darwin-x64 / arm64），N-API 不分 Electron 版本，不用重编译；
 # 本机构建工具未安装 Spectre 缓解库，强制重编译会失败。Electron 44 已通过实际 PTY 输入 / resize / 退出验证。
 # Linux 没有预编译文件：pnpm install 时按 Node 编译出 build/Release/pty.node（N-API，Electron 一样能用）
@@ -114,10 +110,6 @@ linux:
     - from: ../../packages/engine/assets/agnes-dispatch
       to: agnes-dispatch
       filter: ['.agents/**', '.codex-plugin/**', 'hooks/hooks.json', 'hooks/route.cjs', 'README*.md']
-    # Linux 的 extraResources 会覆盖顶层的，命令行和预装扩展要再写一遍
-    - from: ../../packages/cli/dist/pixel-cli
-      to: pixel-cli
-      filter: ['**/*']
     - from: ../../extensions/builtin
       to: builtin-extensions
 deb:

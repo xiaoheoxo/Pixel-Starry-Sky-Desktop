@@ -7,8 +7,8 @@ import { OMP_MODEL_FILL_SOURCE } from './model-fill'
 
 /** 启动时的快照（JSON，OmpSubagentSnapshot）：宿主的 sessionEnv 给 */
 export const OMP_SUBAGENTS_ENV = 'PIXELSKY_OMP_SUBAGENTS'
-/** 网关地址和只能查子智能体设置的密钥（和像素星空命令行同一组，packages/cli/src/tools/subagent.ts） */
-export const OMP_SUB_BASE_URL_ENV = 'PIXELSKY_PIXEL_SUB_BASE_URL'
+/** 网关地址和只能查子智能体设置的密钥 */
+export const OMP_SUB_BASE_URL_ENV = 'PIXELSKY_OMP_SUB_BASE_URL'
 export const OMP_SUB_TOKEN_ENV = 'PIXELSKY_SUBAGENT_OPTIONS_TOKEN'
 /** 子智能体实际用的模型和强度，JSON：{ id, model, effort } */
 export const OMP_SUB_STATUS = 'pixelsky-omp-sub'

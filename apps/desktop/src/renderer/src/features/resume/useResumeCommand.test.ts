@@ -13,7 +13,7 @@ describe('resumeAvailable', () => {
     expect(resumeAvailable('claude', 'p1')).toBe(true)
     expect(resumeAvailable('codex', 'p1')).toBe(true)
     expect(resumeAvailable('omp', 'p1')).toBe(true)
-    expect(resumeAvailable('pixel', 'p1')).toBe(false)
+    expect(resumeAvailable('dot', 'p1')).toBe(false)
     expect(resumeAvailable(null, 'p1')).toBe(false)
     expect(resumeAvailable(undefined, 'p1')).toBe(false)
   })

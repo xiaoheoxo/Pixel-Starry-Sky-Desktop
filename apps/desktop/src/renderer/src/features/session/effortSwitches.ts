@@ -164,24 +164,14 @@ function fastSwitch(live: EffortSwitchSource): EffortSwitch {
 /** 点一下 Fast、按住 Ultrafast */
 function speedSwitch(live: EffortSwitchSource): EffortSwitch {
   const speed: Speed = live.ultrafast ? 'ultrafast' : live.fast ? 'fast' : 'off'
-  const pixel = live.effortEngine === 'pixel'
   const n = live.ultrafastCost
-  const cost = pixel
-    ? tr('speed.pixelCost')
-    : n !== null
-      ? tr('speed.platformUltrafastDesc', { n })
-      : tr('speed.ultrafastDesc')
-  const pixelNow = live.fastHint ?? cost
+  const cost = n !== null ? tr('speed.platformUltrafastDesc', { n }) : tr('speed.ultrafastDesc')
   const fast: HelpText = {
     title: tr('session.ComposerMenus.fastMode'),
     tag: 'cost',
-    text: pixel
-      ? `${tr('speed.pixelHold')} ${pixelNow}`
-      : n !== null
-        ? tr('speed.platformHoldHint', { n })
-        : tr('speed.holdHint'),
+    text: n !== null ? tr('speed.platformHoldHint', { n }) : tr('speed.holdHint'),
   }
-  const ultrafast: HelpText = { title: 'Ultrafast', tag: 'cost', text: pixel ? pixelNow : cost }
+  const ultrafast: HelpText = { title: 'Ultrafast', tag: 'cost', text: cost }
   const now = live.ultrafast ? ultrafast : fast
   const next: HelpText = {
     title: now.title,

@@ -173,7 +173,7 @@ function ProviderCell({ call: c }: { call: RemoteCall }) {
   return (
     <div className="account">
       <div className="provider">
-        <EngineIcon engine="pixel" size={15} />
+        <EngineIcon engine="platform" size={15} />
         <span>
           {tr('modelChannels.short.platform')}
           <span className="profile"> · {profile(c)}</span>

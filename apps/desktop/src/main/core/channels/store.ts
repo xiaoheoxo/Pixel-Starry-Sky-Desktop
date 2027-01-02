@@ -168,6 +168,12 @@ export class ChannelStore {
   async init(): Promise<void> {
     await mkdir(this.dir, { recursive: true })
     this.members = await this.readJson<AgentConfig[]>(join(this.dir, 'members.json'), [])
+    // 旧成员保留项目和模型，换引擎后重新确认工具权限。
+    for (const member of this.members) {
+      if ((member.engine as string) !== 'pixel') continue
+      member.engine = 'omp'
+      member.settings = { ...member.settings, permissionMode: 'ask', fast: false, ultracode: false }
+    }
     this.teammate = cleanTeammate(await this.readJson<unknown>(join(this.dir, 'teammate.json'), null))
     const policy = (await this.readJson<{ policy?: unknown } | null>(join(this.dir, 'lead-auto.json'), null))?.policy
     if (policy === 'off' || policy === 'locked') this.leadAutoPolicy = policy

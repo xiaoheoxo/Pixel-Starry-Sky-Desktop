@@ -56,7 +56,7 @@ describe('SystemProxy', () => {
     expect(proxy.forEngine('claude')).toBeNull()
     await proxy.refresh()
     expect(proxy.forEngine('claude')).toBe('http://127.0.0.1:7890')
-    expect(proxy.forEngine('pixel')).toBe('http://127.0.0.1:7890')
+    expect(proxy.forEngine('omp')).toBe('http://127.0.0.1:7890')
     expect(proxy.forEngine('codex')).toBeNull()
     expect(proxy.status()).toEqual({
       enabled: true,

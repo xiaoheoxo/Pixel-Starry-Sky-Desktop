@@ -17,7 +17,7 @@ describe('平台代理按引擎隔离 Responses 与 Messages', () => {
     { engine: 'claude', model: 'gpt-6-astra', requestModel: 'claude-sonnet-5-5', path: '/v1/messages' },
     { engine: 'claude', model: 'claude-opus-5-5', requestModel: 'gpt-6-astra', path: '/v1/messages' },
     { engine: 'codex', model: 'claude-opus-5-5', requestModel: 'claude-opus-5-5', path: '/v1/responses' },
-    { engine: 'pixel', model: 'gpt-6.1-sol', requestModel: 'gpt-6.1-sol', path: '/v1/messages' },
+    { engine: 'omp', model: 'gpt-6.1-sol', requestModel: 'gpt-6.1-sol', path: '/v1/messages' },
   ] as const)(
     '平台 $engine 的 $model / $requestModel 请求协议不匹配时，不记费、不转发',
     async ({ engine, model, requestModel, path }) => {
@@ -44,7 +44,7 @@ describe('平台代理按引擎隔离 Responses 与 Messages', () => {
     },
   )
 
-  it.each(['codex', 'pixel'] as const)('请求体超过上限：%s 不转发，Codex 收到上下文超限', async engine => {
+  it.each(['codex', 'omp'] as const)('请求体超过上限：%s 不转发，Codex 收到上下文超限', async engine => {
     const upstream = vi.fn(async () => new Response('ok'))
     server = platformGateway({
       sessions: new Map([['s', { recordId: 's', secret: 'local-secret' }]]),
@@ -71,7 +71,7 @@ describe('平台代理按引擎隔离 Responses 与 Messages', () => {
     expect(upstream).not.toHaveBeenCalled()
   })
 
-  it.each(['codex', 'pixel'] as const)('上游回 413：%s 只有 Codex 改成上下文超限', async engine => {
+  it.each(['codex', 'omp'] as const)('上游回 413：%s 只有 Codex 改成上下文超限', async engine => {
     server = platformGateway({
       sessions: new Map([['s', { recordId: 's', secret: 'local-secret' }]]),
       record: () => ({ id: 's', engine, model: 'gpt-5', platform: { groupId: '2', account: 'user' } }) as SessionRecord,
@@ -744,11 +744,11 @@ it('压缩请求：转发时报出接通、首字、输出的 token 和结束；
   expect(new Set(reports.map(r => r.report.requestId)).size).toBe(1)
 })
 
-describe('像素星空子智能体单独的站点（docs/ui/subagent-routing.md）', () => {
+describe('oh-my-pi 子智能体单独的站点（docs/ui/subagent-routing.md）', () => {
   it('子智能体的密钥按设置的站点转发：主会话走平台线路，子智能体走自定义接口的 Chat Completions', async () => {
     const record = {
       id: 's',
-      engine: 'pixel',
+      engine: 'omp',
       model: 'claude-sonnet-5-5',
       platform: { groupId: '7', account: 'a@b.c' },
       provider: null,
@@ -1457,7 +1457,7 @@ describe('引擎的 User-Agent 原样带给上游（Codex 的 Responses、像素
 
   it('自定义 Chat 接口（像素星空）：带上 UA', async () => {
     const [h] = await run(
-      { engine: 'pixel', model: 'gpt-6.1-sol', platform: null, provider: { id: 'p1' } } as Partial<SessionRecord>,
+      { engine: 'omp', model: 'gpt-6.1-sol', platform: null, provider: { id: 'p1' } } as Partial<SessionRecord>,
       '/v1/chat/completions',
       custom('chat'),
     )
@@ -1465,7 +1465,7 @@ describe('引擎的 User-Agent 原样带给上游（Codex 的 Responses、像素
   })
 })
 
-describe('Codex 大请求：图片缩小、失败写明大小（docs/ui/pixel-request-size.md §8.2）', () => {
+describe('Codex 大请求：图片缩小、失败写明大小（docs/ui/omp-request-size.md §8.2）', () => {
   const MB = 1024 * 1024
   const bigImage = (n: number) => ({ type: 'input_image', image_url: 'data:image/png;base64,' + 'A'.repeat(n) })
   const start = async (fetch: (path: string, init: RequestInit) => Promise<Response>, engine = 'codex') => {

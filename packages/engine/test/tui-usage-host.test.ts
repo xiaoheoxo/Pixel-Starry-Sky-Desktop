@@ -30,11 +30,11 @@ const until = async (fn: () => boolean) => {
 
 /** 终端里聊了一轮；用量按 tuiUsage 给（不走平台时宿主读它） */
 class FakeTui implements EngineAdapter {
-  readonly engine = 'pixel' as const
+  readonly engine = 'omp' as const
   usage: Record<string, ModelTurnUsage> = {}
   usageSince: number[] = []
   async info(): Promise<EngineInfo> {
-    return { ...ENGINES.pixel, status: 'ready', version: '0', path: null, message: null }
+    return { ...ENGINES.omp, status: 'ready', version: '0', path: null, message: null }
   }
   createSession(): EngineSession {
     throw new Error('不用界面进程')
@@ -66,10 +66,11 @@ class FakeTui implements EngineAdapter {
 
 function setup(opts: Partial<EngineHostOptions> = {}) {
   const fake = new FakeTui()
-  const host = new EngineHost({ dataDir: join(root, 'data'), adapters: { pixel: fake }, emit: () => {}, ...opts })
+  const host = new EngineHost({ dataDir: join(root, 'data'), adapters: { omp: fake }, emit: () => {}, ...opts })
   hosts.push(host)
   const project = host.addProject(root)
-  const rec = host.createSession({ projectId: project.id, engine: 'pixel', model: null, effort: null })
+  const rec = host.createSession({ projectId: project.id, engine: 'omp', model: null, effort: null })
+  rec.engineSessionId = 's.jsonl'
   return { fake, host, rec }
 }
 const stats = (host: EngineHost, id: string) => host.open(id).items.filter(i => i.kind === 'turn_stats')
@@ -290,7 +291,7 @@ describe('终端模式的用量', () => {
 
     const again = new EngineHost({
       dataDir: join(root, 'data'),
-      adapters: { pixel: new FakeTui() },
+      adapters: { omp: new FakeTui() },
       emit: () => {},
       ...charges,
     })

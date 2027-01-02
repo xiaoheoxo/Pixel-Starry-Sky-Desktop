@@ -19,12 +19,11 @@ import {
   tuiBlockKey,
   tuiConfirm,
   tuiModeOf,
-  tuiNeedsNode,
   tuiToggleVisible,
   type TuiMode,
 } from './tuiMode'
 
-/** 主进程 tuiCheck 的原始代码（不能切的原因，或 noNode 这类提示）；查不了为 null。
+/** 主进程 tuiCheck 的原始代码（不能切的原因）；查不了为 null。
  *  takeRestore：对话区那份顺便取走「重启前在终端里」的标记，有就返回 'restore'（§3.4） */
 export async function checkTui(sessionId: string, takeRestore = false): Promise<string | null> {
   if (isDemo) return null
@@ -87,8 +86,6 @@ export function useTuiToggle(
   forceClose: () => void
   terminalId: string | null
   visible: boolean
-  /** 切过去要先下载 Node.js（Pixel，§12.8）：遮罩换成下载的说明 */
-  needsNode: boolean
 } | null {
   const snapshot = useSession(sessionId)
   const toast = useToast()
@@ -109,7 +106,6 @@ export function useTuiToggle(
   const tuiTerminal = terminalId ? (terminals.terminals.find(t => t.id === terminalId) ?? null) : null
   const baseDisabled = tuiDisabledReason(snapshot)
   const [liveDisabled, setLiveDisabled] = useState<string | null>(null)
-  const [needsNode, setNeedsNode] = useState(false)
   // 重启前在终端里（§3.4）：对话区显示出来、查到时接回终端。记的是会话 id：这个组件可能已经换成显示别的会话
   const [restore, setRestore] = useState<string | null>(null)
   const disabledReason = busy ? 'session.tui.switching' : (baseDisabled ?? liveDisabled)
@@ -117,7 +113,6 @@ export function useTuiToggle(
   useEffect(() => {
     if (!sessionId || !visible || mode === 'terminal' || baseDisabled || isDemo) {
       setLiveDisabled(null)
-      setNeedsNode(false)
       return
     }
     let cancelled = false
@@ -128,7 +123,6 @@ export function useTuiToggle(
         if (code === 'restore') setRestore(sessionId)
         if (cancelled) return
         setLiveDisabled(tuiBlockKey(code))
-        setNeedsNode(tuiNeedsNode(code))
       })
     }
     run()
@@ -147,8 +141,8 @@ export function useTuiToggle(
       toast(tr('session.tui.mismatch'), {
         duration: 15_000,
         // 聊天没有项目文件夹，选择框列不出东西：不给导入按钮。按这个对话的引擎打开（原来写死 Claude，Codex 也开成了 Claude 的）；
-        // Pixel、oh-my-pi 没有 /resume 选择器，只提示
-        ...(isChatProject(projectId) || !isTuiEngine(engine) || engine === 'pixel' || engine === 'omp'
+        // oh-my-pi 没有 /resume 选择器，只提示
+        ...(isChatProject(projectId) || !isTuiEngine(engine) || engine === 'omp'
           ? {}
           : {
               action: {
@@ -168,7 +162,6 @@ export function useTuiToggle(
         if (disabledReason && !restoring) return
         setBusy(true)
         try {
-          if (needsNode) toast(tr('session.tui.downloadingNode'), { duration: 10_000 })
           await openTui(sessionId)
           void terminalState()
         } catch (err) {
@@ -191,7 +184,7 @@ export function useTuiToggle(
         setBusy(false)
       }
     },
-    [sessionId, busy, disabledReason, needsNode, toast, mismatch, setConfirm],
+    [sessionId, busy, disabledReason, toast, mismatch, setConfirm],
   )
 
   useEffect(() => {
@@ -237,6 +230,5 @@ export function useTuiToggle(
     forceClose,
     terminalId,
     visible: true,
-    needsNode,
   }
 }

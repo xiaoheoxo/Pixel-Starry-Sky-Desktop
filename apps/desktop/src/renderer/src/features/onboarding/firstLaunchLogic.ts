@@ -57,7 +57,7 @@ export function firstLaunchView(
   return 'welcome'
 }
 
-/** 要另外装的官方工具；像素星空引擎是自带的，单独看 */
+/** 要另外装的官方工具 */
 const ENGINE_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 /** 装了就算（没登录、版本太旧也算：进去以后能在设置里处理） */
@@ -65,7 +65,7 @@ export const installed = (e: Pick<EngineInfo, 'status'>): boolean =>
   e.status !== 'missing' && e.status !== 'unsupported'
 
 /**
- * 新装时的默认引擎（引擎设置里默认是 Claude Code）没装：换成装了的另一个官方工具，都没装就用自带的像素星空，
+ * 新装时的默认引擎（引擎设置里默认是 Claude Code）没装：换成装了的另一个官方工具，
  * 免得新任务都交给一个不存在的程序。只在第一次打开的欢迎页里用（老用户自己选的不动）。
  * undefined：检测结果还没回来（列表里还没有当前默认的引擎），等一等；null：不用换
  */
@@ -77,8 +77,7 @@ export function firstLaunchEngine(
   if (!info) return undefined
   if (installed(info)) return null
   const other = engines.find(e => e.id !== current && e.id in ENGINE_NAMES && installed(e))
-  if (other) return other.id
-  return current !== 'pixel' && engines.some(e => e.id === 'pixel' && e.status === 'ready') ? 'pixel' : null
+  return other?.id ?? null
 }
 
 /** 主进程等授权最多 5 分钟（main/account/account.ts LOGIN_TIMEOUT_MS） */
@@ -104,7 +103,7 @@ export const GUIDE_LOGIN: Partial<Record<EngineId, 'claude' | 'chatgpt' | 'googl
  * 所选引擎 + 某种模型来源现在为什么用不了（null：能用）：
  * - engine：引擎没装或起不来，哪种来源都用不了；
  * - login：用引擎自己的登录但还没登录，能当场登录（GUIDE_LOGIN 里的）；
- * - self：引擎自己那份用不了、这里也登录不了（像素星空没配命令行 Key、oh-my-pi 没配好）；
+ * - self：引擎自己那份用不了、这里也登录不了（oh-my-pi 没配好）；
  * - signin：没登录像素星空账号；
  * - empty：一个自定义接口都没有；
  * - protocol：有接口，但没有这个引擎能用的协议。
@@ -120,8 +119,6 @@ export function sourceIssue(input: {
   protocols: readonly string[]
   /** 这个引擎能用的协议（shared/provider-protocols.ts） */
   engineProtocols: readonly string[]
-  /** 像素星空命令行自己配了 Key（channelModel.ts selfSourceReady） */
-  pixelSelf: boolean
 }): SourceIssue | null {
   const { engine, source } = input
   if (!engine) return 'engine'
@@ -132,7 +129,6 @@ export function sourceIssue(input: {
     if (!input.protocols.length) return 'empty'
     return input.protocols.some(p => input.engineProtocols.includes(p)) ? null : 'protocol'
   }
-  if (engine.id === 'pixel') return input.pixelSelf ? null : 'self'
   if (engine.status === 'ready') return null
   return GUIDE_LOGIN[engine.id] ? 'login' : 'self'
 }

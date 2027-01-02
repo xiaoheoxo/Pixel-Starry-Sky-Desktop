@@ -131,45 +131,7 @@ export function codexMcpServers(
   })
 }
 
-const PIXEL_STATUS: Record<string, McpServerStatus> = {
-  connected: 'connected',
-  connecting: 'pending',
-  starting: 'pending',
-  disconnected: 'failed',
-  'needs-auth': 'auth',
-  failed: 'failed',
-  closed: 'disabled',
-  disabled: 'disabled',
-}
-
-/** 像素星空命令行 setStatus('pixelsky-mcp') 带的 JSON（packages/cli/src/extensions/mcp.ts） */
-export function pixelMcpServers(json: string): McpServerState[] | null {
-  let list: unknown
-  try {
-    list = JSON.parse(json)
-  } catch {
-    return null
-  }
-  if (!Array.isArray(list)) return null
-  return list.flatMap(raw => {
-    const s = obj(raw)
-    const name = str(s.name)
-    if (!name) return []
-    const status = s.enabled === false ? 'disabled' : (PIXEL_STATUS[str(s.state) ?? ''] ?? 'pending')
-    return [
-      {
-        name,
-        status,
-        ...(str(s.error) && status !== 'connected' ? { error: str(s.error) } : {}),
-        ...(str(s.source) ? { source: str(s.source) } : {}),
-        ...(str(s.transport) ? { transport: str(s.transport) } : {}),
-        tools: status === 'connected' ? tools(s.tools) : [],
-      },
-    ]
-  })
-}
-
-/** 连接中时再取的间隔：Claude / 像素星空的服务器在后台连，启动时多半还没好 */
+/** 连接中时再取的间隔：Claude 的服务器在后台连，启动时多半还没好 */
 const PENDING_RETRY_MS = [1_500, 3_000, 6_000, 12_000]
 
 export class McpReporter {

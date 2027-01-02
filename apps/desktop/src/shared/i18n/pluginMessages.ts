@@ -199,8 +199,8 @@ export const pluginMessages = {
   'plugins.warnings': { zh: '配置提示', en: 'Configuration notices' },
   'plugins.cli': { zh: '命令行', en: 'CLI tools' },
   'plugins.intro': {
-    zh: '为 Claude Code、Codex 和 Pixel 会话配置插件与命令行工具。',
-    en: 'Configure plugins and CLI tools for Claude Code, Codex and Pixel sessions.',
+    zh: '为 Claude Code、Codex 和 oh-my-pi 会话配置插件与命令行工具。',
+    en: 'Configure plugins and CLI tools for Claude Code, Codex and oh-my-pi sessions.',
   },
   'plugins.native': { zh: '智能体自带', en: 'Agent native' },
   'plugins.catalog': { zh: '市场', en: 'Catalog' },

@@ -1042,7 +1042,7 @@ const asAnyEngine = (v: unknown): EngineId => {
 
 /** 手机上能新建、读模型目录的引擎 */
 // Dot 不是在项目里干活的引擎，手机不新建它的会话
-const PHONE_ENGINES: readonly unknown[] = ['claude', 'codex', 'pixel', 'antigravity', 'omp'] satisfies EngineId[]
+const PHONE_ENGINES: readonly unknown[] = ['claude', 'codex', 'antigravity', 'omp'] satisfies EngineId[]
 
 const asEngine = (v: unknown): EngineId => {
   if (!PHONE_ENGINES.includes(v)) throw new Error('MOBILE_BAD_ARGUMENT')

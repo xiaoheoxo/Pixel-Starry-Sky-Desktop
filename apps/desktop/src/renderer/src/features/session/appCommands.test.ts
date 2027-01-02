@@ -33,7 +33,7 @@ function context(patch: Partial<AppCommandContext['live']> = {}, extra: Partial<
   }
   return ctx
 }
-const names = (ctx: AppCommandContext, engine: 'codex' | 'claude' | 'pixel' | 'dot' = 'codex') =>
+const names = (ctx: AppCommandContext, engine: 'codex' | 'claude' | 'dot' = 'codex') =>
   appCommandsFor(engine, ctx).map(c => c.name)
 
 describe('像素星空处理的 Codex 命令', () => {
@@ -46,7 +46,6 @@ describe('像素星空处理的 Codex 命令', () => {
       all.filter(n => n !== 'model' && n !== 'status'),
     )
     expect(appCommandsFor('codex', context(), native).map(c => c.name)).toEqual(all)
-    expect(names(context(), 'pixel')).toEqual([])
     expect(names(context(), 'dot')).toEqual([])
     expect(appCommandsFor(null, context())).toEqual([])
   })

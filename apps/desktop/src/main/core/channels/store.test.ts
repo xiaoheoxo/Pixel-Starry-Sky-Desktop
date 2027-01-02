@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ChannelTask } from '../../../shared/types/channels'
@@ -15,6 +15,18 @@ afterEach(async () => {
 })
 
 describe('ChannelStore', () => {
+  it('旧成员迁移到 oh-my-pi，保留模型但不沿用自动放行和加速', async () => {
+    const saved = { id: 'm1', engine: 'pixel', settings: { model: 'm', permissionMode: 'full', fast: true } }
+    await writeFile(join(dir, 'members.json'), JSON.stringify([saved]))
+    const store = new ChannelStore(dir)
+    await store.init()
+    expect(store.members[0]).toMatchObject({
+      id: 'm1',
+      engine: 'omp',
+      settings: { model: 'm', permissionMode: 'ask', fast: false, ultracode: false },
+    })
+  })
+
   it('整理 messages.jsonl 时任务卡也不写只在内存里的字段（和 patchTask 一致）', async () => {
     const store = new ChannelStore(dir)
     await store.init()

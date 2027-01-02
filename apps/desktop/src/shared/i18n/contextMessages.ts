@@ -18,10 +18,6 @@ export const contextMessages = {
     zh: '{engine} 还没报告模型列表，检测成功后显示。',
     en: "{engine} hasn't reported its models yet. They appear after detection succeeds.",
   },
-  'contextWindow.pixelCompactHint': {
-    zh: '占用到窗口的这个比例就压缩（一轮中途发请求前、一轮结束时都会检查）；像素星空自己的规则（离窗口还剩约 16K）先到时照旧按它。窗口按模型定，不知道窗口的模型不受这里影响。改了以后下一条消息生效。',
-    en: "Compacts when usage reaches this share of the window (checked before each request mid-turn and when a turn ends). If Pixel Starry Sky's own rule (about 16K before the window) comes first, it still applies. The window depends on the model; models with an unknown window are not affected. Takes effect from the next message.",
-  },
   'contextWindow.agyCompactHint': {
     zh: 'Antigravity 自己固定在约 256K 时压缩，不能改；选了比例后，一轮结束时用量到了窗口的这个比例，下一条消息前先替你发一次 /compact。窗口由 Antigravity 报告。',
     en: 'Antigravity compacts on its own at about 256K and that cannot be changed. With a percentage set, when a turn ends at or above that share of the window, /compact is sent for you before the next message. The window is reported by Antigravity.',
@@ -57,10 +53,6 @@ export const contextMessages = {
   'contextWindow.compactTokensHint.claude': {
     zh: 'Claude Code 把这个数当作压缩用的窗口，在末尾留出余量时压缩，所以会比这个数略早一点。最少 100K，可以写 180k、1m。',
     en: 'Claude Code treats this as the window for compaction and compacts with some room left, so a little before this number. At least 100K; you can write 180k or 1m.',
-  },
-  'contextWindow.compactTokensHint.pixel': {
-    zh: '占用到这么多 token 就压缩（一轮中途、一轮结束时都会检查）；像素星空自己的规则先到时照旧按它。可以写 180k、1m。',
-    en: "Compacts at this many tokens (checked mid-turn and when a turn ends); if Pixel Starry Sky's own rule comes first, it still applies. You can write 180k or 1m.",
   },
   'contextWindow.ompCompactHint': {
     zh: '只对像素星空打开的 oh-my-pi 生效，不改你自己的 ~/.omp 设置；设了以后你在 omp 里按模型设的阈值这里不用。改了以后下一条消息生效。',

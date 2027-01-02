@@ -33,6 +33,15 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 })
 })
 describe('project tools storage and task operations', () => {
+  it('旧引擎的定时任务保留历史，暂停执行并解除旧会话绑定', async () => {
+    const tasks = new Tasks(root, host, () => {})
+    const runs = [{ at: 1, trigger: 'schedule', status: 'done' }]
+    const schedule = { enabled: true, engine: 'pixel', lastSessionId: 'old', runs }
+    await writeFile(join(root, 'tasks.json'), JSON.stringify({ version: 1, tasks: [{ projectId: 'p', schedule }] }))
+    await tasks.init()
+    expect(tasks.all()[0].schedule).toMatchObject({ enabled: false, engine: 'omp', lastSessionId: null, runs })
+  })
+
   it('serializes task writes, editing/reorder persist and unknown projects are rejected', async () => {
     const tasks = new Tasks(root, host, () => {})
     await tasks.init()

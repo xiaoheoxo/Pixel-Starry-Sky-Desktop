@@ -1,14 +1,14 @@
 // oh-my-pi 的计划模式（docs/omp-engine.md §11.5）：omp 自带的计划模式在 RPC 里进不去（只有终端界面和 ACP 有），
-// 照像素星空引擎的做法（packages/cli/src/extensions/plan.ts）写一个扩展，omp 会话总是 -e 加载：
+// omp 会话总是 -e 加载：
 // 计划档启动（OMP_PLAN_ENV=1）时注入计划说明、按白名单拦工具、exit_plan_mode 弹我们的计划卡（标题和选项原文同
-// pixel/translate.ts，isPlanSelect 认得），批准后 setStatus('pixelsky-mode', <回到的档>) 报给宿主（PixelSession.syncMode）。
+// pi/translate.ts，isPlanSelect 认得），批准后 setStatus('pixelsky-mode', <回到的档>) 报给宿主（OmpSession.syncMode）。
 // 不在计划档也要加载：注入的计划说明留在会话历史里，换了进程（批准后回到完全放行、空闲关掉、重开应用）要靠它从上下文里滤掉，
-// 不然模型还以为在计划档（实测）。再回到计划要换进程（权限档变了本来就换进程，pixel/session.ts ompRestarts）
+// 不然模型还以为在计划档（实测）。再回到计划要换进程（权限档变了本来就换进程，pi/session.ts ompRestarts）
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { EXIT_PLAN_TOOL, PLAN_OPTIONS, PLAN_TITLE } from '../pixel/translate'
+import { EXIT_PLAN_TOOL, PLAN_OPTIONS, PLAN_TITLE } from '../pi/translate'
 
-/** 批准后报给宿主的档（PIXEL_MODES 的值） */
+/** 批准后报给宿主的档（PI_MODES 的值） */
 export const OMP_PLAN_RETURN_ENV = 'PIXELSKY_OMP_PLAN_RETURN'
 /** 为 1 时这个进程以计划档启动 */
 export const OMP_PLAN_ENV = 'PIXELSKY_OMP_PLAN'

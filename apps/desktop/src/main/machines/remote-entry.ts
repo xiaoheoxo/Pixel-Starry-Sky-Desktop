@@ -2,8 +2,7 @@ import { RpcPeer } from './rpc'
 import { createRemoteRuntime } from './remote-runtime'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { isRemoteCliEntry } from './remote-cli'
+import { mkdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { LOCK_HEARTBEAT_MS, lockHeldByHelper, stopStale } from './remote-lock'
 import { runnerMain } from '../runner/cli'
 
@@ -66,13 +65,7 @@ function startHelper(): void {
     } catch {}
   })
   const peer = new RpcPeer(process.stdin, process.stdout, async (method, args) => (await runtime).call(method, args))
-  // 第三个参数是桌面端装好的像素星空命令行入口；路径必须是本机固定位置的固定格式，其他一律忽略（桌面端传来的也不盲信）
-  const cliArg = process.argv[3]
-  const pixelCli =
-    cliArg && isRemoteCliEntry(cliArg, homedir(), undefined, process.platform === 'win32') && existsSync(cliArg)
-      ? cliArg
-      : undefined
-  const runtime = createRemoteRuntime(peer, dir, pixelCli ? { pixelCli } : {})
+  const runtime = createRemoteRuntime(peer, dir)
   let closing = false
   const close = () => {
     if (closing) return

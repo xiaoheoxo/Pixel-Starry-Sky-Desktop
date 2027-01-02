@@ -7,8 +7,8 @@ export const SUBAGENT_BUTTON_KEY = 'pixelsky.subagent-button'
 /** 跳到设置时记一笔：设置 › 子智能体 打开后直接停在要的那张入口卡 */
 const TAB_KEY = 'pixelsky.subagents.open-place'
 /** 设置 › 子智能体的三张入口卡 */
-export type SubagentsPlace = 'chat' | 'omp' | 'pixel'
-const PLACES: readonly SubagentsPlace[] = ['chat', 'omp', 'pixel']
+export type SubagentsPlace = 'chat' | 'omp'
+const PLACES: readonly SubagentsPlace[] = ['chat', 'omp']
 /** 同一个窗口里要求切卡（storage 事件只发给别的窗口） */
 export const SUBAGENTS_PLACE_EVENT = 'pixelsky:subagents-place'
 

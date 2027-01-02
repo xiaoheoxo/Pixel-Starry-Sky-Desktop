@@ -81,6 +81,14 @@ export class Tasks {
   }
   async init(): Promise<void> {
     await this.store.init()
+    // 替换已下线的引擎时暂停自动执行，保留计划和历史，由用户确认后再启用。
+    for (const { schedule } of this.store.data.tasks) {
+      if (schedule && (schedule.engine as string) === 'pixel') {
+        schedule.engine = 'omp'
+        schedule.enabled = false
+        schedule.lastSessionId = null
+      }
+    }
   }
   async state(id: string) {
     this.host.resolve({ projectId: id })

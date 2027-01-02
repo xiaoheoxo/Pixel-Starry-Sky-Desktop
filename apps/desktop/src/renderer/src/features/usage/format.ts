@@ -233,8 +233,7 @@ export function shortId(id: string): string {
 /** 分布表、筛选圆片里显示的名称 */
 export function dimLabel(dim: UsageDimension, key: string): string {
   if (dim === 'route') return ROUTE_LABEL[key as UsageRoute] ?? key
-  if (dim === 'engine')
-    return key === 'pixel' ? tr('engine.pixel.name') : (engines.find(e => e.id === key)?.name ?? key)
+  if (dim === 'engine') return engines.find(e => e.id === key)?.name ?? key
   if (dim === 'project') return key || tr('usage.format.noProject')
   if (dim === 'session') return shortId(key)
   // 旧记录没存账号、档位：「未知」

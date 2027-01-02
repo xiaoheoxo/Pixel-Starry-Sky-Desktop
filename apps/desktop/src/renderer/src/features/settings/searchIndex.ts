@@ -1,7 +1,7 @@
 // 设置搜索的索引（docs/ui/plan-search-panes-compact.md §1，参考 JuCode settings/nav.ts）：
 // 每个设置项的标题、说明里的关键词、在哪一页。title 要和页面上 SettingRow / GroupTitle 的标题一致
 // （它们会带 data-setting-title），点搜索结果时按标题找到那一行、滚过去并高亮。改设置页时同步改这里。
-import { ENGINES, type EngineId } from '@pixelsky/protocol'
+import type { EngineId } from '@pixelsky/protocol'
 import type { SectionId } from './SettingsDialog'
 import { allMessages, tr, translateText } from '../../i18n/core'
 import { PRIVACY_KINDS } from '../../../../shared/privacy'
@@ -349,36 +349,6 @@ export const SETTINGS_INDEX: SearchEntry[] = [
   },
   { section: 'models', title: '平台', keywords: '平台线路 线路 分组 倍率 余额计费 订阅额度 刷新' },
   {
-    section: 'subagents',
-    subagentsPlace: 'pixel',
-    get title() {
-      return tr('subagentRoute.types')
-    },
-    get keywords() {
-      return tr('subagentRoute.searchKeywords')
-    },
-  },
-  {
-    section: 'subagents',
-    subagentsPlace: 'pixel',
-    get title() {
-      return tr('subagentRoute.fallback')
-    },
-    get keywords() {
-      return tr('subagentRoute.searchKeywords')
-    },
-  },
-  {
-    section: 'subagents',
-    subagentsPlace: 'pixel',
-    get title() {
-      return tr('subagentRoute.concurrency')
-    },
-    get keywords() {
-      return tr('subagentRoute.searchKeywords')
-    },
-  },
-  {
     section: 'models',
     title: '菜单里显示的模型',
     keywords: '隐藏模型 管理模型 模型列表 显示 隐藏旧版 旧版本 模型菜单',
@@ -416,7 +386,6 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     engine: 'claude',
   },
   { section: 'engines', title: 'Codex', keywords: '引擎 openai codex' },
-  { section: 'engines', title: ENGINES.pixel.name, keywords: 'engine pixel pixelsky starry px pi cli agent' },
   { section: 'engines', title: '检查更新', keywords: '升级 更新 版本 claude update 新版本', engine: 'claude' },
   { section: 'engines', title: '新会话默认值', keywords: '默认 新任务 新会话', engine: 'claude' },
   { section: 'engines', title: '推理强度', keywords: 'effort 思考 强度 默认 low high max', engine: 'claude' },
@@ -799,12 +768,6 @@ export const SETTINGS_INDEX: SearchEntry[] = [
     engine: 'codex',
     title: allMessages['subagentRoute.codex.title'].zh,
     keywords: allMessages['settingsSearch.k12'].zh,
-  },
-  {
-    section: 'subagents',
-    subagentsPlace: 'pixel',
-    title: allMessages['subagentRoute.templates'].zh,
-    keywords: allMessages['settingsSearch.k13'].zh,
   },
   { section: 'terminal', title: allMessages['terminal.cursor'].zh, keywords: '光标 样式 cursor' },
   { section: 'terminal', title: allMessages['terminal.fontSize'].zh, keywords: '字体 终端 terminal font size' },

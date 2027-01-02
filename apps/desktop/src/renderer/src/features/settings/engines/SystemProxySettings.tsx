@@ -1,5 +1,5 @@
 // 设置 › 本机引擎「使用系统代理」：系统开着代理、用户没设 HTTPS_PROXY 时，把系统代理补给本机的 Claude Code、Codex、
-// 像素星空引擎（main/engine/systemProxy.ts）。远程机器上的引擎不受影响，选着远程机器时不显示
+// oh-my-pi（main/engine/systemProxy.ts）。远程机器上的引擎不受影响，选着远程机器时不显示
 import { useEffect, useState } from 'react'
 import { ENGINE_ORDER } from '@pixelsky/protocol'
 import { useI18n } from '@/i18n/I18nProvider'

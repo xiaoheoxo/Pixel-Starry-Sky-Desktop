@@ -15,7 +15,7 @@ describe('copyableSessionId', () => {
   })
 
   it('Claude 以外的引擎（Codex、Pixel 等）还没开始：没有可复制的', () => {
-    for (const engine of ['codex', 'pixel', 'antigravity', 'dot', 'omp'] as const)
+    for (const engine of ['codex', 'antigravity', 'dot', 'omp'] as const)
       expect(copyableSessionId({ id: LOCAL, engine, engineSessionId: null }, LOCAL)).toBeNull()
   })
 

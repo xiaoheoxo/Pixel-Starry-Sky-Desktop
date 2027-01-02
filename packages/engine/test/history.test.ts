@@ -58,9 +58,9 @@ describe('historyTurns', () => {
 
   it('第一条用户消息之前有实质内容才有第 0 轮', () => {
     expect(historyTurns([notice('提示'), ...turn('一', 'A')]).map(t => t.number)).toEqual([1])
-    const turns = historyTurns([assistant('先有回复'), ...turn('一', 'A')], 'pixel')
+    const turns = historyTurns([assistant('先有回复'), ...turn('一', 'A')], 'omp')
     expect(turns.map(t => [t.number, t.engine])).toEqual([
-      [0, 'pixel'],
+      [0, 'omp'],
       [1, 'claude'],
     ])
     expect(historyTurns([assistant('只有回复')]).map(t => t.number)).toEqual([0])
@@ -124,10 +124,10 @@ describe('historyOutline', () => {
 
   it('用户消息没有文字时列出附件名；引擎未知时用兜底', () => {
     const text = historyOutline([user('', undefined, { files: [{ name: 'a.txt', content: 'x' } as never] })], {
-      fallbackEngine: 'pixel',
+      fallbackEngine: 'omp',
     })
     expect(text).toContain('（附：a.txt）')
-    expect(text).toContain('[Pixel')
+    expect(text).toContain('[oh-my-pi')
   })
 })
 

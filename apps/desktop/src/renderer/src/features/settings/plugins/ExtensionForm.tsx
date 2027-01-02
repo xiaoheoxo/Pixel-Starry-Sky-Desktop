@@ -245,7 +245,7 @@ export function ExtensionForm({
               }
             />
             {mcp && <EngineIcon engine={engine} size={14} />}
-            {engine === 'pixel' ? t('engine.pixel.name') : ENGINES[engine].name}
+            {ENGINES[engine].name}
           </label>
         )
       })}

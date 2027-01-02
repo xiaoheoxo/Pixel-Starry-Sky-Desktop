@@ -15,7 +15,7 @@ import {
 import { settleUsage } from '../src/billing'
 import { codexUsageCalls } from '../src/codex/runs'
 import { ClaudeTranslator } from '../src/claude/translate'
-import { PixelTranslator } from '../src/pixel/translate'
+import { PiTranslator } from '../src/pi/translate'
 import { GenTimer } from '../src/genTimer'
 import { LiveOutput, type OutputRates } from '../src/liveOutput'
 import { USAGE_RETENTION_DAYS, UsageStore } from '../src/usage'
@@ -270,7 +270,7 @@ describe('各引擎量到的时间', () => {
 
   it('像素星空：每条助手消息一段，首字从这一轮开始算；中间没消息的时间不算', () => {
     vi.useFakeTimers({ now: 1_000_000 })
-    const t = new PixelTranslator(() => {}, { cwd: '/proj' })
+    const t = new PiTranslator(() => {}, { cwd: '/proj' })
     t.beginTurn()
     const started = Date.now()
     vi.advanceTimersByTime(1000)

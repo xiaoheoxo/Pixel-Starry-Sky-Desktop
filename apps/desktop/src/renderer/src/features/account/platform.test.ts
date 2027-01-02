@@ -220,9 +220,9 @@ describe('只给 Antigravity 的分组列哪些模型（docs/antigravity-engine.
 describe('新装还没选过时的默认来源', () => {
   it('登录了用平台；没登录时 Codex 用自有，像素星空也用平台（它的自有是命令行自己配的 Key，新装多半没配）', () => {
     expect(fallbackSource('codex', 'a@b.c')).toBe('platform')
-    expect(fallbackSource('pixel', 'a@b.c')).toBe('platform')
+    expect(fallbackSource('omp', 'a@b.c')).toBe('platform')
     expect(fallbackSource('codex', null)).toBe('self')
-    expect(fallbackSource('pixel', null)).toBe('platform')
+    expect(fallbackSource('omp', null)).toBe('self')
   })
 })
 

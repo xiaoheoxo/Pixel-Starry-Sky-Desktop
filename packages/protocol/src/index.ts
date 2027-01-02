@@ -1,10 +1,8 @@
 export {
   SUBAGENT_EFFORTS,
   subagentEffort,
-  parseSubagentOverrides,
   parseSessionSubagent,
   effectiveSubagent,
-  type SubagentOverride,
   type SessionSubagent,
 } from './subagents'
 export {
@@ -35,13 +33,6 @@ export {
 } from './modelDetails'
 export { GPT56_SOL_PROMO_END, openAiApiReference, publicApiPriceReference } from './modelEvidence'
 export { getModelPosition, getModelRoleGuide, getModelVendorGuide, type ModelPosition } from './modelRoleGuide'
-export {
-  pixelSpeedCapability,
-  pixelSpeedOf,
-  pixelSpeedTier,
-  type PixelSpeed,
-  type PixelSpeedCapability,
-} from './pixel-speed'
 export type {
   AccountAutoSwitch,
   AccountEngine,

@@ -15,9 +15,9 @@ import {
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { RewindAnchor } from '../adapter'
-import { entries } from '../pixel/agents'
-import { object, string, type Message } from '../pixel/process'
-import { IMPORT_ID } from '../pixel/transcript'
+import { entries } from '../pi/agents'
+import { object, string, type Message } from '../pi/process'
+import { IMPORT_ID } from '../pi/transcript'
 import { TURN_ENTRY } from './turn-ext'
 
 /** 文件头在这么多字节里：在第一行，或者在一行标题后面 */

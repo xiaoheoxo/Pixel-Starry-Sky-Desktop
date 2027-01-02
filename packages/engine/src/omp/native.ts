@@ -7,8 +7,8 @@ import type { ListOptions, NativeListedDetail, NativeListedSession, NativeRead, 
 import type { NativeSessionList } from '../native/types'
 import { matchCwd, sameDir } from '../native/paths'
 import { splitPrompt } from '../native/prompt'
-import { number, object, string, type Message } from '../pixel/process'
-import { IMPORT_ID, messageItems, textOf } from '../pixel/transcript'
+import { number, object, string, type Message } from '../pi/process'
+import { IMPORT_ID, messageItems, textOf } from '../pi/transcript'
 import { HEAD_BYTES, ompPath, ompTree, type OmpRow } from './branch'
 
 /** 最多看最近改过的这么多个文件 */

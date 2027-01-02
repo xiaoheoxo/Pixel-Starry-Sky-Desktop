@@ -8,7 +8,7 @@ import { turnEnabled, turnServer, type TurnServer } from './turn-mcp'
 const ID = '11111111-1111-4111-8111-111111111111'
 const record = (engine = 'claude', id = ID) => ({ id, engine }) as unknown as SessionRecord
 const config = (askQuestions: boolean) =>
-  ({ claude: { askQuestions }, codex: { askQuestions: true }, pixel: {} }) as unknown as EngineConfig
+  ({ claude: { askQuestions }, codex: { askQuestions: true }, omp: {} }) as unknown as EngineConfig
 
 let server: TurnServer | null = null
 afterEach(() => server?.close())
@@ -17,7 +17,7 @@ describe('下一步框的 MCP 服务', () => {
   it('跟着「任务进行中允许提问」；远端会话、没有设置时不挂', () => {
     expect(turnEnabled(record(), config(true))).toBe(true)
     expect(turnEnabled(record(), config(false))).toBe(false)
-    expect(turnEnabled(record('pixel'), config(false))).toBe(true)
+    expect(turnEnabled(record('omp'), config(false))).toBe(true)
     expect(turnEnabled(record('claude', `ssh-abc~${ID}`), config(true))).toBe(false)
     expect(turnEnabled(record(), null)).toBe(false)
   })

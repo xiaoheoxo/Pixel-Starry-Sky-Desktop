@@ -47,7 +47,7 @@ import { LanListener, lanNetworks } from './lan'
 import { MobileStore } from './store'
 import { generateCloudImage, phoneImageRoutes } from '../image/ipc'
 import { enginePlatformRoutes } from '../platform/platform'
-import { engineProviderProtocols } from '../platform/pixel-env'
+import { engineProviderProtocols } from '../../shared/provider-protocols'
 
 /** 电脑这边用 zlib；手机用 CompressionStream，格式都是 deflate-raw（M0 核对过互通） */
 export const zlibCodec: Codec = {

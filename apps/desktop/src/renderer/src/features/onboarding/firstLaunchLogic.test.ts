@@ -79,10 +79,10 @@ describe('guideFoundProjects', () => {
 })
 
 describe('firstLaunchEngine', () => {
-  const all = (claude: string, codex: string, pixel: string) => [
+  const all = (claude: string, codex: string, omp: string) => [
     engine('claude', claude),
     engine('codex', codex),
-    engine('pixel', pixel),
+    engine('omp', omp),
   ]
   it('检测结果还没回来时先等', () => {
     expect(firstLaunchEngine([], 'claude')).toBeUndefined()
@@ -92,12 +92,12 @@ describe('firstLaunchEngine', () => {
     expect(firstLaunchEngine(all('ready', 'missing', 'ready'), 'claude')).toBeNull()
     expect(firstLaunchEngine(all('unauthenticated', 'missing', 'ready'), 'claude')).toBeNull()
   })
-  it('默认引擎没装：先换装了的另一个官方工具，都没装用像素星空', () => {
+  it('默认引擎没装：先换装了的另一个官方工具，都没装时不自动切换', () => {
     expect(firstLaunchEngine(all('missing', 'unauthenticated', 'ready'), 'claude')).toBe('codex')
-    expect(firstLaunchEngine(all('missing', 'missing', 'ready'), 'claude')).toBe('pixel')
-    expect(firstLaunchEngine(all('unsupported', 'missing', 'ready'), 'claude')).toBe('pixel')
+    expect(firstLaunchEngine(all('missing', 'missing', 'ready'), 'claude')).toBeNull()
+    expect(firstLaunchEngine(all('unsupported', 'missing', 'ready'), 'claude')).toBeNull()
   })
-  it('像素星空也起不来时不换', () => {
+  it('其他引擎也起不来时不换', () => {
     expect(firstLaunchEngine(all('missing', 'missing', 'error'), 'claude')).toBeNull()
   })
 })
@@ -138,18 +138,12 @@ describe('sourceIssue：所选引擎 + 模型来源现在能不能用', () => {
     platformEmail: null,
     protocols: [] as string[],
     engineProtocols: ['anthropic'],
-    pixelSelf: false,
   }
   it('引擎自己的登录：登录了能用；没登录的 Claude Code / Codex / Antigravity 能当场登录，oh-my-pi 不能', () => {
     expect(sourceIssue({ ...input, engine: { id: 'claude', status: 'ready' } })).toBeNull()
     expect(sourceIssue(input)).toBe('login')
     expect(sourceIssue({ ...input, engine: { id: 'antigravity', status: 'unauthenticated' } })).toBe('login')
     expect(sourceIssue({ ...input, engine: { id: 'omp', status: 'unauthenticated' } })).toBe('self')
-  })
-  it('像素星空的自有看命令行配没配 Key，不看引擎状态', () => {
-    const pixel = { id: 'pixel' as const, status: 'ready' as const }
-    expect(sourceIssue({ ...input, engine: pixel })).toBe('self')
-    expect(sourceIssue({ ...input, engine: pixel, pixelSelf: true })).toBeNull()
   })
   it('平台：登录了就算能用，引擎自己没登录不碍事', () => {
     expect(sourceIssue({ ...input, source: 'platform' })).toBe('signin')
@@ -179,9 +173,9 @@ describe('sourceIssue：所选引擎 + 模型来源现在能不能用', () => {
 describe('recommendedEngine', () => {
   it('按顺序第一个现在就能用的；都用不了时不推荐', () => {
     const list = (...s: EngineInfo['status'][]) =>
-      (['claude', 'codex', 'pixel'] as const).map((id, i) => ({ id, status: s[i] }))
+      (['claude', 'codex', 'omp'] as const).map((id, i) => ({ id, status: s[i] }))
     expect(recommendedEngine(list('unauthenticated', 'ready', 'ready'))).toBe('codex')
-    expect(recommendedEngine(list('unauthenticated', 'missing', 'ready'))).toBe('pixel')
+    expect(recommendedEngine(list('unauthenticated', 'missing', 'ready'))).toBe('omp')
     expect(recommendedEngine(list('unauthenticated', 'missing', 'error'))).toBeNull()
   })
 })

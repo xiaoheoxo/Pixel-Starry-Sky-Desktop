@@ -3,7 +3,7 @@
 //   --offline          不读 GitHub，直接用 src/fallback.json
 //   --gh               用已登录的 GitHub CLI 读取公开发行版，命令失败时终止构建
 //   --update-fallback  读到 GitHub 后，把两个通道各自的最新一版写回 src/fallback.json（发版后顺手更新，提交进仓库）
-// 走代理时加 NODE_USE_ENV_PROXY=1（和 packages/cli/scripts/tools.mjs 一样）；匿名请求被限流时设 GITHUB_TOKEN。
+// 走代理时加 NODE_USE_ENV_PROXY=1；匿名请求被限流时设 GITHUB_TOKEN。
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

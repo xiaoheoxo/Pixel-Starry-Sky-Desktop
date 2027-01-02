@@ -38,7 +38,7 @@ const rows = (file: string) =>
 
 function open(extraEnv: Record<string, string> = {}) {
   const env: NodeJS.ProcessEnv = { ...process.env }
-  for (const key of Object.keys(env)) if (/^(ANTHROPIC|OPENAI|PIXELSKY_PIXEL)_/i.test(key)) delete env[key]
+  for (const key of Object.keys(env)) if (/^(ANTHROPIC|OPENAI|PIXELSKY_OMP)_/i.test(key)) delete env[key]
   const adapter = new OmpAdapter({
     launcher: { command: process.execPath, args: [FAKE] },
     env: {

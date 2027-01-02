@@ -1871,8 +1871,8 @@ describe('MobileGateway session settings', () => {
             record('cc', 'claude'),
             record('cx', 'codex'),
             record('open', 'claude', 'full'),
-            // 运行中选了像素星空、还没生效
-            record('next', 'claude', 'ask', 'pixel'),
+            // 运行中选了 Codex、还没生效
+            record('next', 'claude', 'ask', 'codex'),
             // 用自定义接口
             { ...record('api', 'claude'), record: { ...record('api', 'claude').record, provider: { id: 'p1' } } },
             // 用平台线路
@@ -1976,15 +1976,15 @@ describe('MobileGateway session settings', () => {
     // Codex 能选 ultra
     await p.call('engine:updateSession', 'cx', { effort: 'ultra', permissionMode: 'plan' })
     expect(mutations()).toHaveLength(1)
-    // 选了下一个引擎还没生效：按下一个引擎的能力核对（像素星空没有思考摘要）
-    await bad('next', { thinkingSummaries: true })
+    // 选了下一个引擎还没生效：按下一个引擎的能力核对（Codex 没有 Ultracode）
+    await bad('next', { ultracode: true })
     // 自定义接口的会话：模型只能换成那个接口列着的（引擎目录对不上，docs/mobile-app.md §14.4），别的照常
     await bad('api', { model: 'opus' })
     await bad('api', { model: null })
     expect(mutations()).toHaveLength(1)
     await p.call('engine:updateSession', 'api', { permissionMode: 'plan' })
     expect(mutations()).toHaveLength(2)
-    // Pixel 支持速度设置，具体模型 / 通道由适配器核对。
+    // Codex 支持速度设置，具体模型 / 通道由适配器核对。
     await p.call('engine:updateSession', 'next', { fast: true })
     expect(mutations().at(-1)).toEqual(['engine:updateSession', ['next', { fast: true }, 'mobile']])
   })
@@ -2308,10 +2308,10 @@ describe('MobileGateway session settings', () => {
     const noPlan = { ...codex, permissionModes: codex.permissionModes.filter(m => m !== 'plan') }
     expect(() => checkSettings(noPlan, { permissionMode: 'plan' })).toThrow('MOBILE_BAD_ARGUMENT')
     expect(() => checkSettings(noPlan, { permissionMode: 'edits' })).not.toThrow()
-    expect(() => checkSettings(ENGINES.pixel.caps, { thinkingSummaries: true })).toThrow('MOBILE_BAD_ARGUMENT')
+    expect(() => checkSettings(ENGINES.antigravity.caps, { thinkingSummaries: true })).toThrow('MOBILE_BAD_ARGUMENT')
     expect(() => checkSettings(ENGINES.claude.caps, { effort: 'ultra' })).toThrow('MOBILE_BAD_ARGUMENT')
-    expect(() => checkSettings(ENGINES.pixel.caps, { fast: true })).not.toThrow()
-    expect(() => checkSettings({ ...ENGINES.pixel.caps, fast: false }, { fast: true })).toThrow('MOBILE_BAD_ARGUMENT')
+    expect(() => checkSettings(ENGINES.omp.caps, { fast: true })).not.toThrow()
+    expect(() => checkSettings({ ...ENGINES.omp.caps, fast: false }, { fast: true })).toThrow('MOBILE_BAD_ARGUMENT')
     expect(() => checkSettings(codex, { fast: true })).not.toThrow()
     expect(phoneSettings({ permissionMode: 'ask', fast: true, ultracode: true, engine: 'codex' })).toEqual({
       permissionMode: 'ask',

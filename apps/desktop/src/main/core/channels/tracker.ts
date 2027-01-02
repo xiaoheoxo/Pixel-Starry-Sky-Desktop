@@ -347,7 +347,7 @@ const withWait = (run: TaskRun, kind: ChannelWait, at: number): TaskRun => ({
 })
 
 /**
- * 频道自己的工具（task_done 等）不算一步。Claude、Pixel 叫 mcp__pixelsky_channel__task_done，Codex 叫 pixelsky_channel / task_done；
+ * 频道自己的工具（task_done 等）不算一步。Claude 叫 mcp__pixelsky_channel__task_done，Codex 叫 pixelsky_channel / task_done；
  * 只看名字：标题可能是用户的文件路径、搜索词
  */
 const isChannelTool = (item: StepItem): boolean => item.kind === 'tool' && item.name.includes(CHANNEL_TOOLS)

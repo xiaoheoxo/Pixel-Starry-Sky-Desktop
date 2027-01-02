@@ -12,7 +12,7 @@ describe('引擎能用哪些自定义接口', () => {
   it('Claude Code 只有 Anthropic，Codex 只有 Responses，像素星空三种（没有 Gemini），Antigravity 只有 Gemini', () => {
     expect(providersFor(list, 'claude').map(p => p.id)).toEqual(['a'])
     expect(providersFor(list, 'codex').map(p => p.id)).toEqual(['r'])
-    expect(providersFor(list, 'pixel').map(p => p.id)).toEqual(['a', 'r', 'c'])
+    expect(providersFor(list, 'omp').map(p => p.id)).toEqual(['a', 'r', 'c'])
     // Antigravity 只能用 Gemini 接口（不然频道成员 / 输入框会列出它用不了的 Anthropic 接口）
     expect(providersFor(list, 'antigravity').map(p => p.id)).toEqual(['g'])
   })
@@ -29,15 +29,12 @@ describe('引擎能用哪些自定义接口', () => {
   it('平台线路：openai 线路给 Codex 和 Pixel，anthropic 线路给 Claude Code 和 Pixel', () => {
     const openai = group({ platform: 'openai' }),
       anthropic = group({ platform: 'anthropic' })
-    expect(['claude', 'codex', 'pixel'].filter(e => groupSupportsEngine(openai, e as never))).toEqual([
-      'codex',
-      'pixel',
-    ])
-    expect(['claude', 'codex', 'pixel'].filter(e => groupSupportsEngine(anthropic, e as never))).toEqual([
+    expect(['claude', 'codex', 'omp'].filter(e => groupSupportsEngine(openai, e as never))).toEqual(['codex', 'omp'])
+    expect(['claude', 'codex', 'omp'].filter(e => groupSupportsEngine(anthropic, e as never))).toEqual([
       'claude',
-      'pixel',
+      'omp',
     ])
-    expect(groupSupportsEngine(group({ supported_engines: ['codex'], supported_apis: ['responses'] }), 'pixel')).toBe(
+    expect(groupSupportsEngine(group({ supported_engines: ['codex'], supported_apis: ['responses'] }), 'omp')).toBe(
       true,
     )
     expect(groupSupportsEngine(group({ supported_engines: ['claude'], supported_apis: ['messages'] }), 'codex')).toBe(

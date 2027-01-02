@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  tuiActive,
-  tuiBlockKey,
-  tuiConfirm,
-  tuiDisabledReason,
-  tuiModeOf,
-  tuiNeedsNode,
-  tuiToggleVisible,
-} from './tuiMode'
+import { tuiActive, tuiBlockKey, tuiConfirm, tuiDisabledReason, tuiModeOf, tuiToggleVisible } from './tuiMode'
 import type { SessionRecord, SessionSnapshot } from '@pixelsky/protocol'
 
 function snap(partial: Partial<SessionRecord> & Pick<SessionRecord, 'engine'>): SessionSnapshot {
@@ -57,11 +49,11 @@ describe('tuiMode helpers', () => {
     expect(tuiDisabledReason(snap({ engine: 'claude', pendingFork: { from: 'a', at: 'b' } }))).toBeNull()
   })
 
-  it('shows toggle for claude/codex/antigravity/pixel', () => {
+  it('shows toggle for claude/codex/antigravity/omp', () => {
     expect(tuiToggleVisible(snap({ engine: 'claude' }).record)).toBe(true)
     expect(tuiToggleVisible(snap({ engine: 'codex' }).record)).toBe(true)
     expect(tuiToggleVisible(snap({ engine: 'antigravity' }).record)).toBe(true)
-    expect(tuiToggleVisible(snap({ engine: 'pixel' }).record)).toBe(true)
+    expect(tuiToggleVisible(snap({ engine: 'omp' }).record)).toBe(true)
     expect(tuiToggleVisible(null)).toBe(false)
   })
 
@@ -70,11 +62,8 @@ describe('tuiMode helpers', () => {
     expect(tuiDisabledReason(snap({ engine: 'antigravity', engineSessionId: 'conv-1' }))).toBeNull()
   })
 
-  it('Pixel：新对话也能切；找不到 Node 是提示（noNode），不灰掉', () => {
-    expect(tuiDisabledReason(snap({ engine: 'pixel', engineSessionId: null }))).toBeNull()
-    expect(tuiBlockKey('noNode')).toBeNull()
-    expect(tuiNeedsNode('noNode')).toBe(true)
-    expect(tuiNeedsNode('busy')).toBe(false)
+  it('oh-my-pi 需要先在界面发一条消息', () => {
+    expect(tuiDisabledReason(snap({ engine: 'omp', engineSessionId: null }))).toBe('engine.omp.tuiFresh')
   })
 
   it('主进程的原因代码换成文字；不认识的当能切', () => {

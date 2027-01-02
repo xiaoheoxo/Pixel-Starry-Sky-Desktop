@@ -1,6 +1,6 @@
 // 模型通道（docs/ui/model-channels.md）：界面上只选「通道 + 模型」，谁来执行按规则定（§2.5）。
 // 存储不变，还是「引擎 + 额度来源 + 模型 / 线路 / 接口」；这里只做两边的换算，全是纯函数。
-import { type EngineCatalog, type EngineId, type EngineInfo } from '@pixelsky/protocol'
+import { ENGINE_ORDER, type EngineId, type EngineInfo } from '@pixelsky/protocol'
 import type { ProviderProtocol, ProviderView } from '../../../../shared/types/providers'
 import { platformModelSupportsEngine } from '../../../../shared/platform-models'
 import {
@@ -25,10 +25,6 @@ export type AuthChannel = keyof typeof AUTH_ENGINE
 
 export const isAuthChannel = (c: ChannelId): c is AuthChannel => c === 'claude' || c === 'chatgpt' || c === 'google'
 
-/**
- * 现有的「引擎 + 额度来源」→ 通道；像素星空 + 自有（命令行自己配的 Key）没有对应的通道，按自定义算（没有选中的接口）。
- * 这个自有能不能用看 selfSourceReady；新装默认不再落到它上面（account/platform.ts 的 fallbackSource）
- */
 export function channelOf(engine: EngineId, source: CreditSource): ChannelId {
   if (engine === 'dot') return 'dot'
   if (source === 'platform' || source === 'custom') return source
@@ -39,29 +35,6 @@ export function channelOf(engine: EngineId, source: CreditSource): ChannelId {
       : engine === 'antigravity'
         ? 'google'
         : 'custom'
-}
-
-/**
- * 「自有」来源能不能用：Claude Code / Codex 的自有是它们自己的登录，由引擎状态另外提示，这里算能用；
- * 像素星空的自有是命令行自己配的 Key（环境变量、~/.pixelsky-cli），模型目录（get_available_models 只列配了 Key 的）里有模型才算。
- * 目录还没读到（null）时不知道，按不能用算：不提供「改用自有」
- */
-export function selfSourceReady(engine: EngineId, catalog: Pick<EngineCatalog, 'models'> | null | undefined): boolean {
-  if (engine !== 'pixel') return true
-  return (catalog?.models?.length ?? 0) > 0
-}
-
-/**
- * 像素星空现在用的是自有、但命令行没配 Key（目录读到了、一个模型都没有）：发出去必然失败，提示条要说清楚。
- * 目录没读到或命令行没起来（没有 models）不算：那是引擎的问题，引擎状态另有提示
- */
-export function pixelSelfMissing(
-  engine: EngineId | null | undefined,
-  source: CreditSource,
-  catalog: Pick<EngineCatalog, 'models'> | null | undefined,
-): boolean {
-  const models = catalog?.models
-  return engine === 'pixel' && source === 'self' && Array.isArray(models) && models.length === 0
 }
 
 export const sourceOfChannel = (c: ChannelId): CreditSource => (c === 'platform' || c === 'custom' ? c : 'self')
@@ -94,15 +67,15 @@ export const sameTarget = (a: ModelTarget | null, b: ModelTarget | null): boolea
 /** 能跑这个协议的执行者，默认的排第一 */
 export const protocolExecutors = (p: ProviderProtocol): EngineId[] =>
   p === 'anthropic'
-    ? ['claude', 'pixel', 'omp']
+    ? ['claude', 'omp']
     : p === 'responses'
-      ? ['codex', 'pixel', 'omp']
+      ? ['codex', 'omp']
       : p === 'gemini'
         ? ['antigravity']
-        : ['pixel', 'omp']
+        : ['omp']
 
-/** 官方工具排在像素星空前面，用户自己装的 oh-my-pi 在像素星空后面 */
-const ORDER: readonly EngineId[] = ['claude', 'codex', 'pixel', 'omp', 'antigravity']
+/** 同一接口优先使用官方工具 */
+const ORDER: readonly EngineId[] = ['claude', 'codex', 'omp', 'antigravity']
 
 /** 能跑这个模型的执行者，默认的排第一；平台同时核对模型协议和线路声明的引擎能力 */
 export function executorsFor(
@@ -350,8 +323,7 @@ export function buildChannelMenu(input: MenuInput): ChannelGroupView[] {
 export const EXECUTOR_KEY = 'pixelsky.channels.executor.v1'
 export const NEW_TASK_KEY = 'pixelsky.channels.newTask.v1'
 
-const ENGINE_IDS: readonly EngineId[] = ['claude', 'codex', 'pixel', 'omp', 'antigravity', 'dot']
-const isEngine = (v: unknown): v is EngineId => typeof v === 'string' && (ENGINE_IDS as string[]).includes(v)
+const isEngine = (v: unknown): v is EngineId => typeof v === 'string' && (ENGINE_ORDER as readonly string[]).includes(v)
 
 export function parseExecutorMemory(raw: string | null): Record<string, EngineId> {
   try {

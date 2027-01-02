@@ -18,7 +18,7 @@ import type { HostContext, Runtime } from './context'
 const log = logger('approval')
 
 /** 用这套规则的引擎：Claude Code 有它自己的（.claude/settings），ChatGPT Dot 没有「始终允许」 */
-const RULE_ENGINES: readonly EngineId[] = ['codex', 'antigravity', 'pixel', 'omp']
+const RULE_ENGINES: readonly EngineId[] = ['codex', 'antigravity', 'omp']
 const MAX_COMMAND = 4000
 const MAX_RULES = 500
 

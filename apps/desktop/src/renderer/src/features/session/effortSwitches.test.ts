@@ -64,7 +64,6 @@ describe('推理强度菜单的图标条', () => {
       fast({ ultrafastAvailable: true, ...patch }).hold!.holding.text
     expect(holding({})).toBe('继续按住开启：最快的速度。订阅额度按 8 倍扣，credits 按 6 倍')
     expect(holding({ ultrafastCost: 6 })).toBe('继续按住开启：最快的速度。按 6 倍扣平台额度')
-    expect(holding({ effortEngine: 'pixel', fastHint: '上游回报：fast' })).toMatch(/^继续按住开启：请求更快的服务档位/)
     expect(fast({ ultrafastAvailable: true }).hold!.tooShort.text).toBe('要按满 0.6 秒才开启，这样不会误点')
   })
 

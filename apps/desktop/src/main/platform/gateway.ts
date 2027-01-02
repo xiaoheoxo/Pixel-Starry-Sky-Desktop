@@ -16,7 +16,7 @@ import {
   upstreamUrl,
   type Fetch,
 } from '../core/providers/upstream'
-import { stripLongContextSuffix } from './pixel-env'
+import { stripLongContextSuffix } from './pi-env'
 import { speaksPi } from '../../shared/provider-protocols'
 import { shrinkImages, trimOldImages } from './codex-images'
 import { BIG_REQUEST_BYTES } from '../account/cloud-route'
@@ -175,7 +175,7 @@ export function reservationConflict(status: number, text: string): boolean {
 export interface GatewaySession {
   secret: string
   recordId: string
-  /** 像素星空子智能体单独走的站点（设置 › 子智能体）：这把密钥的请求按它选上游，其余照会话记录 */
+  /** oh-my-pi 子智能体单独走的站点（设置 › 子智能体）：这把密钥的请求按它选上游，其余照会话记录 */
   target?: SubagentTarget
 }
 
@@ -298,7 +298,7 @@ export function platformGateway(options: {
      * 上游只回「Upstream request failed」或一直不回，用户看不出是图片太大、「继续」会重发同样内容
      */
     const sizeNote = (): string | null => {
-      if (!responses || pixel || requestBytes < BIG_REQUEST_BYTES) return null
+      if (!responses || pi || requestBytes < BIG_REQUEST_BYTES) return null
       const mb = (n: number) => (n / 1024 / 1024).toFixed(1)
       return `这次请求 ${mb(requestBytes)} MB${imageBytes >= 1024 * 1024 ? `，其中图片约 ${mb(imageBytes)} MB` : ''}`
     }
@@ -355,15 +355,15 @@ export function platformGateway(options: {
         .writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
         .end(responsesFailed('context_length_exceeded', message))
     }
-    /** 像素星空的会话（Pi 会按错误原文重试；余额错误、中途断开要按它的规则回） */
-    let pixel = false
+    /** oh-my-pi 的会话（Pi 会按错误原文重试；余额错误、中途断开要按它的规则回） */
+    let pi = false
     /** 上游报余额不足时说是谁（平台 / 自定义接口「名字」），detail 里的 Key 去掉 */
     let balanceWhere = '平台'
     let redactDetail = (text: string): string => text
     /** usageKey：Messages 请求的「线路或接口 + 模型」，转发时按它校正缓存用量的口径；计数接口、Responses 不传 */
     const pipe = async (upstream: Response, usageKey: string | null = null): Promise<void> => {
       // 像素星空：余额不足 / 额度用完常以 403 / 429 回来（Sub2api），改成 402 加说明：界面按余额提示，Pi 不按 429 重试
-      if (pixel && BALANCE_STATUSES.has(upstream.status)) {
+      if (pi && BALANCE_STATUSES.has(upstream.status)) {
         const text = await upstream.text()
         const kind = balanceProblem(text)
         if (kind) {
@@ -379,7 +379,7 @@ export function platformGateway(options: {
         upstream = new Response(text, { status: upstream.status, headers: upstream.headers })
       }
       // Responses 线路只有 Codex 和像素星空；像素星空（Pi）认 413，自己压缩重试
-      if (responses && !pixel && upstream.status === 413) {
+      if (responses && !pi && upstream.status === 413) {
         const text = await upstream.text()
         log.warn('上游说请求太大', { ...trace(), upstreamStatus: 413, detail: redactDetail(upstreamMessage(text)) })
         codexTooLarge('Upstream rejected the request as too large: compact the conversation')
@@ -416,14 +416,14 @@ export function platformGateway(options: {
       // SSE 只按完整事件转发：上游中途断开时能接一个错误事件收尾，而不是掐断连接。Messages 一直这样；
       // Responses / Chat 只对像素星空（掐断的话 Pi 报 terminated、按它的规则重试三次）。Codex 遇到 response.failed 怎么处理没验证过，照旧
       // Gemini 原样转发（agy 自己处理断流），不按 Messages 的事件规则补错误事件
-      const sse = !gemini && output['Content-Type'].includes('text/event-stream') && (pixel || (!responses && !chat))
+      const sse = !gemini && output['Content-Type'].includes('text/event-stream') && (pi || (!responses && !chat))
       // Gemini 流只按完整事件转发、整理成标准格式（normalizeGeminiSse），其余原样
       const geminiSse = !!gemini && upstream.ok && output['Content-Type'].includes('text/event-stream')
       const protocol = responses ? 'responses' : chat ? 'chat' : 'messages'
       const failEvent = (): string => (responses ? responsesFailed() : chat ? chatFailed : midStreamError)
       // 像素星空：上游正常结束却没有收尾事件（云端的 Responses 中途断开就是这样）时也补一个错误事件，
       // 不然 Pi 报「stream ended before …」又去重试
-      let terminal = !(pixel && sse && upstream.ok)
+      let terminal = !(pi && sse && upstream.ok)
       // 非流式的成功响应（Claude Code 流式失败后会改用非流式再试）整个收齐再校正用量，响应体不大
       const rewriter = usageKey === null ? null : usageFix.request(usageKey)
       const whole = rewriter !== null && !sse && upstream.ok && output['Content-Type'].includes('json')
@@ -513,7 +513,7 @@ export function platformGateway(options: {
     }
     const passthrough = (): Record<string, string> => {
       const out: Record<string, string> = {}
-      // 引擎自己的 User-Agent 都带上（Codex 的 codex_cli_rs/…、像素星空引擎的）：不带的话上游看到的是网关的默认 UA，
+      // 引擎自己的 User-Agent 都带上（Codex 的 codex_cli_rs/…、oh-my-pi的）：不带的话上游看到的是网关的默认 UA，
       // 中转按 UA 认客户端、排查日志都对不上
       for (const name of chat
         ? ['user-agent']
@@ -576,7 +576,7 @@ export function platformGateway(options: {
         body = JSON.stringify({ ...parsed, model: small ?? current })
       }
       if (!responses && !chat && !countTokens && options.rewrite) body = await options.rewrite(body, async () => ids)
-      if (pixel) body = withoutLongContextSuffix(body)
+      if (pi) body = withoutLongContextSuffix(body)
       tap = startTap(record, body, requested)
       const headers = providerHeaders(p, {
         'content-type': 'application/json',
@@ -839,7 +839,7 @@ export function platformGateway(options: {
         fail(403, '线路协议与当前引擎不兼容')
         return
       }
-      pixel = speaksPi(record.engine)
+      pi = speaksPi(record.engine)
       if (provider) {
         const p = provider
         balanceWhere = `自定义接口「${p.name}」`
@@ -954,7 +954,7 @@ export function platformGateway(options: {
       for (const [name, value] of Object.entries(passthrough())) headers.set(name, value)
       if (!responses && options.rewrite)
         body = await options.rewrite(body, () => options.routeModels?.(platform.groupId) ?? Promise.resolve([]))
-      if (pixel) body = withoutLongContextSuffix(body)
+      if (pi) body = withoutLongContextSuffix(body)
       // DeepSeek 这类线路没有 Claude 模型：Claude Code 请求的 claude-* 换成线路里的模型（haiku 后台请求换小模型）
       if (!responses && options.routeModels) {
         const sent = JSON.parse(body) as { model?: unknown }

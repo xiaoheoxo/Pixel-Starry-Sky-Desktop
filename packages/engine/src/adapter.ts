@@ -133,7 +133,7 @@ export interface EngineSession {
   /** 改模型 / 强度 / 权限 / 开关：进程在跑就实时生效，否则下次启动时生效 */
   update(patch: Partial<SessionSettings>, strict?: boolean): Promise<void>
   /**
-   * 这个进程换不到这个模型、要换一个进程（接上原对话）才行：像素星空经网关时，启动时只注册了当时的模型
+   * 这个进程换不到这个模型、要换一个进程（接上原对话）才行：oh-my-pi 经网关时，启动时只注册了当时的模型
    * （云端线路只有会话的模型，自定义 API 是接口当时的模型）。宿主派发前据此换进程，运行中换模型时不当作已生效
    */
   restartsForModel?(model: string | null): boolean
@@ -343,7 +343,7 @@ export interface EngineAdapter {
     'model' | 'used' | 'window' | 'input' | 'cacheRead' | 'cacheWrite' | 'output'
   > | null>
   /**
-   * 终端模式按位置补轮次（Antigravity 的回放没有稳定 id §12.7；Pixel 沿 parentId §12.8）：切到终端时记下记录里的位置，
+   * 终端模式按位置补轮次（Antigravity 的回放没有稳定 id §12.7；oh-my-pi 沿 parentId §12.8）：切到终端时记下记录里的位置，
    * 切回时从那往后取。fresh：会话是这次切换时新建的（还是空的）。tuiMark 读不到返回 null；
    * newerSinceMark 对不上（终端里 /rewind、/clear、/tree 过）或读不到返回 null。有这一对时宿主不再用 newerNativeTurns 按 id 找
    */

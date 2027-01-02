@@ -39,7 +39,7 @@ describe('管理配置与凭据', () => {
     await service.check(other.id, project)
     const program = vi.spyOn(checks, 'program')
     rmSync(command)
-    for (const engine of ['codex', 'pixel'] as const) expect(service.launch(project, engine).pathDirs).toEqual([])
+    for (const engine of ['codex', 'omp'] as const) expect(service.launch(project, engine).pathDirs).toEqual([])
     expect(program).not.toHaveBeenCalled()
     const missing = service.launch(project)
     expect(program).toHaveBeenCalledTimes(2)
@@ -107,7 +107,7 @@ describe('管理配置与凭据', () => {
     expect(entry.engines).not.toContain('codex')
     expect(() => service.upsert({ ...entry, engines: ['codex'] })).toThrow('Codex')
   })
-  it('MCP 名字只差符号（Pixel 命令行会当成同一个）：保存时拦下；不同项目的不算', () => {
+  it('MCP 名字只差符号：保存时拦下；不同项目的不算', () => {
     const mcp = { type: 'stdio' as const, command: process.execPath, args: [] }
     for (const dir of ['a', 'b']) mkdirSync(join(root, dir))
     service.upsert({ kind: 'mcp', name: 'alpha.beta', scope: global, mcp })
@@ -156,17 +156,17 @@ describe('管理配置与凭据', () => {
   it('像素星空：MCP 写进会话临时文件（含凭据，结束删掉），技能给目录，别的引擎的不带', () => {
     service.upsert({
       kind: 'mcp',
-      name: 'pixel.tools',
+      name: 'omp.tools',
       scope: global,
-      engines: ['pixel'],
-      mcp: { type: 'stdio', command: process.execPath, args: ['--version'], env: { TOKEN: 'private-pixel' } },
+      engines: ['omp'],
+      mcp: { type: 'stdio', command: process.execPath, args: ['--version'], env: { TOKEN: 'private-omp' } },
     })
     service.upsert({
       kind: 'skill',
-      name: 'pixel-skill',
+      name: 'omp-skill',
       scope: global,
-      engines: ['pixel', 'codex'],
-      text: '---\nname: pixel-skill\ndescription: test\n---\nRead project files.',
+      engines: ['omp', 'codex'],
+      text: '---\nname: omp-skill\ndescription: test\n---\nRead project files.',
     })
     service.upsert({
       kind: 'mcp',
@@ -174,13 +174,13 @@ describe('管理配置与凭据', () => {
       scope: global,
       mcp: { type: 'http', url: 'https://example.com/mcp' },
     })
-    const px = service.launch(project, 'pixel')
+    const px = service.launch(project, 'omp')
     expect(px.pluginDirs).toEqual([])
     expect(px.skillRoots).toHaveLength(1)
     expect(existsSync(join(px.skillRoots![0], 'SKILL.md'))).toBe(true)
     const file = JSON.parse(readFileSync(px.mcpFile!, 'utf8'))
-    expect(Object.keys(file.mcpServers)).toEqual(['pixel.tools'])
-    expect(file.mcpServers['pixel.tools']).toMatchObject({ type: 'stdio', env: { TOKEN: 'private-pixel' } })
+    expect(Object.keys(file.mcpServers)).toEqual(['omp.tools'])
+    expect(file.mcpServers['omp.tools']).toMatchObject({ type: 'stdio', env: { TOKEN: 'private-omp' } })
     expect(service.launch(project, 'codex').skillRoots).toEqual(px.skillRoots)
     px.dispose?.()
     expect(existsSync(px.mcpFile!)).toBe(false)
@@ -205,7 +205,7 @@ describe('管理配置与凭据', () => {
     expect(Object.keys(JSON.parse(readFileSync(launch.mcpFile!, 'utf8')).mcpServers)).toEqual(['omp-tools'])
     expect(launch.skillRoots).toHaveLength(1)
     expect(launch.key).not.toBe(service.launch(project, 'omp').key)
-    expect(service.launch(project, 'pixel').mcpFile).toBeUndefined()
+    expect(service.launch(project, 'claude').mcpFile).toBeUndefined()
   })
   it('Antigravity 只拿勾了它的 MCP，转成会话参数列表；应用自己的标 own；技能不给', () => {
     service.upsert({
@@ -305,10 +305,10 @@ describe('管理配置与凭据', () => {
     expect(r.failed.map(f => f.name)).toEqual(['missing'])
     const entries = service.state(null).entries.filter(e => e.origin === 'managed')
     const gh2 = entries.find(e => e.name === 'gh-2')!
-    expect(gh2.engines).toEqual(['claude', 'codex', 'pixel', 'omp', 'antigravity'])
+    expect(gh2.engines).toEqual(['claude', 'codex', 'omp', 'antigravity'])
     expect(gh2.description).toBe('从 Cursor 导入')
     expect(entries.some(e => e.name === 'brave-search')).toBe(true)
-    const launch = service.launch(project, 'pixel')
+    const launch = service.launch(project, 'omp')
     expect(JSON.parse(readFileSync(launch.mcpFile!, 'utf8')).mcpServers['gh-2'].env).toEqual({
       GITHUB_TOKEN: 'ghp_real',
     })
@@ -319,12 +319,7 @@ describe('管理配置与凭据', () => {
       { name: 'Claude Code', own: 'claude' },
     )
     expect(fromClaude.imported).toBe(1)
-    expect(service.state(null).entries.find(e => e.name === 'cc')!.engines).toEqual([
-      'codex',
-      'pixel',
-      'omp',
-      'antigravity',
-    ])
+    expect(service.state(null).entries.find(e => e.name === 'cc')!.engines).toEqual(['codex', 'omp', 'antigravity'])
   })
   it('从 Claude Code 导入：只给别的引擎，不因为和原生的同名而改名', async () => {
     mkdirSync(join(root, 'native'), { recursive: true })
@@ -342,7 +337,6 @@ describe('管理配置与凭据', () => {
     expect(r).toEqual({ imported: 1, failed: [] })
     expect(service.state(null).entries.find(e => e.origin === 'managed' && e.name === 'cc')?.engines).toEqual([
       'codex',
-      'pixel',
       'omp',
       'antigravity',
     ])
@@ -588,8 +582,8 @@ describe('管理配置与凭据', () => {
     writeFileSync(join(src, 'commands/run.md'), '运行一下')
     const e = await service.import({ kind: 'plugin', source: 'local', location: src, scope: global })
     expect(service.launch(project).pluginDirs).toEqual([e.path])
-    // 插件附带的技能 Codex / 像素星空也拿得到（只给 SKILL.md 技能目录，Claude 专有的 commands 不给）
-    for (const engine of ['codex', 'pixel'] as const) {
+    // 插件附带的技能 Codex / oh-my-pi也拿得到（只给 SKILL.md 技能目录，Claude 专有的 commands 不给）
+    for (const engine of ['codex', 'omp'] as const) {
       const launch = service.launch(project, engine)
       expect(launch.pluginDirs).toEqual([])
       expect(launch.skillRoots).toHaveLength(1)

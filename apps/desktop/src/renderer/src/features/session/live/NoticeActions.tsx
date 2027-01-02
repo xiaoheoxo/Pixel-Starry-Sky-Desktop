@@ -9,8 +9,6 @@ import { isDemo } from '@/data'
 import { useSettings } from '@/features/settings/SettingsProvider'
 import { requestLogFocus } from '@/features/logs/focus'
 import { requestFeedback } from '@/features/feedback/focus'
-import { useEngineCatalog } from '@/features/engine/catalog'
-import { selfSourceReady } from '@/features/model-channels/channelModel'
 import { openAuthDialog } from '@/features/model-channels/authDialogStore'
 import { accountName, switchAccount, useAccounts } from '@/features/model-channels/accountsStore'
 import { actionsFor, classifyError, isRateLimited, loginActions, noticeActions, type LoginAction } from './errorKind'
@@ -70,8 +68,6 @@ export function NoticeActions({
 }) {
   useI18n()
   const settings = useSettings()
-  // 像素星空没配自己的 Key 时不给「改用自有」（channelModel.ts selfSourceReady）
-  const catalog = useEngineCatalog(record.engine)
   const kind = classifyError(text, error)
   const ownAuth = kind === 'auth' && !record.platform && !record.provider
   const accountEngine = ownAuth && (record.engine === 'claude' || record.engine === 'codex') ? record.engine : undefined
@@ -81,7 +77,6 @@ export function NoticeActions({
   const actions = noticeActions(kind, record, record.engine, {
     retry,
     compact,
-    selfReady: selfSourceReady(record.engine, catalog),
     rateLimited,
   })
   // 登录好 / 换好账号后重发失败的那条（和「重试」一样）

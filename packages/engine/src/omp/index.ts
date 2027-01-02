@@ -1,4 +1,4 @@
-// oh-my-pi（omp，用户自己装的引擎，docs/omp-engine.md）：协议和 Pi 同源，会话复用 PixelSession（flavor: 'omp'）
+// oh-my-pi（omp，用户自己装的引擎，docs/omp-engine.md）：协议和 Pi 同源，会话复用 OmpSession
 import { existsSync, mkdtempSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -28,15 +28,15 @@ import type {
   TuiLaunch,
 } from '../adapter'
 import type { ListOptions, NativeRead, NativeSessionList, NewerTurns, ReadOptions } from '../native/types'
-import { markOfFile, readSinceMark } from '../pixel/tui'
+import { markOfFile, readSinceMark } from '../pi/tui'
 import { engineEnv, systemProxyEnv } from '../env'
 import { crashReason, outputTail, pathValue, removeTree, run, runStream, startupReason } from '../exec'
 import { engineBase } from '../registry'
-import { pixelCatalog } from '../pixel/catalog'
-import { PixelProcess, object, string } from '../pixel/process'
-import { PixelSession, negotiateOmp, ompStartupHint, type PixelLaunchOptions } from '../pixel/session'
-import { transcriptItems } from '../pixel/transcript'
-import { sessionFileUsage } from '../pixel/agents'
+import { piCatalog } from '../pi/catalog'
+import { PiProcess, object, string } from '../pi/process'
+import { OmpSession, negotiateOmp, ompStartupHint, type OmpLaunchOptions } from '../pi/session'
+import { transcriptItems } from '../pi/transcript'
+import { sessionFileUsage } from '../pi/agents'
 import { ompAgentFile, ompRunsFromSession } from './agents'
 import { ompAnchor } from './branch'
 import { customOmp, discoverOmp, ompInstaller } from './discover'
@@ -46,7 +46,7 @@ import { ompApproval, ompLaunch, ompTuiArgs, reservedOmpArg } from './launch'
 import { ompOverlayText, writeOmpOverlay } from './overlay'
 import { writeOmpPlan } from './plan-ext'
 import { OMP_SIDE_TOOLS, ompSideQuestion } from './side'
-import { sideUserArgs } from '../pixel/side'
+import { sideUserArgs } from '../pi/side'
 import { cleanOmpPlugins, writeOmpPlugin } from './plugin-dir'
 import { writeOmpSubagents } from './subagent-ext'
 import { writeOmpTools } from './tools-ext'
@@ -58,9 +58,9 @@ export interface OmpAdapterOptions {
   env?: NodeJS.ProcessEnv
   extraEnv?: () => Record<string, string>
   systemProxy?: () => string | null
-  /** 平台 / 自定义 API 会话的网关环境（platform.ts sessionEnv，同像素星空引擎） */
+  /** 平台 / 自定义 API 会话的网关环境（platform.ts sessionEnv） */
   sessionEnv?: (record: SessionRecord) => NodeJS.ProcessEnv
-  launchOptions?: () => Pick<PixelLaunchOptions, 'args' | 'contextWindows' | 'autoCompactPct' | 'autoCompactTokens'>
+  launchOptions?: () => Pick<OmpLaunchOptions, 'args' | 'contextWindows' | 'autoCompactPct' | 'autoCompactTokens'>
   /** 应用数据目录：网关扩展写在 <dataDir>/omp/ 下；没给时用临时目录 */
   dataDir?: string
   /** 测试里直接给启动方式（不查找、不跑 --version） */
@@ -74,7 +74,7 @@ export class OmpAdapter implements EngineAdapter {
   private extensionFile: string | null = null
   private dir: string | null = null
   /** 各对话最近创建的会话对象（按会话记录 id）：旁聊优先在它的进程里用 btw 问 */
-  private readonly live = new Map<string, PixelSession>()
+  private readonly live = new Map<string, OmpSession>()
   constructor(private readonly opts: OmpAdapterOptions = {}) {}
 
   private env(): NodeJS.ProcessEnv {
@@ -144,14 +144,14 @@ export class OmpAdapter implements EngineAdapter {
     return { ok: r.ok, output: outputTail(r), version: null }
   }
 
-  /** 模型目录：起一个临时 RPC 进程问 get_available_models（不发消息、不花钱），结果缓存（同像素星空引擎） */
+  /** 模型目录：起一个临时 RPC 进程问 get_available_models（不发消息、不花钱），结果缓存 */
   async catalog(force = false): Promise<EngineCatalog> {
     const info = await this.info(force)
     if (this.catalogCache && !force) return this.catalogCache
     const empty: EngineCatalog = { outputStyles: [], currentOutputStyle: null }
     if (!this.cached?.launcher || info.status !== 'ready') return empty
     try {
-      this.catalogCache = await this.probe(async proc => (await pixelCatalog(proc, true)).catalog)
+      this.catalogCache = await this.probe(piCatalog)
       delete info.launchError
       return this.catalogCache
     } catch (error) {
@@ -161,11 +161,11 @@ export class OmpAdapter implements EngineAdapter {
   }
 
   /** 起一个临时 RPC 进程问点东西（不发消息），问完关掉；顺便记下 omp 的会话目录 */
-  private async probe<T>(ask: (proc: PixelProcess) => Promise<T>): Promise<T> {
+  private async probe<T>(ask: (proc: PiProcess) => Promise<T>): Promise<T> {
     const launcher = this.launcher()
     const cwd = mkdtempSync(join(tmpdir(), 'pixelsky-omp-catalog-'))
     let tail = ''
-    const proc = new PixelProcess(
+    const proc = new PiProcess(
       launcher,
       ['--mode', 'rpc', '--approval-mode', 'always-ask', ...(this.opts.launchOptions?.().args ?? [])],
       cwd,
@@ -293,11 +293,9 @@ export class OmpAdapter implements EngineAdapter {
     return env
   }
 
-  private launchOptions(record: SessionRecord, autoVisuals = true): PixelLaunchOptions {
+  private launchOptions(record: SessionRecord, autoVisuals = true): OmpLaunchOptions {
     return {
       ...(this.opts.launchOptions?.() ?? {}),
-      flavor: 'omp',
-      launch: ompLaunch,
       ...(viaGateway(record) ? { extensionFile: this.gatewayFile() } : {}),
       configFile: (settings, isolated, pick) => {
         const o = this.opts.launchOptions?.()
@@ -371,7 +369,7 @@ export class OmpAdapter implements EngineAdapter {
   createSession(ctx: SessionContext): EngineSession {
     const launcher = this.launcher()
     const record = ctx.record()
-    const session = new PixelSession(
+    const session = new OmpSession(
       launcher,
       this.sessionEnvironment(record),
       ctx,

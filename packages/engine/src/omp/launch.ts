@@ -7,7 +7,7 @@ import {
   type SessionRecord,
   type SessionSettings,
 } from '@pixelsky/protocol'
-import { piThinkingLevel } from '../pixel/catalog'
+import { piThinkingLevel } from '../pi/catalog'
 import { OMP_PLAN_ENV, OMP_PLAN_RETURN_ENV } from './plan-ext'
 import {
   OMP_SUBAGENTS_ENV,
@@ -20,12 +20,11 @@ import { OMP_TOOLS_ENV } from './tools-ext'
 import {
   GATEWAY_ENV,
   GATEWAY_PROVIDER,
-  INFERRED_ENV,
-  PIXEL_MODES,
+  PI_MODES,
   PROVIDERS_ENV,
-  applyPixelModels,
-  type PixelLaunchOptions,
-} from '../pixel/session'
+  applyPiModels,
+  type OmpLaunchOptions,
+} from '../pi/session'
 
 /**
  * 我们的权限档 → omp 的 --approval-mode（它默认 yolo，所以一定要传）。
@@ -41,7 +40,7 @@ export const OMP_MODES: Record<PermissionMode, string> = {
 
 /**
  * 这个进程用的 --approval-mode。计划档按批准后回到的档（批准后这一轮接着做，不换进程），但最多「自动改文件」：
- * 计划阶段的只读全靠扩展拦，不能让 yolo 兜底；回到「完全放行」的，这一轮做完换进程（PixelSession.syncMode）。
+ * 计划阶段的只读全靠扩展拦，不能让 yolo 兜底；回到「完全放行」的，这一轮做完换进程（OmpSession.syncMode）。
  * 手机上批准会把「完全放行」降成「自动改文件」（mobile ops），也就和进程一致了
  */
 export function ompApproval(permissionMode: PermissionMode, planReturn?: SessionSettings['planReturn']): string {
@@ -67,7 +66,7 @@ export function reservedOmpArg(args: readonly string[]): string | null {
 }
 
 /**
- * 和 pixelLaunch 同一个签名（PixelSession 的 options.launch）。用户自己的配置、技能、MCP、扩展都照 omp 自己的走，
+ * 用户自己的配置、技能、MCP、扩展都照 omp 自己的走，
  * 我们加桌面端管理的扩展（§12.3）和权限档（隔离的会话 ext.strictMcp 另外停掉用户级的来源，overlay.ts）；经网关（平台线路 / 自定义 API）时 -e 加载我们的网关扩展，从环境变量注册 "pixelsky" 提供方
  */
 export function ompLaunch(
@@ -75,7 +74,7 @@ export function ompLaunch(
   record: SessionRecord,
   permissionMode: PermissionMode,
   ext: ExtensionLaunch | undefined,
-  options: PixelLaunchOptions,
+  options: OmpLaunchOptions,
 ): { args: string[]; env: NodeJS.ProcessEnv; cleanup?: () => void } {
   const env: NodeJS.ProcessEnv = { ...base, ...ext?.env }
   if (ext?.pathDirs.length) {
@@ -84,10 +83,8 @@ export function ompLaunch(
   }
   const args = ['--approval-mode', ompApproval(permissionMode, record.planReturn)]
   // 没走网关：不动它的提供方（用户环境里的 *_BASE_URL 由 omp 自己处理）
-  if (env[GATEWAY_ENV.baseUrl]?.trim()) applyPixelModels(env, record, options.contextWindows)
+  if (env[GATEWAY_ENV.baseUrl]?.trim()) applyPiModels(env, record, options.contextWindows)
   else delete env[PROVIDERS_ENV]
-  // 猜的字段是给像素星空命令行按 Pi 内置表补全用的，omp 的扩展不读
-  delete env[INFERRED_ENV]
   const gateway = !!env[PROVIDERS_ENV] && !!options.extensionFile
   if (gateway) args.push('-e', options.extensionFile!)
   // 我们的计划扩展总是加载（omp 自带的在 RPC 里进不去）：计划档时打开、批准后报回到的档；不在计划档时只把
@@ -95,7 +92,7 @@ export function ompLaunch(
   if (options.planFile) args.push('-e', options.planFile)
   if (permissionMode === 'plan') {
     env[OMP_PLAN_ENV] = '1'
-    env[OMP_PLAN_RETURN_ENV] = PIXEL_MODES[record.planReturn ?? 'ask']
+    env[OMP_PLAN_RETURN_ENV] = PI_MODES[record.planReturn ?? 'ask']
   } else {
     delete env[OMP_PLAN_ENV]
     delete env[OMP_PLAN_RETURN_ENV]

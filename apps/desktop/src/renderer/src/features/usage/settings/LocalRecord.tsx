@@ -29,8 +29,8 @@ export function sessionTitle(r: UsageRecord) {
 }
 
 // 旧记录只有线路和账号，不根据当前登录状态补写历史数据。
-function localProvider(r: UsageRecord): { brand: string; icon?: EngineId } {
-  if (r.route === 'pixelsky') return { brand: tr('modelChannels.short.platform'), icon: 'pixel' }
+function localProvider(r: UsageRecord): { brand: string; icon?: EngineId | 'platform' } {
+  if (r.route === 'pixelsky') return { brand: tr('modelChannels.short.platform'), icon: 'platform' }
   if (r.route === 'cli') {
     if (r.engine === 'codex' || r.engine === 'dot') return { brand: 'OpenAI', icon: 'codex' }
     if (r.engine === 'claude') return { brand: 'Anthropic', icon: 'claude' }

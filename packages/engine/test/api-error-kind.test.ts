@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ERROR_PHRASE, classifyErrorText, type EngineEvent, type Item, type NoticeErrorKind } from '@pixelsky/protocol'
 import { ERROR_TEXT, apiNoticeError, friendlyApiError } from '../src/claude/apiError'
 import { ClaudeTranslator } from '../src/claude/translate'
-import { textError } from '../src/pixel/translate'
+import { textError } from '../src/pi/translate'
 import { turnNoticeError } from '../src/codex/session'
 
 describe('服务出错的标题带 HTTP 状态码', () => {
@@ -142,7 +142,7 @@ describe('报错提示的结构化信息（notice.error）', () => {
   })
 })
 
-describe('Codex / Pixel 的报错归类', () => {
+describe('Codex / oh-my-pi 的报错归类', () => {
   // 真实协议的 codexErrorInfo 是 camelCase（codex-cli 0.163.0 的 schema）：字符串，或 { 类型名: { httpStatusCode } }
   it('Codex：codexErrorInfo 的类型名当代码，HTTP 状态码取出来', () => {
     const kindOf = (codexErrorInfo: unknown) => turnNoticeError({ message: 'x', codexErrorInfo }, 'x')?.kind
@@ -192,7 +192,7 @@ describe('Codex / Pixel 的报错归类', () => {
     })
   })
 
-  it('Pixel：只有原文，认状态码和上下文超限', () => {
+  it('oh-my-pi：只有原文，认状态码和上下文超限', () => {
     expect(textError('429 {"type":"error","error":{"type":"rate_limit_error"}}')).toEqual({ kind: 'busy', status: 429 })
     expect(textError('Prompt is too long: 250000 tokens > 200000 maximum')?.kind).toBe('overflow')
     expect(textError('Request failed after retries')).toBeUndefined()

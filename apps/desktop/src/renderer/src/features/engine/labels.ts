@@ -62,12 +62,6 @@ export function effortLook(effort: Effort | null, efforts: readonly Effort[], en
 
 /** Fast 模式开不了的原因（CLI 的 fast_mode_disabled_reason） */
 const FAST_BLOCKED: Record<string, string> = {
-  get pixel_speed_old_cli() {
-    return tr('speed.pixelOldCli')
-  },
-  get pixel_speed_unavailable() {
-    return tr('speed.pixelUnavailable')
-  },
   get omp_fast_unavailable() {
     return tr('speed.ompUnavailable')
   },
@@ -285,18 +279,6 @@ export const SELF_MODELS: Record<EngineId, Array<{ value: string | null; label: 
       },
       get hint() {
         return tr('engine.labels.useAntigravitySettings')
-      },
-    },
-  ],
-  // 像素星空：模型来自命令行报上来的目录（catalog.models），没有写死的别名
-  pixel: [
-    {
-      value: null,
-      get label() {
-        return tr('engine.labels.default')
-      },
-      get hint() {
-        return tr('engine.pixel.useSettings')
       },
     },
   ],

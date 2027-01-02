@@ -22,11 +22,11 @@ afterEach(async () => {
 
 /** 终端里改的设置按 changed 给 */
 class FakeTui implements EngineAdapter {
-  readonly engine = 'pixel' as const
+  readonly engine = 'omp' as const
   changed: SettingsChange | null = {}
   asked: { model: string | null; effort: string | null }[] = []
   async info(): Promise<EngineInfo> {
-    return { ...ENGINES.pixel, status: 'ready', version: '0', path: null, message: null }
+    return { ...ENGINES.omp, status: 'ready', version: '0', path: null, message: null }
   }
   createSession(): EngineSession {
     throw new Error('不用界面进程')
@@ -68,9 +68,10 @@ class FakeTui implements EngineAdapter {
 describe('终端模式里改的模型、强度', () => {
   it('切回之前就跟着变；改回来跟着回去；读不到不动；切回后不再看', async () => {
     const fake = new FakeTui()
-    const host = new EngineHost({ dataDir: join(root, 'data'), adapters: { pixel: fake }, emit: () => {} })
+    const host = new EngineHost({ dataDir: join(root, 'data'), adapters: { omp: fake }, emit: () => {} })
     hosts.push(host)
-    const rec = host.createSession({ projectId: host.addProject(root).id, engine: 'pixel', model: null, effort: null })
+    const rec = host.createSession({ projectId: host.addProject(root).id, engine: 'omp', model: null, effort: null })
+    rec.engineSessionId = 's.jsonl'
     await host.update(rec.id, { model: 'alpha' })
     await host.prepareTui(rec.id)
     const tick = () =>
@@ -139,16 +140,17 @@ describe('终端模式里改的模型、强度', () => {
     let runsEvents = 0
     const host = new EngineHost({
       dataDir: join(root, 'data'),
-      adapters: { pixel: fake },
+      adapters: { omp: fake },
       emit: e => void (e.kind === 'session' && e.event.type === 'runs' && runsEvents++),
     })
     hosts.push(host)
     const rec = host.createSession({
       projectId: host.addProject(root).id,
-      engine: 'pixel',
+      engine: 'omp',
       model: 'alpha',
       effort: null,
     })
+    rec.engineSessionId = 's.jsonl'
     await host.prepareTui(rec.id)
     const tick = () =>
       (host as unknown as { m: { native: { tuiRunsTick(id: string): Promise<void> } } }).m.native.tuiRunsTick(rec.id)

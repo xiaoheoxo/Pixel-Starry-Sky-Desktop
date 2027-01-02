@@ -42,11 +42,11 @@ import type {
   SessionRecord,
 } from '@pixelsky/protocol'
 import {
+  ENGINE_ORDER,
   contextCount,
   cutItem,
   isQuietWarning,
   parseSessionSubagent,
-  parseSubagentOverrides,
   withBodies,
 } from '@pixelsky/protocol'
 import { messageInput, type QueueFile } from './queue'
@@ -313,6 +313,12 @@ export class Store {
 
   loadSettings(): EngineSettingsFile {
     const data = readJson<Partial<EngineSettingsFile>>(join(this.dir, 'engine-settings.json'))
+    const defaults = { ...DEFAULT_SETTINGS.defaults, ...data?.defaults }
+    if (!ENGINE_ORDER.includes(defaults.engine)) Object.assign(defaults, DEFAULT_SETTINGS.defaults)
+    // 旧的命令、密钥和启动设置不能流入新引擎。options 的云端窗口由 HostSettings 合并。
+    for (const settings of [data?.paths, data?.env, data?.compactModels, data?.engineDefaults]) {
+      if (settings && typeof settings === 'object' && 'pixel' in settings) delete settings.pixel
+    }
     let maxRetries: number | null = null
     try {
       maxRetries = retryLimit(data?.maxRetries ?? null)
@@ -329,7 +335,7 @@ export class Store {
       ...(data?.autoVisuals === false ? { autoVisuals: false } : {}),
       maxRetries,
       idleReleaseMinutes: idleRelease,
-      defaults: { ...DEFAULT_SETTINGS.defaults, ...(data?.defaults ?? {}) },
+      defaults,
       paths: { ...(data?.paths ?? {}) },
       env: { ...(data?.env ?? {}) },
       compactModels: { ...(data?.compactModels ?? {}) },
@@ -360,9 +366,21 @@ export class Store {
       const rec = readJson<SessionRecord>(join(this.dir, 'sessions', name, 'record.json'))
       // 旧版本保存的记录没有 ultracode 字段
       if (rec && rec.id === name) {
+        if (rec.engineSessions && 'pixel' in rec.engineSessions) delete rec.engineSessions.pixel
+        if ('subagentOverrides' in rec) delete rec.subagentOverrides
+        // 旧版内置 Pi 已下线。只交接本地聊天记录，不能把旧 CLI 的会话 id、权限或待执行操作交给 oh-my-pi。
+        if ((rec.engine as string) === 'pixel') {
+          rec.engine = 'omp'
+          rec.engineSessionId = null
+          rec.engineSessions = { ...rec.engineSessions, omp: { id: null, seen: null } }
+          rec.pendingFork = rec.pendingRewind = rec.tui = null
+          rec.permissionMode = 'ask'
+          rec.planReturn = null
+          rec.fast = rec.ultrafast = rec.ultracode = false
+        }
+        if (rec.nextEngine && !ENGINE_ORDER.includes(rec.nextEngine)) rec.nextEngine = null
         out.push({
           ...rec,
-          ...(rec.subagentOverrides ? { subagentOverrides: parseSubagentOverrides(rec.subagentOverrides) } : {}),
           ...(rec.subagent ? { subagent: parseSessionSubagent(rec.subagent) } : {}),
           bottomedAt:
             typeof rec.bottomedAt === 'number' && Number.isFinite(rec.bottomedAt) && rec.bottomedAt > 0
@@ -430,7 +448,11 @@ export class Store {
             channelPrompt: item.channelPrompt,
             attachments: item.attachments,
             files: item.files,
-            settings: item.settings,
+            // 旧队列沿用 Pi 兼容的执行器。和其他重启后恢复的消息一样，等待用户手动继续。
+            settings:
+              (item.settings?.engine as string | undefined) === 'pixel'
+                ? { ...item.settings, engine: 'omp' }
+                : item.settings,
           },
           record,
           () => item.id,

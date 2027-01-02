@@ -134,8 +134,8 @@ describe('searchChannels', () => {
     [
       g('platform', [
         row('platform', 'claude-opus-5-5'),
-        row('platform', 'gpt-6-sol', { candidates: ['codex', 'pixel'] }),
-        row('platform', 'gpt-6-luna', { candidates: ['codex', 'pixel'] }),
+        row('platform', 'gpt-6-sol', { candidates: ['codex', 'omp'] }),
+        row('platform', 'gpt-6-luna', { candidates: ['codex', 'omp'] }),
       ]),
       g('claude', [row('claude', 'opus'), row('claude', 'haiku')]),
       g('chatgpt', [], { kind: 'auth' }),

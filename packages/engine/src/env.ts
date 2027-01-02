@@ -24,7 +24,7 @@ const NO_PROXY_KEY = /^no_proxy$/i
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1']
 
 /**
- * 系统开着代理（Windows / macOS 的「系统代理」）时补给引擎的代理变量：Claude Code、Codex、像素星空引擎都只认
+ * 系统开着代理（Windows / macOS 的「系统代理」）时补给引擎的代理变量：Claude Code、Codex、oh-my-pi都只认
  * HTTPS_PROXY 这类环境变量，不读系统代理，不补的话会直接连外网（国内常见 403）。
  * - 系统环境或用户在 设置 › 本机引擎 里填的变量里有任何代理变量（大小写都算，空值也算用户的选择）：不动；
  * - 否则补 HTTPS_PROXY、HTTP_PROXY，NO_PROXY 在用户原有的后面补上本机地址（键名沿用用户原来的大小写）。

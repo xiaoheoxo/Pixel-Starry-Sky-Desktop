@@ -6,7 +6,7 @@ import type { ExtPackSkillInfo, SkillCommand } from '@pixelsky/protocol'
 import type { LoadedPack } from './loader'
 import { removeTree } from '@pixelsky/engine'
 
-type Engine = 'claude' | 'codex' | 'pixel'
+type Engine = 'claude' | 'codex' | 'omp'
 
 /** Claude 插件清单里的 name（稳定，技能命令就叫 <这个名字>:<技能名>） */
 export function claudePluginName(packId: string): string {
@@ -15,14 +15,14 @@ export function claudePluginName(packId: string): string {
 
 /**
  * 这个扩展给某个引擎用的、没被停用的技能（扩展没生效就一个都没有）。
- * 清单里技能只能写 claude / codex；像素星空（Pi 和它们一样认 SKILL.md 目录）拿两个都写了的——没写 engines 的默认就是两个都给；
+ * 清单里技能只能写 claude / codex；oh-my-pi 拿两个都写了的——没写 engines 的默认就是两个都给；
  * 只给其中一个的多半写了那个工具特有的东西，不给它
  */
 export function activeSkills(pack: LoadedPack, engine: Engine): ExtPackSkillInfo[] {
   if (!pack.info.live) return []
   const off = pack.info.inactive.skills ?? []
   const forEngine = (s: ExtPackSkillInfo): boolean =>
-    engine === 'pixel' ? s.engines.includes('claude') && s.engines.includes('codex') : s.engines.includes(engine)
+    engine === 'omp' ? s.engines.includes('claude') && s.engines.includes('codex') : s.engines.includes(engine)
   return pack.info.skills.filter(s => forEngine(s) && !off.includes(s.index))
 }
 
@@ -158,7 +158,7 @@ export function gcClaudeWrappers(runtimeDir: string): void {
 
 /**
  * 某个引擎的技能启动信息；key 只含“对这个引擎有技能的生效扩展”，没有时是 ''（图标包 / 主题开关不会让会话重启）。
- * Claude 走生成的插件目录；Codex 和像素星空直接给技能目录（像素星空每个目录一个 --skill，engine pixel/session.ts）
+ * Claude 走生成的插件目录；Codex 和 oh-my-pi 直接给技能目录
  */
 export function packSkillLaunch(
   packs: LoadedPack[],

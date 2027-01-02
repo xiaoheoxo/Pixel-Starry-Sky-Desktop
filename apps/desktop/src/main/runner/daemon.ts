@@ -1,7 +1,7 @@
 // 执行机常驻进程（docs/multica-learn.md §9、§11.7）：`helper.cjs runner run`，由 systemd 用户单元拉起。
 // 引擎宿主用 createRemoteRuntime 原样起（假的 peer：平台额度一律不支持），频道服务和团队同步用 core/channels 那一套，
 // 只接绑在这台执行机上的成员的团队活。不导入 electron。
-import { existsSync, mkdirSync, readFileSync, renameSync, watchFile, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, watchFile, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { HostEvent, ProjectRecord, SessionSummary } from '@pixelsky/protocol'
@@ -78,7 +78,7 @@ export async function runDaemon(dir: string, script: string): Promise<(() => Pro
 
   const data = join(dir, 'data')
   mkdirSync(data, { recursive: true, mode: 0o700 })
-  // 假的 peer：执行机没有桌面可问。平台额度、像素星空引擎都要桌面转发，一律报不支持
+  // 假的 peer：执行机没有桌面可问。平台额度需要桌面转发，一律报不支持
   let onEvent: (event: HostEvent) => void = () => {}
   const peer: TunnelPeer = {
     call: async () => {

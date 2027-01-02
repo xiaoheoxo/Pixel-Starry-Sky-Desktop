@@ -151,6 +151,17 @@ export class HostSettings {
 
   constructor(private readonly ctx: HostContext) {
     this.file = ctx.store.loadSettings()
+    // 旧版在内置 Pi 下保存共享的云端窗口。合并一次，避免用户清空后又被旧值覆盖。
+    const options = this.file.options
+    if ('pixel' in options) {
+      const legacy = options.pixel as { contextWindows?: unknown } | undefined
+      const platform = readContextWindows(legacy?.contextWindows).platform
+      if (Object.keys(platform).length) {
+        const own = readContextWindows(options.omp?.contextWindows)
+        options.omp = { ...options.omp, contextWindows: { ...own, platform: { ...platform, ...own.platform } } }
+      }
+      delete options.pixel
+    }
     this.cloudModelMetadata = new CloudModelMetadata(ctx.opts.fetch)
   }
 
@@ -231,15 +242,8 @@ export class HostSettings {
     return this.file.options[engine]?.rememberChoices === true
   }
 
-  /**
-   * 一个引擎用的上下文窗口。云端模型的窗口在界面上是每个模型一个值，像素星空能跑的模型
-   * omp 就用像素星空那份（模型通道页不另写给 omp）；omp 自己那份只有像素星空跑不了的模型
-   */
   private contextWindows(engine: EngineId): ContextWindows {
-    const own = readContextWindows(this.file.options[engine]?.contextWindows)
-    if (engine !== 'omp') return own
-    const shared = readContextWindows(this.file.options.pixel?.contextWindows).platform
-    return { ...own, platform: { ...shared, ...own.platform } }
+    return readContextWindows(this.file.options[engine]?.contextWindows)
   }
 
   launchOptions(engine: EngineId): {
@@ -302,13 +306,11 @@ export class HostSettings {
 
   /**
    * Codex 的窗口和自动压缩在启动进程时按模型定下（GitHub #20）：用到它们时换模型也要换进程。
-   * 像素星空走云端线路时也一样：启动时只给 Pi 注册了这一个模型和它的窗口（pixel/context-window.ts）。
    * Claude Code 按模型的设置一次全写进 --settings，换模型不用重启。
    * Codex 走平台时也要换进程：模型资料（能不能看图、Ultrafast 档位）写在启动时的模型目录里，只有当时的模型
    * （docs/codex-ultrafast-platform.md §6）。自定义接口一直这样
    */
   modelLaunchKey(record: Pick<SessionRecord, 'engine' | 'model' | 'platform' | 'provider'>): string {
-    if (record.engine === 'pixel') return record.platform ? `|${record.model ?? ''}` : ''
     if (record.engine !== 'codex') return ''
     const o = this.launchOptions('codex')
     const windows = o.contextWindows[record.platform ? 'platform' : 'self']
@@ -927,6 +929,7 @@ export class HostSettings {
 
   setDefaults(patch: Partial<EngineDefaults>): EngineDefaults {
     const engine = patch.engine ?? this.file.defaults.engine
+    if (!ENGINE_ORDER.includes(engine)) throw new Error('未知引擎')
     const { engine: _engine, platform: _platform, provider: _provider, ...rest } = patch
     const next: SessionDefaults = { ...this.engineDefaults(engine), ...checkDefaults(rest) }
     this.file = { ...this.file, engineDefaults: { ...this.file.engineDefaults, [engine]: next } }

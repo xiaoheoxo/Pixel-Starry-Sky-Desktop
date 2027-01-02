@@ -99,48 +99,6 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
     accent: null,
     nativeModelPrefix: null,
   },
-  // 自己的命令行智能体（packages/cli，基于 Pi，docs/own-cli.md）：能力先保守，回退 / 后台任务关着；
-  // 旁聊复制 Pi 会话文件单独问一次（engine pixel/side.ts）
-  pixel: {
-    id: 'pixel',
-    name: 'Pixel',
-    short: 'Px',
-    caps: {
-      imageInput: true,
-      interrupt: true,
-      resume: true,
-      steer: true,
-      rewind: false,
-      sideChat: true,
-      sideLook: true,
-      // 模型 / 强度走 RPC set_model / set_thinking_level，权限模式走批准扩展的 /pixelsky-mode 命令，都是运行中实时生效
-      liveModelSwitch: true,
-      livePermissionSwitch: true,
-      permissionModes: ['ask', 'edits', 'plan', 'full'],
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-      ultracode: false,
-      fast: true,
-      thinkingSummaries: false,
-      backgroundTasks: false,
-      // 子智能体（命令行的 task 工具）：进度从工具的 details 来，重新打开时读 Pi 会话文件
-      agentTrace: true,
-      promptSuggestions: false,
-      // 批准扩展三选一：允许 / 本会话不再询问 / 拒绝（规则记在 Pi 会话文件里，续接后照样生效）
-      alwaysScopes: ['session'],
-      costUsd: true,
-      // 命令行跟着桌面端一起更新，不自更新
-      selfUpdate: false,
-      launchSettings: false,
-      pluginCommands: false,
-      platformSwitch: false,
-    },
-    wireApi: 'messages',
-    // Messages（anthropic / claude 线路）和 Responses（openai 线路）都会说；自定义 API 里还能用 Chat Completions
-    platformVendors: ['anthropic', 'claude', 'openai'],
-    unlabeledGroups: false,
-    accent: null,
-    nativeModelPrefix: null,
-  },
   // Google Antigravity CLI（agy acp，ACP 协议，docs/antigravity-engine.md）：能力按 P0 实测（§7）先保守；
   // 第一期还没有对话（P2 做），模型菜单里也还没有它的线路，只在设置 › 本机引擎里检测、安装
   antigravity: {
@@ -224,7 +182,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
     accent: null,
     nativeModelPrefix: null,
   },
-  // oh-my-pi（用户自己装的 omp，--mode rpc，docs/omp-engine.md）：协议和像素星空引擎同源（Pi），适配器复用 pixel/；
+  // oh-my-pi（用户自己装的 omp，--mode rpc，docs/omp-engine.md）：使用 Pi 的 RPC 协议。
   omp: {
     id: 'omp',
     name: 'oh-my-pi',
@@ -254,7 +212,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       thinkingSummaries: true,
       // 子智能体能单独停、停主智能体时一起停（cancel_subagent）；后台命令没有对应的列表，不显示
       backgroundTasks: true,
-      // 子智能体卡片：task 工具进度里的 progress / results（pixel/agents.ts ompSubagentRuns）；对话从它的会话文件读（omp/agents.ts）
+      // 子智能体卡片：task 工具进度里的 progress / results（pi/agents.ts ompSubagentRuns）；对话从它的会话文件读（omp/agents.ts）
       agentTrace: true,
       promptSuggestions: false,
       // 确认三选一：Approve / Approve <工具> for this session / Deny
@@ -267,7 +225,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
       platformSwitch: false,
     },
     wireApi: 'messages',
-    // 平台线路和像素星空引擎一样：Messages、Responses 都会说
+    // 平台线路同时支持 Messages 和 Responses
     platformVendors: ['anthropic', 'claude', 'openai'],
     unlabeledGroups: false,
     accent: null,
@@ -275,7 +233,7 @@ export const ENGINES: Record<EngineId, EngineDescriptor> = {
   },
 }
 
-export const ENGINE_ORDER: readonly EngineId[] = ['claude', 'codex', 'pixel', 'omp', 'antigravity', 'dot']
+export const ENGINE_ORDER: readonly EngineId[] = ['claude', 'codex', 'omp', 'antigravity', 'dot']
 
 /** 版本号 a 是否比 b 新（按点分的数字逐段比，-beta 之类的后缀不计） */
 export function isNewerVersion(a: string | null | undefined, b: string | null | undefined): boolean {

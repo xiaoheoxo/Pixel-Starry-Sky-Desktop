@@ -12,8 +12,8 @@ const nodeCrash = [
   ' '.repeat(400) + '^',
   '',
   STALE,
-  '    at Object.assertActive (file:///E:/Program/PixelSky/resources/pixel-cli/pixel.mjs:1537:7874)',
-  '    at Timeout._onTimeout (file:///E:/Program/PixelSky/resources/pixel-cli/pixel.mjs:2359:2699)',
+  '    at Object.assertActive (file:///E:/Program/omp/dist/cli.mjs:1537:7874)',
+  '    at Timeout._onTimeout (file:///E:/Program/omp/dist/cli.mjs:2359:2699)',
   '    at listOnTimeout (node:internal/timers:685:17)',
   '',
   'Node.js v24.21.0',
@@ -50,8 +50,8 @@ describe('startupReason', () => {
   })
 
   it('普通的启动失败（不认识的参数）照旧取开头两行', () => {
-    expect(startupReason('error: unknown option --foo\nUsage: pixel [options]\nmore')).toBe(
-      'error: unknown option --foo\nUsage: pixel [options]',
+    expect(startupReason('error: unknown option --foo\nUsage: omp [options]\nmore')).toBe(
+      'error: unknown option --foo\nUsage: omp [options]',
     )
   })
 })

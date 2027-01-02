@@ -178,8 +178,8 @@ describe('一句话建成员：对到表单上', () => {
   })
 
   it('引擎没就绪、来源用不了、模型不在列表：退回去，不标「AI 填的」', () => {
-    const r = applyDraft({ engine: 'pixel', source: 'custom:anth', model: 'nope', reasons: {} }, draftCtx)
-    // pixel 没就绪留在 claude；anth 是 anthropic 协议 claude 能用，模型不在接口里换成接口的
+    const r = applyDraft({ engine: 'omp', source: 'custom:anth', model: 'nope', reasons: {} }, draftCtx)
+    // omp 没就绪留在 claude；anth 是 anthropic 协议 claude 能用，模型不在接口里换成接口的
     expect(r.values).toMatchObject({ source: 'custom:anth', model: 'my-claude' })
     expect(r.fields).toEqual({ source: '' })
     // 换到 codex：claude 的自有模型 opus 不认（codex 目录没加载），回到默认
@@ -272,7 +272,6 @@ describe('没登录的引擎（docs/ui/channels-local-ai.md §3.1.0）', () => {
       { id: 'antigravity', status: 'unauthenticated' },
       { id: 'claude', status: 'ready' },
       { id: 'codex', status: 'missing' },
-      { id: 'pixel', status: 'error' },
       { id: 'dot', status: 'ready' },
       { id: 'omp', status: 'ready' },
     ] as const)

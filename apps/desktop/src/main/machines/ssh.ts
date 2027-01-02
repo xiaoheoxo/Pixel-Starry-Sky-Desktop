@@ -7,14 +7,6 @@ import { REMOTE_PROTOCOL } from '@pixelsky/protocol'
 import { RpcPeer, type RpcHandler } from './rpc'
 import type { MachineInput } from '../../shared/types/machines'
 import type { RemoteHello, RemoteLink, ShellChannel } from './link'
-import {
-  REMOTE_CLI_INSTALL_TIMEOUT,
-  isRemoteCliEntry,
-  remoteCliCheckScript,
-  remoteCliInstallScript,
-  remoteCliSupported,
-} from './remote-cli'
-import { remoteCliArchive, type RemoteCliProvider } from './remote-cli-source'
 
 /** Upload directory of the helper on the remote machine; changes together with the protocol version. */
 const REMOTE_DIR = 'v' + REMOTE_PROTOCOL
@@ -55,8 +47,6 @@ export class SshConnection implements RemoteLink {
   /** 远程端口 → 本机监听；存进行中的 Promise，同一端口并发请求复用同一个，不会多开一个关不到的 */
   private localForwards = new Map<number, Promise<Server>>()
   onClose: (message: string) => void = () => {}
-  /** 命令行包的来源；测试里换掉 */
-  cliArchive: RemoteCliProvider = remoteCliArchive
   async connect(
     input: MachineInput,
     trusted: string | null,
@@ -141,8 +131,7 @@ export class SshConnection implements RemoteLink {
       throw new Error('SSH_HELPER_PATH_INVALID')
     const namespace = input.id ?? 'default'
     if (!/^((ssh|wsl)-[a-f0-9-]+|default)$/.test(namespace)) throw new Error('SSH_INVALID_CONFIG')
-    const cliPath = await this.installCli(info)
-    const args = [helperFile, namespace, ...(cliPath ? [cliPath] : [])]
+    const args = [helperFile, namespace]
     // Windows 上路径交给 cmd / PowerShell 转义不可靠：改由 node -e 设好 argv 再加载 helper（Windows 没有 /proc，
     // remote-entry 也不靠命令行认旧进程）；其他系统照旧直接跑，命令行里带 helper 路径
     const channel = await this.channel(
@@ -170,31 +159,6 @@ export class SshConnection implements RemoteLink {
     if (this.hello.protocol !== REMOTE_PROTOCOL || this.hello.platform !== info.platform)
       throw new Error('SSH_PROTOCOL_MISMATCH')
     return this.hello
-  }
-  /** 把像素星空命令行装到远程（已装好的不重传）。失败一律吞掉：没有命令行不影响连接，只是远程用不了像素星空引擎 */
-  private async installCli(info: {
-    home: string
-    platform: string
-    version: string
-    arch?: string
-  }): Promise<string | null> {
-    try {
-      if (!remoteCliSupported(info.version, info.arch)) return null
-      const archive = await this.cliArchive(info.arch as 'x64' | 'arm64', info.platform)
-      if (!archive) return null
-      // 只认最后一行、而且得是装好的入口：.bashrc 打印的横幅不能被当成「已装好」
-      const valid = (path: string): string | null =>
-        isRemoteCliEntry(path, info.home, archive.hash, info.platform === 'win32') ? path : null
-      const found = valid(lastLine(await this.exec(nodeScript(remoteCliCheckScript(archive.hash)))))
-      if (found) return found
-      return valid(
-        lastLine(
-          await this.exec(nodeScript(remoteCliInstallScript(archive.hash)), archive.data, REMOTE_CLI_INSTALL_TIMEOUT),
-        ),
-      )
-    } catch {
-      return null
-    }
   }
   channel(command: string, pty?: { cols: number; rows: number }): Promise<ClientChannel> {
     return new Promise((resolve, reject) =>

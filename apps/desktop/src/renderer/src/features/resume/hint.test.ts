@@ -91,8 +91,8 @@ describe('fetchResumeCounts', () => {
     expect(hintEngine(counts)).toBe('claude')
     expect(hintEngine(counts, 'codex')).toBe('codex')
     expect(hintEngine(counts, 'claude')).toBe('claude')
-    expect(hintEngine(counts, 'pixel')).toBe('claude')
-    expect(hintEngine({ claude: 1, codex: 4 }, 'pixel')).toBe('codex')
+    expect(hintEngine(counts, 'omp')).toBe('claude')
+    expect(hintEngine({ claude: 1, codex: 4 }, 'omp')).toBe('codex')
     expect(hintEngine({ claude: 1, codex: 4 }, null)).toBe('codex')
     expect(hintEngine({ claude: 2, codex: 2 })).toBe('claude')
     // 只有一个引擎有会话时，执行者是谁都开那一个

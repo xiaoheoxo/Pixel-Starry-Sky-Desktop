@@ -2,8 +2,8 @@
 export const customApiMessages = {
   'customApi.source': { zh: '自定义', en: 'Custom' },
   'customApi.intro': {
-    zh: '用自己的接口地址和 API Key 跑 Claude Code / Codex / Pixel / Antigravity，费用记在你自己的账号上（Chat Completions 兼容接口只有 Pixel 能用，Gemini 接口只有 Antigravity 能用）。Key 用系统加密保存，不会交给引擎进程。',
-    en: 'Run Claude Code / Codex / Pixel / Antigravity against your own endpoint and API key, billed to your own account (Chat Completions–compatible endpoints work with Pixel only, Gemini endpoints with Antigravity only). Keys are stored with system encryption and never handed to the engine process.',
+    zh: '用自己的接口地址和 API Key 跑 Claude Code / Codex / oh-my-pi / Antigravity，费用记在你自己的账号上（Chat Completions 兼容接口只有 oh-my-pi 能用，Gemini 接口只有 Antigravity 能用）。Key 用系统加密保存，不会交给引擎进程。',
+    en: 'Run Claude Code / Codex / oh-my-pi / Antigravity against your own endpoint and API key, billed to your own account (Chat Completions–compatible endpoints work with oh-my-pi only, Gemini endpoints with Antigravity only). Keys are stored with system encryption and never handed to the engine process.',
   },
   'customApi.add': { zh: '添加接口', en: 'Add endpoint' },
   'customApi.empty': { zh: '还没有接口。', en: 'No endpoints yet.' },
@@ -148,10 +148,10 @@ export const customApiMessages = {
   'customApi.audioCan': { zh: '能听音频', en: 'audio allowed' },
   'customApi.audioCannot': { zh: '听不了音频', en: 'no audio' },
   'customApi.imagesNote': {
-    zh: '「看图」只对 Pixel 引擎生效；「听音频」只对 Codex 生效（换了要等下次启动进程）。',
-    en: '"Images" only applies to the Pixel engine; "Audio" only applies to Codex (takes effect when its process restarts).',
+    zh: '「看图」只对 oh-my-pi 引擎生效；「听音频」只对 Codex 生效（换了要等下次启动进程）。',
+    en: '"Images" only applies to oh-my-pi; "Audio" only applies to Codex (takes effect when its process restarts).',
   },
-  'pixel.imageUnsupported': {
+  'customApi.imageUnsupported': {
     zh: '这个模型不支持图片。如果它其实能看图，可以在 设置 › 模型通道 › 自定义接口 里把这个模型的「看图」改成「支持」',
     en: 'This model does not support images',
   },

@@ -1,7 +1,7 @@
 // 旁聊查了什么：各引擎的工具调用 → 界面显示的一步（docs/ui/rewind-fork-sidechat.md §3）
 import type { SideStep } from '@pixelsky/protocol'
 
-/** Claude Code、像素星空、oh-my-pi 的工具（名字大小写不同）；认不出的不显示 */
+/** Claude Code、oh-my-pi 的工具（名字大小写不同）；认不出的不显示 */
 export function sideToolStep(name: string, input: Record<string, unknown>): SideStep | null {
   const text = (...keys: string[]): string => {
     for (const key of keys) if (typeof input[key] === 'string' && input[key]) return input[key]

@@ -25,7 +25,7 @@ overrides:
   'ip-address@<10.7.4': ^10.7.4
   'dompurify@<3.5.0': ^3.5.0
   'ws@>=8.0.0 <8.23.1': ^8.23.1
-  # minimatch 7～11.0.7：长通配符编译慢、escape() 结果不对（GHSA，2026-12-11）。11.x 随 Pixel 引擎发出去；9.x、10.x 是 typescript-eslint 和打包链的（electron-builder 27 已换 ^11）
+  # minimatch 7～11.0.7：长通配符编译慢、escape() 结果不对（GHSA，2026-12-11）。用于 typescript-eslint 和打包链（electron-builder 27 已换 ^11）
   'minimatch@>=7.0.0 <11.0.8': ^11.0.8
   # 开发服务器（launch-editor 在 Windows 上可执行命令、读到 fs.allow 外的文件）：只换掉有问题的 8.3.0～8.3.2，留在 8.3.x
   'vite@>=8.3.0 <8.3.3': ~8.3.3
@@ -40,7 +40,3 @@ overrides:
   'rimraf@2>glob': ^14.0.6
   # 公式渲染 katex <0.18.2：页面已被原型污染时能绕过 trust 限制。rehype-katex、mermaid 还要 ^0.16，一起换成 0.18（同一版，样式和渲染对得上）
   'katex@>=0.11.0 <0.18.2': ^0.18.2
-
-patchedDependencies:
-  # 补丁的每一处改动都有金丝雀测试：packages/cli/test/pi-patch.test.ts（重做补丁漏了哪一块、或某块不再起作用，对应那条会变红）
-  '@earendil-works/pi-coding-agent@1.5.2': patches/@earendil-works__pi-coding-agent@1.5.2.patch

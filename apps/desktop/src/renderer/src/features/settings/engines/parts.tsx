@@ -35,9 +35,6 @@ export const ENGINE_INTRO: Record<EngineId, string> = {
   get codex() {
     return tr('settings.engines.parts.openaisCodingCliSupport')
   },
-  get pixel() {
-    return tr('engine.pixel.intro')
-  },
   get antigravity() {
     return tr('settings.engines.parts.antigravityIntro')
   },

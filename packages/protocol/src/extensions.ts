@@ -2,7 +2,7 @@ import { ENGINE_ORDER } from './engines'
 export type ExtensionKind = 'plugin' | 'mcp' | 'cli' | 'skill'
 export type ExtensionScope = { kind: 'global' } | { kind: 'project'; path: string }
 /** 扩展适用的引擎；Antigravity 只接 MCP 连接器（技能没有可指定的目录，docs/antigravity-engine.md §12） */
-export type ExtensionEngine = 'claude' | 'codex' | 'pixel' | 'antigravity' | 'omp'
+export type ExtensionEngine = 'claude' | 'codex' | 'antigravity' | 'omp'
 export interface McpConfig {
   type: 'stdio' | 'http' | 'sse'
   command?: string

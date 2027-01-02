@@ -6,7 +6,8 @@ import { tr } from '@/i18n/core'
 import { Segmented, Select, cn } from '@/ui'
 import { effortLabel } from '@/features/engine/labels'
 import { siteKey, targetProblem } from './subagents'
-import type { SiteContext } from './SubagentTypeCard'
+import type { PlatformGroup } from '@/features/account/platform'
+import type { ProviderView } from '../../../../shared/types/providers'
 import {
   OMP_SUBAGENT_PRESETS,
   OMP_SUBAGENT_TYPES,
@@ -56,6 +57,13 @@ function effortOptions(max: Effort): Array<{ value: OmpSubagentEffort; label: st
     ...SUBAGENT_EFFORTS.map(e => ({ value: e, label: effortLabel(e) })),
     { value: 'omp', label: tr('ompSubagents.preset.omp') },
   ]
+}
+
+export interface SiteContext {
+  providers: readonly ProviderView[]
+  /** 已登录时有线路的分组 */
+  groups: readonly PlatformGroup[]
+  platform: { email: string | null; loaded: boolean; groups: readonly PlatformGroup[] }
 }
 
 export function OmpSubagents({

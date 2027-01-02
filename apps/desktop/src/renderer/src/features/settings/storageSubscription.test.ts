@@ -52,7 +52,7 @@ it('一项设置只挂一个跨窗监听，支持离开后重订', () => {
   stop()
 })
 
-it.each(['chat', 'omp', 'pixel'] as const)('子智能体入口 %s 同窗通知、独立窗口只读一次', place => {
+it.each(['chat', 'omp'] as const)('子智能体入口 %s 同窗通知、独立窗口只读一次', place => {
   const data = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => data.get(k) ?? null,

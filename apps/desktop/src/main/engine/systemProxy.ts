@@ -1,5 +1,5 @@
 // 系统代理补给本机引擎：Windows / macOS 开着「系统代理」（Clash 之类）时，浏览器和本软件自己的请求都走代理，
-// 但 Claude Code、Codex、像素星空引擎只认 HTTPS_PROXY 这类环境变量，直接连外网会被拒（国内常见 403）。
+// 但 Claude Code、Codex、oh-my-pi只认 HTTPS_PROXY 这类环境变量，直接连外网会被拒（国内常见 403）。
 // 这里按 Chromium 的规则（含 PAC）查出每个引擎要连的地址走什么代理，启动引擎时补上（packages/engine env.ts systemProxyEnv）。
 // 只查本机，不联网；启动时查一次、之后每分钟查一次。开关存在 <userData>/system-proxy.json，默认开
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -12,7 +12,6 @@ const TARGETS: Record<EngineId, string> = {
   dot: 'https://chatgpt.com',
   claude: 'https://api.anthropic.com',
   codex: 'https://api.openai.com',
-  pixel: 'https://api.anthropic.com',
   omp: 'https://api.anthropic.com',
   antigravity: 'https://generativelanguage.googleapis.com',
 }

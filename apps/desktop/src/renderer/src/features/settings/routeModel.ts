@@ -12,17 +12,19 @@ import { tr } from '@/i18n/core'
 import { busy } from '@/features/engine/sidebarData'
 import { accountName } from '@/features/model-channels/accountsStore'
 
-export const agents = ['codex', 'claude', 'pixel', 'antigravity', 'dot', 'omp'] as const
-export function agentName(engine: EngineId) {
-  if (engine === 'pixel') return tr('modelChannels.short.platform')
+export const agents = ['codex', 'claude', 'antigravity', 'dot', 'omp'] as const
+const accountOrder = [...agents, 'platform'] as const
+type RouteIcon = EngineId | 'platform'
+export function agentName(engine: RouteIcon) {
+  if (engine === 'platform') return tr('modelChannels.short.platform')
   if (engine === 'antigravity') return 'Gemini'
   return ENGINES[engine].name
 }
 
 export type RouteAccount = {
   key: string
-  group: EngineId | 'custom'
-  icon: EngineId
+  group: RouteIcon | 'custom'
+  icon: RouteIcon
   name: string
   plan?: string | null
   quota?: QuotaProvider
@@ -39,7 +41,7 @@ export function groupName(group: RouteAccount['group']) {
 
 export type RoutePath = {
   id: string
-  engine: EngineId
+  engine: RouteIcon
   task: string
   model: string | null
   effort?: string | null
@@ -88,8 +90,8 @@ function platformAccount({ platform, plan, t }: Sources): RouteAccount | undefin
   if (!platform) return
   return {
     key: 'platform:' + platform.email,
-    icon: 'pixel',
-    group: 'pixel',
+    icon: 'platform',
+    group: 'platform',
     name: platform.name || platform.email,
     email: platform.email,
     plan: plan || t('sidebar.SidebarFooter.platformAccount'),
@@ -122,8 +124,8 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
     if (current && email === sources.platform?.email) return current
     return {
       key: 'platform:' + email,
-      icon: 'pixel',
-      group: 'pixel',
+      icon: 'platform',
+      group: 'platform',
       name: email || t('sidebar.SidebarFooter.platformAccount'),
       email,
       quota: 'platform',
@@ -165,10 +167,10 @@ function resolveAccount(session: SessionSummary, engine: EngineId, sources: Sour
   }
 }
 
-const tones: Record<EngineId, string> = {
+const tones: Record<RouteIcon, string> = {
   codex: 'jade',
   claude: 'clay',
-  pixel: 'pixel',
+  platform: 'pixel',
   antigravity: 'gemini',
   dot: 'blue',
   omp: 'blue',
@@ -222,7 +224,7 @@ export function routePaths(sessions: SessionSummary[], sources: Sources): RouteP
   // 同组同账号的路径放在一起，右侧共用一行，连线按中间卡片顺序落点。
   paths.sort(
     (a, b) =>
-      agents.indexOf(a.account.icon) - agents.indexOf(b.account.icon) ||
+      accountOrder.indexOf(a.account.icon) - accountOrder.indexOf(b.account.icon) ||
       a.account.group.localeCompare(b.account.group) ||
       a.account.key.localeCompare(b.account.key) ||
       (b.startedAt ?? 0) - (a.startedAt ?? 0),

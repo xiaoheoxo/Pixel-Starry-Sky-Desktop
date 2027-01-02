@@ -3,8 +3,8 @@
 import { existsSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { subagentEffort, type AgentRun } from '@pixelsky/protocol'
-import { entries, isOmpTaskDetails, ompSubagentRuns, type SubagentUsage } from '../pixel/agents'
-import { array, number, object, string } from '../pixel/process'
+import { entries, isOmpTaskDetails, ompSubagentRuns, type SubagentUsage } from '../pi/agents'
+import { array, number, object, string } from '../pi/process'
 import { ompPath, ompTree } from './branch'
 
 /** 子智能体的会话文件；id 不是单个文件名、文件不在返回 null。会话改存到新文件时（§12.1）omp 会一起复制过去（实测） */

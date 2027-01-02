@@ -111,19 +111,14 @@ describe('wslStatusLine', () => {
       needsPrep: false,
     })
   })
-  it('已连接：Codex 和自带的 Pixel 引擎能用也列出来；路径里的数字不当版本', () => {
-    const items = [
-      ...passing,
-      item('codex', 'ok', false, { detail: 'codex-cli 0.163.0 (/usr/local/bin/codex)' }),
-      item('pixel', 'ok', false, { detail: 'node 22.19.0' }),
-    ]
+  it('已连接：Codex能用也列出来；路径里的数字不当版本', () => {
+    const items = [...passing, item('codex', 'ok', false, { detail: 'codex-cli 0.163.0 (/usr/local/bin/codex)' })]
     expect(wslStatusLine(distro('connected', 'running', items)).params).toEqual({
-      version: 'Claude Code 2.1 · Codex 0.163 · Pixel',
+      version: 'Claude Code 2.1 · Codex 0.163',
     })
     const noVersion = [
       item('start', 'ok', true),
       item('claude', 'ok', false, { detail: 'installed (/home/u/.nvm/versions/node/v22.19.0/bin/claude)' }),
-      item('pixel', 'warn', false, { code: 'PIXEL_NODE_OLD' }),
     ]
     expect(wslStatusLine(distro('connected', 'running', noVersion)).params).toEqual({ version: 'Claude Code' })
   })

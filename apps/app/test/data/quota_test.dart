@@ -79,6 +79,6 @@ void main() {
     expect(resetText(at + 3 * 86400000, now), '3 天后重置');
     expect(resetText(null, now), '');
     expect(engineQuotaProvider('codex'), 'chatgpt');
-    expect(engineQuotaProvider('pixel'), isNull);
+    expect(engineQuotaProvider('omp'), isNull);
   });
 }

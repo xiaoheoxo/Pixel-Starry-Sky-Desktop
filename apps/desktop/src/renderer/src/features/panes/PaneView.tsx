@@ -111,7 +111,7 @@ function TabEngineIcon({ info }: { info: TabInfo }) {
           : null
   return (
     <span data-tab-engine data-badge={badge ? '' : undefined} className="relative flex size-3.5 shrink-0">
-      <EngineIcon engine={info.engine ?? 'pixel'} size={14} />
+      <EngineIcon engine={info.engine ?? 'platform'} size={14} />
       {badge && (
         <span role="img" aria-label={badge.label} className="absolute -right-0.5 -bottom-0.5 flex size-1.5">
           {badge.mark}

@@ -10,10 +10,10 @@ import { join } from 'node:path'
 import { isSessionOnlyEffort, type Effort, type SessionRecord } from '@pixelsky/protocol'
 import type { Launcher, SideLook } from '../adapter'
 import { removeTree } from '../exec'
-import { findModel, piThinkingLevel } from '../pixel/catalog'
-import { PixelProcess, array, object, string } from '../pixel/process'
-import { SIDE_TIMEOUT_MS, copyCompleteLines, sideEvent, type sideMessage } from '../pixel/side'
-import { GATEWAY_PROVIDER, negotiateOmp } from '../pixel/session'
+import { findModel, piThinkingLevel } from '../pi/catalog'
+import { PiProcess, array, object, string } from '../pi/process'
+import { SIDE_TIMEOUT_MS, copyCompleteLines, sideEvent, type sideMessage } from '../pi/side'
+import { GATEWAY_PROVIDER, negotiateOmp } from '../pi/session'
 import { HEAD_BYTES } from './branch'
 import { btwOutcome } from './btw'
 
@@ -81,38 +81,32 @@ export async function ompSideQuestion(opts: {
   const outcome = new Promise<Outcome>(resolve => (box.settle = resolve))
   let tail = ''
   let last: ReturnType<typeof sideMessage> = null
-  const proc = new PixelProcess(
-    opts.launcher,
-    ['--mode', 'rpc', ...opts.args, '--session', copy],
-    record.cwd,
-    opts.env,
-    {
-      // 这个进程里只问一个问题：running 那一帧比 btw 的回应先到（实测），不靠回应里的 id 认
-      event: event => {
-        if (look) {
-          last = sideEvent(event, look) ?? last
-          if (string(event.type) !== 'prompt_result') return
-          const error = string(object(event.error).message) || last?.error
-          if (last?.text && !error) box.settle?.({ answer: last.text })
-          else box.settle?.({ error: error || 'oh-my-pi 没有回答' })
-          return
-        }
-        if (string(event.type) !== 'btw_record') return
-        const result = btwOutcome(object(event.record))
-        if (result) box.settle?.(result)
-      },
-      exit: (_code, stderr) => {
-        tail = stderr
-        box.settle?.({
-          error:
-            stderr
-              .split(/\r?\n/)
-              .find(l => l.trim())
-              ?.trim() || 'oh-my-pi 旁聊进程退出了',
-        })
-      },
+  const proc = new PiProcess(opts.launcher, ['--mode', 'rpc', ...opts.args, '--session', copy], record.cwd, opts.env, {
+    // 这个进程里只问一个问题：running 那一帧比 btw 的回应先到（实测），不靠回应里的 id 认
+    event: event => {
+      if (look) {
+        last = sideEvent(event, look) ?? last
+        if (string(event.type) !== 'prompt_result') return
+        const error = string(object(event.error).message) || last?.error
+        if (last?.text && !error) box.settle?.({ answer: last.text })
+        else box.settle?.({ error: error || 'oh-my-pi 没有回答' })
+        return
+      }
+      if (string(event.type) !== 'btw_record') return
+      const result = btwOutcome(object(event.record))
+      if (result) box.settle?.(result)
     },
-  )
+    exit: (_code, stderr) => {
+      tail = stderr
+      box.settle?.({
+        error:
+          stderr
+            .split(/\r?\n/)
+            .find(l => l.trim())
+            ?.trim() || 'oh-my-pi 旁聊进程退出了',
+      })
+    },
+  })
   const onAbort = (): void => {
     if (!look) void proc.request('btw_cancel', {}, 2_000).catch(() => {})
     box.settle?.({ error: '已停止' })

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { ClaudeProcess } from '../src/claude/process'
 import { CodexProcess } from '../src/codex/process'
-import { PixelProcess } from '../src/pixel/process'
+import { PiProcess } from '../src/pi/process'
 
 /** 一次写出三行（同一块），然后等 stdin 关掉再退出 */
 const script = (lines: unknown[]): string[] => [
@@ -63,11 +63,11 @@ describe('子进程输出的处理器抛错', () => {
     expect(seen).toEqual(['a', 'boom', 'c'])
     expect(uncaught).toEqual([])
   })
-  it('Pixel：中间一条抛错，后面一条照常处理', async () => {
+  it('oh-my-pi：中间一条抛错，后面一条照常处理', async () => {
     const lines = ['a', 'boom', 'c'].map(type => ({ type }))
     const { seen, uncaught } = await collect(
       (seen, check) =>
-        new PixelProcess(launcher(lines), [], process.cwd(), process.env, {
+        new PiProcess(launcher(lines), [], process.cwd(), process.env, {
           event: e => {
             seen.push(String(e.type))
             check()
@@ -105,10 +105,10 @@ describe('子进程退出时 stdio 读完再收尾', () => {
     expect(exit).toMatchObject({ code: 3, seen: ['a', 'b'] })
     expect(exit!.tail).toContain('already in use')
   })
-  it('Pixel：退出回调拿到 stderr 结尾，最后几帧都先交给处理器', async () => {
+  it('oh-my-pi：退出回调拿到 stderr 结尾，最后几帧都先交给处理器', async () => {
     const seen: string[] = []
     let exit: { code: number | null; tail: string; seen: string[] } | null = null
-    const proc = new PixelProcess(exitAt([{ type: 'a' }, { type: 'b' }]), [], process.cwd(), process.env, {
+    const proc = new PiProcess(exitAt([{ type: 'a' }, { type: 'b' }]), [], process.cwd(), process.env, {
       event: e => seen.push(String(e.type)),
       exit: (code, tail) => (exit = { code, tail, seen: [...seen] }),
     })

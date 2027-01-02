@@ -33,7 +33,7 @@ export function AiCommandsTab({
   useI18n()
   const ui = useTerminalUi()
   const { selected } = useBottomState()
-  // 只有 Claude Code 跑完命令才把输出交回来；像素星空、Codex 边跑边推，运行中没输出就是还没打印
+  // 只有 Claude Code 跑完命令才把输出交回来；oh-my-pi、Codex 边跑边推，运行中没输出就是还没打印
   const claude = useSession(sessionId)?.record.engine === 'claude'
   const current =
     selected && selected.sessionId === sessionId ? commands.find(c => c.id === selected.itemId) : undefined

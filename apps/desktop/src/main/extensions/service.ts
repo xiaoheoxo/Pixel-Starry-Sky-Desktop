@@ -61,7 +61,7 @@ interface Config {
   revision: number
   entries: ExtensionEntry[]
 }
-/** 像素星空命令行里的 MCP 服务器名（和 packages/cli/src/extensions/mcp.ts 的 piServerName 一致），比较时不分大小写 */
+/** MCP 工具名中的服务器标识，比较时不分大小写 */
 const mcpServerKey = (name: string): string => name.replace(/[^A-Za-z0-9_-]/g, '_').toLowerCase()
 
 export class ExtensionService {
@@ -90,8 +90,12 @@ export class ExtensionService {
       } catch {
         c = null
       }
-      if (c && c.version === 1 && Array.isArray(c.entries)) this.config = c as unknown as Config
-      else {
+      if (c && c.version === 1 && Array.isArray(c.entries)) {
+        this.config = c as unknown as Config
+        for (const entry of this.config.entries) {
+          if (entry.engines) entry.engines = entry.engines.filter(id => MCP_ENGINES.includes(id))
+        }
+      } else {
         const backup = `${file}.bad-${now()}`
         renameSync(file, backup)
         this.warnings.push(`扩展配置读不了，已改为从空配置开始；原文件留在 ${backup}`)
@@ -196,7 +200,7 @@ export class ExtensionService {
       e.id !== exclude && e.kind === kind && e.name.toLowerCase() === name.toLowerCase()
     if (this.config.entries.some(e => same(e) && JSON.stringify(e.scope) === JSON.stringify(s)))
       throw new Error('该范围已有同名配置，请修改名称')
-    // 像素星空命令行把 MCP 服务器名里字母、数字、_、- 以外的字符换成 _（packages/cli/src/extensions/mcp.ts 的 piServerName），
+    // MCP 服务器名里的特殊符号在工具名中可能变成下划线，
     // alpha.beta 和 alpha_beta 到那边就是同一个，后一个会盖掉前一个；保存时就拦下
     if (kind === 'mcp') {
       const key = mcpServerKey(name)
@@ -209,8 +213,7 @@ export class ExtensionService {
           // 全局的和任何项目的会一起传给引擎；不同项目的不会同时出现
           (e.scope.kind === 'global' || s.kind === 'global' || JSON.stringify(e.scope) === JSON.stringify(s)),
       )
-      if (clash)
-        throw new Error(`和已有的 MCP 服务器「${clash.name}」只差符号，Pixel 引擎会把它们当成同一个，请修改名称`)
+      if (clash) throw new Error(`和已有的 MCP 服务器「${clash.name}」只差符号，工具名可能冲突，请修改名称`)
     }
     if (!engines.includes('claude')) return
     const native = this.native(s.kind === 'project' ? s.path : null).entries
@@ -442,12 +445,7 @@ export class ExtensionService {
         !Array.isArray(o.engines) ||
         !o.engines.length ||
         o.engines.some(
-          engine =>
-            engine !== 'claude' &&
-            engine !== 'codex' &&
-            engine !== 'pixel' &&
-            engine !== 'antigravity' &&
-            engine !== 'omp',
+          engine => engine !== 'claude' && engine !== 'codex' && engine !== 'antigravity' && engine !== 'omp',
         )
       )
         throw new Error('适用引擎不正确')
@@ -753,7 +751,7 @@ export class ExtensionService {
     packServers: Record<string, McpConfig> = {},
   ): ExtensionLaunch {
     project = realpathSync(project)
-    // 插件按 Claude 插件的格式装（适用引擎固定是 Claude）：它附带的技能是通用的 SKILL.md，Codex / 像素星空也照样给
+    // 插件按 Claude 插件的格式装（适用引擎固定是 Claude）：它附带的技能是通用的 SKILL.md，Codex / oh-my-pi也照样给
     const entries = effective(
         this.config.entries.filter(
           e =>
@@ -869,7 +867,7 @@ export class ExtensionService {
       pluginDirs,
       pathDirs,
       // 像素星空：MCP 也走这个文件（命令行的 MCP 扩展注册），技能每个目录一个 --skill；oh-my-pi 把两样拼成插件目录（omp/plugin-dir.ts）
-      ...(engine === 'pixel' || engine === 'omp' ? { skillRoots: [...new Set(skillRoots)] } : {}),
+      ...(engine === 'omp' ? { skillRoots: [...new Set(skillRoots)] } : {}),
       mcpFile: file,
       dispose: () => {
         if (file) rmSync(inside(join(this.dir, 'runtime'), file), { force: true })

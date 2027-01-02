@@ -38,7 +38,7 @@ void main() {
         contains('只看'),
       );
       expect(
-        editBlocked(user, engine: 'pixel', canAct: true, running: false),
+        editBlocked(user, engine: 'dot', canAct: true, running: false),
         contains('不支持'),
       );
       expect(

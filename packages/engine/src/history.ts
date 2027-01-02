@@ -55,7 +55,7 @@ export function historyTurns(items: readonly Item[], fallbackEngine?: EngineId):
   return turns
 }
 
-const engineName = (engine: EngineId | null): string => (engine ? ENGINES[engine].name : '未知引擎')
+const engineName = (engine: EngineId | null): string => (engine && ENGINES[engine]?.name) || '未知引擎'
 const noEmpty = (text: string): string => text || '（空）'
 
 export interface OutlineOptions {

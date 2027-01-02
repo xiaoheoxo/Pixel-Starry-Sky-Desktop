@@ -1,5 +1,5 @@
-// OpenAI Chat Completions 的网关辅助（docs/own-cli.md §12）：请求里补 include_usage，响应里读用量。
-// 用量本身由像素星空命令行（Pi）从最后一个 chunk 读走并上报；网关这里只保证上游会发这个 chunk，并把数字记进日志。
+// OpenAI Chat Completions 的网关辅助：请求里补 include_usage，响应里读用量。
+// 用量本身由oh-my-pi（Pi）从最后一个 chunk 读走并上报；网关这里只保证上游会发这个 chunk，并把数字记进日志。
 export interface ChatUsage {
   input: number
   output: number

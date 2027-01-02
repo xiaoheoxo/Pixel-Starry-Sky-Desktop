@@ -114,7 +114,7 @@ export const isRouteMode = (v: unknown): v is RouteMode => v === 'auto' || isRou
 
 /** 请求体这么大以上（多半带图）算大请求：选线路看上传，不看 /healthz 的延迟（docs/ui/pixel-request-size.md §7） */
 export const BIG_REQUEST_BYTES = 5 * 1024 * 1024
-/** 大请求发出去这么久还没等到响应头就断开，算这条路传不动（Pixel 等 5 分钟）；更短的多半是用户停的 */
+/** 大请求发出去这么久还没等到响应头就断开，算这条路传不动；更短的多半是用户停的 */
 export const BIG_REQUEST_SLOW_MS = 4 * 60_000
 /** 传不动的那条，这么久内大请求不走 */
 export const BIG_REQUEST_AVOID_MS = 30 * 60_000

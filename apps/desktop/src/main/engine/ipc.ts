@@ -48,7 +48,6 @@ import { historyEnabled, historyServer } from './history-mcp'
 import { threadsServer } from './threads-mcp'
 import { turnServer } from './turn-mcp'
 import { browserMcpServer } from './browser-mcp'
-import { bundledPixelCli } from './pixel-cli'
 import { bundledAgnesDispatch } from './agnes-bundle'
 import { registerQuotaIpc } from './quota-ipc'
 import { spawnTui } from './tui-spawn'
@@ -99,7 +98,7 @@ export async function initEngine(ctx: AppContext): Promise<void> {
       else void ctx.machines?.call(machine, 'platform:compaction', [record.id, report]).catch(() => {})
     },
     () => subagents.get(),
-    () => ctx.engine?.engineConfig().pixel.contextWindows.platform ?? {},
+    () => ctx.engine?.engineConfig().omp.contextWindows.platform ?? {},
     () => ctx.engine?.engineConfig().codex.autoReviewModel ?? null,
     () => {
       const codex = ctx.engine?.engineConfig().codex
@@ -180,7 +179,6 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     // 「始终允许」的规则（docs/ui/always-allow-scopes.md）：和频道有关系的会话不用（队友能往里派活）；
     // 频道服务还没就绪时认不出来，也不用
     approvalRules: record => !!ctx.channels && !ctx.channels.touchesSession(record.id),
-    pixelCli: bundledPixelCli(),
     agnesDispatchBundle: bundledAgnesDispatch(),
     // 有 SSH 机器时由它合并本机与远端的项目 / 会话再广播
     emit: (e: HostEvent) => {
@@ -373,8 +371,7 @@ export async function initEngine(ctx: AppContext): Promise<void> {
     if (typeof sessionId !== 'string' || !sessionId) throw new Error('会话不正确')
     // 重启前在终端里的（§3.4）：对话区显示出来时取走一次，接回终端（补轮次还占着会话，所以排在不能切的原因前面）
     if (takeRestore === true && h.takeTuiRestore(sessionId)) return 'restore'
-    // 不能切的原因优先；能切时再给要先知道的（noNode：Pixel 切过去要先下载 Node.js）
-    return h.tuiBlock(sessionId) ?? h.tuiHint(sessionId)
+    return h.tuiBlock(sessionId)
   })
   ipc.handle('engine:tuiOpen', async (e, sessionId) => {
     if (typeof sessionId !== 'string' || !sessionId) throw new Error('会话不正确')

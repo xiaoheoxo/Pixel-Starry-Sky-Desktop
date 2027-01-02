@@ -10,7 +10,7 @@ import { demo, isDemo } from '@/data/demo'
 import { GroupTitle } from '../SettingRow'
 
 /** 用这套规则的引擎（和宿主 host/approval-rules.ts 的名单一致） */
-export const APPROVAL_RULE_ENGINES: readonly EngineId[] = ['codex', 'antigravity', 'pixel', 'omp']
+export const APPROVAL_RULE_ENGINES: readonly EngineId[] = ['codex', 'antigravity', 'omp']
 
 export function ApprovalRulesGroup({ engine, onError }: { engine: EngineId; onError: (message: string) => void }) {
   useI18n()

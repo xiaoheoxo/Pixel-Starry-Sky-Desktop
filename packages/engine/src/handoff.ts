@@ -75,7 +75,13 @@ export function hasHandoffContent(items: readonly Item[]): boolean {
 export function handoffEngines(items: readonly Item[], except?: EngineId): EngineId[] {
   const seen: EngineId[] = []
   for (const item of items)
-    if (item.kind === 'user' && item.engine && item.engine !== except && !seen.includes(item.engine))
+    if (
+      item.kind === 'user' &&
+      item.engine &&
+      item.engine !== except &&
+      Object.hasOwn(ENGINES, item.engine) &&
+      !seen.includes(item.engine)
+    )
       seen.push(item.engine)
   return seen
 }

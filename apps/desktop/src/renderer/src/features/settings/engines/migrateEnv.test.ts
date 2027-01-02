@@ -41,11 +41,11 @@ describe('providersFromEnv', () => {
     expect(p.keys).toEqual(['ANTHROPIC_API_KEY'])
   })
 
-  it('像素星空只有 OPENAI_*：建 OpenAI Responses 接口（原来什么都不建、Key 被删掉）', () => {
-    const list = providersFromEnv('pixel', { OPENAI_API_KEY: 'sk-o', OPENAI_BASE_URL: 'https://relay.example/v1' })
+  it('oh-my-pi 只有 OPENAI_*：建 OpenAI Responses 接口（原来什么都不建、Key 被删掉）', () => {
+    const list = providersFromEnv('omp', { OPENAI_API_KEY: 'sk-o', OPENAI_BASE_URL: 'https://relay.example/v1' })
     expect(list).toHaveLength(1)
     expect(list[0].input).toMatchObject({
-      name: 'Pixel 环境变量（OpenAI）',
+      name: 'oh-my-pi 环境变量（OpenAI）',
       protocol: 'responses',
       template: 'custom',
       baseUrl: 'https://relay.example/v1',
@@ -54,11 +54,11 @@ describe('providersFromEnv', () => {
     expect(list[0].keys.sort()).toEqual(['OPENAI_API_KEY', 'OPENAI_BASE_URL'])
   })
 
-  it('像素星空两种都有：每个厂商一个接口，Anthropic 在前', () => {
-    const list = providersFromEnv('pixel', { anthropic_auth_token: 't', OPENAI_API_KEY: 'sk-o' })
+  it('oh-my-pi 两种都有：每个厂商一个接口，Anthropic 在前', () => {
+    const list = providersFromEnv('omp', { anthropic_auth_token: 't', OPENAI_API_KEY: 'sk-o' })
     expect(list.map(p => [p.vendor, p.input.name, p.input.protocol])).toEqual([
-      ['anthropic', 'Pixel 环境变量（Anthropic）', 'anthropic'],
-      ['openai', 'Pixel 环境变量（OpenAI）', 'responses'],
+      ['anthropic', 'oh-my-pi 环境变量（Anthropic）', 'anthropic'],
+      ['openai', 'oh-my-pi 环境变量（OpenAI）', 'responses'],
     ])
     // ANTHROPIC_AUTH_TOKEN 是 Bearer；变量名大小写不敏感，删的时候用原名
     expect(list[0].input.auth).toBe('bearer')
@@ -71,28 +71,28 @@ describe('providersFromEnv', () => {
   })
 
   it('没有值的变量不建接口', () => {
-    expect(providersFromEnv('pixel', { OPENAI_API_KEY: '  ' })).toEqual([])
+    expect(providersFromEnv('omp', { OPENAI_API_KEY: '  ' })).toEqual([])
   })
 })
 
 describe('migrateEnv', () => {
-  it('像素星空：两个接口都建好、迁走的变量删掉、别的变量留着；默认改用第一个接口', async () => {
+  it('oh-my-pi ：两个接口都建好、迁走的变量删掉、别的变量留着；默认改用第一个接口', async () => {
     const saveConfig = vi.fn(async () => {})
     const result = await migrateEnv(
-      'pixel',
+      'omp',
       { ANTHROPIC_API_KEY: 'sk-a', OPENAI_API_KEY: 'sk-o', HTTPS_PROXY: 'http://127.0.0.1:7890' },
       saveConfig,
     )
     expect(saved.map(p => p.protocol)).toEqual(['anthropic', 'responses'])
     expect(saveConfig).toHaveBeenCalledWith({ env: { HTTPS_PROXY: 'http://127.0.0.1:7890' } })
-    expect(setDefaultCustom).toHaveBeenCalledWith('p1', null, 'pixel')
-    expect(result?.name).toBe('Pixel 环境变量（Anthropic） / Pixel 环境变量（OpenAI）')
+    expect(setDefaultCustom).toHaveBeenCalledWith('p1', null, 'omp')
+    expect(result?.name).toBe('oh-my-pi 环境变量（Anthropic） / oh-my-pi 环境变量（OpenAI）')
   })
 
   it('有一个接口没建成：它的变量留在环境变量里，Key 不丢', async () => {
     failVendor = 'responses'
     const saveConfig = vi.fn(async () => {})
-    await migrateEnv('pixel', { ANTHROPIC_API_KEY: 'sk-a', OPENAI_API_KEY: 'sk-o' }, saveConfig)
+    await migrateEnv('omp', { ANTHROPIC_API_KEY: 'sk-a', OPENAI_API_KEY: 'sk-o' }, saveConfig)
     expect(saveConfig).toHaveBeenCalledWith({ env: { OPENAI_API_KEY: 'sk-o' } })
   })
 
@@ -114,7 +114,7 @@ describe('migrateEnv', () => {
   it('默认来源不是自有时不改；值为空的变量直接删', async () => {
     source = 'platform'
     const saveConfig = vi.fn(async () => {})
-    expect(await migrateEnv('pixel', { OPENAI_BASE_URL: '' }, saveConfig)).toBeNull()
+    expect(await migrateEnv('omp', { OPENAI_BASE_URL: '' }, saveConfig)).toBeNull()
     expect(saveConfig).toHaveBeenCalledWith({ env: {} })
     expect(setDefaultCustom).not.toHaveBeenCalled()
   })

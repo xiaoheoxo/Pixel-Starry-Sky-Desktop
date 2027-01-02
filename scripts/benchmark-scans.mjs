@@ -24,7 +24,7 @@ function tempDir() {
   mkdirSync(scratch, { recursive: true })
   return mkdtempSync(join(scratch, new Date().toISOString().slice(0, 10) + '-scans-'))
 }
-const esbuild = createRequire(join(root, 'packages/cli/package.json'))('esbuild')
+const esbuild = createRequire(join(root, 'packages/extension-cli/package.json'))('esbuild')
 const dir = childRun ? args[1] : tempDir()
 function fixture(file) {
   const output = '编译输出 line of build log 0123456789\n'.repeat(500)

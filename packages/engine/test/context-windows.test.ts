@@ -148,18 +148,34 @@ describe('设置：每个模型的上下文窗口', () => {
 })
 
 describe('oh-my-pi：云端模型的窗口', () => {
-  it('没有自己的值用像素星空那份，有就用自己的；本机模型那份不带；清空后回到自动', async () => {
+  it('迁移旧云端窗口，保留已有值，不继承本机模型，清空后回到自动', async () => {
+    mkdirSync(join(root, 'data'), { recursive: true })
+    writeFileSync(
+      join(root, 'data', 'engine-settings.json'),
+      JSON.stringify({
+        defaults: { engine: 'pixel', model: 'obsolete' },
+        paths: { pixel: 'obsolete', omp: 'omp' },
+        env: { pixel: { OLD_KEY: 'obsolete' } },
+        engineDefaults: { pixel: { permissionMode: 'full' } },
+        options: {
+          pixel: {
+            contextWindows: { platform: { 'gpt-6.2-sol': 300_000, 'gpt-6.1': 300_000 }, self: { o3: 200_000 } },
+          },
+          omp: { contextWindows: { platform: { 'gpt-6.1': 200_000 } } },
+        },
+      }),
+    )
     const { host } = codexHost()
-    await host.setEngineConfig('pixel', {
-      contextWindows: { platform: { 'gpt-6.2-sol': 300_000, 'gpt-6.1': 300_000 }, self: { o3: 200_000 } },
-    })
-    await host.setEngineConfig('omp', { contextWindows: { platform: { 'gpt-6.1': 200_000 } } })
+    expect(host.engineConfig()).not.toHaveProperty('pixel')
+    expect(host.defaults().engine).toBe('claude')
     const windows = { platform: { 'gpt-6.2-sol': 300_000, 'gpt-6.1': 200_000 }, self: {} }
     expect(host.launchOptions('omp').contextWindows).toEqual(windows)
     expect(host.engineConfig().omp.contextWindows).toEqual(windows)
-    // 两边都清空（设置页的做法）就回到自动
-    await host.setEngineConfig('pixel', { contextWindows: { platform: { 'gpt-6.2-sol': null } } })
+    await host.setEngineConfig('omp', { contextWindows: { platform: { 'gpt-6.2-sol': null } } })
     expect(host.launchOptions('omp').contextWindows.platform).toEqual({ 'gpt-6.1': 200_000 })
+    const saved = JSON.parse(readFileSync(join(root, 'data', 'engine-settings.json'), 'utf8'))
+    expect(saved.paths).toEqual({ omp: 'omp' })
+    for (const field of ['env', 'engineDefaults', 'options']) expect(saved[field]).not.toHaveProperty('pixel')
     // 其它引擎不跟着
     expect(host.launchOptions('codex').contextWindows.platform).toEqual({})
   })

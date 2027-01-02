@@ -97,7 +97,6 @@ body:
         - 和引擎无关
         - Claude Code
         - Codex
-        - Pixel（像素星空引擎）
         - 不止一个引擎
 
   - type: input

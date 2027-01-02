@@ -132,7 +132,7 @@ export class HostTurn {
         (record.subagent ? JSON.stringify(record.subagent) : '') +
         (extensions?.key ?? '')
       // 额度来源、重试次数或引擎级设置（输出风格、允许提问、压缩触发点、路径、环境变量）变了，
-      // 或者这个进程换不到这条消息的模型（像素星空经网关时只注册了启动时的模型）：换一个进程，--resume 接上原对话
+      // 或者这个进程换不到这条消息的模型（oh-my-pi 经网关时只注册了启动时的模型）：换一个进程，--resume 接上原对话
       if (
         rt.session &&
         (rt.sessionSource !== source ||
@@ -505,7 +505,7 @@ export class HostTurn {
     )
       throw new Error('等待当前任务和排队消息结束后压缩')
     // 空闲超时（armIdle）会关掉引擎进程、rt.session 变空，但 flags.compactAvailable 是上一次会话报上来的，还留着：
-    // 这时不要报错，照样把 /compact 当文字入队，队列泵会重新拉起会话再执行（Claude 原生 /compact、Codex / Pixel 都认这条文字）。
+    // 这时不要报错，照样把 /compact 当文字入队，队列泵会重新拉起会话再执行（Claude 原生 /compact、Codex / oh-my-pi 都认这条文字）。
     // flags 里从没报过 compactAvailable（会话没开始过、引擎不支持）仍然报错
     if (!rt.snapshot.flags.compactAvailable) throw new Error('当前引擎不支持原生压缩，或会话尚未开始')
     const receipt = await ctx.m.queue.send(id, '/compact')

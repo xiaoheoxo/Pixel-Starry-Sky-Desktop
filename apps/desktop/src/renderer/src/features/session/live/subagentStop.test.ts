@@ -24,10 +24,10 @@ function snap(engine: string, items: Item[], state = 'idle'): SessionSnapshot {
 }
 
 describe('停止时连同后台子智能体', () => {
-  it('stopTargets 按引擎能力：claude 有，codex / pixel 没有', () => {
+  it('stopTargets 按引擎能力：claude 和 omp 有，codex 没有', () => {
     expect(stopTargets(snap('claude', [])).map(t => t.id)).toEqual(['a', 'w'])
     expect(stopTargets(snap('codex', []))).toEqual([])
-    expect(stopTargets(snap('pixel', []))).toEqual([])
+    expect(stopTargets(snap('omp', [])).map(t => t.id)).toEqual(['a', 'w'])
     expect(stopTargets(null)).toEqual([])
   })
   it('lastTurnInterrupted：完成 / 中断 / 之后又有新的用户消息', () => {

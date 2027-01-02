@@ -296,7 +296,7 @@ export const ERROR_PHRASE: Readonly<Record<ErrorCause, string>> = {
 const PHRASES = Object.entries(ERROR_PHRASE) as [ErrorCause, string][]
 
 /**
- * Codex、像素星空引擎这类直接显示原文的：认得出原因就换成短语，原文挪到详情最前面；认不出、已经是短语的原样返回
+ * Codex、oh-my-pi这类直接显示原文的：认得出原因就换成短语，原文挪到详情最前面；认不出、已经是短语的原样返回
  */
 export function phraseNotice(text: string, detail: string | null): { text: string; detail: string | null } {
   const cause = errorCauseOf(text)
@@ -343,7 +343,7 @@ export function classifyErrorText(text: string): NoticeErrorKind | null {
 }
 
 /**
- * 给 Codex、Pixel 这类只有代码 / 状态码 / 原文的来源用：代码表优先，其次状态码 + 原文（规则见 kindOf）；什么都没有时返回 undefined。
+ * 给 Codex、oh-my-pi 这类只有代码 / 状态码 / 原文的来源用：代码表优先，其次状态码 + 原文（规则见 kindOf）；什么都没有时返回 undefined。
  * 已知的代码 / 状态码优先于文字：限流提示里带 “too many tokens” 之类的话不能被当成上下文超限
  */
 export function noticeErrorOf(input: {

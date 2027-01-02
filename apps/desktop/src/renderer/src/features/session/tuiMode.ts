@@ -15,8 +15,8 @@ export function tuiModeOf(record: SessionRecord | null | undefined): TuiMode {
   return tuiActive(record) ? 'terminal' : 'ui'
 }
 
-/** 能切到终端的引擎（宿主 host/index.ts 的 TUI_ENGINES 要一起改）；除 Pixel、oh-my-pi 外都能「从 /resume 导入」 */
-export const TUI_ENGINES = ['claude', 'codex', 'antigravity', 'pixel', 'omp'] as const
+/** 能切到终端的引擎（宿主 host/index.ts 的 TUI_ENGINES 要一起改）；除 oh-my-pi 外都能「从 /resume 导入」 */
+export const TUI_ENGINES = ['claude', 'codex', 'antigravity', 'omp'] as const
 export type TuiEngine = (typeof TUI_ENGINES)[number]
 export const isTuiEngine = (engine: EngineId | undefined): engine is TuiEngine =>
   (TUI_ENGINES as readonly string[]).includes(engine ?? '')
@@ -59,9 +59,6 @@ const BLOCK_KEY: Record<string, TranslationKey> = {
 }
 
 export const tuiBlockKey = (code: string | null): TranslationKey | null => (code ? (BLOCK_KEY[code] ?? null) : null)
-
-/** tuiCheck 的提示代码（能切，但要先知道）：noNode 是 Pixel 切过去要先下载 Node.js（§12.8） */
-export const tuiNeedsNode = (code: string | null): boolean => code === 'noNode'
 
 export function isTuiRunningError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false

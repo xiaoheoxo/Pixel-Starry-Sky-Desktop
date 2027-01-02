@@ -365,7 +365,7 @@ const HELD_NOTE: Record<NonNullable<ChannelProposal['held']>, string> = {
 const sameRequest = (text: string): string => text.replace(/[\s\p{P}\p{S}]+/gu, '').toLowerCase()
 /** 结束了的运行信息留这么久（重试、追加要求用） */
 const KEEP_ENDED = 30 * DAY
-const ENGINES = new Set(['claude', 'codex', 'pixel', 'omp', 'antigravity'])
+const ENGINES = new Set(['claude', 'codex', 'omp', 'antigravity'])
 
 export interface MachineLite {
   id: string

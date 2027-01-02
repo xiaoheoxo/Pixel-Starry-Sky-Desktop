@@ -28,7 +28,7 @@ export interface LoginTarget {
   verify(): Promise<string | null>
 }
 
-/** 一行输出里的授权信息；Pixel 没有登录命令 */
+/** 一行输出里的授权信息 */
 function parseLine(engine: EngineId, line: string): { url?: string; userCode?: string; awaitingCode?: boolean } {
   if (engine === 'claude') return parseClaudeLogin(line)
   if (engine === 'codex') return parseCodexLogin(line)

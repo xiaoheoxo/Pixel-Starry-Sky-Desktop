@@ -11,7 +11,6 @@ import {
   type EngineId,
   type McpReport,
 } from '@pixelsky/protocol'
-import { tr } from '@/i18n/core'
 import { isContributionActive } from '@/features/extpacks/model'
 import { buildConnectors, normalize, type Connector } from '@/features/panel/connectors/connectorsModel'
 import { extensionRows } from '../plugins/useExtensionEntries'
@@ -44,7 +43,7 @@ export interface Server {
   tools: McpServerTool[]
 }
 export function engineName(id: ExtensionEngine) {
-  return id === 'pixel' ? tr('engine.pixel.name') : ENGINES[id].name
+  return ENGINES[id].name
 }
 export function managed(row: Server) {
   return row.entry?.origin === 'managed' && row.entry.kind === 'mcp' ? row.entry : null

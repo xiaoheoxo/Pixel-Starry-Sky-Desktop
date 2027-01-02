@@ -478,8 +478,7 @@ export function EngineDetail({
           )}
         </Group>
       )}
-      {/* 上下文（GitHub #20）：Codex 也有自动压缩和模型窗口；压缩用的模型只有 Claude Code 能换。
-          像素星空只有阈值（Pi 补丁按比例判断，docs/own-cli.md §15）；本机模型的窗口 Pi 自己知道，不显示 */}
+      {/* 上下文（GitHub #20）：Codex 也有自动压缩和模型窗口；压缩用的模型只有 Claude Code 能换。 */}
       {/* Antigravity 只有阈值：到了由我们在下一条消息前发 /compact；窗口 agy 自己报、不能改（docs/antigravity-engine.md §12） */}
       {/* oh-my-pi 只有阈值：启动时叠加的设置里写 compaction.thresholdPercent / thresholdTokens（docs/ui/compact-threshold-custom.md §3）；
           窗口、压缩用的模型照它自己的设置（~/.omp） */}
@@ -490,13 +489,11 @@ export function EngineDetail({
           hint={
             e.id === 'codex'
               ? tr('contextWindow.codexCompactHint')
-              : e.id === 'pixel'
-                ? tr('contextWindow.pixelCompactHint')
-                : e.id === 'antigravity'
-                  ? tr('contextWindow.agyCompactHint')
-                  : e.id === 'omp'
-                    ? tr('contextWindow.ompCompactHint')
-                    : undefined
+              : e.id === 'antigravity'
+                ? tr('contextWindow.agyCompactHint')
+                : e.id === 'omp'
+                  ? tr('contextWindow.ompCompactHint')
+                  : undefined
           }
           control={
             <AutoCompactControl
@@ -514,7 +511,7 @@ export function EngineDetail({
         {e.id === 'codex' && (
           <AutoReviewModelRow value={config.autoReviewModel} onChange={autoReviewModel => run({ autoReviewModel })} />
         )}
-        {e.id !== 'pixel' && e.id !== 'antigravity' && e.id !== 'omp' && (
+        {e.id !== 'antigravity' && e.id !== 'omp' && (
           <ModelWindowsRow
             engine={e}
             windows={config.contextWindows.self}

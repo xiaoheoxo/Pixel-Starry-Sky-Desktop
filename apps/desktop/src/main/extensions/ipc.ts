@@ -115,7 +115,7 @@ export class Extensions {
     // Antigravity 只接 MCP（launch 给的 acpMcp，应用自己的标了 own 免审批），扩展包的技能没地方放（docs/antigravity-engine.md §12）
     if (record.engine === 'antigravity') return launch
     // 扩展包里的技能：Claude 走生成的插件目录，Codex 走技能目录，oh-my-pi 和像素星空给同样的；没有时 key 和原来一字不差
-    const packs = this.ctx.extPacks?.skillLaunch(record.engine === 'omp' ? 'pixel' : record.engine)
+    const packs = this.ctx.extPacks?.skillLaunch(record.engine)
     if (!packs) return launch
     return {
       ...launch,
@@ -199,7 +199,7 @@ export class Extensions {
       const w = where(ref)
       return IMPORT_APPS.map(app =>
         publicScan(app, scanApp(app, w), item =>
-          // 从 Claude Code 导入的只给 Codex / 像素星空，不和 Claude Code 原生的比
+          // 从 Claude Code 导入的只给 Codex / oh-my-pi，不和 Claude Code 原生的比
           service().hasName(item.name, item.kind, w.project, app !== 'claude-code'),
         ),
       )

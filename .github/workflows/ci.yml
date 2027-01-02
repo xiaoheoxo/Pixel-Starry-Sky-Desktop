@@ -39,10 +39,9 @@ jobs:
         working-directory: apps/desktop
         run: node -e "require('node-pty'); console.log('node-pty ok')"
       # 步骤和 release.yml 的打包一致，只是加 --dir（只出免安装目录，不生成 NSIS 安装包）并且 --publish never（不上传）。
-      # tools.mjs --release 从 github.com 下载 rg / fd（按 tools.lock.json 校验 sha256），不需要 token
       - name: 试打包（免安装目录，不发布）
         working-directory: apps/desktop
-        run: pnpm --filter @pixelsky/cli exec node scripts/tools.mjs --release && pnpm build && pnpm --filter @pixelsky/cli smoke && pnpm exec electron-builder --win --dir --publish never
+        run: pnpm build && pnpm exec electron-builder --win --dir --publish never
         env:
           # 没有证书：不去找签名身份
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

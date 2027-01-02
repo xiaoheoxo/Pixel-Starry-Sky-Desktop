@@ -12,9 +12,8 @@ if (process.env.FAKE_OMP_ARGV)
     process.env.FAKE_OMP_ARGV,
     JSON.stringify({
       argv: process.argv.slice(2),
-      token: process.env.PIXELSKY_PIXEL_TOKEN ?? null,
-      providers: process.env.PIXELSKY_PIXEL_PROVIDERS ? JSON.parse(process.env.PIXELSKY_PIXEL_PROVIDERS) : null,
-      inferred: process.env.PIXELSKY_PIXEL_INFERRED ?? null,
+      token: process.env.PIXELSKY_OMP_TOKEN ?? null,
+      providers: process.env.PIXELSKY_OMP_PROVIDERS ? JSON.parse(process.env.PIXELSKY_OMP_PROVIDERS) : null,
       plan: process.env.PIXELSKY_OMP_PLAN ?? null,
       head: process.argv.includes('--session')
         ? readFileSync(process.argv[process.argv.indexOf('--session') + 1], 'utf8')
@@ -104,7 +103,7 @@ const models = [
   },
 ]
 for (const [provider, config] of Object.entries(
-  process.env.PIXELSKY_PIXEL_PROVIDERS ? JSON.parse(process.env.PIXELSKY_PIXEL_PROVIDERS) : {},
+  process.env.PIXELSKY_OMP_PROVIDERS ? JSON.parse(process.env.PIXELSKY_OMP_PROVIDERS) : {},
 ))
   for (const m of config.models ?? []) models.push({ provider, name: m.id, contextWindow: 128000, ...m })
 // FAKE_OMP_FAST=1：一开始就是 Fast 档（像用户配置里写了 tier.openai: priority）；FAKE_OMP_FAST_STUCK=1：关不掉。

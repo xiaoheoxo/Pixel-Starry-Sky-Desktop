@@ -10,7 +10,6 @@ import {
   isSessionOnlyEffort,
   normalizeSessionTitle,
   parseSessionSubagent,
-  parseSubagentOverrides,
   PROVIDER_ID,
   sourceKey,
   sourceLabel,
@@ -120,6 +119,7 @@ export class HostSessions {
     if (ownFolder) workspacePath = join(project.path, id)
     if (m.guard.isLocked(workspacePath ?? project.path)) throw new Error('工作目录正在维护，请稍后重试')
     const engine = opts.engine ?? m.settings.file.defaults.engine
+    if (!Object.hasOwn(ENGINES, engine)) throw new Error('未知引擎')
     if (opts.platform && opts.provider) throw new Error('额度来源无效')
     if (opts.provider && (typeof opts.provider.id !== 'string' || !PROVIDER_ID.test(opts.provider.id)))
       throw new Error('无效的自定义接口')
@@ -400,6 +400,7 @@ export class HostSessions {
     const running = rt.snapshot.state !== 'idle' || rt.pumping
     // 换引擎（跨引擎接力）：没开始过的会话直接改；开始过且空闲的现在就换；忙的记下来，从下一条派发的消息起生效
     if (patch.engine !== undefined) {
+      if (!Object.hasOwn(ENGINES, patch.engine)) throw new Error('未知引擎')
       if (patch.engine === current.engine) {
         if (current.nextEngine) next.nextEngine = null
       } else if (
@@ -464,7 +465,6 @@ export class HostSessions {
     if ((changed || (patch.model !== undefined && patch.model !== current.model)) && current.platformFallback)
       next.platformFallback = null
     if (patch.effort !== undefined) next.effort = patch.effort
-    if (patch.subagentOverrides !== undefined) next.subagentOverrides = parseSubagentOverrides(patch.subagentOverrides)
     if (patch.subagent !== undefined) next.subagent = parseSessionSubagent(patch.subagent)
     if (patch.permissionMode !== undefined) next.permissionMode = patch.permissionMode
     const planReturn = nextPlanReturn(
@@ -501,7 +501,7 @@ export class HostSessions {
       (accountChanged ||
         (inUse !== undefined && inUse !== sourceKey({ platform, provider })) ||
         (nextEngine ?? current.engine) !== (rt.execution?.engine ?? current.engine))
-    // 运行中换到这个进程换不过去的模型（像素星空经网关时只注册了启动时的模型）：当前这一轮照旧用原模型，
+    // 运行中换到这个进程换不过去的模型（oh-my-pi 经网关时只注册了启动时的模型）：当前这一轮照旧用原模型，
     // 执行设置不改、也不发给进程；下一条消息派发时换进程（turn.ts pump）
     const modelLater = running && patch.model !== undefined && rt.session?.restartsForModel?.(patch.model) === true
     const record = m.events.patchRecord(id, next)
@@ -590,8 +590,6 @@ export class HostSessions {
     const m = this.ctx.m
     const rt = this.runtime(id)
     const engine = rt.snapshot.record.engine
-    // Pixel 的能力由实际进程（含网关注册模型）判断，不能用自有目录替代。
-    if (engine === 'pixel') return rt.snapshot.record
     const catalog = await this.ctx.adapters[engine]?.catalog?.().catch(() => null)
     // await 期间记录可能又变了（docs 里「反复出现的缺陷」）：按最新的判断
     const fresh = rt.snapshot.record

@@ -4517,8 +4517,8 @@ export const catalog = {
     en: 'Maximum automatic retries for temporary model request errors. 0 disables retries. Changes apply from the next turn.',
   },
   'settings.models.RequestRetrySettings.appliesToClaudeCode': {
-    zh: 'Claude Code 按一整轮共用这些次数；Codex 和 Pixel 按每个请求计算。不会自动重新执行整轮任务或工具操作。',
-    en: 'Claude Code shares these retries across a whole turn; Codex and the PixelSky engine count them per request. Entire tasks and tool actions are never replayed automatically.',
+    zh: 'Claude Code 按一整轮共用这些次数；Codex 按每个请求计算。不会自动重新执行整轮任务或工具操作。',
+    en: 'Claude Code shares these retries across a whole turn; Codex counts them per request. Entire tasks and tool actions are never replayed automatically.',
   },
   'settings.models.RequestRetrySettings.requestRetryMode': {
     zh: '请求重试模式',

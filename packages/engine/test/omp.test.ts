@@ -10,14 +10,14 @@ import { OMP_MIN_VERSION, ompVersionOf, ompVersionStatus } from '../src/omp/disc
 import { OMP_GATEWAY_SOURCE } from '../src/omp/gateway-ext'
 import { ompApproval, ompLaunch, ompTuiArgs, reservedOmpArg } from '../src/omp/launch'
 import { OMP_PLAN_ALLOW, OMP_PLAN_SOURCE } from '../src/omp/plan-ext'
-import { PLAN_OPTIONS, PLAN_TITLE } from '../src/pixel/translate'
+import { PLAN_OPTIONS, PLAN_TITLE } from '../src/pi/translate'
 import { btwOutcome } from '../src/omp/btw'
-import { effortOfLevel, modelEfforts, piThinkingLevel } from '../src/pixel/catalog'
-import { ChunkAssembler } from '../src/pixel/process'
+import { effortOfLevel, modelEfforts, piThinkingLevel } from '../src/pi/catalog'
+import { ChunkAssembler } from '../src/pi/process'
 import { ompOverlayText } from '../src/omp/overlay'
 import { freshSessionId } from '../src/omp/side'
-import { OMP_FAST_STUCK, OMP_SESSION_MOVED, ompRestarts } from '../src/pixel/session'
-import { isApprovalSelect, isOmpApprovalOptions, toolItem } from '../src/pixel/translate'
+import { OMP_FAST_STUCK, OMP_SESSION_MOVED, ompRestarts } from '../src/pi/session'
+import { isApprovalSelect, isOmpApprovalOptions, toolItem } from '../src/pi/translate'
 import { makeTmp, removeTmp } from './helpers/tmp'
 
 const FAKE = fileURLToPath(new URL('./fakes/fake-omp.mjs', import.meta.url))
@@ -40,7 +40,7 @@ const wait = async (fn: () => boolean): Promise<void> => {
 function cleanEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env }
   for (const key of Object.keys(env))
-    if (/^(ANTHROPIC|OPENAI)_/i.test(key) || /^PIXELSKY_PIXEL_/i.test(key)) delete env[key]
+    if (/^(ANTHROPIC|OPENAI)_/i.test(key) || /^PIXELSKY_OMP_/i.test(key)) delete env[key]
   return env
 }
 const lines = (file: string) =>
@@ -756,7 +756,7 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
   const record = { model: 'pixelsky/glm-5', provider: null } as never
   it('经网关：加载网关扩展、只给 provider 配置；没走网关不加载、不带配置', () => {
     const gw = ompLaunch(
-      { PIXELSKY_PIXEL_BASE_URL: 'http://127.0.0.1:1/v1', PIXELSKY_PIXEL_TOKEN: 't', PIXELSKY_PIXEL_INFERRED: '{}' },
+      { PIXELSKY_OMP_BASE_URL: 'http://127.0.0.1:1/v1', PIXELSKY_OMP_TOKEN: 't' },
       record,
       'edits',
       undefined,
@@ -775,33 +775,26 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
       '--no-judge',
       '--no-spotlight',
     ])
-    expect(JSON.parse(gw.env.PIXELSKY_PIXEL_PROVIDERS!).pixelsky).toMatchObject({
+    expect(JSON.parse(gw.env.PIXELSKY_OMP_PROVIDERS!).pixelsky).toMatchObject({
       baseUrl: 'http://127.0.0.1:1/v1',
-      apiKey: '$PIXELSKY_PIXEL_TOKEN',
+      apiKey: '$PIXELSKY_OMP_TOKEN',
     })
-    expect(gw.env.PIXELSKY_PIXEL_INFERRED).toBeUndefined()
-    const own = ompLaunch(
-      { ANTHROPIC_BASE_URL: 'http://x', PIXELSKY_PIXEL_PROVIDERS: '{}' },
-      record,
-      'full',
-      undefined,
-      {
-        extensionFile: '/x/pixelsky-gateway.mjs',
-      },
-    )
+    const own = ompLaunch({ ANTHROPIC_BASE_URL: 'http://x', PIXELSKY_OMP_PROVIDERS: '{}' }, record, 'full', undefined, {
+      extensionFile: '/x/pixelsky-gateway.mjs',
+    })
     expect(own.args).toEqual(['--approval-mode', 'yolo'])
-    expect(own.env.PIXELSKY_PIXEL_PROVIDERS).toBeUndefined()
+    expect(own.env.PIXELSKY_OMP_PROVIDERS).toBeUndefined()
   })
 
   it('网关扩展把 $ 去掉当环境变量名、补模型默认字段', async () => {
     const registered: Array<[string, Record<string, unknown>]> = []
     const url = 'data:text/javascript;base64,' + Buffer.from(OMP_GATEWAY_SOURCE).toString('base64')
-    const before = process.env.PIXELSKY_PIXEL_PROVIDERS
-    process.env.PIXELSKY_PIXEL_PROVIDERS = JSON.stringify({
+    const before = process.env.PIXELSKY_OMP_PROVIDERS
+    process.env.PIXELSKY_OMP_PROVIDERS = JSON.stringify({
       pixelsky: {
         baseUrl: 'http://gw',
         api: 'anthropic-messages',
-        apiKey: '$PIXELSKY_PIXEL_TOKEN',
+        apiKey: '$PIXELSKY_OMP_TOKEN',
         models: [{ id: 'm1' }],
       },
     })
@@ -809,12 +802,12 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
       const factory = (await import(url)).default as (pi: unknown) => void
       factory({ registerProvider: (name: string, config: Record<string, unknown>) => registered.push([name, config]) })
     } finally {
-      if (before === undefined) delete process.env.PIXELSKY_PIXEL_PROVIDERS
-      else process.env.PIXELSKY_PIXEL_PROVIDERS = before
+      if (before === undefined) delete process.env.PIXELSKY_OMP_PROVIDERS
+      else process.env.PIXELSKY_OMP_PROVIDERS = before
     }
     expect(registered).toHaveLength(1)
     expect(registered[0][1]).toMatchObject({
-      apiKey: 'PIXELSKY_PIXEL_TOKEN',
+      apiKey: 'PIXELSKY_OMP_TOKEN',
       models: [{ id: 'm1', name: 'm1', contextWindow: 128000, maxTokens: 16384 }],
     })
   })
@@ -830,8 +823,8 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
     const file = join(root, 'gateway.mjs')
     writeFileSync(file, OMP_GATEWAY_SOURCE)
     const own = { mode: 'budget', efforts: ['high'] }
-    const before = process.env.PIXELSKY_PIXEL_PROVIDERS
-    process.env.PIXELSKY_PIXEL_PROVIDERS = JSON.stringify({
+    const before = process.env.PIXELSKY_OMP_PROVIDERS
+    process.env.PIXELSKY_OMP_PROVIDERS = JSON.stringify({
       a: {
         api: 'anthropic-messages',
         models: [{ id: 'claude-x' }, { id: 'claude-x[1m]' }, { id: 'glm' }, { id: 'claude-x', thinking: own }],
@@ -846,8 +839,8 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
           thinking.push(...c.models.map(m => m.thinking)),
       })
     } finally {
-      if (before === undefined) delete process.env.PIXELSKY_PIXEL_PROVIDERS
-      else process.env.PIXELSKY_PIXEL_PROVIDERS = before
+      if (before === undefined) delete process.env.PIXELSKY_OMP_PROVIDERS
+      else process.env.PIXELSKY_OMP_PROVIDERS = before
     }
     const claude = { mode: 'anthropic-adaptive', efforts: ['low', 'max'] }
     expect(thinking).toEqual([claude, claude, undefined, own, undefined])
@@ -860,18 +853,12 @@ describe('oh-my-pi 启动参数、版本、确认选项', () => {
       ['low', 'high', 'xhigh', 'max'],
       [],
     ])
-    // 命令行（Pi）的模型没有 thinking，照旧按 thinkingLevelMap
-    expect(modelEfforts({ reasoning: true })).toEqual(['low', 'medium', 'high'])
-    expect(modelEfforts({ reasoning: false, thinking: { efforts: ['max'] } }, true)).toEqual([])
-    // 19.6 起报了 persistent 的 Codex 模型（Astra）多这一档；没映射的 Pi 模型不补
-    expect(
-      modelEfforts({ reasoning: true, thinking: { efforts: ['minimal', 'low', 'max', 'persistent'] } }, true),
-    ).toEqual(['low', 'max', 'persistent'])
-    expect(modelEfforts({ reasoning: true, thinkingLevelMap: { max: 'max' } })).toEqual([
+    expect(modelEfforts({ reasoning: true })).toEqual([])
+    expect(modelEfforts({ reasoning: false, thinking: { efforts: ['max'] } })).toEqual([])
+    expect(modelEfforts({ reasoning: true, thinking: { efforts: ['minimal', 'low', 'max', 'persistent'] } })).toEqual([
       'low',
-      'medium',
-      'high',
       'max',
+      'persistent',
     ])
     expect(effortOfLevel('persistent')).toBe('persistent')
     expect(piThinkingLevel('persistent')).toBe('persistent')

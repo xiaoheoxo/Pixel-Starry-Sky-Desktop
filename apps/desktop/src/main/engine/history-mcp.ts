@@ -30,11 +30,7 @@ export interface HistoryServer {
   close(): void
 }
 
-/**
- * 本机对话、用过至少两个引擎（只有一个引擎时它自己的会话里就有全部历史）。三个引擎都挂：
- * 像素星空经 PIXELSKY_MCP_FILE 读 HTTP 服务器（带 Authorization 头，packages/cli/src/extensions/mcp.ts），
- * 工具免批准走 PIXELSKY_ALLOW_TOOLS（extensions/ipc.ts 的 allowTools → packages/engine/src/pixel/session.ts）
- */
+/** 本机对话用过多个引擎时提供完整历史。 */
 export function historyEnabled(record: SessionRecord): boolean {
   return machineOf(record.id) === 'local' && Object.keys(record.engineSessions ?? {}).length >= 2
 }

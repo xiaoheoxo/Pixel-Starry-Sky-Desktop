@@ -21,8 +21,6 @@ const render = (
   extra: {
     docked?: boolean
     onDock?: () => void
-    onConfigure?: () => void
-    overrideCount?: number
     planEditing?: { sessionId: string; send: (text: string) => Promise<void> }
   } = {},
   more: { plan?: Plan | null; agents?: ProgressAgent[]; background?: boolean } = {},
@@ -166,14 +164,6 @@ describe('ProgressCard', () => {
     expect(render(plan, { onDock })).toContain(tr('overview.dock'))
     collapsedPref()
     expect(render(plan, { onDock })).toContain(tr('overview.dock'))
-  })
-
-  it('后续子任务设置入口只在提供编辑能力时显示，浮层和收起条都有', () => {
-    const onConfigure = () => {}
-    expect(render(plan)).not.toContain(tr('subagentRoute.session.title'))
-    expect(render(plan, { onConfigure, overrideCount: 2 })).toContain(tr('subagentRoute.session.overridden', { n: 2 }))
-    collapsedPref()
-    expect(render(plan, { onConfigure })).toContain(tr('subagentRoute.session.title'))
   })
 
   it('停靠：不浮着、没有条，没有 ✕ 和停靠按钮；存过的折叠偏好不管用', () => {

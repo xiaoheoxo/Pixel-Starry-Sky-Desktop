@@ -31,7 +31,7 @@ describe('describeTopic', () => {
       else expect(text.title, kind).not.toBe('')
     }
   })
-  it('Codex、像素星空引擎留下的原文：认得出原因的换成短语（docs/ui/error-phrases.md）', () => {
+  it('Codex、oh-my-pi 留下的原文：认得出原因的换成短语（docs/ui/error-phrases.md）', () => {
     const raw =
       'unexpected status 429: {"type":"error","error":{"type":"USAGE_LIMIT_EXCEEDED","message":"daily usage limit exceeded"}}'
     expect(describeTopic('balance', { card: null, record: undefined, error: raw }).detail).toBe(

@@ -546,7 +546,7 @@ describe('quotaTarget：什么时候有按钮', () => {
     engines: [
       { id: 'claude', status: 'ready' },
       { id: 'codex', status: 'ready', auth: { kind: 'login' } },
-      { id: 'pixel', status: 'ready' },
+      { id: 'omp', status: 'ready' },
     ],
     platformSignedIn: true,
     platformWindows: 1,

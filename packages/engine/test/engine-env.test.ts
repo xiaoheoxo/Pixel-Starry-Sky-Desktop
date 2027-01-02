@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { engineEnv, systemProxyEnv } from '../src/env'
 import { ClaudeAdapter } from '../src/claude'
 import { CodexAdapter } from '../src/codex'
-import { PixelAdapter } from '../src/pixel'
+import { OmpAdapter } from '../src/omp'
 
 describe('engineEnv', () => {
   it('丢掉「自己是别的 Claude Code 子会话」的标记和其他程序自己的变量', () => {
@@ -41,7 +41,7 @@ describe('engineEnv', () => {
   })
 })
 
-// 系统代理补给引擎（docs：设置 › 本机引擎「使用系统代理」）：Claude Code、Codex、像素星空引擎只认环境变量
+// 系统代理补给引擎（docs：设置 › 本机引擎「使用系统代理」）：Claude Code、Codex、oh-my-pi 只认环境变量
 describe('systemProxyEnv', () => {
   const proxy = 'http://127.0.0.1:7890'
   it('没开代理不补', () => {
@@ -75,7 +75,7 @@ describe('systemProxyEnv', () => {
       extraEnv: () => ({ NO_PROXY: 'internal' }),
       systemProxy: () => proxy,
     }
-    for (const adapter of [new ClaudeAdapter(opts), new CodexAdapter(opts), new PixelAdapter(opts)]) {
+    for (const adapter of [new ClaudeAdapter(opts), new CodexAdapter(opts), new OmpAdapter(opts)]) {
       const env = (adapter as unknown as { env(): NodeJS.ProcessEnv }).env()
       expect(env).toMatchObject({
         PATH: 'x',

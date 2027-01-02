@@ -14,10 +14,6 @@ export const fullAccessMessages = {
     zh: 'Codex 会关掉沙箱，能读写整台电脑、联网',
     en: 'Codex turns off its sandbox and can read, write and use the network anywhere',
   },
-  'fullAccess.confirm.pixel': {
-    zh: 'Pixel agent 会跳过所有权限检查',
-    en: 'The Pixel agent skips every permission check',
-  },
   'fullAccess.confirm.scope': {
     zh: '只管这个对话，新任务还是「{p0}」',
     en: 'Only this conversation; new tasks still use "{p0}"',

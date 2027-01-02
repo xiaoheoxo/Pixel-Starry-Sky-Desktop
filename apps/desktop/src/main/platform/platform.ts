@@ -1,15 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import { rememberCall } from './billing'
 import { platformGateway, type GatewaySession } from './gateway'
+import { engineProviderProtocols, groupEngines } from '../../shared/provider-protocols'
 import { shrinkDataUrl } from './shrink-image'
-import {
-  engineProviderProtocols,
-  groupEngines,
-  pixelApi,
-  pixelGatewayEnv,
-  pixelSubagentRoute,
-  type PixelApi,
-} from './pixel-env'
+import { piApi, piGatewayEnv, piSubagentRoute, type PiApi } from './pi-env'
 import { compactWindows, longContextModels } from './compact-window'
 import { vendorModels, vendorSmallModel } from './vendor-models'
 import { once } from 'node:events'
@@ -17,14 +11,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { join } from 'node:path'
 import { app } from 'electron'
 import { localRoot } from '../app/data-dir'
-import {
-  LONG_CACHE_GROUPS,
-  autoAudioInput,
-  longCacheOn,
-  officialPrice,
-  type EngineId,
-  type SessionRecord,
-} from '@pixelsky/protocol'
+import { LONG_CACHE_GROUPS, autoAudioInput, longCacheOn, type EngineId, type SessionRecord } from '@pixelsky/protocol'
 import {
   CLAUDE_COMPACT_MARKER,
   CODEX_ROUTE_MODELS_ENV,
@@ -34,7 +21,7 @@ import {
   LONG_CONTEXT_ENV,
   OMP_SUBAGENTS_ENV,
   claudeModelName,
-  pixelAutoWindow,
+  piAutoWindow,
   rewriteCompaction,
   type CompactionRequestReport,
   type PlatformRouteResult,
@@ -48,21 +35,8 @@ import { initKeyMode } from './key-mode'
 import * as ipc from '../ipc/guard'
 import type { ProviderStore, ResolvedProvider } from '../core/providers/store'
 import { smallModelOf } from '../core/providers/upstream'
-import {
-  DEFAULT_SUBAGENT_SETTINGS,
-  type SubagentSettings,
-  type SubagentSite,
-  type SubagentTarget,
-} from '../../shared/types/subagents'
-import type { DispatchCatalog } from '../../shared/subagent-dispatch'
-import {
-  DISPATCH_TOKEN_ENV,
-  answerOmpSubagent,
-  answerSubagentOptions,
-  ompSubagentSnapshot,
-  staleSubagentKey,
-  subagentRouteKey,
-} from './subagent-options'
+import { DEFAULT_SUBAGENT_SETTINGS, type SubagentSettings, type SubagentTarget } from '../../shared/types/subagents'
+import { answerOmpSubagent, ompSubagentSnapshot, subagentRouteKey } from './subagent-options'
 
 const log = logger('subagents')
 const groupLog = logger('platform')
@@ -144,13 +118,13 @@ export function refreshGroups(): void {
  * 云端线路上像素星空用哪种协议（Pi 的协议在进程启动时定下）：先看模型名，再看分组目录。
  * 分组还没读到（磁盘上也没有）时先按 Anthropic，并在后台读一次目录
  */
-export function platformPixelApi(groupId: string, model: string | null): PixelApi {
+export function platformPiApi(groupId: string, model: string | null): PiApi {
   const group = groupBrief(groupId)
   if (!group && !platformModelApi(model)) {
     groupLog.info('还没读到分组目录，先按 Messages 协议启动', { groupId })
     refreshGroups()
   }
-  return pixelApi({ groupPlatform: group?.platform ?? null, groupApis: group?.supported_apis ?? null, model })
+  return piApi({ groupPlatform: group?.platform ?? null, groupApis: group?.supported_apis ?? null, model })
 }
 
 /** 最近读到的分组模型：DeepSeek 这类没有 Claude 模型的线路，启动 Claude Code 时把默认模型指向它们 */
@@ -163,8 +137,8 @@ export async function platformGroupModels(groupId: string): Promise<string[] | n
 }
 
 /**
- * 1 小时缓存（Claude Code 的 ENABLE_PROMPT_CACHING_1H、像素星空引擎 Pi 的 PI_CACHE_RETENTION=long）：
- * Claude 按会话的开关（longCacheOn，docs/ui/cache-1h.md），像素星空引擎只按分组
+ * 1 小时缓存（Claude Code 的 ENABLE_PROMPT_CACHING_1H、oh-my-pi Pi 的 PI_CACHE_RETENTION=long）：
+ * Claude 按会话的开关（longCacheOn，docs/ui/cache-1h.md），oh-my-pi只按分组
  */
 export { LONG_CACHE_GROUPS }
 
@@ -232,13 +206,13 @@ export function checkSubagentTarget(
   if (target.kind === 'custom') {
     const p = providers?.resolve(target.providerId)
     if (!p) return { ok: false, reason: '选的自定义接口已删除' }
-    if (!engineProviderProtocols('pixel').includes(p.protocol)) return { ok: false, reason: '接口协议不支持' }
+    if (!engineProviderProtocols('omp').includes(p.protocol)) return { ok: false, reason: '接口协议不支持' }
     if (!p.apiKey) return { ok: false, reason: `自定义接口「${p.name}」还没有 Key` }
     if (!p.models.some(m => m.id === target.model)) return { ok: false, reason: `接口里已经没有模型 ${target.model}` }
     return { ok: true, provider: p }
   }
   if (account !== target.account) return { ok: false, reason: '平台账号已退出或切换' }
-  if (!platformModelSupportsEngine(target.model, 'pixel')) return { ok: false, reason: '线路协议不支持' }
+  if (!platformModelSupportsEngine(target.model, 'omp')) return { ok: false, reason: '线路协议不支持' }
   return { ok: true, provider: null }
 }
 
@@ -395,7 +369,7 @@ export async function initPlatform(
   /** 设置 › 子智能体（像素星空和 oh-my-pi 的会话） */
   subagents: () => SubagentSettings = () => DEFAULT_SUBAGENT_SETTINGS,
   /** 设置 › 模型通道里给云端模型填的窗口（像素星空那份）：子智能体单独走云端线路时用 */
-  pixelPlatformWindows: () => Record<string, number> = () => ({}),
+  ompPlatformWindows: () => Record<string, number> = () => ({}),
   /** 设置 › Codex 自动审核用的模型（docs/ui/codex-auto-review-model.md）；null 跟随对话模型 */
   codexReviewModel: () => string | null = () => null,
   /** 设置里 Codex 子智能体会用的模型（指定的、Agnes 候选，docs/ui/codex-subagent-model.md §10）：经平台线路时放行 */
@@ -431,48 +405,30 @@ export async function initPlatform(
   /** 会话 id → 只能查子智能体候选模型的密钥（不进 sessions，发不了模型请求；用自己登录的会话也有） */
   const optionSecrets = new Map<string, string>()
 
-  /** 子智能体一个站点的路线（写进 PIXELSKY_SUBAGENT_TYPES，或派活时回给命令行） */
-  const subagentRoute = (target: SubagentTarget, provider: ResolvedProvider | null, token: string) =>
-    pixelSubagentRoute({
+  /** 派活时返回给 oh-my-pi 子智能体的模型配置 */
+  const subagentRoute = (target: SubagentTarget, provider: ResolvedProvider | null) =>
+    piSubagentRoute({
       api:
         target.kind === 'platform'
-          ? platformPixelApi(target.groupId, target.model)
-          : pixelApi({ protocol: provider?.protocol, model: target.model }),
+          ? platformPiApi(target.groupId, target.model)
+          : piApi({ protocol: provider?.protocol, model: target.model }),
       model: target.model,
       // 自定义接口里写的；云端线路用设置 › 模型通道里给这个模型填的
       contextWindow: provider
         ? (provider.models.find(m => m.id === target.model)?.contextWindow ?? null)
-        : (pixelPlatformWindows()[target.model] ?? null),
+        : (ompPlatformWindows()[target.model] ?? null),
       images: provider?.models.find(m => m.id === target.model)?.images ?? null,
-      autoContextWindow: pixelAutoWindow(target.model),
+      autoContextWindow: piAutoWindow(target.model),
       upstreamBaseUrl: provider?.baseUrl ?? null,
-      label: provider?.name ?? (target.kind === 'platform' ? groupBrief(target.groupId)?.name || '平台线路' : ''),
-      token,
     })
 
-  /** 主模型调度：现在的分组、账号、线路数据 */
-  const dispatchCatalog = async (site: SubagentSite | null): Promise<DispatchCatalog> => {
-    const provider = site?.kind === 'custom' ? (providers?.resolve(site.providerId) ?? null) : null
-    const known = site?.kind === 'platform' ? groupModels.get(site.groupId) : undefined
-    const siteModels =
-      site?.kind === 'platform'
-        ? known?.length
-          ? known
-          : await routeModels(site.groupId)
-        : (provider?.models.map(m => m.id) ?? [])
-    return {
-      siteModels,
-      price: model => officialPrice(model, provider?.models.find(m => m.id === model)?.priceRef),
-      problem: target => {
-        const check = checkSubagentTarget(target, providers, signedInEmail())
-        if (!check.ok) return check.reason
-        if (target.kind === 'custom') return null
-        // 线路数据读到过才判断：读不到时照常给，真出错时走「改用主会话的站点」
-        const models = groupModels.get(target.groupId)
-        if (groupModels.size && !models) return '平台线路已经不在了'
-        return models?.length && !models.includes(target.model) ? `线路里已经没有模型 ${target.model}` : null
-      },
-    }
+  const subagentProblem = (target: SubagentTarget): string | null => {
+    const check = checkSubagentTarget(target, providers, signedInEmail())
+    if (!check.ok) return check.reason
+    if (target.kind === 'custom') return null
+    const models = groupModels.get(target.groupId)
+    if (groupModels.size && !models) return '平台线路已经不在了'
+    return models?.length && !models.includes(target.model) ? `线路里已经没有模型 ${target.model}` : null
   }
 
   const server = platformGateway({
@@ -505,7 +461,7 @@ export async function initPlatform(
           log.info('子智能体的站点不能用', { sessionId: recordId, type: typeId, reason: check.reason })
           return null
         }
-        // 一个目标一把密钥，通向哪里由 target 定，主模型传什么模型名都改不了（key 的格式见 staleSubagentKey）
+        // 一个目标一把密钥，通向哪里由 target 定，主模型传什么模型名都改不了
         // 用登记时的 id（远端会话带机器前缀，查记录认它）
         const key = subagentRouteKey(recordId!, typeId, target)
         let entry = sessions.get(key)
@@ -515,7 +471,7 @@ export async function initPlatform(
         }
         entry.target = target
         log.info('子智能体使用指定模型', { sessionId: recordId, type: typeId, model: target.model })
-        return { route: subagentRoute(target, check.provider, DISPATCH_TOKEN_ENV), secret: entry.secret }
+        return { route: subagentRoute(target, check.provider), secret: entry.secret }
       }
       if (record.engine === 'omp')
         return answerOmpSubagent({
@@ -523,13 +479,13 @@ export async function initPlatform(
           record,
           request: (request && typeof request === 'object' ? request : {}) as Record<string, unknown>,
           problem: async target => {
-            const problem = (await dispatchCatalog(null)).problem(target)
+            const problem = subagentProblem(target)
             if (problem) log.info('子智能体的站点不能用', { sessionId: recordId, reason: problem })
             return problem
           },
           issue,
         })
-      return answerSubagentOptions({ settings: subagents(), record, request, catalog: dispatchCatalog, issue })
+      return null
     },
   })
   server.listen(0, '127.0.0.1')
@@ -542,74 +498,13 @@ export async function initPlatform(
     server.close()
     for (const file of settingsFiles) rmSync(file, { force: true })
   })
-  /**
-   * 像素星空会话的子智能体（设置 › 子智能体）：启用的类型写进 PIXELSKY_SUBAGENT_TYPES；指定了站点且能用的类型各登记一把密钥
-   * （sessions 里 `<会话 id>#subagent:<类型>`），不能用的跟随主会话。这是启动时的快照：
-   * 站点、模型、强度、工具、时长、说明、出错改走主会话派活时由网关回最新的（subagentOptions 的 current，D362）；
-   * 有哪些类型、什么时候用、同时运行上限在新开或重新连上的会话生效。
-   * 每个会话另给一把查配置的密钥（PIXELSKY_SUBAGENT_OPTIONS_TOKEN），会话覆盖和调度规则派活时现算
-   */
-  const subagentEnv = (record: SessionRecord): Record<string, string> => {
-    const settings = subagents()
-    const prefix = `${record.id}#subagent:`
-    const used = new Set<string>()
-    const env: Record<string, string> = {
-      PIXELSKY_SUBAGENT_FALLBACK: settings.fallback ? '1' : '0',
-      PIXELSKY_SUBAGENT_MAX_CONCURRENT: String(settings.maxConcurrent),
-    }
-    const types = settings.types
-      .filter(t => t.enabled)
-      .map((type, i) => {
-        let route: ReturnType<typeof pixelSubagentRoute> | null = null
-        // 主模型调度：候选派活时由网关现算（subagentOptions），这里只标一下
-        const fixed = type.dispatch ? null : type.target
-        const check = fixed ? checkSubagentTarget(fixed, providers, signedInEmail()) : null
-        if (fixed && check?.ok) {
-          const target = fixed
-          const key = prefix + type.id
-          used.add(key)
-          let entry = sessions.get(key)
-          if (!entry) {
-            entry = { recordId: record.id, secret: randomBytes(32).toString('hex') }
-            sessions.set(key, entry)
-          }
-          entry.target = target
-          const token = `PIXELSKY_PIXEL_SUB_TOKEN_${i + 1}`
-          env[token] = entry.secret
-          route = subagentRoute(target, check.provider, token)
-        } else if (check && !check.ok)
-          log.info('子智能体的站点不能用，跟随主会话', { sessionId: record.id, type: type.id, reason: check.reason })
-        return {
-          id: type.id,
-          name: type.name,
-          description: type.description,
-          tools: type.tools,
-          maxMs: type.maxMinutes * 60_000,
-          instructions: type.instructions,
-          effort: type.effort ?? null,
-          route,
-          ...(type.dispatch ? { dispatch: true } : {}),
-        }
-      })
-    // 设置里关掉、删掉或站点不能用了的类型：旧密钥作废
-    for (const key of [...sessions.keys()]) if (staleSubagentKey(key, prefix, used)) sessions.delete(key)
-    env.PIXELSKY_SUBAGENT_TYPES = JSON.stringify(types)
-    // 所有类型都能在派活时读取本会话覆盖和类型现在的设置
-    const dispatching = types.length > 0
-    if (dispatching) {
-      Object.assign(env, optionsEnv(record))
-      env.PIXELSKY_SUBAGENT_LIVE_OPTIONS = '1'
-    }
-    if (used.size || dispatching) env.PIXELSKY_PIXEL_SUB_BASE_URL = `http://127.0.0.1:${address.port}`
-    return env
-  }
   /** 查子智能体设置的地址和密钥 */
   const optionsEnv = (record: SessionRecord): Record<string, string> => {
     const secret = optionSecrets.get(record.id) ?? randomBytes(32).toString('hex')
     optionSecrets.set(record.id, secret)
     return {
       PIXELSKY_SUBAGENT_OPTIONS_TOKEN: secret,
-      PIXELSKY_PIXEL_SUB_BASE_URL: `http://127.0.0.1:${address.port}`,
+      PIXELSKY_OMP_SUB_BASE_URL: `http://127.0.0.1:${address.port}`,
     }
   }
   /** oh-my-pi 会话的子智能体（docs/omp-engine.md §18）：强度规则的快照；派活、启动时扩展再问网关最新的 */
@@ -643,7 +538,7 @@ export async function initPlatform(
         [CODEX_ROUTE_MODELS_ENV]: JSON.stringify(models),
         ...(window ? { [CODEX_WINDOW_ENV]: String(window) } : {}),
         // 能不能听音频：写进 Codex 的模型目录（docs/ui/codex-audio-input.md §2、§5）。自定义 API 按模型设置；
-        // 平台线路按分组（管理员实测后勾的 audio_input，没读到分组时按听不了）。看图照旧不带（Codex 当作能看，「看图」设置只管 Pixel）
+        // 平台线路按分组（管理员实测后勾的 audio_input，没读到分组时按听不了）。看图照旧不带（Codex 当作能看，「看图」设置只管 oh-my-pi）
         ...(provider && record.model
           ? { [CODEX_INPUT_ENV]: JSON.stringify({ audio: providerModel?.audio ?? autoAudioInput(record.model) }) }
           : record.platform && groupBrief(record.platform.groupId)?.audio_input
@@ -657,12 +552,12 @@ export async function initPlatform(
     }
     if (speaksPi(record.engine)) {
       // 像素星空 / oh-my-pi 不读设置文件，地址 / 密钥 / 协议 / 模型直接给环境变量，由适配器写进会话自己的 models.json（密钥只在环境变量里）。
-      // 协议跟着线路 / 接口走：Messages、Responses、Chat Completions（docs/own-cli.md §12）
+      // 协议跟着线路 / 接口走：Messages、Responses、Chat Completions
       const api = record.platform
-        ? platformPixelApi(record.platform.groupId, record.model)
-        : pixelApi({ protocol: provider?.protocol, model: record.model })
+        ? platformPiApi(record.platform.groupId, record.model)
+        : piApi({ protocol: provider?.protocol, model: record.model })
       return {
-        ...pixelGatewayEnv({
+        ...piGatewayEnv({
           port: address.port,
           secret: entry.secret,
           api,
@@ -728,6 +623,6 @@ export async function initPlatform(
   }
   return record => ({
     ...sessionEnv(record),
-    ...(record.engine === 'pixel' ? subagentEnv(record) : record.engine === 'omp' ? ompSubagentEnv(record) : {}),
+    ...(record.engine === 'omp' ? ompSubagentEnv(record) : {}),
   })
 }

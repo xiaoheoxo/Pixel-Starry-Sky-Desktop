@@ -72,7 +72,7 @@ import {
   type CreditSource,
 } from '@/features/account/platform'
 import { providersFor, resolveCustomModel, useProviders } from '@/features/account/providers'
-import { channelOf, pixelSelfMissing, type ChannelChoice, type ChannelId } from '@/features/model-channels/channelModel'
+import { channelOf, type ChannelChoice, type ChannelId } from '@/features/model-channels/channelModel'
 import { getChannelPrefs, useChannelPrefs } from '@/features/model-channels/channelPrefs'
 import { rememberNewTask, writeChoiceDefault } from '@/features/model-channels/newTaskDefault'
 import {
@@ -426,7 +426,7 @@ export interface ComposerController {
   setFast(on: boolean): void
   /** 官方登录、当前模型能开 Ultrafast（新任务也算，只看模型目录），或平台线路上 sub2api 认的模型；否则界面还是 Fast 开关 */
   ultrafastAvailable: boolean
-  /** 平台线路的 Ultrafast 扣费倍数（docs/codex-ultrafast-platform.md）；官方登录、Pixel 是 null，用各自的说明 */
+  /** 平台线路的 Ultrafast 扣费倍数（docs/codex-ultrafast-platform.md）；官方登录时是 null，用各自的说明 */
   ultrafastCost: number | null
   ultrafast: boolean
   setUltrafast(): void
@@ -660,9 +660,6 @@ export function useComposerController(
     blocker = { kind: 'self-auth', message: engine.message ?? tr('engine.hooks.isNotSignedIn', { p0: engine.name }) }
   } else if (engine && engine.status !== 'ready' && engine.status !== 'unauthenticated') {
     blocker = { kind: 'self-missing', message: engine.message ?? tr('engine.hooks.isUnavailable', { p0: engine.name }) }
-  } else if (selectedEngineId === engineId && pixelSelfMissing(engineId, source, catalog)) {
-    // 像素星空用自有、命令行一个模型都没有（没配 Key）：发出去必然失败
-    blocker = { kind: 'self-missing', message: tr('modelChannels.pixelSelf.missing') }
   }
 
   /** 平台的（分组，模型）：优先保住 want 这个模型，否则沿用全局默认 */
@@ -789,22 +786,11 @@ export function useComposerController(
       (key.includes('/') ? undefined : catalog?.models?.find(model => model.id.endsWith(`/${key}`)))
     )
   }
-  const pixelLiveSpeed =
-    engineId === 'pixel' &&
-    liveFlags?.pixelSpeed?.model === model &&
-    (!snap?.execution ||
-      JSON.stringify([snap.execution.platform ?? null, snap.execution.provider ?? null]) ===
-        JSON.stringify([record?.platform ?? null, record?.provider ?? null]))
-      ? liveFlags.pixelSpeed
-      : undefined
-  const pixelFast = pixelLiveSpeed?.fast ?? (source === 'self' && !!catalogModel(model)?.fastTier)
   const ultrafastAvailable =
     selectedEngineId === engineId &&
-    ((engineId === 'codex' &&
-      ((source === 'self' && ultrafastEligible(catalog, model)) ||
-        (source === 'platform' && platformUltrafastModel(model)))) ||
-      (engineId === 'pixel' &&
-        (pixelLiveSpeed?.ultrafast ?? (source === 'self' && catalogModel(model)?.ultrafast === true))))
+    engineId === 'codex' &&
+    ((source === 'self' && ultrafastEligible(catalog, model)) ||
+      (source === 'platform' && platformUltrafastModel(model)))
   const ultrafast = ultrafastAvailable && (record ? record.ultrafast : base.ultrafast) === true
   /** 换模型后推理强度不在新模型的档位里时，改成新模型的默认档 */
   const effortPatchFor = (m: string | null): { effort?: Effort | null } => {
@@ -1017,7 +1003,7 @@ export function useComposerController(
         .catch(() => undefined)
     },
     effort: record ? record.effort : base.effort,
-    // 引擎进程报的当前模型实际支持的档位优先（像素星空经网关的模型不在目录里）；记录换了模型、进程还没跟上时按目录
+    // 引擎进程报的当前模型实际支持的档位优先（oh-my-pi 经网关的模型不在目录里）；记录换了模型、进程还没跟上时按目录
     efforts: (snap?.flags.efforts && snap.flags.efforts.model === model && engineId === record?.engine
       ? snap.flags.efforts.efforts
       : undefined) ??
@@ -1029,23 +1015,10 @@ export function useComposerController(
     ultracode: record ? record.ultracode : base.ultracode,
     setUltracode: ultracode => patch({ ultracode }),
     fastSupported: engine?.caps.fast ?? false,
-    fastAvailable: engineId === 'pixel' ? pixelFast : (liveFlags?.fastAvailable ?? null),
+    fastAvailable: liveFlags?.fastAvailable ?? null,
     fastBlocked:
-      engineId === 'pixel' && !pixelFast
-        ? fastBlockedText(
-            liveFlags?.fastBlocked === 'pixel_speed_old_cli' ? 'pixel_speed_old_cli' : 'pixel_speed_unavailable',
-          )
-        : liveFlags?.fastBlocked && liveFlags.fastAvailable === false
-          ? fastBlockedText(liveFlags.fastBlocked)
-          : null,
-    fastHint:
-      engineId === 'pixel'
-        ? pixelLiveSpeed?.actualTier
-          ? tr('speed.pixelReported', { tier: pixelLiveSpeed.actualTier })
-          : tr('speed.pixelCost')
-        : liveFlags?.fastBlocked && liveFlags.fastAvailable !== false
-          ? fastHintText(liveFlags.fastBlocked)
-          : null,
+      liveFlags?.fastBlocked && liveFlags.fastAvailable === false ? fastBlockedText(liveFlags.fastBlocked) : null,
+    fastHint: liveFlags?.fastBlocked && liveFlags.fastAvailable !== false ? fastHintText(liveFlags.fastBlocked) : null,
     fastPending: liveFlags?.fastPending === true,
     fast: record ? record.fast : base.fast,
     setFast: fast => patch({ fast, ultrafast: false }),
@@ -1205,7 +1178,7 @@ export function useComposerController(
         ...newSourcePatch(),
       })
       const drop = (): Promise<void> => b.deleteSession(created.id).catch(() => undefined)
-      // 外部终端占着、Pixel 要先下 Node.js 等：回到输入框
+      // 外部终端占着等：回到输入框
       if (await b.tuiCheck(created.id).catch(() => 'unknown')) {
         await drop()
         return false

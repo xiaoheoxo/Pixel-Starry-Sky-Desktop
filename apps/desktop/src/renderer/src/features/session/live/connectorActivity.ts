@@ -5,7 +5,7 @@ export interface ConnectorUsage {
   calls: number
 }
 
-/** 兼容 Codex 的 `Provider / tool` 与 Claude / Pixel 的 `mcp__provider__tool` 两种工具名格式 */
+/** 兼容 Codex 的 `Provider / tool` 与 Claude 的 `mcp__provider__tool` 两种工具名格式 */
 export function connectorCall(item: Item): { provider: string | null; tool: string } | null {
   if (item.kind !== 'tool' || item.tool !== 'mcp') return null
   const codex = /^(.+?) \/ (.+)$/.exec(item.name)

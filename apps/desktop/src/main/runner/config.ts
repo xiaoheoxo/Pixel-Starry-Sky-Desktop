@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path'
 import { cleanTeammate, type AgentConfig } from '../../shared/types/channels'
 import type { RunnerConfig, RunnerMember } from '../../shared/types/runner'
 
-/** 执行机上只跑 Claude Code / Codex：像素星空引擎要桌面转发平台网关（remote-runtime 的 platform:environment） */
+/** 执行机上只跑 Claude Code / Codex */
 export const RUNNER_ENGINES = ['claude', 'codex'] as const
 const MAX_MEMBERS = 200
 

@@ -491,7 +491,7 @@ export class HostNative {
    */
   async syncFromTui(
     id: string,
-    /** 重启后打开时标记已经先清掉了：清之前记下的位置（Antigravity、Pixel 从这往后补） */
+    /** 重启后打开时标记已经先清掉了：清之前记下的位置（Antigravity、oh-my-pi 从这往后补） */
     savedMark?: import('@pixelsky/protocol').TuiMark | null,
   ): Promise<{ added: number; mismatched: boolean }> {
     // 终端里的用量在补完条目之后记（统计行排在补上的轮次后面，§14）。对不上也记；报错（正忙）时界面留在终端模式、
@@ -652,10 +652,10 @@ export class HostNative {
       const all = rt.snapshot.items.filter(item => item.kind === 'user')
       let found: { items: Item[]; shown: number; changed?: SettingsChange } | null = null
       if (adapter.newerSinceMark) {
-        // 从切过去时记下的位置往后取（Antigravity §12.7、Pixel §12.8）；当时没读到位置就对不上
+        // 从切过去时记下的位置往后取（Antigravity §12.7、oh-my-pi §12.8）；当时没读到位置就对不上
         const mark = savedMark ?? record.tui?.mark
         found = mark ? await adapter.newerSinceMark(record.cwd, sid, mark) : null
-        // 新对话切过去一句没说：Pixel 预留的会话文件没写出来，清掉 id，免得下次发消息当成「会话文件不在了」
+        // 切回时没有新消息，会话文件也不存在，清掉失效的 id
         if (found && !found.items.length && adapter.hasNativeSession && !adapter.hasNativeSession(record))
           m.events.patchRecord(id, { engineSessionId: null })
       } else if (all.length === 0) {

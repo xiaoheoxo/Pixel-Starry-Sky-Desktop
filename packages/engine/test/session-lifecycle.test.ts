@@ -85,25 +85,25 @@ function setup() {
   return { host, adapter, record, dataDir }
 }
 describe('归档与删除生命周期', () => {
-  it('子任务覆盖即时进入网关执行记录并持久化，不重启主会话或修改新会话默认值', async () => {
+  it('子代理设置即时进入执行记录并持久化，不重启主会话或修改新会话默认值', async () => {
     const { host, adapter, record, dataDir } = setup()
     await host.send(record.id, '开始工作')
     await until(() => !!adapter.sessions[0]?.active)
     const child = adapter.sessions[0]
     const updates = child.updates.length
-    const overrides = [{ type: 'explore', model: 'provider/model', effort: 'high' as const }]
-    await host.update(record.id, { subagentOverrides: overrides })
-    expect(host.executionRecord(record.id)?.subagentOverrides).toEqual(overrides)
+    const overrides = { model: 'provider/model', effort: 'high' as const, off: false }
+    await host.update(record.id, { subagent: overrides })
+    expect(host.executionRecord(record.id)?.subagent).toEqual(overrides)
     expect(child.updates).toHaveLength(updates)
     expect(child.active).toBeTruthy()
     expect(child.closed).toBe(false)
     expect(adapter.sessions).toHaveLength(1)
-    expect(host.createSession({ projectId: record.projectId }).subagentOverrides).toBeUndefined()
+    expect(host.createSession({ projectId: record.projectId }).subagent).toBeUndefined()
     const reopened = new EngineHost({ dataDir, adapters: { claude: new Adapter() }, emit: () => {} })
     hosts.push(reopened)
-    expect(reopened.record(record.id)?.subagentOverrides).toEqual(overrides)
-    await host.update(record.id, { subagentOverrides: [] })
-    expect(host.executionRecord(record.id)?.subagentOverrides).toEqual([])
+    expect(reopened.record(record.id)?.subagent).toEqual(overrides)
+    await host.update(record.id, { subagent: null })
+    expect(host.executionRecord(record.id)?.subagent).toBeNull()
   })
 
   it('显式名称和置底偏好持久化，不修改会话最近时间；普通旧记录兼容', async () => {

@@ -352,8 +352,8 @@ export class Machines {
         for (const key of [
           'ANTHROPIC_BASE_URL',
           'PIXELSKY_CODEX_BASE_URL',
-          'PIXELSKY_PIXEL_BASE_URL',
-          'PIXELSKY_PIXEL_SUB_BASE_URL',
+          'PIXELSKY_OMP_BASE_URL',
+          'PIXELSKY_OMP_SUB_BASE_URL',
         ])
           if (env[key]) {
             const url = new URL(env[key]!),

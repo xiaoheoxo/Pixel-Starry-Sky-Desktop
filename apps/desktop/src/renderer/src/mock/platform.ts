@@ -46,7 +46,7 @@ export const demoPlatformGroups: PlatformGroupInfo[] = [
 ]
 
 /** 演示用户在网站上自己建过 Key 的线路（Pro 月卡没建过） */
-const DEMO_OWN_KEYS: Record<string, string> = { '11': '工作用', '13': 'Pixel CLI · default' }
+const DEMO_OWN_KEYS: Record<string, string> = { '11': '工作用', '13': 'default' }
 
 /**
  * 每条线路按「扣费用的 Key」会记在哪把 Key 上（docs/ui/platform-key-mode.md）：
@@ -107,26 +107,6 @@ export const demoEngineStatus: EngineLite[] = [
       launchSettings: false,
       pluginCommands: false,
       platformSwitch: true,
-    },
-  },
-  {
-    // 演示里也显示为已装好，方便截图（真实状态来自适配器的 checkLaunch）
-    id: 'pixel',
-    name: ENGINES.pixel.name,
-    status: 'ready',
-    version: '0.1.0',
-    message: null,
-    path: 'C:\\Users\\linxia\\AppData\\Roaming\\npm\\pixelsky.cmd',
-    caps: {
-      permissionModes: ['ask', 'edits', 'plan', 'full'],
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-      ultracode: false,
-      fast: false,
-      thinkingSummaries: false,
-      selfUpdate: false,
-      launchSettings: false,
-      pluginCommands: false,
-      platformSwitch: false,
     },
   },
   {
@@ -323,7 +303,7 @@ export const demoApprovalRules: ApprovalRule[] = [
   },
   {
     id: 'r4',
-    engine: 'pixel',
+    engine: 'omp',
     scope: 'user',
     projectId: null,
     kind: 'tool',
@@ -336,7 +316,6 @@ export const demoEngineConfig: EngineConfig = {
   dot: demoLocal(),
   claude: demoLocal(),
   codex: demoLocal(),
-  pixel: demoLocal(),
   antigravity: demoLocal(),
   omp: demoLocal(),
 }

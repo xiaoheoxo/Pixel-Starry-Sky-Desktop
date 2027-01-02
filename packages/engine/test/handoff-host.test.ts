@@ -231,8 +231,8 @@ function setup(options: Partial<EngineHostOptions> = {}, seeds = false) {
 
 it('自动可视化跨会话和引擎生效，保留用户原文和旧回复的表格偏好', async () => {
   const claude = new FakeAdapter('claude')
-  const pixel = new FakeAdapter('pixel')
-  const { host, record, say, snap, users } = setup({ adapters: { claude, pixel } })
+  const omp = new FakeAdapter('omp')
+  const { host, record, say, snap, users } = setup({ adapters: { claude, omp } })
   expect(host.autoVisuals()).toBe(true)
   const question = await say('对比 A|B')
   expect(claude.sessions[0].inputs).toEqual(['对比 A|B'])
@@ -246,12 +246,12 @@ it('自动可视化跨会话和引擎生效，保留用户原文和旧回复的�
   await host.send(fork.id, '另一条对话')
   await until(() => claude.sessions.length === 3 && host.open(fork.id).state === 'idle')
   expect(claude.sessions[2].ctx.autoVisuals).toBe(false)
-  await host.update(record.id, { engine: 'pixel' })
+  await host.update(record.id, { engine: 'omp' })
   await say('换种解释')
-  expect(pixel.sessions[0].ctx.autoVisuals).toBe(false)
-  expect(pixel.sessions[0].inputs.at(-1)).toMatch(/换种解释$/)
+  expect(omp.sessions[0].ctx.autoVisuals).toBe(false)
+  expect(omp.sessions[0].inputs.at(-1)).toMatch(/换种解释$/)
   await say('/compact')
-  expect(pixel.sessions[0].inputs.at(-1)).toBe('/compact')
+  expect(omp.sessions[0].inputs.at(-1)).toBe('/compact')
   await host.shutdown()
   const restored = setup().host
   expect(restored.autoVisuals()).toBe(false)
@@ -293,19 +293,19 @@ describe('跨引擎接力：换引擎', () => {
 
   it('换到没有自动审核的引擎：权限模式退回每次询问（开始过的、没开始过的都一样）；Claude 有这一档，换过去留着', async () => {
     const withPixel = () => {
-      const pixel = new FakeAdapter('pixel', false, false)
-      return setup({ adapters: { claude: new FakeAdapter('claude', false, false), pixel } })
+      const omp = new FakeAdapter('omp', false, false)
+      return setup({ adapters: { claude: new FakeAdapter('claude', false, false), omp } })
     }
     const started = withPixel()
     await started.host.update(started.record.id, { permissionMode: 'auto' })
     await started.say('第一句')
-    await started.host.update(started.record.id, { engine: 'pixel' })
-    expect(started.snap().record).toMatchObject({ engine: 'pixel', permissionMode: 'ask' })
+    await started.host.update(started.record.id, { engine: 'omp' })
+    expect(started.snap().record).toMatchObject({ engine: 'omp', permissionMode: 'ask' })
 
     const fresh = withPixel()
     await fresh.host.update(fresh.record.id, { permissionMode: 'auto' })
-    await fresh.host.update(fresh.record.id, { engine: 'pixel' })
-    expect(fresh.snap().record).toMatchObject({ engine: 'pixel', permissionMode: 'ask' })
+    await fresh.host.update(fresh.record.id, { engine: 'omp' })
+    expect(fresh.snap().record).toMatchObject({ engine: 'omp', permissionMode: 'ask' })
 
     const kept = setup()
     await kept.host.update(kept.record.id, { engine: 'codex' })

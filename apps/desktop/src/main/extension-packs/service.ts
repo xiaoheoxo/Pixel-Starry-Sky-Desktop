@@ -56,7 +56,7 @@ export interface ExtPacksOptions {
 
 const NO_CIPHER: Cipher = { available: () => false, encrypt: () => '', decrypt: () => '' }
 
-type Engine = 'claude' | 'codex' | 'pixel'
+type Engine = 'claude' | 'codex' | 'omp'
 
 /** 目录名列表（内置扩展目录：<builtinDir>/<扩展 id>/） */
 function builtinDirs(dir: string): string[] {

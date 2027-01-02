@@ -102,7 +102,7 @@ describe('historyEnabled', () => {
   it('本机、用过至少两个引擎才开（像素星空也挂：命令行读 HTTP MCP 服务器）', () => {
     expect(historyEnabled(record(ID_A))).toBe(true)
     expect(historyEnabled(record(ID_A, { engine: 'claude' }))).toBe(true)
-    expect(historyEnabled(record(ID_A, { engine: 'pixel' }))).toBe(true)
+    expect(historyEnabled(record(ID_A, { engine: 'omp' }))).toBe(true)
     expect(historyEnabled(record(ID_A, { engineSessions: { claude: state('c') } }))).toBe(false)
     expect(historyEnabled(record(ID_A, { engineSessions: undefined }))).toBe(false)
     expect(historyEnabled(record(`ssh-abc~${ID_A}`))).toBe(false)

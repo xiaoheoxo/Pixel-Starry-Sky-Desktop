@@ -18,7 +18,7 @@ import { agyCatalog, agyInstaller, agyLogout, agyOneShot, customAgy, discoverAgy
 import { OneShotError, type OneShotReply, type OneShotRequest } from '../oneshot'
 import type { QuotaReading } from '../quota'
 import { fetchAgyUsage } from './quota'
-import { SIDE_TIMEOUT_MS } from '../pixel/side'
+import { SIDE_TIMEOUT_MS } from '../pi/side'
 import type { AgyProcessOps } from './background'
 import { AntigravitySession, type AgyLaunch } from './session'
 import { agyBgUpdaters, waitBgUpdaters } from './updater'

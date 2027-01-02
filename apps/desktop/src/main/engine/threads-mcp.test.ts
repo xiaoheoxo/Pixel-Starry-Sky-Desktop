@@ -28,7 +28,7 @@ const config = (claude: PeekScope, codex: PeekScope = 'off', peerSend = false): 
   ({
     claude: { peekSessions: claude, peerSend },
     codex: { peekSessions: codex },
-    pixel: { peekSessions: 'all' },
+    dot: { peekSessions: 'all' },
   }) as EngineConfig
 
 const record = (rid: string, extra: Partial<SessionRecord> = {}): SessionRecord =>
@@ -142,12 +142,12 @@ const call = async (client: Client, name: string, args: Record<string, unknown> 
 }
 
 describe('threadsScope', () => {
-  it('按调用方引擎的设置；SSH、Pixel 引擎、没有设置时关闭', () => {
+  it('按调用方引擎的设置；SSH、ChatGPT Dot、没有设置时关闭', () => {
     expect(threadsScope(record(ME), config('project'))).toBe('project')
     expect(threadsScope(record(ME), config('all'))).toBe('all')
     expect(threadsScope(record(ME), config('off', 'all'))).toBe('off')
     expect(threadsScope(record(ME, { engine: 'codex' }), config('off', 'all'))).toBe('all')
-    expect(threadsScope(record(ME, { engine: 'pixel' }), config('all', 'all'))).toBe('off')
+    expect(threadsScope(record(ME, { engine: 'dot' }), config('all', 'all'))).toBe('off')
     expect(threadsScope(record(SSH), config('all'))).toBe('off')
     const omp = { ...config('off'), omp: { peekSessions: 'project' } } as EngineConfig
     expect(threadsScope(record(ME, { engine: 'omp' }), omp)).toBe('project')
@@ -455,7 +455,7 @@ describe('派活 send_thread（D385）', () => {
     ['目标有失败的消息', () => setup(peer({}, { queued: 0, failed: 1, paused: false })), '排队暂停'],
     ['目标是频道成员', () => (setup(), members.add(SIBLING)), '频道成员'],
     ['自己在频道里干活', () => (setup(), members.add(ME)), '你在频道里'],
-    ['目标引擎收不了', () => setup(peer({ engine: 'pixel' })), '引擎不能接收'],
+    ['目标引擎收不了', () => setup(peer({ engine: 'dot' })), '引擎不能接收'],
     ['看不到（别的项目）', () => setup(peer({ projectId: 'p2' })), '派不了会话'],
   ])('拒绝：%s', async (_name, arrange, message) => {
     arrange()

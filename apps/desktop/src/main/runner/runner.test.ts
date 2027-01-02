@@ -33,7 +33,7 @@ describe('执行机配置', () => {
       installer: 'dev-A',
       locale: 'zh-CN',
       selfName: '林夏',
-      members: [member(), member({ id: 'm2', engine: 'pixel' }), member({ id: 'm3', projectId: 'gone' })],
+      members: [member(), member({ id: 'm2', engine: 'omp' }), member({ id: 'm3', projectId: 'gone' })],
       teammate: teammate as never,
       projectPath: id => (id === 'ssh-1~p1' ? '/srv/web' : null),
     })
@@ -54,7 +54,7 @@ describe('执行机配置', () => {
         { ...member(), projectPath: '/srv/web' },
         { ...member(), projectPath: '/srv/web' },
         { ...member({ id: 'm2' }), projectPath: 'relative/path' },
-        { ...member({ id: 'm3', engine: 'pixel' }), projectPath: '/srv/x' },
+        { ...member({ id: 'm3', engine: 'omp' }), projectPath: '/srv/x' },
       ],
     }
     const config = cleanRunnerConfig(raw)!

@@ -1,7 +1,7 @@
 // 连接器状态（docs/ui/connectors.md）：三家引擎的格式按 2026-10-19 实测的回应写
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EngineEvent } from '@pixelsky/protocol'
-import { claudeMcpServers, codexMcpServers, McpReporter, pixelMcpServers } from '../src/mcp'
+import { claudeMcpServers, codexMcpServers, McpReporter } from '../src/mcp'
 
 afterEach(() => vi.useRealTimers())
 
@@ -72,25 +72,6 @@ describe('MCP status parsing', () => {
       { name: 'gh', status: 'auth', tools: [] },
       { name: 'slow', status: 'failed', error: 'timed out', tools: [] },
     ])
-  })
-
-  it('reads the PixelSky CLI status JSON', () => {
-    expect(
-      pixelMcpServers(
-        JSON.stringify([
-          { name: 'demo-srv', enabled: true, state: 'connected', transport: 'node s.mjs', tools: [{ name: 'say' }] },
-          { name: 'bad', enabled: true, state: 'failed', error: 'MCP connection closed', tools: [] },
-          { name: 'off', enabled: false, state: 'disabled', tools: [] },
-          { name: 'new', enabled: true, state: 'starting', tools: [] },
-        ]),
-      ),
-    ).toEqual([
-      { name: 'demo-srv', status: 'connected', transport: 'node s.mjs', tools: [{ name: 'say' }] },
-      { name: 'bad', status: 'failed', error: 'MCP connection closed', tools: [] },
-      { name: 'off', status: 'disabled', tools: [] },
-      { name: 'new', status: 'pending', tools: [] },
-    ])
-    expect(pixelMcpServers('not json')).toBeNull()
   })
 })
 

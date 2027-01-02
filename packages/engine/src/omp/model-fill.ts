@@ -1,4 +1,4 @@
-// 网关扩展（gateway-ext.ts）和子智能体扩展（subagent-ext.ts）共用；单独一个文件，免得和 pixel/session.ts 循环导入
+// 网关扩展（gateway-ext.ts）和子智能体扩展（subagent-ext.ts）共用；单独一个文件，免得和 pi/session.ts 循环导入
 /** 两个扩展共用的源码：thinkingOf、fillModel（补模型缺的字段，见 gateway-ext.ts 的 OMP_GATEWAY_SOURCE） */
 export const OMP_MODEL_FILL_SOURCE = `let builtin
 try {

@@ -336,7 +336,7 @@ void main() {
           ),
         );
       }
-      // 电脑上开了「允许手机开完全放行」：两档都能选；关着时列出来但选不了；Pixel 没有自动审核
+      // 电脑上开了「允许手机开完全放行」：两档都能选；关着时列出来但选不了；oh-my-pi 没有自动审核
       final on = permissionOptions('claude', 'ask', allowFull: true);
       expect(on.map((o) => o.value), ['ask', 'edits', 'auto', 'full']);
       expect(on.any((o) => o.disabled), false);
@@ -347,7 +347,7 @@ void main() {
       ]);
       expect(off.last.hint, contains('设置 › 手机'));
       expect(
-        permissionOptions('pixel', 'ask', allowFull: true).map((o) => o.value),
+        permissionOptions('omp', 'ask', allowFull: true).map((o) => o.value),
         ['ask', 'edits', 'full'],
       );
       expect(isWide('full') && isWide('auto') && !isWide('edits'), true);

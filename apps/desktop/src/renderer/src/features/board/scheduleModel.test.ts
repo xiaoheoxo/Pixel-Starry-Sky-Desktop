@@ -6,8 +6,8 @@ const engine = (id: EngineInfo['id'], status: EngineInfo['status']) => ({ id, st
 
 describe('定时任务的引擎', () => {
   it('只列能存的（和主进程校验同一份名单）', () => {
-    const all = (['claude', 'codex', 'pixel', 'antigravity', 'dot', 'omp'] as const).map(id => engine(id, 'ready'))
-    expect(scheduleEngines(all).map(e => e.id)).toEqual(['claude', 'codex', 'pixel', 'omp'])
+    const all = (['claude', 'codex', 'antigravity', 'dot', 'omp'] as const).map(id => engine(id, 'ready'))
+    expect(scheduleEngines(all).map(e => e.id)).toEqual(['claude', 'codex', 'omp'])
   })
   it('默认用能用的里排最前的；都不能用取第一个；只有存不了的不给', () => {
     expect(

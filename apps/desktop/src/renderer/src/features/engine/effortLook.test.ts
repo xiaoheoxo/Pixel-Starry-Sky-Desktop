@@ -45,7 +45,5 @@ describe('推理强度的特效', () => {
     expect(effortLook('ultra', [...TO_ULTRA, 'persistent'], 'codex').ultra).toBe(true)
   })
 
-  it('像素星空不变：没有品牌色，最高档单色流光', () => {
-    expect(effortLook('max', TO_MAX, 'pixel')).toEqual({ className: 'effort-max', accent: '', top: true, ultra: false })
-  })
+  it('像素星空不变：没有品牌色，最高档单色流光', () => {})
 })

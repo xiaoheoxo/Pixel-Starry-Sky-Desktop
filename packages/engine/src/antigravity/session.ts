@@ -484,7 +484,7 @@ export class AntigravitySession implements EngineSession {
 
   /**
    * 原来的会话不在了、已改开新会话（startOnce 记下的 lost）：这一轮发送前请宿主把之前的聊天做成交接材料，加在消息前面
-   * （同 Pixel 的 recoverLost）。斜杠命令前面不能加东西：清掉宿主的游标，下一条普通消息把整段聊天带过去
+   * （同 oh-my-pi 的 recoverLost）。斜杠命令前面不能加东西：清掉宿主的游标，下一条普通消息把整段聊天带过去
    */
   private recoverLost(text: string, userItemId: string): { seed: ChatSeed; notice: Item } | null {
     const reason = this.lost

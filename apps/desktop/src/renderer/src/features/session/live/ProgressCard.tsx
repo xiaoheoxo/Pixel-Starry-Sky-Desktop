@@ -5,19 +5,7 @@ import { tr } from '../../../i18n/core'
 // 进度卡片：显示当前计划和子智能体，按对话区宽度浮着或收成顶部一条，概况开着时停靠进右栏（docs/ui/progress-card.md §4，参考 Claude 桌面版）
 import { useNow } from './stepClock'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import {
-  Bot,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  CircleSlash,
-  List,
-  PanelRight,
-  Plus,
-  SlidersHorizontal,
-  Square,
-  X,
-} from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronUp, CircleSlash, List, PanelRight, Plus, Square, X } from 'lucide-react'
 import { settledResizeObserver } from '@/features/panes/motion'
 import type { SessionSnapshot, TodoStep } from '@pixelsky/protocol'
 import { Button, IconButton, cn } from '@/ui'
@@ -39,7 +27,6 @@ import { useOpenTrace } from './trace'
 import { markProgressOpen } from './progressOpen'
 import { useSubagentView } from '@/features/settings/subagentView'
 import { effortLabel } from '@/features/engine/labels'
-import { FeatureTip } from '@/features/tips/FeatureTip'
 import {
   addStep,
   editCount,
@@ -542,8 +529,6 @@ export function ProgressCard({
   expandSeen,
   docked = false,
   onDock,
-  onConfigure,
-  overrideCount = 0,
   planEditing,
 }: {
   progress: Progress
@@ -563,8 +548,6 @@ export function ProgressCard({
   docked?: boolean
   /** 点了去概况；不传时不显示按钮（代码模式没有概况） */
   onDock?: () => void
-  onConfigure?: () => void
-  overrideCount?: number
   /** 能改计划时给（只读会话不给）：悬停出完成 / 跳过、加一条、告诉 AI */
   planEditing?: PlanEditing
 }) {
@@ -680,15 +663,6 @@ export function ProgressCard({
   const dock = !docked && onDock && (
     <IconButton icon={PanelRight} label={tr('overview.dock')} size={24} iconSize={14} onClick={onDock} />
   )
-  const configure = onConfigure && (
-    <IconButton
-      icon={SlidersHorizontal}
-      label={tr('subagentRoute.session.title')}
-      size={24}
-      iconSize={14}
-      onClick={onConfigure}
-    />
-  )
   return (
     <>
       <span ref={probe} hidden />
@@ -735,7 +709,6 @@ export function ProgressCard({
               <span className="flex-1" />
             )}
             <span className="flex shrink-0 items-center gap-1">
-              {configure}
               {dock}
               {chevron}
               {dismiss}
@@ -794,7 +767,6 @@ export function ProgressCard({
               )}
             >
               {dock}
-              {configure}
               {onOpenTrace && (
                 <IconButton
                   icon={Bot}
@@ -838,20 +810,6 @@ export function ProgressCard({
                   onView={onOpenTrace}
                 />
               )}
-            </div>
-          )}
-          {onConfigure && open && (
-            <div className="mx-3 mt-2 flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onConfigure}
-                className="rounded-sm py-1 text-left text-meta text-accent-fg hover:bg-hover"
-              >
-                {tr(overrideCount ? 'subagentRoute.session.overridden' : 'subagentRoute.session.title', {
-                  n: overrideCount,
-                })}
-              </button>
-              <FeatureTip id="subagent" />
             </div>
           )}
         </section>

@@ -106,21 +106,6 @@ describe('noticeActions', () => {
     expect(noticeActions(null, own, 'claude', { retry: true, compact: true })).toEqual(['retry'])
   })
 
-  it('像素星空：命令行没配自己的 Key（selfReady 不为真）时不给「改用自有」', () => {
-    const custom = { platform: null, provider: { id: 'p1' } } as never
-    expect(actionsFor('balance', platform, 'pixel')).toEqual(['open-account', 'open-menu'])
-    expect(actionsFor('auth', platform, 'pixel', false)).toEqual(['sign-in'])
-    expect(actionsFor('auth', custom, 'pixel')).toEqual(['edit-provider'])
-    expect(noticeActions('busy', platform, 'pixel', { retry: true, compact: false })).toEqual(['retry', 'open-menu'])
-    // 配了（目录里有模型）照常给；Claude Code / Codex 不受影响
-    expect(actionsFor('balance', platform, 'pixel', true)).toEqual(['open-account', 'open-menu', 'use-self'])
-    expect(noticeActions('busy', platform, 'pixel', { retry: false, compact: false, selfReady: true })).toEqual([
-      'open-menu',
-      'use-self',
-    ])
-    expect(actionsFor('auth', platform, 'codex')).toEqual(['sign-in', 'use-self'])
-  })
-
   it('自有 / 自定义接口报错：有平台线路的引擎（Claude Code、Codex、Antigravity）给「改用平台」，别的不给', () => {
     const custom = { platform: null, provider: { id: 'p1' } } as never
     for (const engine of ['claude', 'codex', 'antigravity'] as const) {
@@ -129,7 +114,7 @@ describe('noticeActions', () => {
       // 上下文超限和来源无关
       expect(actionsFor('overflow', own, engine)).toEqual([])
     }
-    for (const engine of ['pixel', 'omp', 'dot'] as const) expect(actionsFor('auth', own, engine)).toEqual([])
+    for (const engine of ['omp', 'dot'] as const) expect(actionsFor('auth', own, engine)).toEqual([])
   })
 })
 
@@ -224,13 +209,13 @@ describe('loginActions（自己订阅的登录失效，docs/ui/claude-login-reco
     expect(loginActions('auth', own, 'claude', allExpired)).toEqual([{ kind: 'relogin', target: 'a_1' }])
   })
 
-  it('不是登录失效、平台 / 自定义接口的会话、Pixel 引擎：不给', () => {
+  it('不是登录失效、平台 / 自定义接口的会话、oh-my-pi：不给', () => {
     expect(loginActions('busy', own, 'claude', null)).toEqual([])
     expect(
       loginActions('auth', { platform: { groupId: '1', account: 'a@b.c' }, provider: null }, 'claude', null),
     ).toEqual([])
     expect(loginActions('auth', { platform: null, provider: { id: 'my' } }, 'claude', null)).toEqual([])
-    expect(loginActions('auth', own, 'pixel', null)).toEqual([])
+    expect(loginActions('auth', own, 'omp', null)).toEqual([])
   })
 })
 

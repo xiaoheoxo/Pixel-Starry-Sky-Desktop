@@ -1,5 +1,5 @@
 // 像素星空的模型能不能看图（docs/ui/model-image-input-mockup.html）。
-// 命令行按协议定默认值（Chat 只收文字），再按 Pi 内置表里的同名模型改（packages/cli/src/extensions/builtin-models.ts）。
+// 命令行按协议定默认值（Chat 只收文字），再按 Pi 内置表里的同名模型改。
 // 这里是同一套规则的「自动」判断：设置页显示结果和原因，引擎、子智能体的默认值用 looksVisual 补上名字一看就能看图的。
 import { PI_IMAGE_MODELS } from './pi-image-models'
 

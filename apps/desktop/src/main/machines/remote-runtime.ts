@@ -1,15 +1,7 @@
 import { homedir, hostname, platform, arch, userInfo } from 'node:os'
 import { basename, join, dirname } from 'node:path'
 import { mkdir, writeFile } from 'node:fs/promises'
-import {
-  REMOTE_PROTOCOL,
-  codedError,
-  viaGateway,
-  type EngineInfo,
-  type HostEvent,
-  type IPC_CONTRACT,
-  type SessionRecord,
-} from '@pixelsky/protocol'
+import { REMOTE_PROTOCOL, viaGateway, type HostEvent, type IPC_CONTRACT, type SessionRecord } from '@pixelsky/protocol'
 import { EngineHost, type EngineHostOptions } from '@pixelsky/engine'
 import { WorkspaceFiles } from '../core/workspace-files'
 import { resolveLocalWorkspace } from '../core/workspace/resolve'
@@ -26,29 +18,8 @@ import { speaksPi } from '../../shared/provider-protocols'
 import type { WorkspaceRef } from '../../shared/types/workspace'
 import { TunnelEnd, type TunnelPeer } from './tunnel'
 import { collectStats } from './stats'
-import { REMOTE_CLI_NODE_MIN, remoteCliSupported } from './remote-cli'
 import { configure, execCommand, install, remove, runnerPaths, stageUpgrade, state, writeUnit } from '../runner/install'
 import { bundleVersion } from '../runner/files'
-
-/**
- * 桌面端没把像素星空命令行装到这台机器上时为什么（ssh.ts / wsl.ts 的 installCli 按同样的条件跳过）：
- * 架构不是 x64 / arm64、Node 低于 Pi 要的 22.19，否则是上传或安装失败了。给引擎列表里 pixel 的说明用
- */
-export function remotePixelReason(node: string, machineArch: string): string {
-  if (machineArch !== 'x64' && machineArch !== 'arm64')
-    return codedError('remote.pixelArch', { arch: machineArch }).message
-  if (!remoteCliSupported(node, machineArch))
-    return codedError('remote.pixelNode', { version: node, min: REMOTE_CLI_NODE_MIN.join('.') }).message
-  return codedError('remote.pixelInstall').message
-}
-
-/** 引擎列表里找不到命令行的 pixel 换上远程的原因；用户自己设了命令路径的不动（那是它自己的「找不到」） */
-export function withRemotePixelReason(list: EngineInfo[], reason: string | null): EngineInfo[] {
-  if (!reason) return list
-  return list.map(e =>
-    e.id === 'pixel' && e.status === 'missing' && e.launch !== 'custom' ? { ...e, message: reason } : e,
-  )
-}
 
 type Handler = (...args: never[]) => unknown
 type RemoteOf<Spec> = Spec extends { readonly remote: infer Method extends string } ? Method : never
@@ -77,10 +48,8 @@ export async function createRemoteRuntime(
 ) {
   const tunnel = new TunnelEnd(peer, 'remote')
   const environments = new Map<string, NodeJS.ProcessEnv>()
-  // 没装上像素星空命令行时，引擎列表里 pixel 写清楚原因（不然只有一句「找不到 pixelsky」）
-  const pixelReason = extra.pixelCli ? null : remotePixelReason(process.versions.node, arch())
   const prepare = async (record: SessionRecord) => {
-    // 像素星空、oh-my-pi 的自有会话也要桌面端给的环境变量：设置 › 子智能体（和本机 platform.ts 一样每个会话都带）
+    // oh-my-pi 的自有会话也要桌面端给的环境变量：设置 › 子智能体（和本机 platform.ts 一样每个会话都带）
     if (!viaGateway(record) && !speaksPi(record.engine)) {
       environments.delete(record.id)
       return
@@ -111,11 +80,7 @@ export async function createRemoteRuntime(
       await moveToTrash(join(dataDir, 'trash'), [{ absolute: path, relative: basename(path) }])
     },
     checkpoints: true,
-    emit: (event: HostEvent) =>
-      peer.event(
-        'engine:event',
-        event.kind === 'engines' ? { ...event, engines: withRemotePixelReason(event.engines, pixelReason) } : event,
-      ),
+    emit: (event: HostEvent) => peer.event('engine:event', event),
     sessionEnv: record => environments.get(record.id) ?? {},
     validateInput: prepare,
     platformCharges: (settlement, _signal) => peer.call('platform:charges', [settlement]),
@@ -161,11 +126,8 @@ export async function createRemoteRuntime(
     projectTools: () => projectTools,
     beforeUpdate: prepare,
   }
-  // 操作表照旧整张展开（contract.test 按 `...bindOps(表名,` 认方法），引擎列表再单独包一层：没装上命令行时写明原因
   const contractMethods: Record<ContractMethod, Handler> = {
     ...bindOps(ENGINE_OPS, engineContext),
-    'engine:engines': async (force?: unknown) =>
-      withRemotePixelReason((await ENGINE_OPS['engine:engines'](engineContext, force)) as EngineInfo[], pixelReason),
     ...bindOps(FILE_OPS, { files }),
     ...bindOps(PROJECT_TOOL_OPS, toolsContext),
     directories: (input?: string) => listDirectories(input),

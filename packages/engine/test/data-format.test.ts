@@ -73,6 +73,57 @@ describe('Store 读取 data-v1', () => {
     })
   })
 
+  it('停用的内置 Pi 会话保留历史和暂停队列，不能沿用旧进程标识或自动授权', async () => {
+    const store = new Store(data())
+    const record = store.loadRecords().find(r => r.id === S1)!
+    const queue = store.loadQueue(record)
+    const save = (name: string, value: unknown) =>
+      writeFileSync(join(data(), 'sessions', S1, name), JSON.stringify(value))
+    save('record.json', {
+      ...record,
+      engine: 'pixel',
+      permissionMode: 'full',
+      nextEngine: 'pixel',
+      engineSessionId: 'old',
+      engineSessions: { pixel: { id: 'old', seen: 'a2' } },
+      pendingFork: { from: 'old', at: 'a2' },
+      tui: { terminalId: 't', since: 1 },
+      fast: true,
+      ultracode: true,
+    })
+    save('queue.json', {
+      version: 1,
+      ...queue,
+      items: queue.items.map(item => ({
+        ...item,
+        settings: { ...item.settings, engine: 'pixel' },
+      })),
+    })
+    const host = makeHost()
+    const restored = host.open(S1)
+    expect(restored.record).toMatchObject({
+      engine: 'omp',
+      engineSessionId: null,
+      nextEngine: null,
+      permissionMode: 'ask',
+      engineSessions: { omp: { id: null, seen: null } },
+      pendingFork: null,
+      tui: null,
+      fast: false,
+      ultracode: false,
+    })
+    expect(restored.record.engineSessions).not.toHaveProperty('pixel')
+    expect(() => host.setDefaults({ engine: 'pixel' as never })).toThrow('未知引擎')
+    expect(() => host.createSession({ projectId: restored.record.projectId, engine: 'pixel' as never })).toThrow(
+      '未知引擎',
+    )
+    await expect(host.update(S1, { engine: 'pixel' as never })).rejects.toThrow('未知引擎')
+    expect(restored.items.some(item => item.id === 'a2')).toBe(true)
+    expect(restored.queuePaused).toBe(true)
+    expect(restored.queue.map(q => q.id)).toEqual(queue.items.map(q => q.id))
+    expect(restored.queue.every(q => q.settings.engine === 'omp')).toBe(true)
+  })
+
   it('对话条目：同 id 保留首次位置与最后内容，写坏的行跳过', () => {
     const store = new Store(data())
     const items = store.loadItems(S1)

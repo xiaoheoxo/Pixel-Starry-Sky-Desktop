@@ -50,7 +50,7 @@ const ENTRIES: ExtensionEntry[] = [
   entry({
     id: 'm1',
     name: 'github',
-    engines: ['claude', 'codex', 'pixel'],
+    engines: ['claude', 'codex', 'omp'],
     mcp: { type: 'http', url: 'https://x/mcp', headers: { Authorization: '••' } },
   }),
   entry({ id: 'm2', name: 'off', enabled: false, mcp: { type: 'stdio', command: 'x' } }),
@@ -71,7 +71,7 @@ describe('connectors model', () => {
       server: 'plugin_figma-tools_figma',
       tool: 'get_file',
     })
-    expect(mcpCallOf('pixel', tool('mcp__gpt_sovits__synthesize'))).toEqual({
+    expect(mcpCallOf('omp', tool('mcp__gpt_sovits__synthesize'))).toEqual({
       server: 'gpt_sovits',
       tool: 'synthesize',
     })
@@ -91,7 +91,7 @@ describe('connectors model', () => {
     ])
     // Codex 和像素星空不读 Claude Code 的配置
     expect(configured('codex', ENTRIES).map(c => c.name)).toEqual(['github'])
-    expect(configured('pixel', ENTRIES)[0]!.config.secrets).toEqual(['Authorization'])
+    expect(configured('omp', ENTRIES)[0]!.config.secrets).toEqual(['Authorization'])
   })
 
   it('keeps disabled, native and plugin settings separate from live tools and previous checks', () => {
@@ -154,8 +154,8 @@ describe('connectors model', () => {
 
   it('名字只差符号（alpha.beta / alpha_beta）：同名的优先，认不清就不挂配置', () => {
     const entries = [
-      entry({ id: 'd', name: 'alpha.beta', engines: ['pixel'], mcp: { type: 'stdio', command: 'dotted' } }),
-      entry({ id: 'u', name: 'alpha_beta', engines: ['pixel'], mcp: { type: 'stdio', command: 'underscored' } }),
+      entry({ id: 'd', name: 'alpha.beta', engines: ['omp'], mcp: { type: 'stdio', command: 'dotted' } }),
+      entry({ id: 'u', name: 'alpha_beta', engines: ['omp'], mcp: { type: 'stdio', command: 'underscored' } }),
     ]
     const report: McpReport = {
       ops: ['reconnect'],
@@ -163,9 +163,9 @@ describe('connectors model', () => {
       live: true,
       servers: [{ name: 'alpha_beta', status: 'connected', tools: [] }],
     }
-    expect(buildConnectors('pixel', report, entries, {})[0]!.config).toMatchObject({ entryId: 'u' })
+    expect(buildConnectors('omp', report, entries, {})[0]!.config).toMatchObject({ entryId: 'u' })
     const loose = { ...report, servers: [{ name: 'Alpha-Beta', status: 'connected' as const, tools: [] }] }
-    expect(buildConnectors('pixel', loose, entries, {})[0]!.config).toBeNull()
+    expect(buildConnectors('omp', loose, entries, {})[0]!.config).toBeNull()
   })
 
   it('shows the configured servers as not started when the engine has not reported yet', () => {

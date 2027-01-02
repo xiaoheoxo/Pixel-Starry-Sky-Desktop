@@ -514,10 +514,8 @@ function PluginSettings({ skills }: { skills: boolean }) {
                       <span className="block break-words text-list font-medium">{row.name}</span>
                       <span className="mt-1 block break-words text-meta text-fg-muted">{row.description}</span>
                       <span className="mt-1 block text-meta text-fg-faint">
-                        {(e.engines ?? ['claude'])
-                          .map(engine => (engine === 'pixel' ? t('engine.pixel.name') : ENGINES[engine].name))
-                          .join(' / ')}{' '}
-                        · {t(e.scope.kind === 'global' ? 'plugins.import.global' : 'plugins.import.currentProject')}
+                        {(e.engines ?? ['claude']).map(engine => ENGINES[engine].name).join(' / ')} ·{' '}
+                        {t(e.scope.kind === 'global' ? 'plugins.import.global' : 'plugins.import.currentProject')}
                         {e.version ? ' · ' + e.version : ''}
                         {!row.component && e.kind === 'plugin'
                           ? ' · ' + e.components.length + ' ' + t('plugins.components')

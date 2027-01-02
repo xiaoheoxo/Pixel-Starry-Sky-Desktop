@@ -39,7 +39,6 @@ import { KeptAgentsStrip, TaskStrip } from './live/SessionStrips'
 import { keptAgents } from './live/subagentStop'
 import { stopAgents } from './live/stopAgents'
 import { ProgressCard, useProgress } from './live/ProgressCard'
-import { SubagentSettingsDialog } from './SubagentSettingsDialog'
 import { SubagentButton } from './SubagentButton'
 import { useComposerTools, type ComposerTool } from './composerTools'
 import { InlinePlan } from './live/InlinePlan'
@@ -497,17 +496,6 @@ function LiveSessionView({
               }
             }
           : undefined,
-        // 像素星空打回计划时只回「继续完善」、不带话（它会问要改什么）：意见作为下一条消息发
-        feedback:
-          snapshot?.record.engine === 'pixel'
-            ? async message => {
-                try {
-                  await composerRef.current?.submit(message)
-                } catch (e) {
-                  toast(translateMessage((e as Error).message))
-                }
-              }
-            : undefined,
       }
     : undefined
   const canHandoff = !!composer
@@ -589,7 +577,6 @@ function LiveSessionView({
     }
   }
   // 打开追踪面板时对话区的卡片让开；停靠的不在对话区，不用让
-  const [subagentSettings, setSubagentSettings] = useState(false)
   const progressCard =
     sessionId && progress.visible && (docked || !trace) ? (
       <ProgressCard
@@ -603,8 +590,6 @@ function LiveSessionView({
         expandToken={expandToken}
         expandSeen={expandSeen}
         docked={docked}
-        onConfigure={snapshot?.record.engine === 'pixel' ? () => setSubagentSettings(true) : undefined}
-        overrideCount={record?.subagentOverrides?.length ?? 0}
         onDock={appMode === 'code' ? undefined : () => openRightTab('overview')}
         planEditing={readOnly ? undefined : { sessionId, send: replyFromCard }}
       />
@@ -765,13 +750,7 @@ function LiveSessionView({
                   {tuiBusy && (
                     <div className="absolute inset-0 z-10 flex items-center justify-center bg-app/70 text-ui text-fg-muted">
                       {/* 终端已经起来了还在忙＝正在切回（Antigravity 要起临时进程读回放，要几秒） */}
-                      {tr(
-                        tuiTerminal
-                          ? 'session.tui.syncing'
-                          : tui?.needsNode
-                            ? 'session.tui.downloadingNode'
-                            : 'session.tui.switching',
-                      )}
+                      {tr(tuiTerminal ? 'session.tui.syncing' : 'session.tui.switching')}
                     </div>
                   )}
                   {tuiConfirm && tui && (
@@ -793,13 +772,6 @@ function LiveSessionView({
                     {/* 要是对话区的直接子元素，放最前：收起时那一条占布局、排在最上面；搜索条靠 CSS 的 :has(> …) 避让 */}
                     {/* portal 保留 React 上下文：停靠后点子智能体照样走 TraceContext */}
                     {progressCard && dockTo ? createPortal(progressCard, dockTo) : progressCard}
-                    {subagentSettings && snapshot?.record.engine === 'pixel' && (
-                      <SubagentSettingsDialog
-                        key={snapshot.record.id}
-                        snapshot={snapshot}
-                        onClose={() => setSubagentSettings(false)}
-                      />
-                    )}
                     {showStrips && (
                       <div
                         ref={strips}

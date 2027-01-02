@@ -1,9 +1,9 @@
 // oh-my-pi 的旁聊（docs/omp-engine.md §11.6）：会话进程活着时直接用 omp 自带的 btw 问（和它终端里的 /btw 一样，
 // 问答记进它的会话文件和 btw-history）。主轮在跑、在等确认时都能问；同时只能问一个
-import type { PixelProcess, Message } from '../pixel/process'
-import { object, string } from '../pixel/process'
+import type { PiProcess, Message } from '../pi/process'
+import { object, string } from '../pi/process'
 
-/** 旁聊最长等多久（和 Claude、像素星空引擎一样） */
+/** 旁聊最长等多久 */
 export const BTW_TIMEOUT_MS = 5 * 60_000
 
 /** 一条 btw_record 的结果：还在跑时为 null */
@@ -69,7 +69,7 @@ export class OmpBtw {
     waiter?.reject(new Error(reason))
   }
 
-  async ask(proc: PixelProcess, question: string, signal: AbortSignal, timeoutMs = BTW_TIMEOUT_MS): Promise<string> {
+  async ask(proc: PiProcess, question: string, signal: AbortSignal, timeoutMs = BTW_TIMEOUT_MS): Promise<string> {
     if (signal.aborted) throw new Error('已停止')
     this.abort('已停止')
     const answer = new Promise<string>((resolve, reject) => (this.waiter = { resolve, reject }))

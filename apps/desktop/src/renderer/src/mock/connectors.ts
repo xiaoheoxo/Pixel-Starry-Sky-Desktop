@@ -55,7 +55,7 @@ export const demoConnectors: DemoConnectors = {
       scope: { kind: 'global' },
       enabled: true,
       origin: 'managed',
-      engines: ['claude', 'codex', 'pixel'],
+      engines: ['claude', 'codex', 'omp'],
       source: { kind: 'created', location: '' },
       components: [],
       mcp: { type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: '••••' } },

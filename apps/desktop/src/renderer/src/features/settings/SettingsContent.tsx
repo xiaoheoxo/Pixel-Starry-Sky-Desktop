@@ -915,7 +915,7 @@ export function SettingsContent({
                 ) : section === 'agents' ? (
                   <AgentsSection />
                 ) : section === 'subagents' ? (
-                  <SubagentsSection openChannels={() => setSection('models')} />
+                  <SubagentsSection />
                 ) : extensions ? (
                   section === 'extensions' ? (
                     <ExtensionsSection navigation={extensionTabs} />

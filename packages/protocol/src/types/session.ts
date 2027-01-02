@@ -41,9 +41,7 @@ export type TurnOutcome = 'completed' | 'interrupted' | 'failed'
 export interface SessionSettings {
   /** 显式选择的本机订阅账号。缺省和 null 跟随引擎的全局账号，接口和平台忽略此项。 */
   subscription?: { engine: 'codex' | 'claude'; id: string } | null
-  /** 仅像素星空：后续子任务的类型覆盖，不写入引擎默认值、不改已经启动的子进程。 */
-  subagentOverrides?: import('../subagents').SubagentOverride[]
-  /** 仅 Claude Code / Codex：这个会话的子代理模型、强度、让不让派；null / 缺省跟随设置里的默认值。 */
+  /** Claude Code / Codex / oh-my-pi：这个会话的子代理模型、强度、让不让派；null / 缺省跟随设置里的默认值。 */
   subagent?: import('../subagents').SessionSubagent | null
   /** null/缺省为自有认证；平台记录分组与账号，避免跨账号扣费。 */
   platform?: { groupId: string; account: string } | null
@@ -344,14 +342,14 @@ export interface SessionRecord extends SessionSettings {
   /**
    * 当前在终端（TUI）模式（docs/ui/tui-toggle.md §5.1）：terminalId 是本机内置终端 id，since 是切过去的时间。
    * 远程机器不开放；重启后打开会话当作已切回并补轮次。
-   * mark：切过去时引擎记录里的位置，切回时从这里往后补（Antigravity、Pixel）；读不到时为 null
+   * mark：切过去时引擎记录里的位置，切回时从这里往后补（Antigravity、oh-my-pi）；读不到时为 null
    */
   tui?: { terminalId: string; since: number; mark?: TuiMark | null } | null
 }
 
 /**
  * 切到终端时引擎记录里的位置（docs/ui/tui-toggle.md §12.7、§12.8）：
- * Antigravity 的回放没有稳定 id，记有几条用户消息、最后一条的文字；Pixel 记会话文件当时的叶子条目 id（新会话为空）和文件大小（切回只读之后追加的）
+ * Antigravity 的回放没有稳定 id，记有几条用户消息、最后一条的文字；oh-my-pi 记会话文件当时的叶子条目 id（新会话为空）和文件大小（切回只读之后追加的）
  */
 export type TuiMark = { users: number; last: string } | { leaf: string; size?: number }
 

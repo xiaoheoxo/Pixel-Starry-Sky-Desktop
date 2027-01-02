@@ -2,7 +2,7 @@
 export type SectionId =
   | 'account'
   | 'models'
-  /** 像素星空引擎的子智能体走哪个站点（docs/ui/subagent-routing.md） */
+  /** 各引擎的子智能体设置（docs/ui/subagent-routing.md） */
   | 'subagents'
   | 'engines'
   | 'usage'

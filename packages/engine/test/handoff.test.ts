@@ -296,7 +296,7 @@ describe('buildHandoff：交接材料', () => {
   })
 
   it('handoffEngines：按出现顺序、去重、不含接手的引擎', () => {
-    const items = [user('a', 'codex'), user('b', 'pixel'), user('c', 'codex'), user('d', 'claude'), user('e')]
-    expect(handoffEngines(items, 'claude')).toEqual(['codex', 'pixel'])
+    const items = [user('a', 'codex'), user('b', 'omp'), user('c', 'codex'), user('d', 'claude'), user('e')]
+    expect(handoffEngines(items, 'claude')).toEqual(['codex', 'omp'])
   })
 })

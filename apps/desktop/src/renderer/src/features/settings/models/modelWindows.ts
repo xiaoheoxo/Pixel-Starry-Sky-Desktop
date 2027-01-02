@@ -7,10 +7,10 @@ export type EngineModelLists = Partial<Record<EngineId, readonly string[]>>
 /** 每个引擎设置里平台模型的窗口（contextWindows.platform） */
 export type EngineWindowMaps = Partial<Record<EngineId, Readonly<Record<string, number>>>>
 
-/** 官方工具在前；像素星空什么协议都能跑，常常只有它能跑的模型排在后面；Antigravity 只跑 Gemini 分组 */
-const ORDER: readonly EngineId[] = ['claude', 'codex', 'pixel', 'omp', 'antigravity']
+/** 官方工具在前；oh-my-pi 兼容多种协议；Antigravity 只跑 Gemini 分组 */
+const ORDER: readonly EngineId[] = ['claude', 'codex', 'omp', 'antigravity']
 /** 能改上下文窗口的引擎（Antigravity 用 agy 自己的窗口，不支持） */
-const WINDOW_ORDER: readonly EngineId[] = ['claude', 'codex', 'pixel', 'omp']
+const WINDOW_ORDER: readonly EngineId[] = ['claude', 'codex', 'omp']
 
 /** 合在一起的模型：按引擎顺序、组内顺序去重 */
 export function mergedModels(lists: EngineModelLists): string[] {
@@ -19,10 +19,9 @@ export function mergedModels(lists: EngineModelLists): string[] {
 
 /**
  * 能改这个模型窗口的引擎（存窗口时每个都写一份）；只有 Antigravity 能跑的为空，那一行不给填。
- * 像素星空能跑的不单独写给 omp：主进程让 omp 用像素星空那份（engine host/settings.ts），各写一份反而会不一致
  */
 export function windowEngines(model: string, lists: EngineModelLists): EngineId[] {
-  return WINDOW_ORDER.filter(e => lists[e]?.includes(model) && !(e === 'omp' && lists.pixel?.includes(model)))
+  return WINDOW_ORDER.filter(e => lists[e]?.includes(model))
 }
 
 /** 能跑这个模型的引擎（行里的小图标） */

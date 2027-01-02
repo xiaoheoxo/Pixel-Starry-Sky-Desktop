@@ -15,7 +15,7 @@ describe('平台模型和执行协议', () => {
     expect(platformModelApi(model)).toBe('responses')
     expect(platformModelSupportsEngine(model, 'claude')).toBe(false)
     expect(platformModelSupportsEngine(model, 'codex')).toBe(true)
-    expect(platformModelSupportsEngine(model, 'pixel')).toBe(true)
+    expect(platformModelSupportsEngine(model, 'omp')).toBe(true)
   })
   it.each(['claude-opus-5-5', 'anthropic/claude-sonnet-5-5', 'claude-opus-5-5[1m]'])(
     '%s 使用 Messages，不交给 Codex',
@@ -23,7 +23,7 @@ describe('平台模型和执行协议', () => {
       expect(platformModelApi(model)).toBe('messages')
       expect(platformModelSupportsEngine(model, 'claude')).toBe(true)
       expect(platformModelSupportsEngine(model, 'codex')).toBe(false)
-      expect(platformModelSupportsEngine(model, 'pixel')).toBe(true)
+      expect(platformModelSupportsEngine(model, 'omp')).toBe(true)
     },
   )
   it('未知模型保留线路的协议判断', () => {
@@ -36,7 +36,7 @@ describe('平台模型和执行协议', () => {
     const groups = [{ id: 'both', models: ['gpt-6-astra', 'gpt-6.1-sol', 'claude-opus-5-5', 'relay-model'] }]
     expect(platformModelsForEngine(groups, 'claude')[0].models).toEqual(['claude-opus-5-5', 'relay-model'])
     expect(platformModelsForEngine(groups, 'codex')[0].models).toEqual(['gpt-6-astra', 'gpt-6.1-sol', 'relay-model'])
-    expect(platformModelsForEngine(groups, 'pixel')).toEqual(groups)
+    expect(platformModelsForEngine(groups, 'omp')).toEqual(groups)
     expect(groups[0].models).toHaveLength(4)
   })
 })

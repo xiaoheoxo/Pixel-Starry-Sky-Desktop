@@ -11,7 +11,7 @@ import { FakeCloud, until } from './team/fake-cloud'
 import type { RealtimeStatus, TeamFrame } from './team/realtime'
 import { TeamSync } from './team/sync'
 
-const projects: ProjectRecord[] = [{ id: 'p1', name: 'pixel-web', path: 'D:/web' } as ProjectRecord]
+const projects: ProjectRecord[] = [{ id: 'p1', name: 'omp-web', path: 'D:/web' } as ProjectRecord]
 
 let dir: string
 let opened: Channels[]
@@ -261,7 +261,7 @@ describe('协作频道 Phase C：团队频道分流', () => {
       engine: 'claude',
       model: 'sonnet',
       machine: '林夏的电脑',
-      project: 'pixel-web',
+      project: 'omp-web',
       policy: 'approve',
       // 由这台电脑接（docs/multica-learn.md §11.7）：同一账号的另一台桌面不去认领
       executor: 'dev-A',
@@ -936,9 +936,9 @@ describe('执行机（docs/multica-learn.md §11.7）', () => {
     await t.c.bindRunner(member, 'rn_1')
     await until(() => t.c.runnerMembers('rn_1').length === 1)
     expect(reg().map(a => a.executor)).toEqual(['rn_1'])
-    // 不能给像素星空引擎的成员绑
-    const pixel = await t.c.saveMember(null, agent('写手', { engine: 'pixel' }))
-    await expect(t.c.bindRunner(pixel, 'rn_1')).rejects.toThrow('只能跑 Claude Code / Codex')
+    // 不能给oh-my-pi的成员绑
+    const omp = await t.c.saveMember(null, agent('写手', { engine: 'omp' }))
+    await expect(t.c.bindRunner(omp, 'rn_1')).rejects.toThrow('只能跑 Claude Code / Codex')
     await t.c.bindRunner(member, null)
     await until(() => t.c.runnerMembers('rn_1').length === 0)
     expect(reg().map(a => a.executor)).toEqual(['dev-A'])

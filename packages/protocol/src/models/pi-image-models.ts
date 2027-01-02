@@ -1,4 +1,4 @@
-// 自动生成，不要手改：node scripts/update-pi-image-models.mjs（来源：像素星空命令行依赖的 Pi 内置模型表）
+// 自动生成，不要手改：node scripts/update-pi-image-models.mjs（来源：Pi 内置模型表）
 /** Pi 内置表里官方厂商的模型 id → 能不能收图片 */
 export const PI_IMAGE_MODELS: Readonly<Record<string, boolean>> = {
   'chat-latest': true,

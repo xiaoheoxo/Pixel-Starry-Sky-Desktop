@@ -1,4 +1,17 @@
 export const sessionMessages = {
+  // 旧会话中已保存的工具停止和请求超时提示。
+  'session.legacy.loopGuard.repeat': {
+    zh: '这一轮已停下：智能体连着 {p1} 次用同样的参数调用「{p0}」，结果都一样。发一条消息可以接着做。',
+    en: 'Stopped this run: the agent repeated the same "{p0}" call {p1} times in a row with the same result. Send a message to continue.',
+  },
+  'session.legacy.loopGuard.failed': {
+    zh: '这一轮已停下：连着 {p0} 步工具调用全部失败。发一条消息可以接着做。',
+    en: 'Stopped this run: every tool call failed for {p0} steps in a row. Send a message to continue.',
+  },
+  'session.legacy.timeoutTooLarge': {
+    zh: '请求超时：这次请求有 {p1} MB，可能太大，来不及传完。可以压缩上下文，或新开会话（{p0}）',
+    en: '{p0} — the request was {p1} MB and may be too large to upload in time. Compact the conversation or start a new one.',
+  },
   'session.loadInterrupted': {
     zh: '对话载入中断，请重新打开这个标签页',
     en: 'Loading was interrupted. Reopen this conversation tab to try again.',
@@ -696,10 +709,6 @@ export const sessionMessages = {
   'session.tui.syncing': {
     zh: '正在切回界面，补上终端里聊的内容…',
     en: 'Switching back and adding what you chatted in the terminal…',
-  },
-  'session.tui.downloadingNode': {
-    zh: '第一次用终端模式：正在下载一份只给像素星空用的 Node.js（约 30 MB），下完自动切过去…',
-    en: 'First time in terminal mode: downloading a private Node.js for PixelSky (about 30 MB), then switching…',
   },
   'session.tui.switching': {
     zh: '正在停止界面里的会话，在终端中继续…',

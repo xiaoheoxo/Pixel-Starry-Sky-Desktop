@@ -95,7 +95,7 @@ import {
   parseCodexInput,
   parseRouteModels,
 } from './context-config'
-import { pixelAutoWindow } from '../pixel/context-window'
+import { piAutoWindow } from '../pi/context-window'
 import type { CatalogExtras } from './model-catalog'
 import { codexGoal, goalUnsupported, sameGoal } from './goal'
 import { queueSettings } from '../queue'
@@ -528,7 +528,7 @@ export async function codexLaunchConfig(
           // 自己登录：以刷新后的模型表为底，不盖掉远程下发的模型和档位（docs/ui/persistent-effort.md §8）
           ...(gatewayProvider ? {} : { live: true }),
         }
-    const file = await options.modelCatalog(model, context.window, pixelAutoWindow(model), extras).catch(() => null)
+    const file = await options.modelCatalog(model, context.window, piAutoWindow(model), extras).catch(() => null)
     if (file) config('model_catalog_json', file)
     audio = !!file && extras.audio === true
   }

@@ -1,6 +1,6 @@
 // oh-my-pi 的目标（docs/omp-engine.md §13.1）和内置命令的输出（§13.0）：omp 的格式换成我们的
 import type { GoalStatus, SessionGoal } from '@pixelsky/protocol'
-import { number, object, string } from '../pixel/process'
+import { number, object, string } from '../pi/process'
 
 const STATUS: Record<string, GoalStatus> = {
   active: 'active',

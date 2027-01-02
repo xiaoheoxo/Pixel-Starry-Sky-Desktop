@@ -15,7 +15,7 @@ const VENDOR_ENV: Record<Vendor, readonly string[]> = {
 }
 const VENDOR_LABEL: Record<Vendor, string> = { anthropic: 'Anthropic', openai: 'OpenAI' }
 
-/** 引擎自己用的厂商排第一（新接口里第一个是它能用的）；Claude Code 只认 ANTHROPIC_*、Codex 只认 OPENAI_*，像素星空两种都认 */
+/** 引擎自己用的厂商排第一（新接口里第一个是它能用的）；Claude Code 只认 ANTHROPIC_*、Codex 只认 OPENAI_*，oh-my-pi 两种都认 */
 const vendorsFor = (engine: EngineId): Vendor[] =>
   engine === 'codex' ? ['openai', 'anthropic'] : ['anthropic', 'openai']
 
@@ -32,7 +32,7 @@ export interface EnvMigration {
 }
 
 /**
- * 按厂商从环境变量拼出接口：ANTHROPIC_* 建成 Anthropic 协议，OPENAI_* 建成 OpenAI Responses（像素星空 / Codex 用 OPENAI_* 时就是这个协议）。
+ * 按厂商从环境变量拼出接口：ANTHROPIC_* 建成 Anthropic 协议，OPENAI_* 建成 OpenAI Responses（oh-my-pi / Codex 用 OPENAI_* 时就是这个协议）。
  * 只有一个、又是引擎自己的厂商时叫「<引擎> 环境变量」，否则后面带上厂商名；值是空的变量没东西可迁，跟着一起删
  */
 export function providersFromEnv(engine: EngineId, env: Record<string, string>): EnvMigration[] {

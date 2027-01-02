@@ -44,7 +44,7 @@ const problemKey = (item: CheckItem): string =>
 
 /**
  * 已连接的发行版里能用的引擎：Claude Code / Codex 带版本（检查项 detail 是「版本 (路径)」，版本号取前两段，
- * 路径里的数字不算；读不到版本只写名字），自带的像素星空引擎检查通过就列名字（版本跟着桌面端）
+ * 路径里的数字不算；读不到版本只写名字）
  */
 export function wslEngines(items: CheckItem[] | undefined): string[] {
   const ok = (key: CheckItem['key']) => items?.find(i => i.key === key && i.status === 'ok')
@@ -55,7 +55,6 @@ export function wslEngines(items: CheckItem[] | undefined): string[] {
     const version = item.detail.split(' (')[0].match(/\d+\.\d+/)?.[0]
     list.push(version ? `${ENGINES[key].name} ${version}` : ENGINES[key].name)
   }
-  if (ok('pixel')) list.push(ENGINES.pixel.name)
   return list
 }
 

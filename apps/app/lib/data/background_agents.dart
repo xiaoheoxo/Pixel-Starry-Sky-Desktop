@@ -69,7 +69,7 @@ List<BackgroundAgent> agentTasks(Json? snapshot, List<Item> items) {
   if (snapshot == null) return const [];
   final agents = _byId(objList(snapshot['subagents']));
   final tasks = _byId(objList(snapshot['tasks']).where(_localTask));
-  // Pixel 的 subagents 只含运行中的，结束状态和结果留在 runs。
+  // subagents 只含运行中的，结束状态和结果留在 runs。
   final runs = obj(snapshot['runs']);
   final traces = _byId(objList(runs['agents']));
   final workflows = _byId(objList(runs['workflows']));

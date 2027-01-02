@@ -34,7 +34,7 @@ const FOLLOW = 'follow'
 /** 通道的图标：像素星空用像素星空的标志，两条授权通道用引擎图标，自定义接口用插头 */
 export function CommitChannelIcon({ source, size = 14 }: { source: AiSource; size?: number }) {
   if (source === 'custom') return <Plug size={size} strokeWidth={1.5} className="text-fg-muted" />
-  return <EngineIcon engine={source === 'platform' ? 'pixel' : source} size={size} className="opacity-80" />
+  return <EngineIcon engine={source === 'platform' ? 'platform' : source} size={size} className="opacity-80" />
 }
 
 export function AiCommitSettings() {

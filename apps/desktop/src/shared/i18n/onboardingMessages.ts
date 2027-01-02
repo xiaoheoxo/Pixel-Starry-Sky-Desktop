@@ -74,10 +74,6 @@ export const onboardingMessages = {
     en: 'By Anthropic · Claude plan or API',
   },
   'onboarding.guide.whatCodex': { zh: 'OpenAI 出的 · 用 ChatGPT 订阅或接口', en: 'By OpenAI · ChatGPT plan or API' },
-  'onboarding.guide.whatPixel': {
-    zh: '自带 · 配平台账号或自定义接口用',
-    en: 'Built in · works with the platform or a custom API',
-  },
   'onboarding.guide.whatOmp': { zh: '开源命令行 · 模型自己配', en: 'Open-source CLI · bring your own models' },
   'onboarding.guide.whatAntigravity': {
     zh: 'Google 出的 · 用 Google 账号或 Gemini Key',
@@ -91,7 +87,6 @@ export const onboardingMessages = {
     zh: '都还没登录也没关系：下一步选模型来源时可以当场登录。',
     en: 'Not signed in anywhere yet? That’s fine — you can sign in on the next step.',
   },
-  'onboarding.guide.builtIn': { zh: '自带，不用安装', en: 'Built in, nothing to install' },
   'onboarding.guide.missingTitle': { zh: '{name} 还没装', en: '{name} isn’t installed' },
   'onboarding.guide.install': { zh: '安装', en: 'Install' },
   'onboarding.guide.installing': { zh: '正在安装…', en: 'Installing…' },

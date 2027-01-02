@@ -1,6 +1,6 @@
 // 用户在「设置 › 插件」里配的 MCP、技能、扩展包交给 oh-my-pi（docs/omp-engine.md §12.3）：拼一个 Claude 插件格式的目录，
 // 用 --plugin-dir 给。MCP 用桌面端展开过的原值（omp 原样用，实测），文件只有自己能读，进程退出就删；
-// 技能用目录联接，不复制。插件的钩子、命令、子代理不给（同 Codex、像素星空：那些是 Claude 专有的）
+// 技能用目录联接，不复制。插件的钩子、命令、子代理不给（同 Codex：那些是 Claude 专有的）
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'

@@ -40,7 +40,7 @@ export interface AgentRun {
   label: string
   /** 子智能体类型（general-purpose 等），编排智能体没有 */
   type: string
-  /** 类型的显示名（像素星空子智能体的类型，设置 › 子智能体）；子智能体小框上显示 */
+  /** 类型的显示名；子智能体小框上显示 */
   typeLabel?: string
   model: string
   /** 主模型调度（像素星空）：chosen 主模型自己选的，default 用规则标的默认；老记录、其他情况没有 */

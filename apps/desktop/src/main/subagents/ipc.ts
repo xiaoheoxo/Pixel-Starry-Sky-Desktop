@@ -1,4 +1,4 @@
-// 设置 › 子智能体的 IPC（docs/ui/subagent-routing.md）：只在本机；远程机器上的像素星空会话也由本机网关转发，用同一份设置
+// 设置 › 子智能体的 IPC（docs/ui/subagent-routing.md）：只在本机；远程机器上的 oh-my-pi 会话也由本机网关转发，用同一份设置
 import { app } from 'electron'
 import type { AppContext } from '../app/context'
 import * as ipc from '../ipc/guard'

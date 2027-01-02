@@ -9,7 +9,6 @@ import { Button, EngineIcon, Spinner, cn, useToast } from '@/ui'
 import { isDemo } from '@/data'
 import { demo } from '@/data/demo'
 import { useEngineState } from '@/features/engine'
-import { useEngineCatalog } from '@/features/engine/catalog'
 import {
   addProject,
   addProjectPaths,
@@ -23,7 +22,7 @@ import { useAccount, type UseAccountResult } from '@/features/account'
 import { cleanIpcError } from '@/features/account/useStore'
 import { setDefaultCustom, setDefaultSource, usePlatform, type CreditSource } from '@/features/account/platform'
 import { engineProtocols, providersFor, useProviders } from '@/features/account/providers'
-import { engineRunnable, protocolExecutors, selfSourceReady } from '@/features/model-channels/channelModel'
+import { engineRunnable, protocolExecutors } from '@/features/model-channels/channelModel'
 import { openAuthDialog } from '@/features/model-channels/authDialogStore'
 import { protocolShort } from '@/features/settings/models/CustomApiSettings'
 import type { ProviderView } from '../../../../shared/types/providers'
@@ -93,7 +92,6 @@ export function useGuideReadiness(): GuideReadiness {
   const platform = usePlatform(engine)
   const { providers } = useProviders()
   // 只有像素星空的自有要看模型目录（命令行配没配 Key），别的引擎不读
-  const pixelSelf = selfSourceReady('pixel', useEngineCatalog('pixel', engine === 'pixel'))
   const issueOf = (source: CreditSource): SourceIssue | null =>
     sourceIssue({
       engine: info,
@@ -101,7 +99,6 @@ export function useGuideReadiness(): GuideReadiness {
       platformEmail: platform.email,
       protocols: providers.map(p => p.protocol),
       engineProtocols: engineProtocols(engine),
-      pixelSelf,
     })
   return {
     engine,
@@ -118,7 +115,6 @@ export function useGuideReadiness(): GuideReadiness {
 const WHAT: Partial<Record<EngineId, TranslationKey>> = {
   claude: 'onboarding.guide.whatClaude',
   codex: 'onboarding.guide.whatCodex',
-  pixel: 'onboarding.guide.whatPixel',
   omp: 'onboarding.guide.whatOmp',
   antigravity: 'onboarding.guide.whatAntigravity',
 }
@@ -126,7 +122,6 @@ const WHAT: Partial<Record<EngineId, TranslationKey>> = {
 /** 状态一行：圆点颜色（绿能用 / 黄装了但要处理 / 灰没装）和文字 */
 function engineStatus(e: EngineInfo): { tone: 'ok' | 'warn' | 'off'; text: string } {
   if (!installed(e)) return { tone: 'off', text: tr('onboarding.guide.stMissing') }
-  if (e.id === 'pixel') return { tone: 'ok', text: tr('onboarding.guide.builtIn') }
   const ready = e.status === 'ready'
   const head =
     e.status === 'unauthenticated'

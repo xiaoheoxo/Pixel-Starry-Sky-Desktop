@@ -4,7 +4,6 @@ import { pluginMessages } from './pluginMessages'
 import { sessionMessages } from './sessionMessages'
 import { commandMessages } from './commandMessages'
 import { codexMessages } from './codexMessages'
-import { pixelMessages } from './pixelMessages'
 import { ompMessages } from './ompMessages'
 import { projectToolsMessages } from './projectToolsMessages'
 import { terminalMessages } from './terminalMessages'
@@ -120,7 +119,6 @@ export const allMessages = {
   ...sessionMessages,
   ...commandMessages,
   ...codexMessages,
-  ...pixelMessages,
   ...ompMessages,
   ...projectToolsMessages,
   ...terminalMessages,

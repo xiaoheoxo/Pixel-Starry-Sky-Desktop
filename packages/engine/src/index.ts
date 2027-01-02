@@ -35,7 +35,6 @@ export { CODEX_INPUT_ENV, CODEX_ROUTE_MODELS_ENV, CODEX_WINDOW_ENV } from './cod
 export { CodexAdapter } from './codex'
 export { codexScanStats } from './codex/runs'
 export { OneShotError, type OneShotProblem, type OneShotReply, type OneShotRequest } from './oneshot'
-export { PixelAdapter } from './pixel'
 export { AntigravityAdapter } from './antigravity'
 export {
   DotAdapter,
@@ -57,7 +56,7 @@ export {
   type DotFileData,
   DOT_FILE_LIMIT,
 } from './dot'
-export { pixelAutoWindow } from './pixel/context-window'
+export { piAutoWindow } from './pi/context-window'
 export { searchQuery } from './search'
 export { buildHandoff, handoffEngines, type HandoffInput } from './handoff'
 export {
